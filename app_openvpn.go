@@ -345,7 +345,7 @@ func (a *App) ensureOpenVPNTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 			a.rememberGateway(row.ID, p.Info())
 			EventsEmit("network_tunnel_changed", row.ID)
 		},
-		OnOpenURL: func(u string) { a.ovpnOpenLogin(row.Name, u) },
+		OnOpenURL: func(u string) { a.openHelperLogin("openvpn "+row.Name, u) },
 	})
 	if err != nil {
 		log.Printf("openvpn %s: connect to %s failed: %v", row.Name, cfg.Server, err)
@@ -372,18 +372,19 @@ func ovpnHostPort(server string) (string, int) {
 	return hp[:i], port
 }
 
-// ovpnOpenLogin opens the server's login page in the user's browser: the
-// server holds the connect open (AUTH_PENDING) until the login there is
-// done. Only http(s); the URL itself is not logged (it can carry a
-// one-time state token).
-func (a *App) ovpnOpenLogin(profile, u string) {
+// openHelperLogin opens a login page a helper asks for in the user's
+// browser: an OpenVPN server holding the connect open (AUTH_PENDING) until
+// the login there is done, or NetBird's IdP login for a NetBird SSH token.
+// Only http(s); the URL itself is not logged (it can carry a one-time
+// state token).
+func (a *App) openHelperLogin(profile, u string) {
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
-		log.Printf("openvpn %s: refusing a login URL that is not http(s)", profile)
+		log.Printf("%s: refusing a login URL that is not http(s)", profile)
 		return
 	}
-	log.Printf("openvpn %s: the server asks for a login in the browser, opening it", profile)
+	log.Printf("%s: a login in the browser is needed, opening it", profile)
 	a.RequestAttention()
 	if err := BrowserOpenURL(u); err != nil {
-		log.Printf("openvpn %s: open the login page: %v", profile, err)
+		log.Printf("%s: open the login page: %v", profile, err)
 	}
 }

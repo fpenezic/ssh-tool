@@ -31,6 +31,7 @@ import (
 	"log"
 	"net"
 	"os/exec"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,8 +62,53 @@ type Proc struct {
 	// peerList is the helper's latest peers event (the overlay's peers,
 	// for a peers folder), nil until one arrives.
 	peerList json.RawMessage
+	// tokenWait holds the open ssh_token requests by id; closed (and the
+	// map set to nil) when the helper's output ends.
+	tokenWait map[string]chan tokenResult
+	tokenSeq  int
 
 	stdinMu sync.Mutex
+}
+
+type tokenResult struct {
+	token string
+	err   error
+}
+
+// SSHToken asks the helper for a NetBird SSH JWT (the ssh_token command).
+// The helper may open a login page first (OnOpenURL), so ctx should allow
+// for a browser login. Secret: never log the result.
+func (p *Proc) SSHToken(ctx context.Context) (string, error) {
+	p.mu.Lock()
+	if p.exited || p.tokenWait == nil && p.tokenSeq < 0 {
+		p.mu.Unlock()
+		return "", fmt.Errorf("helper %s is not running", p.Name)
+	}
+	if p.tokenWait == nil {
+		p.tokenWait = map[string]chan tokenResult{}
+	}
+	p.tokenSeq++
+	id := strconv.Itoa(p.tokenSeq)
+	ch := make(chan tokenResult, 1)
+	p.tokenWait[id] = ch
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.tokenWait, id)
+		p.mu.Unlock()
+	}()
+	if err := p.send(map[string]any{"cmd": "ssh_token", "id": id}); err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r, ok := <-ch:
+		if !ok {
+			return "", fmt.Errorf("helper %s exited", p.Name)
+		}
+		return r.token, r.err
+	}
 }
 
 // AuthField is one input of a login form a helper forwards.
@@ -232,6 +278,8 @@ type helperEvent struct {
 	List json.RawMessage `json:"list"`
 	// session: a session cookie to resume with (openconnect)
 	Cookie string `json:"cookie"`
+	// ssh_token: a NetBird SSH JWT (or Error), answering request ID
+	Token string `json:"token"`
 	// open_url: a login page for the user's browser (openvpn pending auth)
 	URL string `json:"url"`
 	// Protocol is the helper protocol version, carried on the ready
@@ -618,6 +666,20 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 				if opts.OnPeers != nil {
 					go opts.OnPeers(p)
 				}
+			case "ssh_token":
+				p.mu.Lock()
+				ch := p.tokenWait[ev.ID]
+				delete(p.tokenWait, ev.ID)
+				p.mu.Unlock()
+				if ch != nil {
+					r := tokenResult{token: ev.Token}
+					if ev.Error != "" {
+						r = tokenResult{err: fmt.Errorf("NetBird SSH login: %s", ev.Error)}
+					} else if ev.Token == "" {
+						r = tokenResult{err: fmt.Errorf("NetBird SSH login: the helper sent no token")}
+					}
+					ch <- r
+				}
 			case "open_url":
 				sawAuth.Store(true) // a browser login is a login too
 				if opts.OnOpenURL != nil && ev.URL != "" {
@@ -655,6 +717,14 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 		if !got {
 			readyCh <- fmt.Errorf("helper exited before ready")
 		}
+		// No more answers: release every waiting SSHToken.
+		p.mu.Lock()
+		for _, ch := range p.tokenWait {
+			close(ch)
+		}
+		p.tokenWait = nil
+		p.tokenSeq = -1
+		p.mu.Unlock()
 		_, _ = io.Copy(io.Discard, stdout) // see the stderr reader
 	}()
 

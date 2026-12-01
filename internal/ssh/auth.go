@@ -77,6 +77,13 @@ func ContainsVaultLocked(err error) bool {
 // decoupled from the event/IPC plumbing.
 var UsernamePromptHook func(label, host string, port int) (string, error)
 
+// TargetAuthHook, when set by the host (app.go), may supply an auth method
+// tried before the configured ones on a direct (single-hop) connect: the
+// app uses it for a NetBird SSH server that takes a JWT as the password.
+// nil method = nothing to add; an error aborts the connect. progress
+// reports a long wait (a browser login).
+var TargetAuthHook func(ctx context.Context, settings *store.ResolvedSettings, host string, port int, progress func(string)) (ssh.AuthMethod, error)
+
 // InteractiveAuthPrompt carries one server-issued challenge to the user.
 type InteractiveAuthPrompt struct {
 	// Echo reports whether the answer should be shown as typed (name entry)
