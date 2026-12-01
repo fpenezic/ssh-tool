@@ -406,3 +406,11 @@ func copyExecutable(src, dst string) error {
 	}
 	return nil
 }
+
+// Managed-install hooks (install_cli.go). Linux has no link handler or
+// installed-apps list to write: the desktop entry installFrom writes is
+// all there is.
+func installCLIExtras(target string, links bool) error { return nil }
+func afterUninstall()                                  {}
+func attachParentConsole()                             {}
+func refreshInstalledAppEntry()                        {}

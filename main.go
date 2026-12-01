@@ -78,6 +78,13 @@ func main() {
 		os.Exit(0)
 	}
 
+	// `ssh-tool --install` / `--uninstall`: the per-user install without a
+	// window, for managed deployment (install_cli.go). Not an app launch
+	// either, so also ahead of the single-instance hand-off.
+	if len(os.Args) > 1 && (os.Args[1] == "--install" || os.Args[1] == "--uninstall") {
+		os.Exit(runInstallCLI(os.Args[1:]))
+	}
+
 	// Desktop pre-flight: relaunch handshake (wait for the old instance
 	// to release store.db + its single-instance listener), the
 	// single-instance hand-off, and the WSL GTK/WebKit env workarounds.
@@ -87,6 +94,9 @@ func main() {
 	if platformPreflight() {
 		os.Exit(0)
 	}
+	// A per-user install's Installed apps entry follows an in-app update
+	// (install_cli_windows.go); a no-op elsewhere.
+	go refreshInstalledAppEntry()
 
 	// Tee log output through a ring buffer (for the in-app log viewer)
 	// AND a rolling file in the user-data dir so we have a persistent
