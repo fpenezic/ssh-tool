@@ -2,18 +2,21 @@ interface PromptState {
   message: string;
   defaultValue: string;
   password: boolean;
+  // An empty answer comes back as "" instead of null (Cancel stays null).
+  allowEmpty: boolean;
   resolve: (value: string | null) => void;
 }
 
 class PromptModalStore {
   pending = $state<PromptState | null>(null);
 
-  show(message: string, opts?: { defaultValue?: string; password?: boolean }): Promise<string | null> {
+  show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean }): Promise<string | null> {
     return new Promise((resolve) => {
       this.pending = {
         message,
         defaultValue: opts?.defaultValue ?? "",
         password: opts?.password ?? false,
+        allowEmpty: opts?.allowEmpty ?? false,
         resolve,
       };
     });
@@ -22,7 +25,8 @@ class PromptModalStore {
   confirm(value: string) {
     const p = this.pending;
     this.pending = null;
-    p?.resolve(value.trim() || null);
+    const v = value.trim();
+    p?.resolve(v || (p.allowEmpty ? "" : null));
   }
 
   cancel() {
@@ -35,7 +39,7 @@ class PromptModalStore {
 export const promptModal = new PromptModalStore();
 export const showPrompt = (
   message: string,
-  defaultValueOrOpts?: string | { defaultValue?: string; password?: boolean },
+  defaultValueOrOpts?: string | { defaultValue?: string; password?: boolean; allowEmpty?: boolean },
 ): Promise<string | null> => {
   if (typeof defaultValueOrOpts === "string" || defaultValueOrOpts === undefined) {
     return promptModal.show(message, { defaultValue: defaultValueOrOpts ?? "" });

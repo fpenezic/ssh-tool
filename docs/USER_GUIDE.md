@@ -246,7 +246,9 @@ A live search bar above the tree filters by connection name, hostname or tag (ca
 
 Above the tree, a **tag filter** row exposes every distinct tag
 across your connections. Click a tag to filter the tree to entries
-that wear it.
+that wear it. The row starts folded (its header shows how many filters
+are active); once you open it, it stays open across restarts until you
+fold it again.
 
 Below the tags are pills derived from the connections themselves:
 **Role** (`bastion` - other chains jump through it; `behind-bastion` -
@@ -4067,7 +4069,7 @@ to root with a warning.
 <a id="settings"></a>
 ## 19. Settings
 
-The side-nav groups the panels as the app does: **General**, **Terminal**, **Connections**, **Security**, **Data**, **Integrations** and **Diagnostics**; the headings below are `Group > Section`. The last-opened section persists as `settings_active_section`, and every section can be found by name in the command palette (`>`). A switch, tick box or choice takes effect on the click. Text fields (addresses, ports, paths, server settings) wait for **Save**, which is greyed out until something changed, with **Discard** and an "Unsaved changes" marker next to it. A network profile with unsaved changes asks Save / Discard / Stay before another profile opens.
+The side-nav groups the panels as the app does: **General**, **Terminal**, **Connections**, **Security**, **Data**, **Integrations** and **Diagnostics**; the headings below are `Group > Section`. Settings opens on the last-opened section (persisted as `settings_active_section`), the first time on **Appearance**, and every section can be found by name in the command palette (`>`). A switch, tick box or choice takes effect on the click. Text fields (addresses, ports, paths, server settings) wait for **Save**, which is greyed out until something changed, with **Discard** and an "Unsaved changes" marker next to it. A network profile with unsaved changes asks Save / Discard / Stay before another profile opens.
 
 ### General > Appearance
 
@@ -4236,8 +4238,8 @@ See [Share a session with an LLM (MCP)](#llm-mcp) and *Share a session to a web 
 
 Per-user, no administrator rights.
 
-- **Install to ...** - when ssh-tool runs from somewhere it is not installed (a download folder), copies it to the per-user install location and creates the Start menu / applications menu entry; it stays updatable from inside the app. **Replace the installed copy** when another copy is installed; **Don't offer this at startup**; **Remove desktop integration** deletes the entry, icon and copy (connections, credentials and settings are not touched).
-- **Unattended install (Intune and other deployment tools)**: `ssh-tool.exe --install` does the same per-user install without a window and exits with 0 (done) or 1 (failed, with the reason on the console); add `--no-url-handler` to leave the `ssh-tool://` link handler alone (neither registered nor re-pointed). On Windows it also registers that handler (catalog "Open in ssh-tool" links) and an entry in Installed apps (HKCU, version in `DisplayVersion`, kept current by in-app updates). Running it with a newer exe upgrades in place. `ssh-tool.exe --uninstall` removes the copy, the Start menu entry, the Installed apps entry and the link handler; connections, the vault and settings stay. For Intune: a Win32 app with install command `ssh-tool.exe --install`, uninstall command `ssh-tool.exe --uninstall`, install behaviour **User**, and as detection rule the file `%LOCALAPPDATA%\Programs\ssh-tool\ssh-tool.exe` or the registry value `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ssh-tool` `DisplayVersion`. On Linux the same two options install into `~/.local/bin` with the applications menu entry.
+- **Install to ...** - when ssh-tool runs from somewhere it is not installed (a download folder) - offered at startup, though not on the very first start, right after the vault is created - copies it to the per-user install location and creates the Start menu / applications menu entry; it stays updatable from inside the app. **Replace the installed copy** when another copy is installed; **Don't offer this at startup**; **Remove desktop integration** deletes the entry, icon and copy (connections, credentials and settings are not touched).
+- **Unattended install (Intune and other deployment tools)**: `ssh-tool.exe --install` does the same per-user install without a window and exits with 0 (done) or 1 (failed, with the reason on the console); `--quiet`, `/quiet` and `/S`, which deployment tools often add, are accepted and change nothing (it never asks anything); add `--no-url-handler` to leave the `ssh-tool://` link handler alone (neither registered nor re-pointed). On Windows it also registers that handler (catalog "Open in ssh-tool" links) and an entry in Installed apps (HKCU, version in `DisplayVersion`, kept current by in-app updates). Running it with a newer exe upgrades in place. `ssh-tool.exe --uninstall` removes the copy, the Start menu entry, the Installed apps entry and the link handler; connections, the vault and settings stay. For Intune: a Win32 app with install command `ssh-tool.exe --install`, uninstall command `ssh-tool.exe --uninstall`, install behaviour **User**, and as detection rule the file `%LOCALAPPDATA%\Programs\ssh-tool\ssh-tool.exe` or the registry value `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ssh-tool` `DisplayVersion`. On Linux the same two options install into `~/.local/bin` with the applications menu entry.
 - **File manager** - adds **Open in ssh-tool** to the right-click menu on directories: Windows Explorer (folder and folder background), KDE Dolphin and the GNOME Nautilus Scripts submenu. It opens the default local shell as a tab already in that directory. Not on macOS yet. It runs `ssh-tool --open-dir <path>`, which also works from scripts.
 - **Links** - binds `ssh-tool://` links to this app, so "Open in ssh-tool" buttons on a web page or in another tool launch it.
 - A registration that points at a different copy of ssh-tool than the one running is flagged, with a button to re-register it here.

@@ -1268,7 +1268,7 @@ class ConnectionActionsStore {
   async addConnectionUnder(folderId: string | null) {
     const name = await showPrompt("Connection name?");
     if (!name?.trim()) return;
-    const host = await showPrompt("Hostname? (host, host:port or user@host:port)");
+    const host = await showPrompt("Hostname? (host, host:port or user@host:port)", { allowEmpty: true });
     if (host === null) return;
     const target = splitHostInput(host);
     try {
