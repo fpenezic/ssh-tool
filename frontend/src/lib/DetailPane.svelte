@@ -852,6 +852,7 @@
       const prev = untrack(() => editingFolder);
       editingFolder = keep && prev && base ? mergeDraft(prev, base, fresh) : fresh;
       draftFolderOrig = JSON.parse(JSON.stringify(fresh));
+      if (recordMode && !keep) untrack(() => { if (!recordPending) takeRecordBase(); });
     } else {
       editingFolder = null;
     }
@@ -1564,6 +1565,9 @@
       const prev = untrack(() => editing);
       editing = keep && prev && base ? mergeDraft(prev, base, fresh) : fresh;
       draftConnOrig = JSON.parse(JSON.stringify(fresh));
+      // Record mode with no edits: the form now shows the record as it is
+      // (a sync brought a new revision), so a save is measured against it.
+      if (recordMode && !keep) untrack(() => { if (!recordPending) takeRecordBase(); });
     } else {
       resolved = null;
       editing = null;
