@@ -1084,6 +1084,11 @@
       // database rather than localStorage: clearing the webview's data
       // should not bring a dismissed prompt back.
       if ((await api.settingsGet("install_offer_disabled")) === "1") return;
+      // A first start (nothing in the tree yet) is busy enough: the vault
+      // was just created and a catalog or an import comes next. The offer
+      // waits for a later start; it also no longer sits where the hand
+      // still is after "Create vault".
+      if (tree.connections.length === 0 && tree.folders.every((f) => !f.catalog_id)) return;
       const st = await api.getInstallState();
       if (!st.can_offer) return;
 
@@ -1494,11 +1499,18 @@
     role="presentation"
     onclick={() => (showShortcuts = false)}
   ></div>
-  <div class="shortcuts" role="dialog" aria-label="Keyboard shortcuts">
+  <div class="shortcuts" role="dialog" aria-label="Help">
     <header>
-      <h2>Keyboard shortcuts</h2>
+      <h2>Help</h2>
       <button class="x" onclick={() => (showShortcuts = false)} aria-label="Close">×</button>
     </header>
+    <!-- Where to read more: the user guide is published as the wiki. -->
+    <div class="help-links">
+      <button onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/wiki")}>User guide</button>
+      <button onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/releases")}>What's new</button>
+      <button onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/issues")}>Report a problem</button>
+    </div>
+    <h3 class="help-sub">Keyboard shortcuts</h3>
     <dl>
       <dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt>
       <dd>Quick palette - jump to a connection, credential, or setting</dd>
@@ -1613,8 +1625,8 @@
     <button
       class="search-btn"
       onclick={() => (showShortcuts = !showShortcuts)}
-      title="Keyboard shortcuts"
-      aria-label="Keyboard shortcuts"
+      title="Help: user guide and keyboard shortcuts"
+      aria-label="Help"
     >?</button>
     </div><!-- /tabs-right -->
   </nav>
@@ -2212,6 +2224,13 @@
     padding: 0 0.3rem; border-radius: var(--r-sm);
   }
   .shortcuts .x:hover { background: var(--surface0); color: var(--text); }
+  .help-links { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 0.6rem; }
+  .help-links button {
+    background: var(--surface0); color: var(--text); border: 0; border-radius: var(--r-sm);
+    padding: 0.4rem 0.85rem; cursor: pointer; font: inherit;
+  }
+  .help-links button:hover { background: var(--surface1); }
+  .help-sub { margin: 0 0 0.3rem; font-size: var(--fs-sm); color: var(--subtext0); text-transform: uppercase; letter-spacing: 0.04em; }
   .shortcuts dl {
     margin: 0; padding: 0.75rem 1rem;
     overflow-y: auto;

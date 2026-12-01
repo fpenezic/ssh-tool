@@ -33,12 +33,14 @@
       <span class="entropy">~{Math.round(result.entropy)} bits</span>
     {/if}
   </div>
-  {#if showFeedback && result.feedback.length > 0 && password}
-    <ul class="feedback">
-      {#each result.feedback as f (f)}
-        <li>{f}</li>
-      {/each}
-    </ul>
+  {#if showFeedback}
+    <!-- One line, always reserved: a list that grew while typing pushed the
+         buttons below it away from the cursor. The other tips are in the
+         tooltip. -->
+    {@const tips = password ? result.feedback : []}
+    <div class="feedback" title={tips.join("\n")}>
+      {#if tips.length > 0}{tips[0]}{#if tips.length > 1}<span class="more"> (+{tips.length - 1} more)</span>{/if}{/if}
+    </div>
   {/if}
 </div>
 
@@ -65,11 +67,12 @@
   .label { font-weight: 600; font-size: var(--fs-sm); }
   .entropy { color: var(--overlay0); font-size: var(--fs-xs); }
   .feedback {
-    margin: 0.15rem 0 0;
-    padding-left: 1rem;
+    margin: 0;
     color: var(--overlay1);
     font-size: var(--fs-xs);
     line-height: 1.4;
+    min-height: 1.4em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .feedback li { margin: 0; }
+  .more { color: var(--overlay0); }
 </style>

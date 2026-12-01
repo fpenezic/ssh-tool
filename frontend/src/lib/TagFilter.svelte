@@ -51,12 +51,14 @@
   );
 
   const COLLAPSED_KEY = "tag_filter_collapsed";
-  let collapsed = $state(false);
+  // Closed until opened once: a new user's first look at the tree was half
+  // filter pills they had no use for yet. The header shows the active count.
+  let collapsed = $state(true);
   onMount(async () => {
     try {
       const v = await api.settingsGet(COLLAPSED_KEY);
-      collapsed = v === "1";
-    } catch { /* missing - default open */ }
+      collapsed = v !== "0";
+    } catch { /* missing - default closed */ }
   });
   function toggleCollapsed() {
     collapsed = !collapsed;
