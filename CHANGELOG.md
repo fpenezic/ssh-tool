@@ -38,6 +38,7 @@ while Wails v3 was a prerelease upstream.
 - **A new profile starts with an empty tree** that offers **New connection**, **Import from another tool** and **Connect a team catalog**. The Personal / Work / Imported folders it used to create were clutter, above all next to a catalog. Existing trees are unchanged.
 - The offer to add ssh-tool to the Start Menu (or your applications menu) no longer comes right after the vault is created on a first start; it waits for a later one.
 - The tree's tag filter starts folded; it remembers when you open it.
+- Settings -> About links to the user guide, this version's release notes, the website, the VPN plugins and a private security report (the repository now has a security policy).
 - **?** in the top bar is now **Help**: links to the user guide, what's new and reporting a problem, above the keyboard shortcuts.
 - Settings opens on Appearance the first time, the top of its list, instead of Terminal.
 - The password strength tips take one line while you type (**+N more** shows the rest): the list grew with every key and moved the Create button away from the pointer.
