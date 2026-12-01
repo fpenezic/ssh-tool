@@ -774,7 +774,16 @@ func (a *App) catalogVaultUnlocked() {
 // rematerialiseCatalogs re-translates every catalog after something its
 // references point at changed (a credential, network profile or connection
 // deleted, a binding or layer set).
-func (a *App) rematerialiseCatalogs() {
+func (a *App) rematerialiseCatalogs() { a.rematerialiseCatalogsWith(nil) }
+
+// catalogBitwardenChanged runs after a Bitwarden server is added or synced:
+// the external slots no server could take before (none registered, or the
+// item not found in any vault) are picked again, probing the vaults, so the
+// user does not wait for the next catalog pass. It may reach the network,
+// so callers run it in a goroutine.
+func (a *App) catalogBitwardenChanged() { a.rematerialiseCatalogsWith(a.catalogBitwardenProbe) }
+
+func (a *App) rematerialiseCatalogsWith(probe catalog.ItemProbe) {
 	cats, err := a.db.ListCatalogs()
 	if err != nil || len(cats) == 0 {
 		return
@@ -784,7 +793,7 @@ func (a *App) rematerialiseCatalogs() {
 	defer rt.apply.Unlock()
 	for _, c := range cats {
 		c := c
-		ext, err := catalog.PrepareExternal(a.db, &c, nil)
+		ext, err := catalog.PrepareExternal(a.db, &c, probe)
 		if err != nil {
 			log.Printf("catalog %s: external references: %v", c.Name, err)
 		}

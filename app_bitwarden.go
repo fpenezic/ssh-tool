@@ -169,6 +169,7 @@ func (a *App) bitwardenCreate(in BitwardenSaveInput) (*store.BitwardenServer, er
 	}
 	a.recordAudit("bitwarden.add", updated.ID, map[string]string{"name": updated.Name, "url": updated.ServerURL})
 	EventsEmit("bitwarden_servers_changed", nil)
+	go a.catalogBitwardenChanged()
 	return updated, nil
 }
 
@@ -242,6 +243,7 @@ func (a *App) BitwardenSync(id string) (string, error) {
 		return "", err
 	}
 	a.recordAudit("bitwarden.sync", id, map[string]string{"freshness": string(fresh)})
+	go a.catalogBitwardenChanged()
 	return string(fresh), nil
 }
 
