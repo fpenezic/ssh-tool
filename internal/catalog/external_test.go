@@ -102,6 +102,29 @@ func TestExternalServerChoice(t *testing.T) {
 	if sp := e.folder("space"); *sp.Settings.AuthRef != store.CatalogUnboundRef(e.cat.ID, "ext") {
 		t.Fatalf("ambiguous: %v", *sp.Settings.AuthRef)
 	}
+
+	// Picked once, then the holding vault cannot be read: the slot keeps
+	// that server instead of being unbound by a probe that did not run.
+	e, servers = externalEnv(t, 2)
+	e.materialiseWith(func(server, _ string) (bool, error) { return server == servers[1], nil })
+	e.materialiseWith(func(server, _ string) (bool, error) {
+		if server == servers[1] {
+			return false, errors.New("vault unreachable")
+		}
+		return false, nil
+	})
+	c, err = e.db.GetCredential(store.CatalogCredentialID(e.cat.ID, "ext"))
+	if err != nil || store.ParseBitwardenRef(c.Config).ServerID != servers[1] {
+		t.Fatalf("kept after a failed probe: %+v %v", c, err)
+	}
+	if sp := e.folder("space"); *sp.Settings.AuthRef != store.CatalogCredentialID(e.cat.ID, "ext") {
+		t.Fatalf("unbound after a failed probe: %v", *sp.Settings.AuthRef)
+	}
+	// Every vault answers and none holds it: unbound (the item is gone).
+	e.materialiseWith(func(string, string) (bool, error) { return false, nil })
+	if sp := e.folder("space"); *sp.Settings.AuthRef != store.CatalogUnboundRef(e.cat.ID, "ext") {
+		t.Fatalf("item gone: %v", *sp.Settings.AuthRef)
+	}
 }
 
 func TestExternalBindingWinsAndSlotRemoval(t *testing.T) {

@@ -795,7 +795,10 @@ func (a *App) rematerialiseCatalogsWith(probe catalog.ItemProbe) {
 		c := c
 		ext, err := catalog.PrepareExternal(a.db, &c, probe)
 		if err != nil {
+			// Without the resolver every external slot would be written
+			// as unbound: leave this catalog as it is.
 			log.Printf("catalog %s: external references: %v", c.Name, err)
+			continue
 		}
 		if err := catalog.Materialise(a.db, c.ID, ext); err != nil {
 			log.Printf("catalog %s: materialise: %v", c.Name, err)
@@ -1130,11 +1133,12 @@ func (a *App) CatalogRecord(kind, id string) (*CatalogRecordInfo, error) {
 	info.Rev = recordRev(raw)
 	if fid, _, fraw, err := a.db.CatalogFolderOf(kind, id); err == nil {
 		info.CanWrite = state == "" && a.catalogRecordEditable(kind, id, fraw) && runtime.GOOS != "android" && runtime.GOOS != "ios"
+		// Suggesting goes through the same folder lookup (suggestTarget).
+		info.CanSuggest = catalogSuggestable(cat.ProtocolRevision, state, rec.Access, info.CanWrite)
 		if f, err := a.db.GetFolder(fid); err == nil {
 			info.FolderName = f.Name
 		}
 	}
-	info.CanSuggest = catalogSuggestable(cat.ProtocolRevision, state, rec.Access, info.CanWrite)
 	if info.CanSuggest {
 		if f, err := catalog.FormOf(a.db, catID, kind, json.RawMessage(raw)); err == nil {
 			info.Form = &f

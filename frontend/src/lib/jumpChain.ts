@@ -15,7 +15,7 @@ export function isEmptyHop(h: Pick<JumpHostSpec, "hostname" | "connection_id"> |
 export function firstEmptyHop(v: JumpHostOverride | undefined | null): number {
   if (!v || v.kind !== "chain") return 0;
   let n = 0;
-  for (let cur: JumpHostSpec | undefined = v.chain; cur && n < 100; cur = cur.via) {
+  for (let cur: JumpHostSpec | undefined = v.chain; cur; cur = cur.via) {
     n++;
     if (isEmptyHop(cur)) return n;
   }

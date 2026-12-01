@@ -149,6 +149,20 @@
   const suggestMode = $derived(!!catRec && !catRec.can_write && !!catRec.can_suggest);
   let recordNote = $state("");
   let mySuggestions = $state<CatalogSuggestion[]>([]);
+  let suggestionsErr = $state("");
+  // The user's open suggestions for the record shown. Not in the feed:
+  // asked for whenever the record is shown.
+  function loadSuggestions(kind: "folders" | "connections", id: string, gen: number) {
+    suggestionsErr = "";
+    api.catalogSuggestions(kind, id)
+      .then((l) => { if (gen === catRecGen) mySuggestions = l ?? []; })
+      .catch((e) => { if (gen === catRecGen) suggestionsErr = errMsg(e); });
+  }
+  function retrySuggestions() {
+    const kind = conn?.catalog_id ? "connections" : "folders";
+    const id = conn?.catalog_id ? conn.id : folder?.id;
+    if (id) loadSuggestions(kind, id, catRecGen);
+  }
   const saveWord = $derived(suggestMode && recordMode ? "Suggest" : "Save");
   // Record mode: the icon picked for the record (null = unchanged). Saved
   // with the record; an image goes to the catalog's image store first.
@@ -433,10 +447,8 @@
     if (gen !== catRecGen) return;
     catRec = r;
     mySuggestions = [];
-    if (r?.can_suggest && !r.can_write) {
-      // Not in the feed: asked for whenever the record is shown.
-      api.catalogSuggestions(kind, id).then((l) => { if (gen === catRecGen) mySuggestions = l ?? []; }).catch(() => {});
-    }
+    suggestionsErr = "";
+    if (r?.can_suggest && !r.can_write) loadSuggestions(kind, id, gen);
     const cid = conn?.catalog_id ?? folder?.catalog_id;
     if (cid && !catalogs.slots[cid]) catalogs.loadSlots(cid);
   }
@@ -2338,7 +2350,7 @@
         <CatalogBanner kind="folders" id={folder.id} name={folder.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
         {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="folders" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending}
-            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} onWithdraw={withdrawSuggestion}
+            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} {suggestionsErr} onRetrySuggestions={retrySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
         {/if}
       {/if}
@@ -2770,7 +2782,7 @@
         <CatalogBanner kind="connections" id={conn.id} name={conn.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
         {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="connections" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending} offers={recordOffers} onOffer={answerFolderOffer} slotsOnFolder={recordFolderName}
-            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} onWithdraw={withdrawSuggestion}
+            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} {suggestionsErr} onRetrySuggestions={retrySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
         {/if}
       {/if}

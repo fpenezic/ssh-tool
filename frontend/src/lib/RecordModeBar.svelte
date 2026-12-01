@@ -33,8 +33,11 @@
     // The user's open suggestions for this record, and withdrawing one.
     suggestions?: CatalogSuggestion[];
     onWithdraw?: (id: string) => void;
+    // The list could not be read: shown with a retry.
+    suggestionsErr?: string;
+    onRetrySuggestions?: () => void;
   }
-  let { rec, kind, recordMode, onMode, doc = $bindable(), pending, slotNames = $bindable(), resolve = $bindable(), stillLocal, busy, onRetry, onDiscard, offers = null, onOffer, slotsOnFolder = "", suggest = false, note = $bindable(""), suggestions = [], onWithdraw }: Props = $props();
+  let { rec, kind, recordMode, onMode, doc = $bindable(), pending, slotNames = $bindable(), resolve = $bindable(), stillLocal, busy, onRetry, onDiscard, offers = null, onOffer, slotsOnFolder = "", suggest = false, note = $bindable(""), suggestions = [], onWithdraw, suggestionsErr = "", onRetrySuggestions }: Props = $props();
   // The fields a suggestion changes, from its merge patch.
   function patchFields(p: unknown): string[] {
     const out: string[] = [];
@@ -81,6 +84,11 @@
       {#if onWithdraw}<button type="button" class="linklike" onclick={() => onWithdraw?.(sg.id)} disabled={busy}>Withdraw</button>{/if}
     </p>
   {/each}
+  {#if suggestionsErr}
+    <p class="rm-sugg err"><IconAlertTriangle size={11} /> <span>Your open suggestions could not be read: {suggestionsErr}</span>
+      {#if onRetrySuggestions}<button type="button" class="linklike" onclick={() => onRetrySuggestions?.()} disabled={busy}>Retry</button>{/if}
+    </p>
+  {/if}
   {#if recordMode && suggest}
     <p class="rm-note"><IconUsers size={12} /> Save sends your changes to the writers of "{rec.folder_name}" as a suggestion. Nothing changes until one of them accepts it; then everyone gets it with the next sync.</p>
     <label class="rm-doc">Note for the reviewer <span class="dim">(optional, why the change)</span>
@@ -177,6 +185,7 @@
   .dim { color: var(--subtext0); font-size: var(--fs-sm); }
   .rm-note { margin: 0; font-size: var(--fs-sm); color: var(--peach); display: flex; gap: 5px; align-items: flex-start; }
   .rm-sugg { margin: 0; font-size: var(--fs-sm); color: var(--blue); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg.err { color: var(--red); }
   .rm-sugg > span { flex: 1 1 auto; min-width: 0; }
   .rm-sugg .linklike { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; font-size: var(--fs-sm); }
   .rm-local { margin: 0; font-size: var(--fs-sm); color: var(--teal); display: flex; gap: 5px; align-items: flex-start; }
