@@ -203,4 +203,18 @@ func TestPlanEditConflicts(t *testing.T) {
 	if string(b) != `{"hostname":"web-1b.example.com","notes":"mine"}` {
 		t.Fatalf("re-apply mine: %s", b)
 	}
+	// The form took the server's notes with a sync while it was open: that
+	// field is no conflict, only the hostname is.
+	edit = func(f *EditForm) {
+		f.Notes = "theirs"
+		f.Hostname = "web-1b.example.com"
+	}
+	p = in(nil)
+	if len(p.Conflicts) != 1 || p.Conflicts[0].Field != "hostname" {
+		t.Fatalf("same value as the server counted as a conflict: %+v", p.Conflicts)
+	}
+	edit = func(f *EditForm) { f.Notes = "theirs" }
+	if p = in(nil); len(p.Changed) != 0 || len(p.Conflicts) != 0 {
+		t.Fatalf("an edit equal to the server's record should change nothing: %+v", p)
+	}
 }

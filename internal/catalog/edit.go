@@ -254,6 +254,19 @@ func PlanEdit(db *store.DB, cat *store.Catalog, scope RecordScope, in EditInput,
 			return nil, err
 		}
 		theirs := fieldsOf(in.Kind, cf)
+		// A field the edit already matches on the server needs nothing:
+		// the form took the new value with a sync while it was open.
+		var differ []string
+		for _, k := range changed {
+			if !reflect.DeepEqual(edited[k], theirs[k]) {
+				differ = append(differ, k)
+			}
+		}
+		changed = differ
+		plan.Changed = differ
+		if len(changed) == 0 {
+			return plan, nil
+		}
 		if in.AcceptRev != currentRev {
 			plan.ConflictRev = currentRev
 			for _, k := range changed {
