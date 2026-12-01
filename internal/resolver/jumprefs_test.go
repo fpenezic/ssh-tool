@@ -223,3 +223,20 @@ func TestJumpRefBastionInsideItsFolder(t *testing.T) {
 		t.Errorf("neighbour behind edge+bastion = %+v", h)
 	}
 }
+
+// An empty typed hop (an "Add hop" saved blank by an older build) is
+// refused at connect, with or without saved-connection hops in the chain,
+// instead of dialling ":22" on this machine.
+func TestJumpRefEmptyHopRefused(t *testing.T) {
+	bastion := conn("b1", nil, "bastion.example.com", store.InheritableSettings{})
+	plain := &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{Hostname: "edge.example.com", Via: &store.JumpHostSpec{Hostname: ""}}}
+	mixed := &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{ConnectionID: ptr("b1"), Via: &store.JumpHostSpec{Hostname: " "}}}
+	for name, jh := range map[string]*store.JumpHostOverride{"plain": plain, "mixed": mixed} {
+		target := conn("t1", nil, "db.example.com", store.InheritableSettings{JumpHost: jh})
+		rs := ResolveWith(target, nil)
+		err := ExpandJumpRefs(&rs, target.ID, nil, LookupFrom([]store.Connection{bastion, target}))
+		if err == nil || !strings.Contains(err.Error(), "jump hop 2 has no host") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+}

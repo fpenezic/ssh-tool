@@ -16,6 +16,7 @@
   import { api, dbEngineInfo, type ResolvedSettings, type JumpHostOverride } from "./api";
   import { showPrompt } from "./promptModal.svelte.ts";
   import JumpChainEditor from "./JumpChainEditor.svelte";
+  import { emptyHopMessage, firstEmptyHop, isEmptyHop } from "./jumpChain";
   import PortForwards from "./PortForwards.svelte";
   import BatchPanel from "./BatchPanel.svelte";
   import FleetBar from "./FleetBar.svelte";
@@ -838,6 +839,11 @@
       toast.err(dbErr);
       return false;
     }
+    const emptyHop = firstEmptyHop(editingFolder.jumpHost);
+    if (emptyHop) {
+      toast.err(emptyHopMessage(emptyHop));
+      return false;
+    }
     folderSaving = true;
     draftFolderSent = snapDraft(editingFolder);
     const settings = { ...(folderSrc ?? folder).settings };
@@ -1180,11 +1186,15 @@
   // Jump chain as cards: this computer, each hop with its connection's
   // icon, then this host. The editor opens on demand.
   let chainEditOpen = $state(false);
-  type ChainHop = { label: string; title: string; conn: ReturnType<typeof tree.connectionById> | null };
+  type ChainHop = { label: string; title: string; conn: ReturnType<typeof tree.connectionById> | null; empty?: boolean };
   function chainHops(spec: any): ChainHop[] {
     const out: ChainHop[] = [];
     for (let cur = spec, i = 0; cur && i < 100; cur = cur.via, i++) {
-      if (cur.connection_id) {
+      if (isEmptyHop(cur)) {
+        // Shown, not skipped: a blank hop still sits in the chain until
+        // it is removed, and connecting refuses it.
+        out.push({ label: "empty hop", title: "This hop has no host. Open Edit chain to fill it in or remove it.", conn: null, empty: true });
+      } else if (cur.connection_id) {
         const c = tree.connectionById(cur.connection_id) ?? null;
         out.push({ label: tree.jumpRefLabel(cur.connection_id), title: c?.hostname ?? "", conn: c });
       } else if (cur.hostname) {
@@ -1572,6 +1582,12 @@
     const dbErr = dbDraftError(editing.db);
     if (dbErr) {
       toast.err(dbErr);
+      return false;
+    }
+    const emptyHop = firstEmptyHop(editing.jumpHost);
+    if (emptyHop) {
+      chainEditOpen = true;
+      toast.err(emptyHopMessage(emptyHop));
       return false;
     }
     const overrides = { ...(connSrc ?? conn).overrides };
@@ -3007,7 +3023,7 @@
           {/if}
           {#each connChain as hop, i (i)}
             <svg class="chain-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-            <span class="chain-hop" title={hop.title}>
+            <span class="chain-hop" class:missing={hop.empty} title={hop.title}>
               {#if hop.conn}
                 <Icon imageId={hop.conn.icon_image_id} iconName={hop.conn.icon_name} iconColor={hop.conn.icon_color} size={14}><IconBastion size={14} /></Icon>
               {:else}
@@ -3586,7 +3602,7 @@
   }
   .chain-net :global(svg) { color: var(--mauve, #b675f0); }
   .chain-net:hover { background: var(--surface0); }
-  .chain-net.missing { border-color: var(--red); color: var(--red); }
+  .chain-net.missing, .chain-hop.missing { border-color: var(--red); color: var(--red); }
   .net-meta { color: var(--overlay1); font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); }
   .net-state { font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); font-weight: 600; }
   .net-state.ok { color: var(--green); }
