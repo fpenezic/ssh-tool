@@ -6,10 +6,11 @@
   import SearchableSelect from "./SearchableSelect.svelte";
   import CredentialCreate from "./CredentialCreate.svelte";
   import NetworkProfileQuickCreate from "./NetworkProfileQuickCreate.svelte";
+  import JumpHostQuickCreate from "./JumpHostQuickCreate.svelte";
   import { api, type CatalogPendingSlot } from "./api";
   import { bindGate } from "./catalogBindGate.svelte";
   import { catalogs } from "./catalog.svelte";
-  import { credentials, tree, view } from "./stores.svelte";
+  import { credentials, tree } from "./stores.svelte";
   import { networkProfiles } from "./networkProfiles.svelte";
   import { renderMarkdown } from "./markdown";
   import { errMsg } from "./connectErrors";
@@ -88,12 +89,6 @@
   function cancel() {
     if (!busy) bindGate.finish(false);
   }
-  // A jump host is a connection of the user's own, made in the tree; the
-  // dialog closes and the connection waits for the next Connect.
-  function goCreate(tab: "connections") {
-    bindGate.finish(false);
-    view.setTab(tab);
-  }
   async function openExternal(url: string) {
     try {
       await api.openURL(url);
@@ -137,7 +132,7 @@
             <label class="skip"><input type="checkbox" checked={skip[key(s)]} onchange={(e) => (skip = { ...skip, [key(s)]: (e.currentTarget as HTMLInputElement).checked })} disabled={busy} /> I type the code myself (asked once; change it later under Settings - Catalogs)</label>
           {/if}
           {#if !skip[key(s)]}
-            {#if s.type === "cred" || s.type === "net"}
+            {#if s.type === "cred" || s.type === "net" || s.type === "jump"}
               <div class="pick">
                 {#if optionsFor(s).length === 0}
                   <p class="hint">{noneYet[s.type]}</p>
@@ -145,10 +140,8 @@
                   <SearchableSelect value={choice[key(s)] ?? ""} options={optionsFor(s)} placeholder={`Pick a ${roleLabel[s.role].toLowerCase()}...`} emptyLabel="(choose)"
                     onChange={(v: string) => (choice = { ...choice, [key(s)]: v })} />
                 {/if}
-                <button class="new" onclick={() => (createFor = s)} disabled={busy}>{s.type === "cred" ? "New credential..." : "New network profile..."}</button>
+                <button class="new" onclick={() => (createFor = s)} disabled={busy}>{s.type === "cred" ? "New credential..." : s.type === "net" ? "New network profile..." : "New jump host..."}</button>
               </div>
-            {:else if optionsFor(s).length === 0}
-              <p class="hint">{noneYet[s.type]} <button class="link" onclick={() => goCreate("connections")}>Add one first</button> (this dialog closes; connect again afterwards)</p>
             {:else}
               <SearchableSelect value={choice[key(s)] ?? ""} options={optionsFor(s)} placeholder={`Pick a ${roleLabel[s.role].toLowerCase()}...`} emptyLabel="(choose)"
                 onChange={(v: string) => (choice = { ...choice, [key(s)]: v })} />
@@ -174,6 +167,10 @@
     {@const s = createFor}
     {#if s.type === "net"}
       <NetworkProfileQuickCreate defaultName={s.name}
+        onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
+        onClose={() => (createFor = null)} />
+    {:else if s.type === "jump"}
+      <JumpHostQuickCreate defaultName={s.name}
         onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
         onClose={() => (createFor = null)} />
     {:else}
@@ -208,7 +205,6 @@
   .doc :global(p) { margin: 0.2em 0; }
   .skip { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
   .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
-  .link { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; font-size: inherit; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
   /* The app's buttons (as in Settings and the New credential dialog). */
   footer button, .new {
