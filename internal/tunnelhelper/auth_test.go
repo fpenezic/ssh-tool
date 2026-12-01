@@ -42,6 +42,16 @@ func fakeHelper(mode string) {
 			}
 		}
 		_ = os.WriteFile(os.Getenv("TUNNELHELPER_MARK"), []byte("eof"), 0o600)
+	case "peers": // a peers list next to the status count, then an update
+		ln, _ := net.Listen("tcp", "127.0.0.1:0")
+		out(map[string]any{"event": "ready", "socks": ln.Addr().String(), "protocol": 1})
+		out(map[string]any{"event": "status", "peers": 2})
+		out(map[string]any{"event": "peers", "list": []map[string]any{{"name": "web", "ip": "100.90.1.7"}}})
+		out(map[string]any{"event": "peers", "list": "not a list"})
+		out(map[string]any{"event": "peers", "list": []map[string]any{{"name": "web"}, {"name": "db"}}})
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+		}
 	case "browser": // a browser login that fails
 		out(map[string]any{"event": "open_url", "url": "https://vpn.example.com/saml"})
 		out(map[string]string{"event": "error", "error": "browser login failed"})
@@ -222,5 +232,31 @@ func TestUnansweredAndBrowserLoginAreLoginErrors(t *testing.T) {
 	_, err = fakeSpawn(t, "browser", Options{ReadyTimeout: 20 * time.Second, OnOpenURL: func(string) {}})
 	if !errors.As(err, &le) {
 		t.Fatalf("browser login: %T %v", err, err)
+	}
+}
+
+func TestPeersEvent(t *testing.T) {
+	calls := make(chan struct{}, 4)
+	p, err := fakeSpawn(t, "peers", Options{ReadyTimeout: 20 * time.Second, OnPeers: func(*Proc) { calls <- struct{}{} }})
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	defer closeFake(p)
+	for i := 0; i < 2; i++ {
+		select {
+		case <-calls:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("OnPeers called %d times, want 2", i)
+		}
+	}
+	var list []struct{ Name string }
+	if err := json.Unmarshal(p.PeerList(), &list); err != nil || len(list) != 2 || list[1].Name != "db" {
+		t.Fatalf("peer list = %s (%v)", p.PeerList(), err)
+	}
+	p.mu.Lock()
+	n := p.peers
+	p.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("status count = %d, want 2", n)
 	}
 }

@@ -45,6 +45,7 @@ func (a *App) dynamicConnection(entry *store.DynamicEntry, df *store.DynamicFold
 	applyAnsibleVarsToConnection(&c, entry.Raw, jumpCred)
 	if df != nil {
 		a.applyBastion(&c, entry, df)
+		applyNetbirdRoute(&c, df)
 	}
 	return c
 }

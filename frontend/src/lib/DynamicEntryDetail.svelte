@@ -139,6 +139,12 @@
       if (r.PublicIP) out.push({ label: "Public IPv4", value: r.PublicIP, mono: true });
       if (r.PrivateIP) out.push({ label: "Private IPv4", value: r.PrivateIP, mono: true });
       if (r.PublicDNS) out.push({ label: "Public DNS", value: r.PublicDNS, mono: true });
+    } else if (provider === "netbird") {
+      if (r.fqdn) out.push({ label: "NetBird name", value: r.fqdn, mono: true });
+      if (r.ipv6) out.push({ label: "IPv6", value: r.ipv6, mono: true });
+      out.push({ label: "State", value: !r.online ? "offline" : r.connected ? "online, tunnel open" : "online" });
+      if (r.ssh) out.push({ label: "NetBird SSH", value: "enabled" });
+      if (r.version) out.push({ label: "Agent version", value: r.version, mono: true });
     } else if (provider === "ansible") {
       // Ansible payload is { name, groups, vars }. Surface the
       // vars that matter for connect (user/port/host already

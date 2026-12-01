@@ -195,10 +195,14 @@ func netbirdKeyProblem(key string) string {
 // them), as the OpenConnect, OpenVPN and Check Point profiles do. A
 // helper that sends no info event changes nothing.
 func helperInfoOptions(a *App, id string) tunnelhelper.Options {
-	return tunnelhelper.Options{OnInfo: func(p *tunnelhelper.Proc) {
-		a.rememberGateway(id, p.Info())
-		EventsEmit("network_tunnel_changed", id)
-	}}
+	return tunnelhelper.Options{
+		OnInfo: func(p *tunnelhelper.Proc) {
+			a.rememberGateway(id, p.Info())
+			EventsEmit("network_tunnel_changed", id)
+		},
+		// NetBird: a new peer list refreshes the profile's peers folders.
+		OnPeers: func(*tunnelhelper.Proc) { a.refreshNetbirdFolders(id) },
+	}
 }
 
 func carryIdleStop(oldJSON, newJSON string) string {

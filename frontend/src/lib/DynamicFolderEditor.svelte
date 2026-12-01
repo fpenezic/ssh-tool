@@ -43,7 +43,8 @@
     | "vultr"
     | "scaleway"
     | "aws_ec2"
-    | "ansible";
+    | "ansible"
+    | "netbird";
 
   let name = $state("");
   let provider = $state<ProviderId>("proxmox");
@@ -205,6 +206,13 @@
   let previewErr = $state("");
   const publicHosts = $derived((previewHosts ?? []).filter((h) => h.public_ip));
   const privateOnlyCount = $derived((previewHosts ?? []).filter((h) => !h.public_ip && h.private_ip).length);
+  // NetBird peers: the folder lists what one NetBird profile's own peer
+  // sees, so only NetBird profiles can be picked.
+  const netbirdProfiles = $derived(networkProfiles.list.filter((np) => np.kind === "netbird"));
+  $effect(() => {
+    if (provider !== "netbird" || isEdit || networkProfileId) return;
+    if (netbirdProfiles.length === 1) networkProfileId = netbirdProfiles[0].id;
+  });
   const BASTION_PROVIDERS = ["digitalocean", "hetzner", "scaleway", "linode", "vultr", "aws_ec2"];
 
   let saving = $state(false);
@@ -270,6 +278,14 @@
         insecure_skip_verify: insecureSkipVerify,
         include_hosts: includeHosts,
         include_guests: includeGuests,
+        hide_stopped: hideStopped,
+        tag_whitelist: parseTagList(tagWhitelist),
+        tag_blacklist: parseTagList(tagBlacklist),
+      };
+    }
+    if (provider === "netbird") {
+      return {
+        network_profile_id: networkProfileId,
         hide_stopped: hideStopped,
         tag_whitelist: parseTagList(tagWhitelist),
         tag_blacklist: parseTagList(tagBlacklist),
@@ -377,8 +393,11 @@
     if (provider === "aws_ec2" && !regionOrZone.trim()) { err = "Region is required (e.g. eu-central-1)"; return; }
     if (provider === "scaleway" && !regionOrZone.trim()) { err = "Zone is required (e.g. fr-par-1)"; return; }
     if (provider === "ansible" && !ansiblePath.trim()) { err = "Inventory file path is required"; return; }
-    // Ansible uses a local file, no API token needed.
-    if (provider !== "ansible" && !tokenCredentialId) { err = "Pick (or create) an API token credential"; return; }
+    if (provider === "netbird" && !netbirdProfiles.some((np) => np.id === networkProfileId)) {
+      err = "Pick the NetBird network profile whose peers to list"; return;
+    }
+    // Ansible uses a local file and NetBird its own tunnel: no API token.
+    if (provider !== "ansible" && provider !== "netbird" && !tokenCredentialId) { err = "Pick (or create) an API token credential"; return; }
     saving = true;
     try {
       const cfg = buildConfig();
@@ -469,6 +488,7 @@
       case "scaleway": return "Scaleway";
       case "aws_ec2": return "AWS EC2";
       case "ansible": return "Ansible inventory";
+      case "netbird": return "NetBird peers";
     }
   }
 
@@ -542,6 +562,7 @@
           <option value="digitalocean">DigitalOcean</option>
           <option value="hetzner">Hetzner Cloud</option>
           <option value="linode">Linode (Akamai)</option>
+          <option value="netbird">NetBird peers</option>
           <option value="proxmox">Proxmox VE</option>
           <option value="scaleway">Scaleway</option>
           <option value="vultr">Vultr</option>
@@ -741,6 +762,43 @@
             <span class="lbl">Tag blacklist (comma-separated)</span>
             <input bind:value={tagBlacklist} placeholder="deprecated" />
             <span class="hint">Always excludes hosts whose group tags include any of these.</span>
+          </label>
+        </fieldset>
+      {:else if provider === "netbird"}
+        <fieldset>
+          <legend>NetBird network</legend>
+          <label>
+            <span class="lbl">NetBird network profile</span>
+            <select bind:value={networkProfileId}>
+              <option value="">- select a profile -</option>
+              {#each netbirdProfiles as np (np.id)}
+                <option value={np.id}>{np.name}</option>
+              {/each}
+            </select>
+            <span class="hint">
+              {#if netbirdProfiles.length === 0}
+                No NetBird profile yet - add one in Settings -> Network profiles.
+              {:else}
+                The peers this profile's own NetBird peer can reach, as its network map lists them. No API token: the list arrives while the tunnel is up and the last one stays shown while it is down. Connections to the peers go through this profile.
+              {/if}
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Filters</legend>
+          <label class="check">
+            <input type="checkbox" bind:checked={hideStopped} />
+            <span>Hide offline peers</span>
+          </label>
+          <label>
+            <span class="lbl">Tag whitelist (comma-separated)</span>
+            <input bind:value={tagWhitelist} placeholder="netbird-ssh" />
+            <span class="hint">Peers running the NetBird SSH server carry the tag <code>netbird-ssh</code>.</span>
+          </label>
+          <label>
+            <span class="lbl">Tag blacklist (comma-separated)</span>
+            <input bind:value={tagBlacklist} placeholder="" />
           </label>
         </fieldset>
       {:else}
