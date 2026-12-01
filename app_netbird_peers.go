@@ -5,8 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -131,18 +131,27 @@ func applyNetbirdRoute(c *store.Connection, df *store.DynamicFolder) {
 // exact match counts: anything else falls through to the known-hosts check
 // and its prompt, so a stale or missing list never accepts a key.
 func (a *App) netbirdHostKeyMatches(host string, key gossh.PublicKey) bool {
-	nb := a.netbirdHostKey(host)
-	return nb != nil && bytes.Equal(nb.Marshal(), key.Marshal())
+	want := key.Marshal()
+	for _, nb := range a.netbirdHostKeys(host) {
+		if bytes.Equal(nb.Marshal(), want) {
+			return true
+		}
+	}
+	return false
 }
 
-// netbirdHostKey is the NetBird SSH server host key published for the peer
-// at host (overlay IPv4 / IPv6 or FQDN) in any NetBird peers folder's last
-// list, nil when there is none.
-func (a *App) netbirdHostKey(host string) gossh.PublicKey {
+// netbirdHostKeys are the NetBird SSH server host keys published for a peer
+// at host (overlay IPv4 / IPv6 or FQDN) in the NetBird peers folders' last
+// lists. Usually one; two NetBird networks (separate accounts) can hand out
+// the same overlay address, so every match counts. Accepting a key from
+// any of them is safe: only a server holding that key's private half can
+// present it.
+func (a *App) netbirdHostKeys(host string) []gossh.PublicKey {
 	folders, err := a.db.ListDynamicFolders()
 	if err != nil {
 		return nil
 	}
+	var keys []gossh.PublicKey
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
 	for _, f := range folders {
 		if f.Provider != "netbird" {
@@ -166,11 +175,11 @@ func (a *App) netbirdHostKey(host string) gossh.PublicKey {
 				continue
 			}
 			if pub, _, _, _, err := gossh.ParseAuthorizedKey([]byte(p.SSHHostKey)); err == nil {
-				return pub
+				keys = append(keys, pub)
 			}
 		}
 	}
-	return nil
+	return keys
 }
 
 // netbirdJWTMarker is what a NetBird SSH server that requires a JWT adds
@@ -184,7 +193,7 @@ const netbirdJWTMarker = "NetBird-JWT-Required"
 // may open the IdP login in the browser) for the password method. Every
 // other case adds nothing and the connect goes on as configured.
 func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettings, host string, port int, progress func(string)) (gossh.AuthMethod, error) {
-	if settings == nil || settings.NetworkProfileID == nil || a.netbirdHostKey(host) == nil {
+	if settings == nil || settings.NetworkProfileID == nil || len(a.netbirdHostKeys(host)) == 0 {
 		return nil, nil
 	}
 	row, err := a.db.GetNetworkProfile(*settings.NetworkProfileID)
@@ -205,16 +214,11 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 	if progress != nil {
 		progress("NetBird SSH login - finish it in the browser if it opened")
 	}
-	// A browser login takes longer than a connect timeout; the user's
-	// cancel still ends it.
-	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), netbirdSSHLoginWait)
+	// The connect context has no deadline (the connect timeout bounds
+	// each dial, not the whole connect) and the user's Cancel ends it, so
+	// it can carry a browser login; this only bounds the wait.
+	tctx, cancel := context.WithTimeout(ctx, netbirdSSHLoginWait)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() {
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			cancel()
-		}
-	})
-	defer stop()
 	tok, err := p.SSHToken(tctx)
 	if err != nil {
 		if strings.Contains(err.Error(), "context deadline exceeded") {
@@ -241,7 +245,8 @@ func sshVersionLine(ctx context.Context, t tunnelDialer, addr string) string {
 	defer c.Close()
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	// RFC 4253 4.2: the server may send other lines before the version.
-	br := bufio.NewReaderSize(c, 512)
+	// Bounded: a peer that streams without newlines cannot grow the read.
+	br := bufio.NewReaderSize(io.LimitReader(c, 8<<10), 512)
 	for i := 0; i < 10; i++ {
 		line, err := br.ReadString('\n')
 		if strings.HasPrefix(line, "SSH-") {

@@ -3674,7 +3674,7 @@ func (a *App) makeAlgoLookup() sshlayer.HostKeyAlgoLookup {
 		// after the stored one: the peer's sshd still picks the stored
 		// type, and the NetBird server (one key type) its own, which the
 		// host key callback then trusts.
-		if nb := a.netbirdHostKey(host); nb != nil {
+		for _, nb := range a.netbirdHostKeys(host) {
 			for _, alg := range sshlayer.HostKeyAlgorithmsFor(nb.Type()) {
 				if !slices.Contains(algos, alg) {
 					algos = append(algos, alg)

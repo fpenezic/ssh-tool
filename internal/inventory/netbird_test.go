@@ -9,7 +9,7 @@ import (
 
 func TestNetBirdEntries(t *testing.T) {
 	raw := json.RawMessage(`[
-		{"name":"web","fqdn":"Web.nb.example.com","ip":"100.90.1.7","online":true,"connected":true,"ssh_host_key":"ssh-ed25519 AAAA"},
+		{"id":"k/web=","name":"web","fqdn":"Web.nb.example.com","ip":"100.90.1.7","online":true,"connected":true,"ssh_host_key":"ssh-ed25519 AAAA"},
 		{"name":"old","fqdn":"old.nb.example.com","ip":"100.90.1.9"},
 		{"name":"","fqdn":"","ip":"100.90.1.10","online":true},
 		{"name":"ghost"}
@@ -21,7 +21,7 @@ func TestNetBirdEntries(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("entries = %d, want 3: %+v", len(got), got)
 	}
-	if e := got[0]; e.ExternalID != "web.nb.example.com" || e.Hostname != "100.90.1.7" || e.Status != "running" {
+	if e := got[0]; e.ExternalID != "k/web=" || e.Hostname != "100.90.1.7" || e.Status != "running" {
 		t.Fatalf("web = %+v", e)
 	}
 	if e := got[1]; e.Status != "stopped" {
