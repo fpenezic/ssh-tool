@@ -296,7 +296,10 @@ func (d *DB) ContentFingerprint() string {
 		// of snapshots: not the user's edit.
 		{"images", "", "id NOT LIKE 'catimg-%'"},
 		{"pinned_dynamic_entries", "", ""},
-		{"dynamic_entry_prefs", "updated_at", ""},
+		// dynamic_entry_prefs: signed by content below (dynprefs), as
+		// updated_at has second resolution and two edits in one second
+		// would look like one.
+		{"dynamic_entry_prefs", "", ""},
 		// network_profiles: userspace WireGuard / NetBird VPN profiles.
 		// MUST be signed or a created/edited/deleted profile never
 		// dirties the sync fingerprint, so auto-sync never pushes it and
@@ -352,6 +355,20 @@ func (d *DB) ContentFingerprint() string {
 		}
 		rows.Close()
 		b.WriteByte(';')
+	}
+	if rows, err := d.conn.Query(
+		`SELECT folder_id, external_id, username, credential_id
+		   FROM dynamic_entry_prefs ORDER BY folder_id, external_id`); err == nil {
+		h := sha256.New()
+		for rows.Next() {
+			var f, e, u, c string
+			if err := rows.Scan(&f, &e, &u, &c); err != nil {
+				continue
+			}
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", f, e, u, c)
+		}
+		rows.Close()
+		fmt.Fprintf(&b, "dynprefs=%x;", h.Sum(nil))
 	}
 	if rows, err := d.conn.Query(
 		`SELECT id, IFNULL(parent_id, ''), name, sort_order, IFNULL(icon_name, ''),

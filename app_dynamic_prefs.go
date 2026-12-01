@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 
@@ -84,8 +85,8 @@ type dynPromptRef struct {
 
 var dynPrompts = struct {
 	sync.Mutex
-	byHost map[string]*dynPromptRef
-}{byHost: map[string]*dynPromptRef{}}
+	byHost map[string][]*dynPromptRef
+}{byHost: map[string][]*dynPromptRef{}}
 
 func dynPromptKey(host string) string { return strings.ToLower(strings.TrimSpace(host)) }
 
@@ -95,23 +96,37 @@ func beginDynPrompt(host string, e *store.DynamicEntry) func() string {
 	k := dynPromptKey(host)
 	ref := &dynPromptRef{folderID: e.FolderID, externalID: e.ExternalID, name: e.Name}
 	dynPrompts.Lock()
-	dynPrompts.byHost[k] = ref
+	dynPrompts.byHost[k] = append(dynPrompts.byHost[k], ref)
 	dynPrompts.Unlock()
 	return func() string {
 		dynPrompts.Lock()
 		defer dynPrompts.Unlock()
-		if dynPrompts.byHost[k] == ref {
+		refs := dynPrompts.byHost[k]
+		for i, r := range refs {
+			if r == ref {
+				refs = append(refs[:i:i], refs[i+1:]...)
+				break
+			}
+		}
+		if len(refs) == 0 {
 			delete(dynPrompts.byHost, k)
+		} else {
+			dynPrompts.byHost[k] = refs
 		}
 		return ref.remember
 	}
 }
 
-// dynPromptFor is the dynamic host being connected at host, if any.
+// dynPromptFor is the dynamic host being connected at host. nil when none,
+// or when two dynamic connects to the same address run at once: the prompt
+// cannot tell which one asks, so it offers nothing to remember.
 func dynPromptFor(host string) *dynPromptRef {
 	dynPrompts.Lock()
 	defer dynPrompts.Unlock()
-	return dynPrompts.byHost[dynPromptKey(host)]
+	if refs := dynPrompts.byHost[dynPromptKey(host)]; len(refs) == 1 {
+		return refs[0]
+	}
+	return nil
 }
 
 // rememberDynPrompt notes the username typed at a prompt with Remember
@@ -124,11 +139,18 @@ func rememberDynPrompt(ref *dynPromptRef, user string) {
 
 // storeRememberedUser keeps the host's remembered credential and sets its
 // username.
+// A failure is logged and does not touch the session that just connected.
 func (a *App) storeRememberedUser(e *store.DynamicEntry, user string) {
-	p, _ := a.db.GetDynamicEntryPref(e.FolderID, e.ExternalID)
+	p, err := a.db.GetDynamicEntryPref(e.FolderID, e.ExternalID)
+	if err != nil {
+		log.Printf("remember username for %s: %v", e.Name, err)
+		return
+	}
 	cred := ""
 	if p != nil {
 		cred = p.CredentialID
 	}
-	_ = a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: e.FolderID, ExternalID: e.ExternalID, Username: user, CredentialID: cred})
+	if err := a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: e.FolderID, ExternalID: e.ExternalID, Username: user, CredentialID: cred}); err != nil {
+		log.Printf("remember username for %s: %v", e.Name, err)
+	}
 }

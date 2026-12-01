@@ -45,13 +45,17 @@
   // What is remembered for this host. Reloaded when the entry changes and
   // whenever a connect to it ends (the username prompt can remember too).
   let pref = $state<{ username: string; credential_id: string } | null>(null);
+  // Bumped by every read and every write: a read that started before a
+  // newer read or a Forget / Remember must not put its stale result back.
+  let prefGen = 0;
   async function loadPref() {
     const id = entryId;
+    const gen = ++prefGen;
     try {
       const p = await api.dynamicEntryPrefGet(id);
-      if (id === entryId) pref = p && (p.username || p.credential_id) ? p : null;
+      if (gen === prefGen && id === entryId) pref = p && (p.username || p.credential_id) ? p : null;
     } catch {
-      if (id === entryId) pref = null;
+      if (gen === prefGen && id === entryId) pref = null;
     }
   }
   $effect(() => {
@@ -63,6 +67,8 @@
     pref?.credential_id ? (credentials.list.find((c) => c.id === pref!.credential_id)?.name ?? "(deleted credential)") : "",
   );
   async function forgetPref() {
+    prefGen++;
+    pref = null;
     try {
       await api.dynamicEntryPrefSet(entryId, "", "");
     } finally {
@@ -300,6 +306,10 @@
     const ojumpHost = overrideJumpHost.trim();
     const ojumpCred = overrideJumpCredId;
     const keep = rememberOverride && (cid || ouser.trim());
+    // The pane may show another host by the time the connect ends: the
+    // entry and what it remembered are captured now.
+    const keepEntryId = entry.id;
+    const keepBase = pref;
     rememberOverride = false;
     overrideCredId = "";
     overrideUsername = "";
@@ -325,8 +335,10 @@
       }
       const res = outcome.value;
       if (keep) {
-        await api.dynamicEntryPrefSet(entry.id, ouser.trim() || pref?.username || "", cid || pref?.credential_id || "")
-          .catch((e) => connectionActions.recordConnectError(synthConnId, e));
+        prefGen++;
+        await api.dynamicEntryPrefSet(keepEntryId, ouser.trim() || keepBase?.username || "", cid || keepBase?.credential_id || "")
+          .catch((e) => toast.err("Could not remember the settings: " + errMsg(e)));
+        if (keepEntryId === entryId) void loadPref();
       }
       sessions.add({
         sessionId: res.session_id,
