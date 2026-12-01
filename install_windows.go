@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,6 +152,11 @@ func installFrom(exePath string) (string, error) {
 		}
 	}
 	reRegisterMovedIntegrations(target)
+	if err := writeInstalledAppEntry(target); err != nil {
+		// Not fatal: the app runs and updates without it; only the
+		// Installed apps list and version detection miss it.
+		log.Printf("install: %v", err)
+	}
 	if err := createStartMenuShortcut(target); err != nil {
 		// The copy succeeded; report the shortcut failure without
 		// pretending the whole thing failed.
@@ -214,6 +220,11 @@ func (a *App) UninstallUserPrefix() (bool, error) {
 
 	removed := false
 	var firstErr error
+
+	// The Installed apps entry, and the link handler / Explorer menu
+	// when they launch this copy.
+	removeIntegrationsFor(exe)
+	removeInstalledAppEntry()
 
 	if lnk := startMenuShortcutPath(); lnk != "" {
 		err := os.Remove(lnk)
