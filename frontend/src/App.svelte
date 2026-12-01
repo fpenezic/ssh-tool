@@ -1748,6 +1748,9 @@
   {/if}
 
   {#if authPromptStore.pending}
+    <!-- Keyed per prompt: a queued prompt gets a fresh modal (its own
+         answers and Remember box), not the previous one's state. -->
+    {#key authPromptStore.pending.promptId}
     <AuthPromptModal
       promptId={authPromptStore.pending.promptId}
       kind={authPromptStore.pending.kind}
@@ -1767,6 +1770,7 @@
         await api.sshRespondAuthPrompt(p.promptId, answers ?? [], answers === null);
       }}
     />
+    {/key}
   {/if}
 
   {#if mcpApprovalStore.pending}

@@ -46,3 +46,21 @@ func TestApplyDynamicEntryPref(t *testing.T) {
 		t.Fatalf("stored = %+v", p)
 	}
 }
+
+// Two dynamic connects to one address at once: the prompt cannot tell
+// whose it is, so it offers nothing to remember until one ends.
+func TestDynPromptCollision(t *testing.T) {
+	endA := beginDynPrompt("192.0.2.9", &store.DynamicEntry{ExternalID: "a", Name: "a"})
+	endB := beginDynPrompt("192.0.2.9", &store.DynamicEntry{ExternalID: "b", Name: "b"})
+	if dynPromptFor("192.0.2.9") != nil {
+		t.Fatal("ambiguous host should offer no remember")
+	}
+	endA()
+	if r := dynPromptFor("192.0.2.9"); r == nil || r.name != "b" {
+		t.Fatalf("after A ends = %+v", r)
+	}
+	endB()
+	if dynPromptFor("192.0.2.9") != nil {
+		t.Fatal("registry should be empty")
+	}
+}
