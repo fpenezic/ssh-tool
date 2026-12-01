@@ -1,10 +1,13 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
-	"errors"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 )
 
@@ -383,4 +386,30 @@ func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
 		}
 	}
 	return nil
+}
+
+// dynamicPrefsSignature hashes dynamic_entry_prefs in key order for the
+// sync fingerprint; "error" when the table cannot be read in full.
+func (d *DB) dynamicPrefsSignature() string {
+	rows, err := d.conn.Query(`SELECT folder_id, external_id, username, credential_id
+		FROM dynamic_entry_prefs ORDER BY folder_id, external_id`)
+	if err != nil {
+		log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
+		return "error"
+	}
+	defer rows.Close()
+	h := sha256.New()
+	for rows.Next() {
+		var f, e, u, c string
+		if err := rows.Scan(&f, &e, &u, &c); err != nil {
+			log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
+			return "error"
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", f, e, u, c)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
+		return "error"
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
