@@ -15,5 +15,6 @@ export {
     PlanSlot,
     PublishPlan,
     RecordReport,
-    Refusal
+    Refusal,
+    Suggestion
 } from "./models.js";

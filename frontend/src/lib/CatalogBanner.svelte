@@ -112,7 +112,7 @@
     {#if rec.updated_by}<span class="cb-meta">last changed by {rec.updated_by}</span>{/if}
   </div>
   {#if !rec.removed}
-    <p class="cb-role">{rec.can_write ? "You can edit this record for everyone." : "Read only for you."}
+    <p class="cb-role">{rec.can_write ? "You can edit this record for everyone." : rec.can_suggest ? "Read only for you: Suggest a change sends one to its writers." : "Read only for you."}
       {#if catalogs.byId(rec.catalog_id)?.base_url}<button class="linklike" title="Access is managed in the catalog's web page" onclick={() => api.openURL(catalogs.byId(rec.catalog_id)!.base_url)}>Manage access</button>{/if}</p>
   {/if}
   {#if rec.removed}

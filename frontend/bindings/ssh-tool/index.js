@@ -50,6 +50,7 @@ export {
     CatalogSaveResult,
     CatalogSlotInfo,
     CatalogSlotInput,
+    CatalogSuggestResult,
     CheckpointConfig,
     CheckpointProfileInput,
     ClaudeDesktopInfo,

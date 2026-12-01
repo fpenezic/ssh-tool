@@ -1055,7 +1055,10 @@ type CatalogRecordInfo struct {
 	// Record mode (writers): whether this user may change the record,
 	// the folder it reaches readers of, the revision and the record as
 	// the editor edits it.
-	CanWrite   bool              `json:"can_write"`
+	CanWrite bool `json:"can_write"`
+	// CanSuggest: the user cannot change the record but may suggest a
+	// change to it (PROTOCOL 6.6); the editor then sends a suggestion.
+	CanSuggest bool              `json:"can_suggest,omitempty"`
 	FolderName string            `json:"folder_name"`
 	Rev        int64             `json:"rev"`
 	Form       *catalog.EditForm `json:"form,omitempty"`
@@ -1129,6 +1132,12 @@ func (a *App) CatalogRecord(kind, id string) (*CatalogRecordInfo, error) {
 		info.CanWrite = state == "" && a.catalogRecordEditable(kind, id, fraw) && runtime.GOOS != "android" && runtime.GOOS != "ios"
 		if f, err := a.db.GetFolder(fid); err == nil {
 			info.FolderName = f.Name
+		}
+	}
+	info.CanSuggest = catalogSuggestable(cat.ProtocolRevision, state, rec.Access, info.CanWrite)
+	if info.CanSuggest {
+		if f, err := catalog.FormOf(a.db, catID, kind, json.RawMessage(raw)); err == nil {
+			info.Form = &f
 		}
 	}
 	if info.CanWrite {
