@@ -6,6 +6,7 @@
   import SearchableSelect from "./SearchableSelect.svelte";
   import CredentialCreate from "./CredentialCreate.svelte";
   import NetworkProfileQuickCreate from "./NetworkProfileQuickCreate.svelte";
+  import JumpHostQuickCreate from "./JumpHostQuickCreate.svelte";
   import { expandedConnections } from "./treeState.svelte";
   import CatalogFolderVisibility from "./CatalogFolderVisibility.svelte";
   import CatalogMatchModal from "./CatalogMatchModal.svelte";
@@ -332,10 +333,8 @@
       <p class="hint sub">Names an item in Bitwarden / Vaultwarden: add your team's server under <button class="linklike" onclick={() => view.setTabSettingsSection("external")}>External secrets</button> and it is found there, or bind the placeholder by hand.</p>
     {/if}
     <div class="slot-bind">
-      {#if optionsFor(s).length === 0 && s.type === "jump"}
-        <p class="hint sub">You have no connections to use as a bastion yet.</p>
-      {:else if optionsFor(s).length === 0}
-        <p class="hint sub none-yet">{s.type === "net" ? "You have no network profiles yet." : "You have no credentials yet."}</p>
+      {#if optionsFor(s).length === 0}
+        <p class="hint sub none-yet">{s.type === "net" ? "You have no network profiles yet." : s.type === "jump" ? "You have no connections to use as a bastion yet." : "You have no credentials yet."}</p>
       {:else}
         <SearchableSelect
           value={s.state === "bound" ? (s.target_id ?? "") : ""}
@@ -349,6 +348,8 @@
         <button onclick={() => (createFor = { c, s })} title="Make a credential of your own for this placeholder and bind it">New credential...</button>
       {:else if s.type === "net"}
         <button onclick={() => (createFor = { c, s })} title="Add a network profile of your own for this placeholder and bind it">New network profile...</button>
+      {:else if s.type === "jump" && !isMobile}
+        <button onclick={() => (createFor = { c, s })} title="Add a bastion of your own (a connection in your tree) for this placeholder and bind it">New jump host...</button>
       {/if}
       {#if s.state === "bound"}
         <button onclick={() => unbind(c, s)}>Unbind</button>
@@ -536,6 +537,10 @@
   {@const t = createFor}
   {#if t.s.type === "net"}
     <NetworkProfileQuickCreate defaultName={t.s.name}
+      onCreated={(id) => void bind(t.c, t.s, id)}
+      onClose={() => (createFor = null)} />
+  {:else if t.s.type === "jump"}
+    <JumpHostQuickCreate defaultName={t.s.name}
       onCreated={(id) => void bind(t.c, t.s, id)}
       onClose={() => (createFor = null)} />
   {:else}
