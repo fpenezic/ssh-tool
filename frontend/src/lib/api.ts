@@ -2397,6 +2397,12 @@ export const api = {
       last_pulled_at: number | null;
       last_error: string;
     } | null>,
+  // What is remembered for one dynamic host (username / credential id,
+  // "" = not remembered); set with both empty forgets it.
+  dynamicEntryPrefGet: (entryId: string) =>
+    G.DynamicEntryPrefGet(entryId) as unknown as Promise<{ username: string; credential_id: string } | null>,
+  dynamicEntryPrefSet: (entryId: string, username: string, credentialId: string) =>
+    G.DynamicEntryPrefSet(entryId, username, credentialId) as unknown as Promise<void>,
   dynamicFoldersList: () =>
     G.DynamicFoldersList() as unknown as Promise<Array<{
       folder_id: string;

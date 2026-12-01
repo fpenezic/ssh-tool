@@ -1325,6 +1325,59 @@ export class DynamicEntry {
 }
 
 /**
+ * DynamicEntryPref is what the user chose to remember for one dynamic
+ * host (table dynamic_entry_prefs): "" = not remembered.
+ */
+export class DynamicEntryPref {
+    /**
+     * Creates a new DynamicEntryPref instance.
+     * @param {Partial<DynamicEntryPref>} [$$source = {}] - The source object to create the DynamicEntryPref.
+     */
+    constructor($$source = {}) {
+        if (!("folder_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["folder_id"] = "";
+        }
+        if (!("external_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["external_id"] = "";
+        }
+        if (!("username" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["username"] = "";
+        }
+        if (!("credential_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["credential_id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DynamicEntryPref instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DynamicEntryPref}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DynamicEntryPref(/** @type {Partial<DynamicEntryPref>} */($$parsedSource));
+    }
+}
+
+/**
  * DynamicFolder is the side-table row for a folder driven by an
  * external provider. The base row in `folders` carries the inherit
  * settings (port, username, jump host, credential); this struct only

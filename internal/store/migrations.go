@@ -584,6 +584,24 @@ var migrations = []struct {
 		// slots stayed unbound and their own values were lost.
 		`ALTER TABLE catalog_publish_pending ADD COLUMN extra_json TEXT NOT NULL DEFAULT '';`,
 	},
+	{
+		33,
+		// What the user chose to remember for one dynamic-inventory host:
+		// the username and / or credential to connect with, so hosts in
+		// one dynamic folder can use different accounts without being
+		// pinned. Keyed like pinned_dynamic_entries by the provider's
+		// stable external_id (entry row ids change on every refresh).
+		// Empty string = not remembered. Gone with the folder; a refresh
+		// that no longer lists the host drops its row.
+		`CREATE TABLE dynamic_entry_prefs (
+		    folder_id     TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+		    external_id   TEXT NOT NULL,
+		    username      TEXT NOT NULL DEFAULT '',
+		    credential_id TEXT NOT NULL DEFAULT '',
+		    updated_at    INTEGER NOT NULL,
+		    PRIMARY KEY (folder_id, external_id)
+		);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

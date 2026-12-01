@@ -2777,6 +2777,9 @@ export interface AuthPrompt {
   user?: string; // the account being authenticated (auth kind)
   name?: string; // server-provided title (auth kind)
   instruction?: string; // server-provided instruction (auth kind)
+  // username kind: the dynamic host being connected; the prompt offers
+  // to remember the username for it.
+  rememberFor?: string;
   questions: AuthPromptQuestion[];
 }
 

@@ -853,6 +853,7 @@
       label: data.label ?? "",
       host: data.host ?? "",
       port: data.port ?? 22,
+      rememberFor: data.remember_for || undefined,
       questions: [{ echo: true, text: "Username" }],
     });
   });
@@ -1756,6 +1757,7 @@
       user={authPromptStore.pending.user}
       name={authPromptStore.pending.name}
       instruction={authPromptStore.pending.instruction}
+      rememberFor={authPromptStore.pending.rememberFor}
       questions={authPromptStore.pending.questions}
       queueLength={Math.max(0, authPromptStore.queue.length - 1)}
       onRespond={async (answers) => {

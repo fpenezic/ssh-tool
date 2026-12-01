@@ -296,6 +296,7 @@ func (d *DB) ContentFingerprint() string {
 		// of snapshots: not the user's edit.
 		{"images", "", "id NOT LIKE 'catimg-%'"},
 		{"pinned_dynamic_entries", "", ""},
+		{"dynamic_entry_prefs", "updated_at", ""},
 		// network_profiles: userspace WireGuard / NetBird VPN profiles.
 		// MUST be signed or a created/edited/deleted profile never
 		// dirties the sync fingerprint, so auto-sync never pushes it and

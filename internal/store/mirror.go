@@ -82,6 +82,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		"dynamic_folders",
 		"dynamic_entries",
 		"pinned_dynamic_entries",
+		"dynamic_entry_prefs",
 		"snippets",
 		"workspaces",
 		"known_hosts",

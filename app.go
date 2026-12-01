@@ -1239,7 +1239,10 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 		syntheticConn.Overrides.JumpHost = buildJumpChainFromHops([]string{jumpHostOverride}, effectiveJumpCred)
 	}
 
-	return a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword,
+	// The username prompt may offer to remember the answer for this host;
+	// it is stored only if the connect succeeds.
+	endPrompt := beginDynPrompt(syntheticConn.Hostname, entry)
+	res, err := a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword,
 		func(sessionID string, settings *store.ResolvedSettings) {
 			dynUser := ""
 			if settings.Username != nil {
@@ -1254,6 +1257,10 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 				"name":       entry.Name,
 			})
 		})
+	if user := endPrompt(); err == nil && user != "" {
+		a.storeRememberedUser(entry, user)
+	}
+	return res, err
 }
 
 // connectSynthetic dials a connection that has no row in the store - a
