@@ -17,11 +17,26 @@ while Wails v3 was a prerelease upstream.
 - Saving a catalog record no longer sends "no colour" along with every change when the record has no colour of its own.
 - Editing a catalog record for everyone: a sync while the editor was open no longer reports "someone saved this record since you opened it" for changes you did not make; a change of yours to the documentation or the icon still shows a real conflict instead of overwriting the other writer.
 - Signing in to a catalog whose seats are all taken shows the server's message, as a refresh already did (catalog servers from revision 26 can refuse the sign-in itself).
+- **Getting started with a catalog**: right after you connect one (with the browser or a code), Settings -> Catalogs opens on it with a short list: how many connections and folders it shares with you, which placeholders are left to bind, and **Open its connections**. Adding a catalog with a code used to leave its folders and placeholders hidden until you left the page and came back. The code field also takes the whole `ssh-tool://` link from the catalog's web page.
+- **Make a credential or a network profile where a placeholder asks for one**: the connect dialog and Settings -> Catalogs have **New credential...** (also in the connection's editor) and **New network profile...** next to the picker, named after the placeholder; it is bound as soon as it is saved. The network profile dialog takes a WireGuard config, pasted or loaded from a `.conf` file; **Other VPN types...** opens Settings -> Network profiles on a new profile with the name filled in. "Add one first" used to close the dialog and leave you on an empty Credentials page.
+- **The connect dialog says what is missing**: with a placeholder still to pick it names it instead of a silently disabled button, and **Bind picked** keeps what you chose (say, your credential while the VPN profile is not set up yet) for the next connect.
+- **An unbound jump host or network placeholder is named in the Path** (`your-bastion (not bound)`, dashed): it showed as "(deleted connection)" or "missing profile", the tree's tooltip and filter said the same. A click opens it in Settings -> Catalogs to bind.
+- **The catalog's documentation of a folder or connection** has its own full-width section in the editor, instead of sitting inside the small "From the catalog" box.
+- Your open suggestions show the values you suggested (`Port: 2223`), not only which fields.
+- The page your browser shows after a catalog sign-in is a proper "Signed in" card, in light or dark, instead of one line of plain text.
 - **Open in Bitwarden** on a placeholder backed by a Bitwarden / Vaultwarden item, in Settings -> Catalogs and in the connect dialog, when the catalog's operator has set a link for it: the item opens in the team's web vault with your own account, for example to ask for access. Only https links open; a change of the link reaches the app on the next sync.
 
 ### Network profiles
 - **A WireGuard profile up on your other machine now offers the take-over everywhere**: connecting to a dynamic inventory host (double-click in the tree, Ctrl+K) and Connect on a network profile asked nothing and failed with a plain "not reachable"; they now show the same "Network profile in use" dialog (Take over / Connect anyway) as saved connections.
 - A catalog behind such a profile no longer fails with a raw error on every background sync, and never asks: its state says the profile is in use on the other machine, and **Sync now** offers the take-over.
+
+### First start
+- **A new profile starts with an empty tree** that offers **New connection**, **Import from another tool** and **Connect a team catalog**. The Personal / Work / Imported folders it used to create were clutter, above all next to a catalog. Existing trees are unchanged.
+- The offer to add ssh-tool to the Start Menu (or your applications menu) no longer comes right after the vault is created on a first start; it waits for a later one.
+- The tree's tag filter starts folded; it remembers when you open it.
+- **?** in the top bar is now **Help**: links to the user guide, what's new and reporting a problem, above the keyboard shortcuts.
+- Settings opens on Appearance the first time, the top of its list, instead of Terminal.
+- The password strength tips take one line (the rest in its tooltip): the list grew while typing and moved the Create button away from the pointer.
 
 ### Fixes
 - **An empty jump hop no longer dials this machine**: a hop added to a jump chain and saved without a host made the connection try `localhost:22` and fail with a plain "not reachable", and the connection's Path did not show the hop. Such a hop now shows as a red "empty hop" in the Path and in the chain editor, saving refuses it, and connecting says which hop has no host.
