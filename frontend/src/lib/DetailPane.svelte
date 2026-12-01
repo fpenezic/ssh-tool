@@ -40,6 +40,7 @@
   import BitwardenEntryPicker from "./BitwardenEntryPicker.svelte";
   import InfisicalEntryPicker from "./InfisicalEntryPicker.svelte";
   import PasswordStrengthMeter from "./PasswordStrengthMeter.svelte";
+  import CredentialCreate from "./CredentialCreate.svelte";
   import DynamicEntryDetail from "./DynamicEntryDetail.svelte";
   import { networkProfiles } from "./networkProfiles.svelte";
   import KafkaSettingsEditor from "./KafkaSettingsEditor.svelte";
@@ -1270,7 +1271,7 @@
   // Jump chain as cards: this computer, each hop with its connection's
   // icon, then this host. The editor opens on demand.
   let chainEditOpen = $state(false);
-  type ChainHop = { label: string; title: string; conn: ReturnType<typeof tree.connectionById> | null; empty?: boolean };
+  type ChainHop = { label: string; title: string; conn: ReturnType<typeof tree.connectionById> | null; empty?: boolean; marker?: string };
   function chainHops(spec: any): ChainHop[] {
     const out: ChainHop[] = [];
     for (let cur = spec, i = 0; cur && i < 100; cur = cur.via, i++) {
@@ -1278,6 +1279,10 @@
         // Shown, not skipped: a blank hop still sits in the chain until
         // it is removed, and connecting refuses it.
         out.push({ label: "empty hop", title: "This hop has no host. Open Edit chain to fill it in or remove it.", conn: null, empty: true });
+      } else if (parseMarker(cur.connection_id)) {
+        // A catalog jump host placeholder: the user's own bastion, not
+        // chosen yet (a deleted connection looked the same before).
+        out.push({ label: tree.jumpRefLabel(cur.connection_id), title: "A catalog placeholder for a jump host of your own. Click to bind it.", conn: null, marker: cur.connection_id });
       } else if (cur.connection_id) {
         const c = tree.connectionById(cur.connection_id) ?? null;
         out.push({ label: tree.jumpRefLabel(cur.connection_id), title: c?.hostname ?? "", conn: c });
@@ -1441,6 +1446,9 @@
   // One bind at a time: two in flight for the same slot could land in
   // either order, leaving it bound to the older choice.
   let slotBinding = $state(false);
+  // A credential made from the placeholder row, then bound to it.
+  let slotCreate = $state<{ catalogId: string; uuid: string; name: string } | null>(null);
+
   async function bindSlotFromEditor(catalogId: string, uuid: string, target: string) {
     if (!target) return;
     if (slotBinding) {
@@ -2243,9 +2251,14 @@
     {@const slotInfo = catalogs.slots[m.catalogId]?.find((x) => x.uuid === m.uuid)}
     <div class="slot-inline">
       {#if m.unbound && slotInfo}
-        <span class="inh-hint">Catalog placeholder <strong>"{slotInfo.name}"</strong> is not bound. Bind it once for every connection that uses it ({slotInfo.used_by}):</span>
-        <SearchableSelect value="" options={slotBindOptions} placeholder="Pick a credential..." emptyLabel="(not bound)"
-          onChange={(v: string) => bindSlotFromEditor(m.catalogId, m.uuid, v)} />
+        <span class="inh-hint">The catalog asks for your own credential here: placeholder <strong>"{slotInfo.name}"</strong>, not bound yet. Bind it once and every connection that uses it ({slotInfo.used_by}) works; the Credential field above is only for this connection.</span>
+        <div class="cred-picker-row">
+          <SearchableSelect value="" options={slotBindOptions} placeholder="Pick a credential..." emptyLabel="(not bound)"
+            onChange={(v: string) => bindSlotFromEditor(m.catalogId, m.uuid, v)} />
+          {#if !isMobile}
+            <button type="button" class="kp-btn" onclick={() => (slotCreate = { catalogId: m.catalogId, uuid: m.uuid, name: slotInfo.name })}>New credential...</button>
+          {/if}
+        </div>
       {/if}
       <button type="button" class="linklike bind-link" onclick={() => catalogs.open(m.catalogId, "slots", m.uuid)}>placeholder in Settings</button>
     </div>
@@ -2357,11 +2370,20 @@
         <p class="hint span-2">Your copies of connections that Match my connections replaced with catalog ones. They still work, but tree search and Ctrl+K leave them out. Undo last match in the catalog's Match dialog brings back the copies still in this folder; once you delete the folder, they are gone for good.</p>
       {/if}
       {#if isCatalogFolder && catRec}
-        <CatalogBanner kind="folders" id={folder.id} name={folder.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
+        <CatalogBanner showDoc={false} kind="folders" id={folder.id} name={folder.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
         {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="folders" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending}
             suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} {suggestionsErr} onRetrySuggestions={retrySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
+        {/if}
+        {#if catRec.doc_md}
+          <!-- The catalog's documentation: for someone new, the first thing
+               to read (who to ask, maintenance windows), so full width. -->
+          <section class="span-2 cat-doc">
+            <h4>Documentation <span>from the catalog</span></h4>
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            <div class="md" role="presentation" onclick={onNotesPreviewClick}>{@html renderMarkdown(catRec.doc_md)}</div>
+          </section>
         {/if}
       {/if}
       <p class="section-label span-2">Inherited by the connections and subfolders in this folder unless they set their own value.</p>
@@ -2789,11 +2811,20 @@
     {#if saveError}<div class="err save-err">{saveError}</div>{/if}
     <div class="form">
       {#if isCatalogConn && catRec}
-        <CatalogBanner kind="connections" id={conn.id} name={conn.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
+        <CatalogBanner showDoc={false} kind="connections" id={conn.id} name={conn.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
         {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="connections" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending} offers={recordOffers} onOffer={answerFolderOffer} slotsOnFolder={recordFolderName}
             suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} {suggestionsErr} onRetrySuggestions={retrySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
+        {/if}
+        {#if catRec.doc_md}
+          <!-- The catalog's documentation: for someone new, the first thing
+               to read (who to ask, maintenance windows), so full width. -->
+          <section class="span-2 cat-doc">
+            <h4>Documentation <span>from the catalog</span></h4>
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            <div class="md" role="presentation" onclick={onNotesPreviewClick}>{@html renderMarkdown(catRec.doc_md)}</div>
+          </section>
         {/if}
       {/if}
       <label title={isCatalogConn ? "The catalog's name for it" : "A label for this connection in the tree - any text you like."}>Name{#if connLocked} <span class="lock-mark"><IconLock size={10} /> catalog</span>{/if}<input bind:value={editing.name} placeholder="My server" readonly={connLocked} class:locked={connLocked} /></label>
@@ -3092,10 +3123,17 @@
               type="button"
               class="chain-hop chain-net"
               class:missing={!np}
+              class:unbound={!np && !!parseMarker(connNet.id)}
               title={np
                 ? `The first hop dials through the ${profileKindTitle(np)} profile ${np.name}${np.mode === "auto" ? ", only when the host is not reachable directly" : ""}${connNet.from ? ` (from ${connNet.from})` : ""}. Click to change it.`
-                : "This network profile no longer exists. Click to pick another."}
-              onclick={() => { netSelectEl?.scrollIntoView({ block: "nearest" }); netSelectEl?.focus(); }}
+                : parseMarker(connNet.id)
+                  ? "A catalog placeholder for a network profile of your own. Click to bind it."
+                  : "This network profile no longer exists. Click to pick another."}
+              onclick={() => {
+                const m = !np ? parseMarker(connNet.id) : null;
+                if (m) { catalogs.open(m.catalogId, "slots", m.uuid); return; }
+                netSelectEl?.scrollIntoView({ block: "nearest" }); netSelectEl?.focus();
+              }}
             >
               <IconVpn size={14} />
               {#if np}
@@ -3107,6 +3145,8 @@
                 {:else}
                   <span class="net-state warn" title={NOT_ON_MOBILE_TITLE}>{np.mode === "auto" ? "direct on mobile" : "not on mobile"}</span>
                 {/if}
+              {:else if parseMarker(connNet.id)}
+                <span>{catalogs.markerShort(connNet.id)}</span>
               {:else}
                 <span>missing profile</span>
               {/if}
@@ -3114,6 +3154,13 @@
           {/if}
           {#each connChain as hop, i (i)}
             <svg class="chain-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            {#if hop.marker}
+              {@const m = parseMarker(hop.marker)}
+              <button type="button" class="chain-hop unbound" title={hop.title} onclick={() => m && catalogs.open(m.catalogId, "slots", m.uuid)}>
+                <IconBastion size={14} />
+                <span>{hop.label}</span>
+              </button>
+            {:else}
             <span class="chain-hop" class:missing={hop.empty} title={hop.title}>
               {#if hop.conn}
                 <Icon imageId={hop.conn.icon_image_id} iconName={hop.conn.icon_name} iconColor={hop.conn.icon_color} size={14}><IconBastion size={14} /></Icon>
@@ -3122,6 +3169,7 @@
               {/if}
               <span>{hop.label}</span>
             </span>
+            {/if}
           {/each}
           <svg class="chain-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
           <span class="chain-hop self">
@@ -3131,7 +3179,7 @@
           <span class="chain-spacer"></span>
           <button type="button" class="chain-edit" onclick={() => (chainEditOpen = !chainEditOpen)}>{chainEditOpen ? "Done" : "Edit chain"}</button>
         </div>
-        <span class="inh-hint">{connChainNote}{#if connNet?.from} Network from {connNet.from}.{/if}</span>
+        <span class="inh-hint">{connChainNote}{connNet?.from ? ` Network from ${connNet.from}.` : ""}</span>
         {#if chainEditOpen}
           <div class="chain-editor">
             <JumpChainEditor selfId={conn?.id} value={editing.jumpHost} onChange={(v) => { if (editing) editing = { ...editing, jumpHost: v }; }} />
@@ -3535,6 +3583,13 @@
   />
 {/if}
 
+{#if slotCreate}
+  {@const t = slotCreate}
+  <CredentialCreate stacked defaultName={t.name}
+    onCreated={(id) => void bindSlotFromEditor(t.catalogId, t.uuid, id)}
+    onClose={() => (slotCreate = null)} />
+{/if}
+
 <style>
   /* Shared catalogs. */
   .rec-hint { color: var(--peach); }
@@ -3694,6 +3749,10 @@
   .chain-net :global(svg) { color: var(--mauve, #b675f0); }
   .chain-net:hover { background: var(--surface0); }
   .chain-net.missing, .chain-hop.missing { border-color: var(--red); color: var(--red); }
+  /* A catalog placeholder not bound yet: to do, not broken. */
+  .chain-net.unbound, .chain-hop.unbound { border: 1px dashed var(--peach); color: var(--peach); }
+  button.chain-hop.unbound { background: transparent; cursor: pointer; font: inherit; font-size: var(--fs-sm); font-family: ui-monospace, monospace; }
+  button.chain-hop.unbound:hover { background: var(--surface0); }
   .net-meta { color: var(--overlay1); font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); }
   .net-state { font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); font-weight: 600; }
   .net-state.ok { color: var(--green); }
@@ -3804,6 +3863,10 @@
     gap: 0.6rem 1rem;
     max-width: 1080px;
   }
+  .cat-doc { border: 1px solid var(--surface0); border-left: 3px solid var(--sapphire); border-radius: var(--r-md); padding: 6px 12px; }
+  .cat-doc h4 { margin: 0 0 4px; font-size: var(--fs-sm); }
+  .cat-doc h4 span { font-weight: 400; color: var(--overlay1); }
+  .cat-doc .md { font-size: var(--fs-sm); }
   .form > .row,
   .form > .span-2 { grid-column: 1 / -1; }
   .save-row {

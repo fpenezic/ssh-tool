@@ -231,7 +231,14 @@ class TreeStore {
   // Display name for a jump-hop reference: a saved connection by name, an
   // inventory host ("dyn:<folderId>/<externalId>") by its entry name once
   // that folder's entries are loaded.
+  // Set by the catalog store: the label of a catalog placeholder marker
+  // ("cat-unbound:..."), which is no connection id.
+  markerLabel: ((v: string) => string | null) | null = null;
+
   jumpRefLabel(ref: string): string {
+    if (ref.startsWith("cat-unbound:") || ref.startsWith("cat-missing:")) {
+      return this.markerLabel?.(ref) ?? "placeholder (not bound)";
+    }
     if (ref.startsWith("dyn:")) {
       const rest = ref.slice(4);
       const i = rest.indexOf("/");
@@ -1334,6 +1341,17 @@ class ViewStore {
     }
     this.pendingSettingsSection = section;
     this.tab = "settings";
+  }
+
+  // Settings - Network profiles on its New profile form, the name filled
+  // in (a catalog placeholder asked for a VPN type the quick form has not).
+  openNewNetworkProfile(name: string) {
+    if (inDetachedWindow) {
+      api.revealInMainWindow("settings", "network").catch(console.error);
+      return;
+    }
+    this.pendingNetworkProfileId = "new:" + name;
+    this.setTabSettingsSection("network");
   }
 
   // Open one network profile, on its Settings tab, in Settings.

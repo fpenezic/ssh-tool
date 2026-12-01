@@ -1737,7 +1737,7 @@
   // section without duplicating the list.
   const SECTIONS: SectionDef[] = SETTINGS_SECTIONS;
 
-  let activeSection = $state<SectionId>("terminal");
+  let activeSection = $state<SectionId>("appearance"); // the first entry in the list
   // Which backend tab is showing inside the "External secrets" section.
   let externalTab = $state<ExternalTabId>("keepass");
 
@@ -3070,6 +3070,12 @@
       view.pendingNetworkProfileId = null;
       npSelect("ci");
       void ciLoad(true);
+      return;
+    }
+    if (id.startsWith("new:")) {
+      view.pendingNetworkProfileId = null;
+      const name = id.slice(4);
+      void npSelect("new").then((ok) => { if (ok && !npName.trim()) npName = name; });
       return;
     }
     const np = networkProfiles.list.find((p) => p.id === id);

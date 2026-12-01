@@ -18,9 +18,11 @@
     name: string;
     rec: CatalogRecordInfo;
     recordMode?: boolean;
+    // false: the editor shows the documentation itself, full width.
+    showDoc?: boolean;
     onChanged: () => void;
   }
-  let { kind, id, name, rec, recordMode = false, onChanged }: Props = $props();
+  let { kind, id, name, rec, recordMode = false, showDoc = true, onChanged }: Props = $props();
 
   // Human names for the layer's keys (the rest show their key).
   const fieldNames: Record<string, string> = {
@@ -125,7 +127,7 @@
   {:else}
     {#if !recordMode}<p class="cb-note"><IconLock size={11} /> {ownedLine} the catalog's. Settings you change here stay on this machine.</p>{/if}
   {/if}
-  {#if rec.doc_md}
+  {#if rec.doc_md && showDoc}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -->
     <div class="cb-doc md" role="presentation" onclick={onDocClick}>{@html renderMarkdown(rec.doc_md)}</div>
   {/if}

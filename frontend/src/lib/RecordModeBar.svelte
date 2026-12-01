@@ -38,15 +38,25 @@
     onRetrySuggestions?: () => void;
   }
   let { rec, kind, recordMode, onMode, doc = $bindable(), pending, slotNames = $bindable(), resolve = $bindable(), stillLocal, busy, onRetry, onDiscard, offers = null, onOffer, slotsOnFolder = "", suggest = false, note = $bindable(""), suggestions = [], onWithdraw, suggestionsErr = "", onRetrySuggestions }: Props = $props();
-  // The fields a suggestion changes, from its merge patch.
+  // What a suggestion changes, from its merge patch: the field, and the
+  // new value when it is short and readable ("Address: web-2.example.com").
+  // References (credentials, jump hosts, networks) and long text show the
+  // field only.
+  const opaque = new Set(["settings.auth_ref", "settings.otp_ref", "settings.jump_host", "settings.network_profile_id", "notes", "doc_md", "settings.initial_command"]);
+  function shown(f: string, v: unknown): string {
+    if (opaque.has(f) || (v !== null && typeof v === "object" && !Array.isArray(v))) return label(f);
+    if (v === null) return `${label(f)}: cleared`;
+    const t = Array.isArray(v) ? v.join(", ") : String(v);
+    return `${label(f)}: ${t.length > 40 ? t.slice(0, 39) + "..." : t}`;
+  }
   function patchFields(p: unknown): string[] {
     const out: string[] = [];
     if (!p || typeof p !== "object") return out;
     for (const [k, v] of Object.entries(p as Record<string, unknown>)) {
       if (k === "settings" && v && typeof v === "object") {
-        for (const sk of Object.keys(v as Record<string, unknown>)) out.push(label("settings." + sk));
+        for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) out.push(shown("settings." + sk, sv));
       } else {
-        out.push(label(k));
+        out.push(shown(k, v));
       }
     }
     return out;
@@ -80,7 +90,7 @@
     {/if}
   </div>
   {#each suggestions as sg (sg.id)}
-    <p class="rm-sugg"><IconUsers size={11} /> <span>Your suggestion{sg.created_at ? ` of ${when(sg.created_at)}` : ""} is waiting for a writer of "{rec.folder_name}": {patchFields(sg.patch).join(", ") || "changes"}{sg.note ? ` - "${sg.note}"` : ""}.</span>
+    <p class="rm-sugg"><IconUsers size={11} /> <span>Your suggestion{sg.created_at ? ` of ${when(sg.created_at)}` : ""} is waiting for a writer of "{rec.folder_name}": {patchFields(sg.patch).join("; ") || "changes"}{sg.note ? ` - "${sg.note}"` : ""}.</span>
       {#if onWithdraw}<button type="button" class="linklike" onclick={() => onWithdraw?.(sg.id)} disabled={busy}>Withdraw</button>{/if}
     </p>
   {/each}
