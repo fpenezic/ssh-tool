@@ -206,6 +206,10 @@
   }
   const typeLabel = { cred: "Credential", net: "Network profile", jump: "Jump host" } as const;
 
+  // Where the catalog server is published (packages, binaries); the source
+  // is not public.
+  const CATALOG_RELEASES = "https://github.com/fpenezic/ssh-tool-catalog-releases/releases";
+
   // A credential made here for one placeholder, then bound to it.
   let createFor = $state<{ c: CatalogInfo; s: CatalogSlotInfo } | null>(null);
 
@@ -366,7 +370,7 @@
 </p>
 
 {#if catalogs.list.length === 0}
-  <p class="hint">No catalog attached.</p>
+  <p class="hint">No catalog attached. Your team runs the catalog server itself (self-hosted, not open source); ask whoever runs it for its address or a code from its web page. To run one: <button class="linklike" onclick={() => api.openURL(CATALOG_RELEASES)}>catalog server releases</button> (packages, binaries and checksums).</p>
 {/if}
 
 <div class="cat-list">

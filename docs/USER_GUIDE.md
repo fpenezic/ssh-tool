@@ -3372,7 +3372,7 @@ A **catalog** is a connection tree your team shares. Its folders, connections an
 
 If the catalog server has an icon of its own, it shows next to the catalog's name in Settings -> Catalogs and on the catalog's folder in the tree, before you sign in as well.
 
-A catalog lives on a **catalog server**, a separate self-hosted service that your team or company runs. The server is not part of this repository and is not open source at this time; ssh-tool is the client. Ask whoever runs it for the catalog's address, or for a code from its web page.
+A catalog lives on a **catalog server**, a separate self-hosted service that your team or company runs. The server is not part of this repository and is not open source at this time; ssh-tool is the client. Ask whoever runs it for the catalog's address, or for a code from its web page. To run one yourself, its packages and binaries are published at [ssh-tool-catalog-releases](https://github.com/fpenezic/ssh-tool-catalog-releases/releases) (Settings -> Catalogs links there while no catalog is attached).
 
 ### Adding a catalog
 
