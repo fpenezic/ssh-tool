@@ -38,7 +38,6 @@ type netbirdPeer struct {
 	IPv6       string `json:"ipv6"`
 	Online     bool   `json:"online"`
 	Connected  bool   `json:"connected"`
-	SSH        bool   `json:"ssh"`
 	SSHHostKey string `json:"ssh_host_key"`
 	Version    string `json:"version"`
 }
@@ -88,10 +87,6 @@ func netbirdEntries(raw json.RawMessage) ([]Entry, error) {
 		if p.Online {
 			status = "running"
 		}
-		var tags []string
-		if p.SSH {
-			tags = append(tags, "netbird-ssh")
-		}
 		rawEntry, _ := json.Marshal(p)
 		out = append(out, Entry{
 			ExternalID: ext,
@@ -99,7 +94,6 @@ func netbirdEntries(raw json.RawMessage) ([]Entry, error) {
 			Hostname:   host,
 			Kind:       KindServer,
 			Status:     status,
-			Tags:       tags,
 			Raw:        rawEntry,
 		})
 	}

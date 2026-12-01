@@ -9,7 +9,7 @@ import (
 
 func TestNetBirdEntries(t *testing.T) {
 	raw := json.RawMessage(`[
-		{"name":"web","fqdn":"Web.nb.example.com","ip":"100.90.1.7","online":true,"connected":true,"ssh":true,"ssh_host_key":"ssh-ed25519 AAAA"},
+		{"name":"web","fqdn":"Web.nb.example.com","ip":"100.90.1.7","online":true,"connected":true,"ssh_host_key":"ssh-ed25519 AAAA"},
 		{"name":"old","fqdn":"old.nb.example.com","ip":"100.90.1.9"},
 		{"name":"","fqdn":"","ip":"100.90.1.10","online":true},
 		{"name":"ghost"}
@@ -21,10 +21,10 @@ func TestNetBirdEntries(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("entries = %d, want 3: %+v", len(got), got)
 	}
-	if e := got[0]; e.ExternalID != "web.nb.example.com" || e.Hostname != "100.90.1.7" || e.Status != "running" || len(e.Tags) != 1 || e.Tags[0] != "netbird-ssh" {
+	if e := got[0]; e.ExternalID != "web.nb.example.com" || e.Hostname != "100.90.1.7" || e.Status != "running" {
 		t.Fatalf("web = %+v", e)
 	}
-	if e := got[1]; e.Status != "stopped" || len(e.Tags) != 0 {
+	if e := got[1]; e.Status != "stopped" {
 		t.Fatalf("old = %+v", e)
 	}
 	if e := got[2]; e.Name != "100.90.1.10" || e.ExternalID != "100.90.1.10" {

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
+
+	gossh "golang.org/x/crypto/ssh"
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/store"
@@ -114,4 +118,53 @@ func applyNetbirdRoute(c *store.Connection, df *store.DynamicFolder) {
 	if id, _ := df.Config["network_profile_id"].(string); id != "" {
 		c.Overrides.NetworkProfileID = &id
 	}
+}
+
+// netbirdHostKeyMatches reports whether key is the NetBird SSH server host
+// key that NetBird management publishes for the peer at host (its overlay
+// IPv4 / IPv6 or FQDN), as the last peer list of any NetBird peers folder
+// holds it. NetBird's own client trusts these keys the same way. Only an
+// exact match counts: anything else falls through to the known-hosts check
+// and its prompt, so a stale or missing list never accepts a key.
+func (a *App) netbirdHostKeyMatches(host string, key gossh.PublicKey) bool {
+	nb := a.netbirdHostKey(host)
+	return nb != nil && bytes.Equal(nb.Marshal(), key.Marshal())
+}
+
+// netbirdHostKey is the NetBird SSH server host key published for the peer
+// at host (overlay IPv4 / IPv6 or FQDN) in any NetBird peers folder's last
+// list, nil when there is none.
+func (a *App) netbirdHostKey(host string) gossh.PublicKey {
+	folders, err := a.db.ListDynamicFolders()
+	if err != nil {
+		return nil
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	for _, f := range folders {
+		if f.Provider != "netbird" {
+			continue
+		}
+		entries, err := a.db.ListDynamicEntries(f.FolderID)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			var p struct {
+				IP         string `json:"ip"`
+				IPv6       string `json:"ipv6"`
+				FQDN       string `json:"fqdn"`
+				SSHHostKey string `json:"ssh_host_key"`
+			}
+			if json.Unmarshal(e.Raw, &p) != nil || p.SSHHostKey == "" {
+				continue
+			}
+			if host != p.IP && host != strings.ToLower(p.IPv6) && host != strings.ToLower(p.FQDN) {
+				continue
+			}
+			if pub, _, _, _, err := gossh.ParseAuthorizedKey([]byte(p.SSHHostKey)); err == nil {
+				return pub
+			}
+		}
+	}
+	return nil
 }
