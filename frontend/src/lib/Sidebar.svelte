@@ -863,6 +863,8 @@
 
   /* Empty state - shown when the tree finished loading with zero rows. */
   .empty {
+    /* Scrolls in a short window: the start buttons stay reachable. */
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
     padding: 2rem 1rem;
     text-align: center;
     color: var(--subtext0);

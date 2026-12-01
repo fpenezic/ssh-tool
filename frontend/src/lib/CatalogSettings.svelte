@@ -544,7 +544,7 @@
       onCreated={(id) => void bind(t.c, t.s, id)}
       onClose={() => (createFor = null)} />
   {:else}
-    <CredentialCreate stacked defaultName={t.s.name}
+    <CredentialCreate stacked loginOnly defaultName={t.s.name}
       onCreated={(id) => void bind(t.c, t.s, id)}
       onClose={() => (createFor = null)} />
   {/if}

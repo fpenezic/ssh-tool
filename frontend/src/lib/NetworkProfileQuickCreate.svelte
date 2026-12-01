@@ -16,8 +16,11 @@
     defaultName?: string;
     onCreated: (id: string) => void;
     onClose: () => void;
+    // "Other VPN types" leaves for Settings: whatever opened this closes
+    // too (the connect dialog would stay above the Settings form).
+    onLeave?: () => void;
   }
-  let { defaultName = "", onCreated, onClose }: Props = $props();
+  let { defaultName = "", onCreated, onClose, onLeave }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let name = $state(defaultName);
@@ -26,15 +29,21 @@
   let err = $state("");
   let fileEl = $state<HTMLInputElement | null>(null);
 
+  // Only the newest pick applies: a slower read of an earlier file must
+  // not replace it.
+  let pick = 0;
   async function loadFile(e: Event) {
     const f = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!f) return;
+    const mine = ++pick;
     // A wg-quick file is a few hundred bytes; anything big is the wrong file.
     if (f.size > 64 * 1024) {
       err = "That file is too big for a WireGuard config";
       return;
     }
-    conf = await f.text();
+    const text = await f.text();
+    if (mine !== pick) return;
+    conf = text;
     if (!name.trim()) name = f.name.replace(/\.conf$/i, "");
     err = "";
   }
@@ -59,6 +68,7 @@
   function otherKinds() {
     const n = name.trim() || defaultName;
     onClose();
+    onLeave?.();
     view.openNewNetworkProfile(n);
   }
 </script>

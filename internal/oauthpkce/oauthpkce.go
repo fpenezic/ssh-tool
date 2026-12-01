@@ -217,7 +217,7 @@ func Authorize(ctx context.Context, ep Endpoints, clientID, clientSecret string,
 				deliver(callback{err: fmt.Errorf("no authorization code in redirect")})
 				return
 			}
-			writeClosePage(w, true, "Signed in", "ssh-tool is connected. You can close this tab and return to ssh-tool.")
+			writeClosePage(w, true, "Authorization received", "Return to ssh-tool: it finishes signing in. You can close this tab.")
 			deliver(callback{code: code})
 		}),
 	}
