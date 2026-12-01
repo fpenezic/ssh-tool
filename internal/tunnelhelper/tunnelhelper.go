@@ -9,6 +9,7 @@
 //	  {"event":"error","error":"...","cert_pin":"..."}
 //	  {"event":"auth","id":"..","message":"..","fields":[...]}  (optional)
 //	  {"event":"info","info":{...}}                              (optional)
+//	  {"event":"peers","list":[...]}                             (optional, netbird)
 //	stdin: JSON lines answering auth events ({"cmd":"auth"|"cancel"});
 //	       closed by us -> helper shuts down.
 //
@@ -57,6 +58,9 @@ type Proc struct {
 	peers  int
 	exited bool
 	info   json.RawMessage
+	// peerList is the helper's latest peers event (the overlay's peers,
+	// for a peers folder), nil until one arrives.
+	peerList json.RawMessage
 
 	stdinMu sync.Mutex
 }
@@ -136,6 +140,9 @@ type Options struct {
 	// OnInfo is called after the tunnel description changes once ready
 	// (rekey, reconnect, transport switch), for the UI to refresh.
 	OnInfo func(p *Proc)
+	// OnPeers is called after the helper reports its peer list (at
+	// start and whenever it changes).
+	OnPeers func(p *Proc)
 	// OnSession receives the session cookie a helper reports for a later
 	// resume (openconnect, when asked for it). Secret: never log it.
 	OnSession func(cookie string)
@@ -180,6 +187,14 @@ func (p *Proc) Info() json.RawMessage {
 	return p.info
 }
 
+// PeerList is the helper's latest peer list (a JSON array, see the
+// peers event in PROTOCOL.md), nil when it has sent none.
+func (p *Proc) PeerList() json.RawMessage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.peerList
+}
+
 // DialContext dials through the helper's SOCKS5 proxy. Hostnames are
 // passed to the proxy verbatim and resolve inside the overlay.
 func (p *Proc) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -212,6 +227,9 @@ type helperEvent struct {
 	Fields  []AuthField `json:"fields"`
 	// info
 	Info json.RawMessage `json:"info"`
+	// peers: the overlay's peer list (netbird). Not "peers", which the
+	// status event uses for a count.
+	List json.RawMessage `json:"list"`
 	// session: a session cookie to resume with (openconnect)
 	Cookie string `json:"cookie"`
 	// open_url: a login page for the user's browser (openvpn pending auth)
@@ -589,6 +607,16 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 				p.mu.Unlock()
 				if got && opts.OnInfo != nil {
 					go opts.OnInfo(p)
+				}
+			case "peers":
+				if len(ev.List) == 0 || ev.List[0] != '[' {
+					continue
+				}
+				p.mu.Lock()
+				p.peerList = append(json.RawMessage(nil), ev.List...)
+				p.mu.Unlock()
+				if opts.OnPeers != nil {
+					go opts.OnPeers(p)
 				}
 			case "open_url":
 				sawAuth.Store(true) // a browser login is a login too

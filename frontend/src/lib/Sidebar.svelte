@@ -596,7 +596,7 @@
       <button onclick={addLocalConnection} title="New local shell connection (telnet / serial / claude / any command)" class="iconbtn">
         <IconPlus size={14} /><IconTerminal size={14} />
       </button>
-      <button onclick={() => dynEditor.showNew(null)} title="New dynamic folder (cloud / hypervisor)" class="iconbtn">
+      <button onclick={() => dynEditor.showNew(null)} title="New dynamic folder (cloud / hypervisor / NetBird peers)" class="iconbtn">
         <IconGlobe size={14} />
       </button>
       {#if tree.folders.length > 0}

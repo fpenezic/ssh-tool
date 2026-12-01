@@ -57,6 +57,7 @@ func defaultProviders() map[string]Provider {
 		Scaleway{}.Name():     Scaleway{},
 		AWSEC2{}.Name():       AWSEC2{},
 		Ansible{}.Name():      Ansible{},
+		NetBird{}.Name():      NetBird{},
 	}
 }
 

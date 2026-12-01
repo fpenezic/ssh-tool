@@ -3140,7 +3140,7 @@ empty.
 ---
 
 <a id="dynamic-inventory"></a>
-## 10b. Dynamic inventory (Proxmox / Hetzner / DO / Linode / Vultr / Scaleway / EC2 / Ansible)
+## 10b. Dynamic inventory (Proxmox / Hetzner / DO / Linode / Vultr / Scaleway / EC2 / Ansible / NetBird peers)
 
 A **dynamic folder** auto-populates its contents from an external
 provider on a refresh interval. The entries inside aren't stored
@@ -3236,6 +3236,8 @@ Per-connect overrides via the entry's detail pane
 **jump host** (`[user@]host[:port]` - replaces the entire
 parsed chain) and **jump credential** (one-off override of the
 folder-level picker). All fields reset after Connect.
+
+**NetBird peers.** Lists the peers of a NetBird network as your own NetBird profile sees them: no API token, the NetBird plugin reports the peers its network map holds (what the NetBird policies let this machine reach). Config: the NetBird network profile, plus the usual tag filters and **Hide offline peers**. The list arrives while the profile's tunnel is up and updates as soon as NetBird changes it (a new peer, one going offline); the last list stays in the tree while the tunnel is down, and a timer refresh never starts the tunnel. **Refresh now** does start it. Each entry connects to the peer's NetBird IP through that profile, whatever Network the folder inherits; the credential and username come from the folder as usual. Peers running the NetBird SSH server carry the tag `netbird-ssh`; their sshd login is still yours to set up (NetBird's own SSH login is not supported yet). The detail pane shows the NetBird name, whether the peer is online and whether a tunnel to it is open. No OS or NetBird groups: NetBird hands those out only through its management API. Needs the NetBird plugin `netbird-v1.10` or newer; an older one leaves the folder with "update the NetBird plugin".
 
 > The five non-Hetzner cloud providers were added together and have
 > not yet been tested end-to-end against real accounts. Please file
