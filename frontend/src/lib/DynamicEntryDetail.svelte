@@ -143,7 +143,7 @@
       if (r.fqdn) out.push({ label: "NetBird name", value: r.fqdn, mono: true });
       if (r.ipv6) out.push({ label: "IPv6", value: r.ipv6, mono: true });
       out.push({ label: "State", value: !r.online ? "offline" : r.connected ? "online, tunnel open" : "online" });
-      if (r.ssh) out.push({ label: "NetBird SSH", value: "enabled" });
+      if (r.ssh_host_key) out.push({ label: "NetBird SSH host key", value: "published (trusted without a prompt)" });
       if (r.version) out.push({ label: "Agent version", value: r.version, mono: true });
     } else if (provider === "ansible") {
       // Ansible payload is { name, groups, vars }. Surface the

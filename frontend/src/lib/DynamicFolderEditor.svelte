@@ -793,8 +793,7 @@
           </label>
           <label>
             <span class="lbl">Tag whitelist (comma-separated)</span>
-            <input bind:value={tagWhitelist} placeholder="netbird-ssh" />
-            <span class="hint">Peers running the NetBird SSH server carry the tag <code>netbird-ssh</code>.</span>
+            <input bind:value={tagWhitelist} placeholder="" />
           </label>
           <label>
             <span class="lbl">Tag blacklist (comma-separated)</span>

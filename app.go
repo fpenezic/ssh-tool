@@ -3666,7 +3666,21 @@ func (a *App) makeAlgoLookup() sshlayer.HostKeyAlgoLookup {
 		if err != nil || stored == nil {
 			return nil
 		}
-		return sshlayer.HostKeyAlgorithmsFor(stored.KeyType)
+		algos := sshlayer.HostKeyAlgorithmsFor(stored.KeyType)
+		// A NetBird peer's address may also be served by its NetBird SSH
+		// server (it takes port 22 there), which has a host key of its
+		// own, published with the peer list. Offer that key's type too,
+		// after the stored one: the peer's sshd still picks the stored
+		// type, and the NetBird server (one key type) its own, which the
+		// host key callback then trusts.
+		if nb := a.netbirdHostKey(host); nb != nil {
+			for _, alg := range sshlayer.HostKeyAlgorithmsFor(nb.Type()) {
+				if !slices.Contains(algos, alg) {
+					algos = append(algos, alg)
+				}
+			}
+		}
+		return algos
 	}
 }
 
@@ -3718,6 +3732,14 @@ func (a *App) makeHostKeyCallback() gossh.HostKeyCallback {
 		// silently re-prompted as a new host. With the per-(host,port)
 		// row this can't happen - a mismatch on type OR bytes triggers
 		// the "changed" branch and a CHANGED-key prompt.
+		// A NetBird peer's NetBird SSH server: its host key comes from
+		// NetBird management with the peer list, so it needs no prompt.
+		// Checked before the stored key: the same overlay address served
+		// the peer's own sshd before NetBird SSH was turned on (it takes
+		// port 22 on that address), and that is not a changed key.
+		if a.netbirdHostKeyMatches(host, key) {
+			return nil
+		}
 		if stored != nil && stored.KeyType == keyType && stored.KeyB64 == keyB64 {
 			return nil // known, matches
 		}
