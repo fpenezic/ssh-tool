@@ -70,6 +70,8 @@ Two paths:
   that protects the vault.
 - **Unlock vault** (subsequent runs) - type the same passphrase.
 
+After the vault, the tree is empty and offers three ways to start: **New connection**, **Import from another tool** (Settings -> Import) and **Connect a team catalog** (Settings -> Catalogs, see [Shared catalogs](#shared-catalogs)).
+
 Optional: **Remember on this machine** sets up the auto-unlock sidecar: a machine-bound file next to the vault (sealed with DPAPI on Windows, keyed to the machine id elsewhere; no OS keychain is used). The next launch skips the prompt.
 
 The vault file lives outside the SQLite DB so the encrypted secrets
@@ -3375,7 +3377,8 @@ A catalog lives on a **catalog server**, a separate self-hosted service that you
 ### Adding a catalog
 
 - **Settings -> Catalogs -> Add catalog**: enter the address and sign in through your browser (your company's identity provider, or the server's own login).
-- **Add with a code**: paste a code from the catalog's web page ("Connect ssh-tool"). No browser sign-in is needed on that machine; this is how the Android app adds a catalog.
+- **Add with a code**: paste a code from the catalog's web page ("Connect ssh-tool"), or the whole `ssh-tool://` link into either field. No browser sign-in is needed on that machine; this is how the Android app adds a catalog.
+- Once connected, Settings -> Catalogs opens on the catalog with **Getting started**: how many connections and folders it shares with you, the placeholders left to bind, and **Open its connections** (the catalog's folders open in the tree).
 - Each machine signs in on its own. Signing out (or **Remove catalog**) ends that machine's session on the server.
 
 **Folders in your tree** (Settings -> Catalogs, or **Hide in my tree** on a catalog folder): untick the catalog folders you do not work with. They leave your tree, search and Quick Connect on all your machines, and come back when you tick them again; they keep syncing meanwhile. This is a view, not access: what you may see is set in the catalog.
@@ -3394,7 +3397,9 @@ Sync runs in the background on an interval and on **Sync now**. The catalog's ro
 
 - **My settings**: open a catalog folder or connection and set your credential, network profile or jump host there, as for your own tree; it stays on your machines and is inherited below.
 - **Placeholders** (Bitwarden / Vaultwarden items, opkssh, and credentials that older publishes turned into placeholders): a placeholder names what a connection needs, and each person binds it to their own credential, network or jump host; the catalog never holds the secret. When you connect to a catalog connection whose placeholder you have not bound, a dialog lists what it needs and you pick yours once. Every connection that uses that placeholder works from then on. A one-time code placeholder can be left as "I type the code myself".
-- **From the editor**: a catalog connection whose credential comes from a placeholder you have not bound shows a picker next to its Credential field; binding there binds the placeholder for every connection that uses it.
+- **From the editor**: a catalog connection whose credential comes from a placeholder you have not bound shows a picker next to its Credential field; binding there binds the placeholder for every connection that uses it (the Credential field itself is for that one connection only).
+- **New credential...** next to a credential placeholder's picker (connect dialog, Settings -> Catalogs, the editor) makes one with the placeholder's name and binds it when saved. **New network profile...** does the same for a network placeholder with a WireGuard config (paste it or **Load .conf file...**); **Other VPN types...** opens Settings -> Network profiles on a new profile with the name filled in, for NetBird, Tailscale and the plugin VPNs, which you then bind here. The connect dialog names what is still missing; **Bind picked** keeps what you chose and closes it, for example while the VPN profile it also needs is not set up yet. A jump host is a connection of your own, made in the tree first.
+- **In the Path**, a jump host or network placeholder you have not bound shows by name, dashed (`your-bastion (not bound)`); a click opens it in Settings -> Catalogs.
 - **Settings -> Catalogs -> Placeholders** lists the placeholders still to bind first, grouped by the folder they are defined on. The ones you have bound sit behind **Show N bound placeholders**, with a filter by placeholder, what it is bound to or folder.
 - A placeholder backed by a **Bitwarden / Vaultwarden** item needs no binding when you can read the same item: the app finds it.
 - **Open in Bitwarden**: when the catalog's operator has set a link for the backend, a placeholder backed by an external item has an **Open in Bitwarden** button (Settings -> Catalogs and the connect dialog). It opens the item in the team's web vault with your own account, for example to see which collection it is in or to ask for access. The link only opens https addresses, and an admin's change of it reaches the app on the next sync.
@@ -3407,7 +3412,7 @@ Each catalog folder and connection has two views in its editor:
 
 - **My settings (this machine)**: anything you change stays yours and overrides the catalog for you only: a port, a username, a tunnel autostart, notes, tags, an icon. **Reset** goes back to the catalog's value.
 - **Catalog record (everyone)**: shown when you have write access. Saving changes the record for everyone with access to that folder. When someone else saved first, the editor shows both versions field by field.
-- **Suggest a change (a writer decides)**: shown instead when you can read the record but not change it (catalog servers from protocol revision 7). You edit the record as a writer would, add an optional note for the reviewer, and **Suggest** sends it to the folder's writers; nothing changes until one of them accepts it on the catalog's web page, then everyone gets it with the next sync. Your open suggestions show above the form with **Withdraw**. A suggestion can use only the catalog's own placeholders (a credential or jump host of yours that the catalog does not know is refused) and cannot carry an uploaded icon image. The port forwards of a connection are not suggested from the app yet.
+- **Suggest a change (a writer decides)**: shown instead when you can read the record but not change it (catalog servers from protocol revision 7). You edit the record as a writer would, add an optional note for the reviewer, and **Suggest** sends it to the folder's writers; nothing changes until one of them accepts it on the catalog's web page, then everyone gets it with the next sync. Your open suggestions show above the form, with the values you suggested, and **Withdraw**. A suggestion can use only the catalog's own placeholders (a credential or jump host of yours that the catalog does not know is refused) and cannot carry an uploaded icon image. The port forwards of a connection are not suggested from the app yet.
 - **Access to a single connection** (catalog servers from protocol revision 23): a catalog manager can give you one connection without its folder. The folders above it then show as locked outlines holding just that connection. With write access you edit that connection and its forwards for everyone; moving or deleting it, and adding anything to its folder, stay with the folder's writers.
 - Setting a credential on one connection offers **"Set it on the folder instead"** when the connections next to it would use the same one.
 
@@ -4282,9 +4287,7 @@ opkssh OIDC flow problems.
 | **F2** | Rename the selected connection or folder in the tree, in place |
 | **Esc** | Close Quick palette (a typed query is cleared first) / modal / context menu |
 
-A `?` button next to the top-nav Search opens an in-app cheat sheet
-listing every shortcut and mouse gesture - same content as this
-table but reachable without leaving the app.
+The `?` button next to the top-nav Search opens **Help**: links to this user guide, the release notes and the issue tracker, and a cheat sheet of every shortcut and mouse gesture (the same as this table).
 
 ### Terminal tab navigation
 
