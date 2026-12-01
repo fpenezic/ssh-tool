@@ -83,30 +83,29 @@ func PrepareExternal(db *store.DB, cat *store.Catalog, probe ItemProbe) (Externa
 				// No probing on this path (a rematerialise after a local
 				// edit): keep the server an earlier pass found, when it is
 				// still registered, rather than unbinding a working slot.
-				if cr, err := db.GetCredential(store.CatalogCredentialID(cat.ID, s.UUID)); err == nil && cr != nil {
-					if prev := store.ParseBitwardenRef(cr.Config); prev != nil {
-						for _, srv := range servers {
-							if srv.ID == prev.ServerID {
-								serverID = srv.ID
-							}
-						}
-					}
-				}
+				serverID = previousServer(db, cat.ID, s.UUID, servers)
 				break
 			}
 			var hits []string
+			failed := false
 			for _, srv := range servers {
 				ok, err := probe(srv.ID, ref.CipherID)
 				if err != nil {
 					log.Printf("catalog %s: looking for slot %s in bitwarden server %s: %v", cat.Name, s.Name, srv.Name, err)
+					failed = true
 					continue
 				}
 				if ok {
 					hits = append(hits, srv.ID)
 				}
 			}
-			if len(hits) == 1 {
+			switch {
+			case len(hits) == 1:
 				serverID = hits[0]
+			case len(hits) == 0 && failed:
+				// Inconclusive (a vault could not be read): a probe that
+				// could not run must not unbind a working slot.
+				serverID = previousServer(db, cat.ID, s.UUID, servers)
 			}
 		}
 		if serverID == "" {
@@ -141,4 +140,23 @@ func PrepareExternal(db *store.DB, cat *store.Catalog, probe ItemProbe) (Externa
 		return nil, err
 	}
 	return func(s store.CatalogSlot) string { return picked[s.UUID] }, nil
+}
+
+// previousServer is the registered server the slot's catalog-made
+// credential already names, "" when it has none or that server is gone.
+func previousServer(db *store.DB, catalogID, slotUUID string, servers []store.BitwardenServer) string {
+	cr, err := db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID))
+	if err != nil || cr == nil {
+		return ""
+	}
+	prev := store.ParseBitwardenRef(cr.Config)
+	if prev == nil {
+		return ""
+	}
+	for _, srv := range servers {
+		if srv.ID == prev.ServerID {
+			return srv.ID
+		}
+	}
+	return ""
 }
