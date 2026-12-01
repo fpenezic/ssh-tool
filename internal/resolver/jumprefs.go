@@ -107,6 +107,23 @@ func HasJumpRefs(spec *store.JumpHostSpec) bool {
 	return false
 }
 
+// checkEmptyHops refuses a chain with a hop that has nothing to dial
+// (older saves kept an "Add hop" left blank). Dialled as is, an empty host
+// reaches ":22" on this machine and fails with a misleading error.
+func checkEmptyHops(spec *store.JumpHostSpec) error {
+	n := 0
+	for cur := spec; cur != nil; cur = cur.Via {
+		n++
+		if cur.ConnectionID == nil && strings.TrimSpace(cur.Hostname) == "" {
+			if cur.Name != "" {
+				return fmt.Errorf("jump host %q has no host name", cur.Name)
+			}
+			return fmt.Errorf("jump hop %d has no host: open Edit chain and pick a connection, type a host or remove the hop", n)
+		}
+	}
+	return nil
+}
+
 // maxJumpHops bounds an expanded chain. Real chains are 1-3 hops; this only
 // stops a pathological nesting from building something absurd.
 const maxJumpHops = 16
@@ -122,7 +139,7 @@ const maxJumpHops = 16
 // reachable over a VPN needs it whoever jumps through it.
 func ExpandJumpRefs(rs *store.ResolvedSettings, selfID string, folders []store.Folder, lookup ConnLookup) error {
 	if !HasJumpRefs(rs.JumpHost) {
-		return nil
+		return checkEmptyHops(rs.JumpHost)
 	}
 	path := map[string]bool{}
 	self := map[string]bool{}
@@ -146,6 +163,9 @@ func ExpandJumpRefs(rs *store.ResolvedSettings, selfID string, folders []store.F
 		return fmt.Errorf("jump chain has %d hops after expanding bastion connections (max %d)", len(hops), maxJumpHops)
 	}
 	rs.JumpHost = relink(hops)
+	if err := checkEmptyHops(rs.JumpHost); err != nil {
+		return err
+	}
 	if rs.NetworkProfileID == nil && firstNet != nil {
 		rs.NetworkProfileID = firstNet
 	}

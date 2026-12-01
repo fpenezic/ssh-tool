@@ -2,6 +2,7 @@
   import { credentials, tree } from "./stores.svelte";
   import SearchableSelect from "./SearchableSelect.svelte";
   import type { JumpHostOverride, JumpHostSpec } from "./api";
+  import { isEmptyHop } from "./jumpChain";
 
   interface Props {
     value: JumpHostOverride | undefined;
@@ -156,9 +157,10 @@
   {#if value?.kind === "chain"}
     <ol class="hops">
       {#each hops as h, i (i)}
-        <li class="hop">
+        <li class="hop" class:empty={isEmptyHop(h)}>
           <div class="hop-head">
             <span class="step">Hop {i + 1}</span>
+            {#if isEmptyHop(h)}<span class="empty-note">no host yet</span>{/if}
             <div class="mode" role="group" aria-label="Hop source">
               <button class:on={h.connection_id !== undefined} onclick={() => { if (h.connection_id === undefined) useConnection(i); }}
                 title="Use a saved connection as this bastion - its host, user, credential and own jump chain apply">Saved connection</button>
@@ -290,6 +292,8 @@
   .ref-note { margin: 0.35rem 0 0; font-size: var(--fs-xs); color: var(--overlay1); }
   .ref-note.bad { color: var(--red); }
   .hop-actions { display: flex; gap: 0.2rem; }
+  .hop.empty { border-left-color: var(--red); }
+  .empty-note { color: var(--red); font-size: var(--fs-sm); }
   .row { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
   .grow { flex: 1; }
   .port { width: 5.5rem; }
