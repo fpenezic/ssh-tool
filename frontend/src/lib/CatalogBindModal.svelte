@@ -168,13 +168,14 @@
     {#if s.type === "net"}
       <NetworkProfileQuickCreate defaultName={s.name}
         onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
-        onClose={() => (createFor = null)} />
+        onClose={() => (createFor = null)}
+        onLeave={() => bindGate.finish(false)} />
     {:else if s.type === "jump"}
       <JumpHostQuickCreate defaultName={s.name}
         onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
         onClose={() => (createFor = null)} />
     {:else}
-      <CredentialCreate stacked defaultName={s.name}
+      <CredentialCreate stacked loginOnly defaultName={s.name}
         onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
         onClose={() => (createFor = null)} />
     {/if}

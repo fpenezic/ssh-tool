@@ -25,8 +25,12 @@
     defaultName?: string;
     onCreated?: (id: string) => void;
     stacked?: boolean;
+    // For a login (a catalog placeholder, a jump host): only kinds SSH can
+    // use, the same rule as the pickers there (no API token, no client
+    // certificate).
+    loginOnly?: boolean;
   }
-  let { onClose, defaultFolderId = null, defaultName = "", onCreated, stacked = false }: Props = $props();
+  let { onClose, defaultFolderId = null, defaultName = "", onCreated, stacked = false, loginOnly = false }: Props = $props();
 
   let kind = $state<"password" | "key_generate" | "key_import_paste" | "key_file_ref" | "agent" | "opkssh" | "api_token" | "certificate" | "keepass" | "bitwarden" | "infisical">("password");
   // svelte-ignore state_referenced_locally
@@ -509,8 +513,10 @@
             <option value="key_file_ref">SSH key - reference file on disk</option>
             <option value="agent">SSH agent</option>
             <option value="opkssh">opkssh profile</option>
-            <option value="api_token">API token (proxmox, hetzner, …)</option>
-            <option value="certificate">Client certificate (VPN)</option>
+            {#if !loginOnly}
+              <option value="api_token">API token (proxmox, hetzner, …)</option>
+              <option value="certificate">Client certificate (VPN)</option>
+            {/if}
             <optgroup label="External secret managers">
               <option value="keepass">From KeePass database</option>
               <option value="bitwarden">From Bitwarden server</option>

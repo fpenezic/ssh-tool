@@ -2246,12 +2246,12 @@
 
 <!-- A catalog slot behind a credential field: bind it here (for every
      record that uses it) or open it in Settings. -->
-{#snippet slotBind(m: ReturnType<typeof parseMarker>)}
+{#snippet slotBind(m: ReturnType<typeof parseMarker>, onFolder = false)}
   {#if m && m.uuid}
     {@const slotInfo = catalogs.slots[m.catalogId]?.find((x) => x.uuid === m.uuid)}
     <div class="slot-inline">
       {#if m.unbound && slotInfo}
-        <span class="inh-hint">The catalog asks for your own credential here: placeholder <strong>"{slotInfo.name}"</strong>, not bound yet. Bind it once and every connection that uses it ({slotInfo.used_by}) works; the Credential field above is only for this connection.</span>
+        <span class="inh-hint">The catalog asks for your own credential here: placeholder <strong>"{slotInfo.name}"</strong>, not bound yet. Bind it once and every connection that uses it ({slotInfo.used_by}) works; {onFolder ? "the Credential field above sets this folder's own credential, inherited below it." : "the Credential field above is only for this connection."}</span>
         <div class="cred-picker-row">
           <SearchableSelect value="" options={slotBindOptions} placeholder="Pick a credential..." emptyLabel="(not bound)"
             onChange={(v: string) => bindSlotFromEditor(m.catalogId, m.uuid, v)} />
@@ -2450,7 +2450,7 @@
           <span class="kp-badge">Infisical-backed - secret read from the server at connect</span>
         {/if}
       </label>
-      {@render slotBind(parseMarker(editingFolder.authRef))}
+      {@render slotBind(parseMarker(editingFolder.authRef), true)}
       {#if otpCredOptions.length > 0 || editingFolder.otpRef || hasKeepass || hasBitwarden}
         <label>One-time code from
           <div class="cred-picker-row">
@@ -3585,7 +3585,7 @@
 
 {#if slotCreate}
   {@const t = slotCreate}
-  <CredentialCreate stacked defaultName={t.name}
+  <CredentialCreate stacked loginOnly defaultName={t.name}
     onCreated={(id) => void bindSlotFromEditor(t.catalogId, t.uuid, id)}
     onClose={() => (slotCreate = null)} />
 {/if}

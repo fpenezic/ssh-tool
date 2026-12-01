@@ -12,6 +12,9 @@
   let { password, showFeedback = true }: Props = $props();
 
   const result = $derived(estimateStrength(password));
+  // The other tips open on a click (a tooltip is no use by keyboard or
+  // touch); only then the meter grows.
+  let allTips = $state(false);
 
   const COLORS = ["var(--red)", "var(--peach)", "var(--yellow)", "var(--green)", "var(--sapphire)"];
 </script>
@@ -35,12 +38,19 @@
   </div>
   {#if showFeedback}
     <!-- One line, always reserved: a list that grew while typing pushed the
-         buttons below it away from the cursor. The other tips are in the
-         tooltip. -->
+         buttons below it away from the cursor. The other tips open on a
+         click of "+N more". -->
     {@const tips = password ? result.feedback : []}
-    <div class="feedback" title={tips.join("\n")}>
-      {#if tips.length > 0}{tips[0]}{#if tips.length > 1}<span class="more"> (+{tips.length - 1} more)</span>{/if}{/if}
-    </div>
+    {#if allTips && tips.length > 1}
+      <ul class="all">
+        {#each tips as f (f)}<li>{f}</li>{/each}
+      </ul>
+      <button type="button" class="more" onclick={() => (allTips = false)}>fewer tips</button>
+    {:else}
+      <div class="feedback">
+        {#if tips.length > 0}{tips[0]}{#if tips.length > 1}{" "}<button type="button" class="more" aria-expanded="false" onclick={() => (allTips = true)}>+{tips.length - 1} more</button>{/if}{/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -74,5 +84,6 @@
     min-height: 1.4em;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .more { color: var(--overlay0); }
+  .more { background: none; border: 0; padding: 0; font: inherit; color: var(--sapphire); cursor: pointer; text-decoration: underline; align-self: flex-start; }
+  .all { margin: 0; padding-left: 1rem; color: var(--overlay1); font-size: var(--fs-xs); line-height: 1.4; }
 </style>

@@ -92,7 +92,7 @@
   </div>
 </div>
 {#if makingCred}
-  <CredentialCreate stacked defaultName={name.trim() ? name.trim() + " login" : ""}
+  <CredentialCreate stacked loginOnly defaultName={name.trim() ? name.trim() + " login" : ""}
     onCreated={(id) => (cred = id)}
     onClose={() => (makingCred = false)} />
 {/if}

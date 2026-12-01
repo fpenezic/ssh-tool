@@ -99,8 +99,12 @@ class CatalogStore {
     const list = this.slots[m.catalogId];
     if (!list && this.byId(m.catalogId) && !this.slotsAsked.has(m.catalogId)) {
       this.slotsAsked.add(m.catalogId);
+      const id = m.catalogId;
       // Not from inside a render or a derived: that may not write state.
-      queueMicrotask(() => void this.loadSlots(m.catalogId));
+      // A failed load is asked again after a pause (not on every render).
+      queueMicrotask(() => void this.loadSlots(id).then(() => {
+        if (!this.slots[id]) setTimeout(() => this.slotsAsked.delete(id), 30_000);
+      }));
     }
     const slot = list?.find((s) => s.uuid === m.uuid);
     return slot ? `${slot.name} (not bound)` : "placeholder (not bound)";
