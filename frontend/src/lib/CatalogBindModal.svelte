@@ -4,6 +4,8 @@
   // something of the user's own. A one-time code slot may be skipped (the
   // user types the code); the skip is remembered on this machine.
   import SearchableSelect from "./SearchableSelect.svelte";
+  import CredentialCreate from "./CredentialCreate.svelte";
+  import NetworkProfileQuickCreate from "./NetworkProfileQuickCreate.svelte";
   import { api, type CatalogPendingSlot } from "./api";
   import { bindGate } from "./catalogBindGate.svelte";
   import { catalogs } from "./catalog.svelte";
@@ -52,18 +54,31 @@
   const noneYet = { cred: "You have no credentials yet.", net: "You have no network profiles yet.", jump: "You have no connections to use as a bastion yet." } as const;
 
   const ready = $derived(slots.length > 0 && slots.every((s) => skip[key(s)] || !!choice[key(s)]));
+  // The rows still waiting for a choice, named under the buttons: a
+  // disabled "Bind and connect" said nothing about why.
+  const missing = $derived(slots.filter((s) => !skip[key(s)] && !choice[key(s)]));
+  const picked = $derived(slots.filter((s) => !skip[key(s)] && !!choice[key(s)]));
 
-  async function bindAll() {
+  // A credential or network profile made right here for one row, then
+  // picked for it.
+  let createFor = $state<CatalogPendingSlot | null>(null);
+
+  // all: bind every row and connect; otherwise bind only the rows picked so
+  // far and close (the rest can wait, for example a VPN not set up yet).
+  async function bindAll(all = true) {
     busy = true;
     err = "";
     try {
       for (const s of slots) {
-        if (skip[key(s)]) await api.catalogSkipOTP(s.catalog_id, s.slot_uuid);
-        else await api.catalogBind(s.catalog_id, s.slot_uuid, choice[key(s)]);
+        if (skip[key(s)]) {
+          if (all) await api.catalogSkipOTP(s.catalog_id, s.slot_uuid);
+        } else if (choice[key(s)]) {
+          await api.catalogBind(s.catalog_id, s.slot_uuid, choice[key(s)]);
+        }
       }
       void tree.load();
       void catalogs.load();
-      bindGate.finish(true);
+      bindGate.finish(all);
     } catch (e) {
       err = errMsg(e);
     } finally {
@@ -73,7 +88,9 @@
   function cancel() {
     if (!busy) bindGate.finish(false);
   }
-  function goCreate(tab: "credentials" | "settings") {
+  // A jump host is a connection of the user's own, made in the tree; the
+  // dialog closes and the connection waits for the next Connect.
+  function goCreate(tab: "connections") {
     bindGate.finish(false);
     view.setTab(tab);
   }
@@ -120,8 +137,18 @@
             <label class="skip"><input type="checkbox" checked={skip[key(s)]} onchange={(e) => (skip = { ...skip, [key(s)]: (e.currentTarget as HTMLInputElement).checked })} disabled={busy} /> I type the code myself (asked once; change it later under Settings - Catalogs)</label>
           {/if}
           {#if !skip[key(s)]}
-            {#if optionsFor(s).length === 0}
-              <p class="hint">{noneYet[s.type]} <button class="link" onclick={() => goCreate(s.type === "cred" ? "credentials" : "settings")}>Add one first</button></p>
+            {#if s.type === "cred" || s.type === "net"}
+              <div class="pick">
+                {#if optionsFor(s).length === 0}
+                  <p class="hint">{noneYet[s.type]}</p>
+                {:else}
+                  <SearchableSelect value={choice[key(s)] ?? ""} options={optionsFor(s)} placeholder={`Pick a ${roleLabel[s.role].toLowerCase()}...`} emptyLabel="(choose)"
+                    onChange={(v: string) => (choice = { ...choice, [key(s)]: v })} />
+                {/if}
+                <button class="new" onclick={() => (createFor = s)} disabled={busy}>{s.type === "cred" ? "New credential..." : "New network profile..."}</button>
+              </div>
+            {:else if optionsFor(s).length === 0}
+              <p class="hint">{noneYet[s.type]} <button class="link" onclick={() => goCreate("connections")}>Add one first</button> (this dialog closes; connect again afterwards)</p>
             {:else}
               <SearchableSelect value={choice[key(s)] ?? ""} options={optionsFor(s)} placeholder={`Pick a ${roleLabel[s.role].toLowerCase()}...`} emptyLabel="(choose)"
                 onChange={(v: string) => (choice = { ...choice, [key(s)]: v })} />
@@ -131,12 +158,30 @@
       {/each}
 
       {#if err}<p class="err"><IconAlertTriangle size={13} /> {err}</p>{/if}
+      {#if missing.length > 0}
+        <p class="hint">To connect, pick one for {missing.map((s) => `"${s.name}"`).join(", ")}.{picked.length > 0 ? " Or keep what you picked and connect later." : ""}</p>
+      {/if}
       <footer>
         <button onclick={cancel} disabled={busy}>Cancel</button>
-        <button class="primary" onclick={bindAll} disabled={busy || !ready}>{busy ? "Binding..." : "Bind and connect"}</button>
+        {#if missing.length > 0 && picked.length > 0}
+          <button onclick={() => bindAll(false)} disabled={busy}>Bind picked</button>
+        {/if}
+        <button class="primary" onclick={() => bindAll(true)} disabled={busy || !ready} title={ready ? "" : "Pick one for every placeholder first"}>{busy ? "Binding..." : "Bind and connect"}</button>
       </footer>
     </div>
   </div>
+  {#if createFor}
+    {@const s = createFor}
+    {#if s.type === "net"}
+      <NetworkProfileQuickCreate defaultName={s.name}
+        onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
+        onClose={() => (createFor = null)} />
+    {:else}
+      <CredentialCreate stacked defaultName={s.name}
+        onCreated={(id) => { choice = { ...choice, [key(s)]: id }; }}
+        onClose={() => (createFor = null)} />
+    {/if}
+  {/if}
 {/if}
 
 <style>
@@ -165,5 +210,16 @@
   .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
   .link { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; font-size: inherit; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
-  button.primary { background: var(--blue); color: var(--base); border: 0; }
+  /* The app's buttons (as in Settings and the New credential dialog). */
+  footer button, .new {
+    background: var(--surface0); color: var(--text); border: 0; border-radius: var(--r-sm);
+    padding: 0.4rem 0.85rem; cursor: pointer; font: inherit; white-space: nowrap;
+  }
+  footer button:hover:not(:disabled), .new:hover:not(:disabled) { background: var(--surface1); }
+  footer button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
+  footer button.primary:hover:not(:disabled) { background: var(--lavender); }
+  footer button:disabled, .new:disabled { opacity: 0.5; cursor: not-allowed; }
+  .pick { display: flex; gap: 6px; align-items: center; }
+  .pick :global(> :first-child) { flex: 1; min-width: 0; }
+  .pick .hint { flex: 1; }
 </style>

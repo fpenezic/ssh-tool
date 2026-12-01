@@ -12,6 +12,7 @@
   import { networkProfiles } from "./networkProfiles.svelte";
   import { toast } from "./toast.svelte.ts";
   import { errMsg } from "./connectErrors";
+  import { parseSshToolLink } from "./catalogMarks";
   import { IconX, IconUsers, IconAlertTriangle, IconLock } from "./iconMap";
 
   interface Props { url: string; code: string; network?: string; onClose: () => void }
@@ -58,6 +59,9 @@
       toast.ok(`${c.name}: connected as ${preview.user_name}`);
       await Promise.all([catalogs.load(), tree.load()]);
       onClose();
+      // Straight to what comes next: its folders and the placeholders to
+      // bind (Settings - Catalogs, this catalog open).
+      catalogs.open(c.id, "slots");
     } catch (e) {
       err = clean(e);
     } finally {
@@ -69,6 +73,16 @@
   function edited() {
     preview = null;
     err = "";
+    // The catalog's "Copy for ssh-tool" link pasted into either field
+    // fills both (PROTOCOL 10.5 enrollment url).
+    for (const v of [urlIn, codeIn]) {
+      const l = parseSshToolLink(v.trim());
+      if (l?.kind === "catalog") {
+        urlIn = l.url;
+        codeIn = l.code;
+        return;
+      }
+    }
   }
 </script>
 
@@ -99,7 +113,7 @@
         <button onclick={inspect} disabled={busy || !urlIn.trim() || !codeIn.trim() || !!preview}>Check</button>
       </div>
     {:else}
-      <p class="hint">In the catalog's web page, "Connect ssh-tool" shows a code. Enter the catalog's address and the code.</p>
+      <p class="hint">In the catalog's web page, "Connect ssh-tool" shows a code. Enter the catalog's address and the code, or paste the whole ssh-tool:// link into either field.</p>
       <div class="form">
         <label>Catalog URL <input bind:value={urlIn} oninput={edited} placeholder="https://catalog.example.com" disabled={busy} /></label>
         <label>Code <input bind:value={codeIn} oninput={edited} placeholder="XXXXX-XXXXX-XXXXX-XXXXX" disabled={busy} onkeydown={(e) => e.key === "Enter" && inspect()} /></label>

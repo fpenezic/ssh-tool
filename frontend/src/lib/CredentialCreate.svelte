@@ -19,11 +19,18 @@
     // creating from inside a folder doesn't drop the credential at
     // the root.
     defaultFolderId?: string | null;
+    // Opened from another dialog (a catalog placeholder to bind): the name
+    // to start with, the id handed back once the credential exists, and
+    // the overlay drawn above that dialog. The tree selection stays.
+    defaultName?: string;
+    onCreated?: (id: string) => void;
+    stacked?: boolean;
   }
-  let { onClose, defaultFolderId = null }: Props = $props();
+  let { onClose, defaultFolderId = null, defaultName = "", onCreated, stacked = false }: Props = $props();
 
   let kind = $state<"password" | "key_generate" | "key_import_paste" | "key_file_ref" | "agent" | "opkssh" | "api_token" | "certificate" | "keepass" | "bitwarden" | "infisical">("password");
-  let name = $state("");
+  // svelte-ignore state_referenced_locally
+  let name = $state(defaultName);
   let hint = $state("");
   let defaultUser = $state("");
   // Optional expiry date (YYYY-MM-DD) for time-limited secrets - API
@@ -450,7 +457,8 @@
       const result = await api.credentialsCreate(input);
       await credentials.load();
       if (result.credential) {
-        selection.select({ kind: "credential", id: result.credential.id });
+        if (onCreated) onCreated(result.credential.id);
+        else selection.select({ kind: "credential", id: result.credential.id });
       }
       resultPub = result.public_key ?? null;
       resultFp = result.fingerprint ?? null;
@@ -471,7 +479,7 @@
   }
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onkeydown={(e) => { if (e.key === "Escape") onClose(); }}>
+<div class="overlay" class:stacked role="dialog" aria-modal="true" tabindex="-1" onkeydown={(e) => { if (e.key === "Escape") onClose(); }}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="modal" role="document" use:clickOutside={{ onOutside: onClose }} onkeydown={(e) => e.stopPropagation()}>
     <header>
@@ -791,6 +799,7 @@
     display: flex; align-items: flex-start; justify-content: center; z-index: 50;
     padding-top: 6vh;
   }
+  .overlay.stacked { z-index: 1100; }
   .modal {
     background: var(--base); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-md);

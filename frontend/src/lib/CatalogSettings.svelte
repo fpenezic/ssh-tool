@@ -4,6 +4,9 @@
   // profiles and bastions.
   import { onMount } from "svelte";
   import SearchableSelect from "./SearchableSelect.svelte";
+  import CredentialCreate from "./CredentialCreate.svelte";
+  import NetworkProfileQuickCreate from "./NetworkProfileQuickCreate.svelte";
+  import { expandedConnections } from "./treeState.svelte";
   import CatalogFolderVisibility from "./CatalogFolderVisibility.svelte";
   import CatalogMatchModal from "./CatalogMatchModal.svelte";
   import Icon from "./Icon.svelte";
@@ -14,7 +17,7 @@
   import { syncCatalogWithTakeover } from "./connectionActions.svelte";
   import { api, type CatalogInfo, type CatalogSlotInfo } from "./api";
   import { catalogs, catalogStateLabel } from "./catalog.svelte";
-  import { credentials, tree } from "./stores.svelte";
+  import { credentials, tree, view, selection } from "./stores.svelte";
   import { networkProfiles } from "./networkProfiles.svelte";
   import { renderMarkdown } from "./markdown";
   import { isMobile } from "./platform";
@@ -100,16 +103,25 @@
     setTimeout(() => { if (flash === uuid) flash = ""; }, 2500);
   }
 
+  // A request to show one catalog (catalogs.open), also while this page is
+  // already on screen: a code sign-in finishes in a dialog above it.
+  let mounted = $state(false);
+  $effect(() => {
+    const f = catalogs.focus;
+    if (!mounted || !f) return;
+    open = f.id;
+    if (f.slot) void focusSlot(f.id, f.slot);
+    catalogs.focus = null;
+    catalogs.loadSlots(f.id);
+  });
+
   onMount(async () => {
     await catalogs.load();
-    if (catalogs.focus) {
-      open = catalogs.focus.id;
-      if (catalogs.focus.slot) void focusSlot(open, catalogs.focus.slot);
-      catalogs.focus = null;
-    } else if (catalogs.list.length === 1) {
+    if (!catalogs.focus && catalogs.list.length === 1) {
       open = catalogs.list[0].id;
+      catalogs.loadSlots(open);
     }
-    if (open) catalogs.loadSlots(open);
+    mounted = true;
     credentials.load();
     networkProfiles.load();
   });
@@ -192,6 +204,38 @@
     return s.type === "cred" ? credOptions : s.type === "net" ? netOptions : jumpOptions;
   }
   const typeLabel = { cred: "Credential", net: "Network profile", jump: "Jump host" } as const;
+
+  // A credential made here for one placeholder, then bound to it.
+  let createFor = $state<{ c: CatalogInfo; s: CatalogSlotInfo } | null>(null);
+
+  // What a first look at a catalog needs: how much it brought, and what is
+  // left to bind, by kind.
+  function catalogCounts(c: CatalogInfo) {
+    const folders = tree.folders.filter((f) => f.catalog_id === c.id && f.catalog_state !== "removed");
+    const ids = new Set(folders.map((f) => f.id));
+    const conns = tree.connections.filter((x) => x.folder_id && ids.has(x.folder_id) && x.catalog_state !== "removed").length;
+    return { folders: Math.max(0, folders.length - 1), conns };
+  }
+  function todoSummary(todo: CatalogSlotInfo[]): string {
+    const n = (t: CatalogSlotInfo["type"]) => todo.filter((s) => s.type === t).length;
+    const part = (k: number, one: string, many: string) => (k === 0 ? "" : `${k} ${k === 1 ? one : many}`);
+    return [part(n("cred"), "credential", "credentials"), part(n("net"), "network profile", "network profiles"), part(n("jump"), "jump host", "jump hosts")]
+      .filter(Boolean).join(", ");
+  }
+  // Own connections outside any catalog: "Match my connections" has
+  // something to work with only then.
+  const ownConnections = $derived(tree.connections.some((x) => {
+    const f = x.folder_id ? tree.folders.find((y) => y.id === x.folder_id) : null;
+    return !f?.catalog_id && !f?.remote_uuid && x.protocol !== "local";
+  }));
+  // The catalog's root and its spaces open, the root selected.
+  async function showInTree(c: CatalogInfo) {
+    view.setTab("connections");
+    if (!c.root_folder_id) return;
+    const spaces = tree.folders.filter((f) => f.parent_id === c.root_folder_id).map((f) => f.id);
+    for (const id of [c.root_folder_id, ...spaces]) expandedConnections.set(id, true);
+    await selection.selectFolderById(c.root_folder_id);
+  }
 
   async function bind(c: CatalogInfo, s: CatalogSlotInfo, target: string) {
     if (!target || target === s.target_id) return;
@@ -285,16 +329,27 @@
       <div class="slot-doc md" role="presentation" onclick={onDocClick}>{@html renderMarkdown(s.doc_md)}</div>
     {/if}
     {#if s.kind === "external" && s.state === "unbound"}
-      <p class="hint sub">Names an item in Bitwarden / Vaultwarden. Register a server under External secrets, or bind the placeholder by hand.</p>
+      <p class="hint sub">Names an item in Bitwarden / Vaultwarden: add your team's server under <button class="linklike" onclick={() => view.setTabSettingsSection("external")}>External secrets</button> and it is found there, or bind the placeholder by hand.</p>
     {/if}
     <div class="slot-bind">
-      <SearchableSelect
-        value={s.state === "bound" ? (s.target_id ?? "") : ""}
-        options={optionsFor(s)}
-        placeholder={`Pick a ${typeLabel[s.type].toLowerCase()}...`}
-        emptyLabel={s.state === "external" ? "(from Bitwarden)" : "(not bound)"}
-        onChange={(v: string) => bind(c, s, v)}
-      />
+      {#if optionsFor(s).length === 0 && s.type === "jump"}
+        <p class="hint sub">You have no connections to use as a bastion yet.</p>
+      {:else if optionsFor(s).length === 0}
+        <p class="hint sub none-yet">{s.type === "net" ? "You have no network profiles yet." : "You have no credentials yet."}</p>
+      {:else}
+        <SearchableSelect
+          value={s.state === "bound" ? (s.target_id ?? "") : ""}
+          options={optionsFor(s)}
+          placeholder={`Pick a ${typeLabel[s.type].toLowerCase()}...`}
+          emptyLabel={s.state === "external" ? "(from Bitwarden)" : "(not bound)"}
+          onChange={(v: string) => bind(c, s, v)}
+        />
+      {/if}
+      {#if s.type === "cred" && !isMobile}
+        <button onclick={() => (createFor = { c, s })} title="Make a credential of your own for this placeholder and bind it">New credential...</button>
+      {:else if s.type === "net"}
+        <button onclick={() => (createFor = { c, s })} title="Add a network profile of your own for this placeholder and bind it">New network profile...</button>
+      {/if}
       {#if s.state === "bound"}
         <button onclick={() => unbind(c, s)}>Unbind</button>
       {/if}
@@ -378,12 +433,25 @@
         {@const all = catalogs.slots[c.id] ?? []}
         {@const todo = all.filter(needsBinding)}
         {@const bound = all.length - todo.length}
+        {#if todo.length > 0}
+          {@const n = catalogCounts(c)}
+          <div class="start">
+            <h3>Getting started</h3>
+            <ol>
+              <li>{c.name} shares {n.conns} {n.conns === 1 ? "connection" : "connections"}{n.folders > 0 ? ` in ${n.folders} ${n.folders === 1 ? "folder" : "folders"}` : ""} with you. Untick below what you do not work with.</li>
+              <li>Bind {todoSummary(todo)} under Placeholders: each once, to something of your own. Secrets never come from the catalog. You can also skip this: Connect asks for what a connection needs.</li>
+              <li><button class="linklike" onclick={() => showInTree(c)}>Open its connections</button> and connect.</li>
+            </ol>
+          </div>
+        {/if}
         <CatalogFolderVisibility catalogId={c.id} rootFolderId={c.root_folder_id} />
+        {#if ownConnections}
         <div class="match">
           <h3>Your own copies</h3>
           <p class="hint sub">Already had these hosts before the catalog? Match pairs your connections with the catalog's by host and port, and moves your credentials, logins, forwards and workspaces onto them.</p>
           <button onclick={() => (matching = { id: c.id, name: c.name })}>Match my connections...</button>
         </div>
+        {/if}
         <div class="slots">
           <h3>Placeholders <span class="hint-inline">{all.length === 0 ? "" : `${all.length} - ${todo.length === 0 ? "all bound" : `${todo.length} to bind`}`}</span></h3>
           {#if all.length === 0}
@@ -464,7 +532,24 @@
   <CatalogMatchModal catalogId={matching.id} catalogName={matching.name} onclose={() => (matching = null)} />
 {/if}
 
+{#if createFor}
+  {@const t = createFor}
+  {#if t.s.type === "net"}
+    <NetworkProfileQuickCreate defaultName={t.s.name}
+      onCreated={(id) => void bind(t.c, t.s, id)}
+      onClose={() => (createFor = null)} />
+  {:else}
+    <CredentialCreate stacked defaultName={t.s.name}
+      onCreated={(id) => void bind(t.c, t.s, id)}
+      onClose={() => (createFor = null)} />
+  {/if}
+{/if}
+
 <style>
+  .start { border: 1px solid var(--surface1); border-left: 3px solid var(--blue); border-radius: var(--r-md); padding: 6px 10px; margin: 6px 0 10px; }
+  .start h3 { margin: 0 0 4px; }
+  .none-yet { flex: 1; margin: 0; }
+  .start ol { margin: 0; padding-left: 1.2rem; font-size: var(--fs-sm); line-height: 1.5; }
   .cat-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
   .cat-row { padding: 8px 10px; border: 1px solid var(--border, #333); border-radius: var(--r-md); }
   .cat-head { display: flex; align-items: center; gap: 8px; }

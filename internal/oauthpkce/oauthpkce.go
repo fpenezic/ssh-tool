@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/url"
@@ -206,17 +207,17 @@ func Authorize(ctx context.Context, ep Endpoints, clientID, clientSecret string,
 				return
 			}
 			if e := q.Get("error"); e != "" {
-				writeClosePage(w, "Authorization failed. You can close this tab.")
+				writeClosePage(w, false, "Sign-in failed", "The sign-in was not completed. You can close this tab; ssh-tool shows what happened.")
 				deliver(callback{err: &AuthError{Code: e, Description: q.Get("error_description")}})
 				return
 			}
 			code := q.Get("code")
 			if code == "" {
-				writeClosePage(w, "No authorization code returned. You can close this tab.")
+				writeClosePage(w, false, "Sign-in failed", "No authorization code came back. You can close this tab and try again in ssh-tool.")
 				deliver(callback{err: fmt.Errorf("no authorization code in redirect")})
 				return
 			}
-			writeClosePage(w, "Connected. You can close this tab and return to ssh-tool.")
+			writeClosePage(w, true, "Signed in", "ssh-tool is connected. You can close this tab and return to ssh-tool.")
 			deliver(callback{code: code})
 		}),
 	}
@@ -393,8 +394,25 @@ func randomToken(nBytes int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func writeClosePage(w http.ResponseWriter, msg string) {
+// closePage is the page the browser shows after the redirect: a small
+// card in the system's light or dark scheme. No script, no external
+// resources; the texts are fixed strings, escaped anyway.
+const closePage = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s - ssh-tool</title>
+<style>
+:root{color-scheme:light dark;--bg:#eff1f5;--card:#e6e9ef;--text:#4c4f69;--sub:#6c6f85;--accent:%s}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1e2e;--card:#313244;--text:#cdd6f4;--sub:#a6adc8}}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{background:var(--card);border-radius:12px;padding:28px 32px;max-width:420px;margin:16px;border-top:4px solid var(--accent)}
+h1{margin:0 0 8px;font-size:20px}p{margin:0;color:var(--sub)}
+</style></head><body><div class="card"><h1>%s</h1><p>%s</p></div></body></html>`
+
+func writeClosePage(w http.ResponseWriter, ok bool, title, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "<!doctype html><html><body style=\"font-family:sans-serif;padding:2rem\"><p>%s</p></body></html>", msg)
+	accent := "#d20f39"
+	if ok {
+		accent = "#40a02b"
+	}
+	t := html.EscapeString(title)
+	fmt.Fprintf(w, closePage, t, accent, t, html.EscapeString(msg))
 }

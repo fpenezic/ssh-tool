@@ -87,6 +87,26 @@ class CatalogStore {
     }
   }
 
+  /**
+   * Short name for a marker where a host or profile name would stand (the
+   * Path, the tree's "via"): `your-bastion (not bound)`. The catalog's
+   * slots are fetched once when not loaded yet; the label follows.
+   */
+  markerShort(v: string | null | undefined): string | null {
+    const m = parseMarker(v);
+    if (!m) return null;
+    if (!m.unbound) return "not available to you";
+    const list = this.slots[m.catalogId];
+    if (!list && this.byId(m.catalogId) && !this.slotsAsked.has(m.catalogId)) {
+      this.slotsAsked.add(m.catalogId);
+      // Not from inside a render or a derived: that may not write state.
+      queueMicrotask(() => void this.loadSlots(m.catalogId));
+    }
+    const slot = list?.find((s) => s.uuid === m.uuid);
+    return slot ? `${slot.name} (not bound)` : "placeholder (not bound)";
+  }
+  private slotsAsked = new Set<string>();
+
   /** Text for a marker: the slot's name when known. */
   markerLabel(v: string | null | undefined): string | null {
     const m = parseMarker(v);
@@ -164,3 +184,5 @@ class CatalogStore {
 }
 
 export const catalogs = new CatalogStore();
+// Every window: the tree's jump labels read the slot names through this.
+tree.markerLabel = (v) => catalogs.markerShort(v);
