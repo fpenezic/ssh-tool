@@ -575,23 +575,7 @@ tab) are saved by their own Create / Save, not by the connection's Save.
 
 **Connection**
 
-- **Path** - the route as it will be dialled: this computer, the
-  network profile the first hop goes through (a dashed card in the VPN
-  colour, with its kind, up / down / paused and "auto" when it is used
-  only if the host is not reachable directly), each jump hop with its
-  connection's icon, then this host. The line under it says where the
-  chain and the network come from: this connection, a folder, or - when
-  the connection sets no network itself - the bastion that supplies the
-  first hop, whose network profile the first hop then uses. Clicking
-  the network card jumps to the **Network** setting. **Edit chain** opens the editor: one row per hop, in connect
-  order. A hop is either **Manual** (hostname, port, user, credential)
-  or a **Saved connection**: any saved connection or any host of an
-  inventory folder. A saved-connection hop reads the bastion's address,
-  user, credential and its own jump chain at connect time, so changing
-  the bastion once changes every chain through it; an inventory host
-  follows its address from the last refresh. A bastion inside the
-  folder it is the jump host for connects directly. If the bastion is
-  deleted, or drops out of its inventory, the connect says so.
+- **Path** - the route as it will be dialled: this computer, the network profile the first hop goes through (a dashed card in the VPN colour, with its kind, up / down / paused and "auto" when it is used only if the host is not reachable directly), each jump hop with its connection's icon, then this host. The line under it says where the chain and the network come from: this connection, a folder, or - when the connection sets no network itself - the bastion that supplies the first hop, whose network profile the first hop then uses. Clicking the network card jumps to the **Network** setting. **Edit chain** opens the editor: one row per hop, in connect order. A hop is either **Manual** (hostname, port, user, credential) or a **Saved connection**: any saved connection or any host of an inventory folder. A saved-connection hop reads the bastion's address, user, credential and its own jump chain at connect time, so changing the bastion once changes every chain through it; an inventory host follows its address from the last refresh. A bastion inside the folder it is the jump host for connects directly. If the bastion is deleted, or drops out of its inventory, the connect says so. A hop with no host (added and left blank, or a bastion an import could not link) shows in red as **empty hop** in the Path and in the editor; saving from the editor refuses it, and connecting stops and names the hop instead of dialling this machine.
 - **Network** - route the first SSH hop through a network profile
   (VPN), or Direct.
 - **Auto-reconnect** - On / Off / Inherit. When on, sessions that
@@ -1010,6 +994,8 @@ time and never copied into ssh-tool's own store.
   shown again, and never sent to the server.
 - **Network profile** (optional) - if the server is only reachable over
   a VPN, choose a **WireGuard** profile to dial the sync through.
+
+**Shared catalogs**: a catalog placeholder that names a Bitwarden item is mapped to your own registered server as soon as you add or sync that server (with several servers, the one whose vault holds the item); there is nothing to bind by hand.
 
 **Reference an item** the same two ways as KeePass:
 

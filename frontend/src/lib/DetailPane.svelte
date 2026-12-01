@@ -433,6 +433,16 @@
   // refreshes catRec meanwhile must not become the base of the save, or a
   // colleague's change would be overwritten without a conflict.
   let recordBase: { rev: number; form: CatalogEditForm } | null = null;
+  // Record mode after a reload with no edits in the form: the form shows
+  // the record as it is now, so later saves are measured against it. Only
+  // when the documentation and the icon are untouched too: with either
+  // edited, the old base keeps the conflict with the other writer visible.
+  function retakeRecordBaseIfClean() {
+    if (recordPending || recordIcon !== null) return;
+    if (recordDoc !== (recordBase?.form?.doc_md ?? catRec?.form?.doc_md ?? "")) return;
+    takeRecordBase();
+    recordDoc = catRec?.form?.doc_md ?? "";
+  }
   function takeRecordBase() {
     recordBase = catRec?.form ? { rev: catRec.rev, form: catRec.form } : null;
   }
@@ -864,7 +874,7 @@
       const prev = untrack(() => editingFolder);
       editingFolder = keep && prev && base ? mergeDraft(prev, base, fresh) : fresh;
       draftFolderOrig = JSON.parse(JSON.stringify(fresh));
-      if (recordMode && !keep) untrack(() => { if (!recordPending) takeRecordBase(); });
+      if (recordMode && !keep) untrack(retakeRecordBaseIfClean);
     } else {
       editingFolder = null;
     }
@@ -1579,7 +1589,7 @@
       draftConnOrig = JSON.parse(JSON.stringify(fresh));
       // Record mode with no edits: the form now shows the record as it is
       // (a sync brought a new revision), so a save is measured against it.
-      if (recordMode && !keep) untrack(() => { if (!recordPending) takeRecordBase(); });
+      if (recordMode && !keep) untrack(retakeRecordBaseIfClean);
     } else {
       resolved = null;
       editing = null;
