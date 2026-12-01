@@ -4,7 +4,9 @@
   // record" (the record itself, for everyone with access to its folder),
   // the documentation editor, and what a save needs answered first: names
   // for new slots, or a conflict with a change someone else saved.
-  import type { CatalogRecordInfo, CatalogSaveResult, CatalogFolderOffer } from "./api";
+  // Readers get the same editor as "Suggest a change": Save sends the
+  // change as a suggestion a writer decides on (suggest=true).
+  import type { CatalogRecordInfo, CatalogSaveResult, CatalogFolderOffer, CatalogSuggestion } from "./api";
   import { IconUsers, IconAlertTriangle, IconLock } from "./iconMap";
 
   interface Props {
@@ -25,8 +27,31 @@
     onOffer?: (onFolder: boolean) => void;
     // Set while saving on the folder: new slots are defined there.
     slotsOnFolder?: string;
+    // A reader's editor: Save sends a suggestion, with this note.
+    suggest?: boolean;
+    note?: string;
+    // The user's open suggestions for this record, and withdrawing one.
+    suggestions?: CatalogSuggestion[];
+    onWithdraw?: (id: string) => void;
   }
-  let { rec, kind, recordMode, onMode, doc = $bindable(), pending, slotNames = $bindable(), resolve = $bindable(), stillLocal, busy, onRetry, onDiscard, offers = null, onOffer, slotsOnFolder = "" }: Props = $props();
+  let { rec, kind, recordMode, onMode, doc = $bindable(), pending, slotNames = $bindable(), resolve = $bindable(), stillLocal, busy, onRetry, onDiscard, offers = null, onOffer, slotsOnFolder = "", suggest = false, note = $bindable(""), suggestions = [], onWithdraw }: Props = $props();
+  // The fields a suggestion changes, from its merge patch.
+  function patchFields(p: unknown): string[] {
+    const out: string[] = [];
+    if (!p || typeof p !== "object") return out;
+    for (const [k, v] of Object.entries(p as Record<string, unknown>)) {
+      if (k === "settings" && v && typeof v === "object") {
+        for (const sk of Object.keys(v as Record<string, unknown>)) out.push(label("settings." + sk));
+      } else {
+        out.push(label(k));
+      }
+    }
+    return out;
+  }
+  function when(iso: string): string {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? "" : d.toLocaleString();
+  }
   const offerFolder = $derived(offers?.[0]?.folder_name ?? "");
   const names = (l: string[]) => l.join(", ");
 
@@ -45,9 +70,26 @@
 <div class="rm span-2" class:on={recordMode}>
   <div class="rm-switch" role="radiogroup" aria-label="What Save changes">
     <button type="button" class:active={!recordMode} onclick={() => onMode(false)} disabled={busy}>My settings <span class="dim">this machine</span></button>
-    <button type="button" class:active={recordMode} onclick={() => onMode(true)} disabled={busy}><IconUsers size={12} /> Catalog record <span class="dim">everyone</span></button>
+    {#if suggest}
+      <button type="button" class:active={recordMode} onclick={() => onMode(true)} disabled={busy}><IconUsers size={12} /> Suggest a change <span class="dim">a writer decides</span></button>
+    {:else}
+      <button type="button" class:active={recordMode} onclick={() => onMode(true)} disabled={busy}><IconUsers size={12} /> Catalog record <span class="dim">everyone</span></button>
+    {/if}
   </div>
-  {#if recordMode}
+  {#each suggestions as sg (sg.id)}
+    <p class="rm-sugg"><IconUsers size={11} /> <span>Your suggestion{sg.created_at ? ` of ${when(sg.created_at)}` : ""} is waiting for a writer of "{rec.folder_name}": {patchFields(sg.patch).join(", ") || "changes"}{sg.note ? ` - "${sg.note}"` : ""}.</span>
+      {#if onWithdraw}<button type="button" class="linklike" onclick={() => onWithdraw?.(sg.id)} disabled={busy}>Withdraw</button>{/if}
+    </p>
+  {/each}
+  {#if recordMode && suggest}
+    <p class="rm-note"><IconUsers size={12} /> Save sends your changes to the writers of "{rec.folder_name}" as a suggestion. Nothing changes until one of them accepts it; then everyone gets it with the next sync.</p>
+    <label class="rm-doc">Note for the reviewer <span class="dim">(optional, why the change)</span>
+      <textarea rows="2" maxlength="2000" bind:value={note} placeholder="e.g. the host moved to a new address"></textarea>
+    </label>
+    <label class="rm-doc">Documentation <span class="dim">(markdown, shown to everyone; never put secrets here)</span>
+      <textarea rows="3" bind:value={doc} placeholder="How to get access, who to ask, what this is for"></textarea>
+    </label>
+  {:else if recordMode}
     <p class="rm-note"><IconUsers size={12} /> Save changes the record for everyone with access to "{rec.folder_name}"{kind === "folders" ? ", and through the folder outline also readers of every folder below it" : ""}. Your own local settings and bindings stay as they are.</p>
     <label class="rm-doc">Documentation <span class="dim">(markdown, shown to everyone; never put secrets here)</span>
       <textarea rows="3" bind:value={doc} placeholder="How to get access, who to ask, what this is for"></textarea>
@@ -134,6 +176,9 @@
   .rm.on .rm-switch button.active { background: color-mix(in srgb, var(--peach) 30%, var(--surface0)); }
   .dim { color: var(--subtext0); font-size: var(--fs-sm); }
   .rm-note { margin: 0; font-size: var(--fs-sm); color: var(--peach); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg { margin: 0; font-size: var(--fs-sm); color: var(--blue); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg > span { flex: 1 1 auto; min-width: 0; }
+  .rm-sugg .linklike { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; font-size: var(--fs-sm); }
   .rm-local { margin: 0; font-size: var(--fs-sm); color: var(--teal); display: flex; gap: 5px; align-items: flex-start; }
   .rm-doc { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
   .rm-box { border: 1px solid var(--surface1); border-radius: var(--r-md); padding: 6px 8px; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 6px; }

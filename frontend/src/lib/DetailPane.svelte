@@ -52,7 +52,7 @@
   import RecordModeBar from "./RecordModeBar.svelte";
   import { IconUsers } from "./iconMap";
   import { catalogs, parseMarker } from "./catalog.svelte";
-  import type { CatalogRecordInfo, CatalogSaveResult, CatalogEditInput, CatalogEditForm, CatalogFolderOffer } from "./api";
+  import type { CatalogRecordInfo, CatalogSaveResult, CatalogEditInput, CatalogEditForm, CatalogFolderOffer, CatalogSuggestion } from "./api";
 
   // Populate the Network dropdowns; cached after the first load and
   // refreshed via the network_tunnel_changed event inside the store.
@@ -144,6 +144,12 @@
   let recordResolve = $state<Record<string, string>>({});
   let recordStillLocal = $state<string[]>([]);
   let recordBusy = $state(false);
+  // Readers: record mode edits a suggestion (PROTOCOL 6.6) instead of the
+  // record; a writer of the record decides on the server.
+  const suggestMode = $derived(!!catRec && !catRec.can_write && !!catRec.can_suggest);
+  let recordNote = $state("");
+  let mySuggestions = $state<CatalogSuggestion[]>([]);
+  const saveWord = $derived(suggestMode && recordMode ? "Suggest" : "Save");
   // Record mode: the icon picked for the record (null = unchanged). Saved
   // with the record; an image goes to the catalog's image store first.
   let recordIcon = $state<{ image_id: string; name: string | null; color: string | null } | null>(null);
@@ -207,6 +213,7 @@
     recordResolve = {};
     recordStillLocal = [];
     recordIcon = null;
+    recordNote = "";
     resetFolderOffer();
     saveError = null;
     recordDoc = catRec?.form?.doc_md ?? "";
@@ -227,6 +234,7 @@
     const input: CatalogEditInput = recordInput
       ? { ...recordInput, edited, slot_names: recordSlotNames, resolve: recordResolve }
       : { kind, local_id: id, rev: recordBase?.rev ?? catRec.rev, loaded: recordBase?.form ?? catRec.form, edited, accept_rev: 0, resolve: {}, slot_names: recordSlotNames };
+    if (suggestMode) return runSuggest(input);
     if (recordFolderFields) return runFolderSave(input);
     // A first save of a connection: offer the folder when it would help
     // the connections next to it, before anything is written.
@@ -344,7 +352,55 @@
   function retryRecord() {
     if (!recordInput) return;
     const input = { ...recordInput, slot_names: recordSlotNames, resolve: recordResolve };
-    void (recordFolderFields ? runFolderSave(input) : runRecordSave(input));
+    void (suggestMode ? runSuggest(input) : recordFolderFields ? runFolderSave(input) : runRecordSave(input));
+  }
+  // A reader's save: the change goes to the writers as a suggestion and
+  // the form goes back to the record as it is.
+  async function runSuggest(input: CatalogEditInput): Promise<boolean> {
+    recordBusy = true;
+    try {
+      const r = await api.catalogSuggest(input, recordNote);
+      if (r.sent) {
+        recordPending = null;
+        recordInput = null;
+        recordIcon = null;
+        recordNote = "";
+        saveError = null;
+        toast.info(`Suggestion sent to the writers of "${catRec?.folder_name ?? "the folder"}".`, 6000);
+        await loadCatRec();
+        takeRecordBase();
+        recordDoc = catRec?.form?.doc_md ?? "";
+        draftEpoch++;
+        return true;
+      }
+      if (r.plan?.conflicts?.length) {
+        recordPending = { saved: false, message: r.message, plan: r.plan };
+        recordInput = { ...input, accept_rev: r.plan.conflict_rev ?? 0 };
+        saveError = null;
+        void setEdTab("general");
+        return false;
+      }
+      const fe = (r.field_errors ?? []).map((f) => `${f.path}: ${f.message}`).join("; ");
+      saveError = (r.message ?? "not sent") + (fe ? ` (${fe})` : "");
+      return false;
+    } catch (e) {
+      saveError = errMsg(e);
+      return false;
+    } finally {
+      recordBusy = false;
+    }
+  }
+  async function withdrawSuggestion(sid: string) {
+    const kind = conn?.catalog_id ? "connections" : "folders";
+    const id = conn?.catalog_id ? conn.id : folder?.id;
+    if (!id) return;
+    try {
+      await api.catalogSuggestionWithdraw(kind, id, sid);
+      mySuggestions = mySuggestions.filter((x) => x.id !== sid);
+      toast.info("Suggestion withdrawn.", 4000);
+    } catch (e) {
+      toast.err("Withdraw: " + errMsg(e), 8000);
+    }
   }
   async function discardRecord() {
     recordPending = null;
@@ -376,6 +432,11 @@
     try { r = await api.catalogRecord(kind, id); } catch { r = null; }
     if (gen !== catRecGen) return;
     catRec = r;
+    mySuggestions = [];
+    if (r?.can_suggest && !r.can_write) {
+      // Not in the feed: asked for whenever the record is shown.
+      api.catalogSuggestions(kind, id).then((l) => { if (gen === catRecGen) mySuggestions = l ?? []; }).catch(() => {});
+    }
     const cid = conn?.catalog_id ?? folder?.catalog_id;
     if (cid && !catalogs.slots[cid]) catalogs.loadSlots(cid);
   }
@@ -856,7 +917,7 @@
     settings.auth_ref = editingFolder.authRef || undefined;
     settings.otp_ref = editingFolder.otpRef || undefined;
     settings.jump_host = editingFolder.jumpHost;
-    settings.color_tag = editingFolder.colorTag || (isCatalogFolder ? "" : undefined);
+    settings.color_tag = editingFolder.colorTag || (isCatalogFolder && !recordMode ? "" : undefined);
     settings.auto_reconnect = decodeBool(editingFolder.autoReconnect);
     settings.sensitive = decodeBool(editingFolder.sensitive);
     settings.verbose = decodeBool(editingFolder.verbose);
@@ -1602,7 +1663,9 @@
     overrides.jump_host = editing.jumpHost;
     // On a catalog row an empty colour is "none for me": undefined would
     // drop the key from My settings and bring the catalog's colour back.
-    overrides.color_tag = editing.colorTag || (isCatalogConn ? "" : undefined);
+    // Not in record mode: there "" would be a change of the record itself
+    // (sent with every record save or suggestion as "colour: none").
+    overrides.color_tag = editing.colorTag || (isCatalogConn && !recordMode ? "" : undefined);
     overrides.auto_reconnect = decodeBool(editing.autoReconnect);
     overrides.sensitive = decodeBool(editing.sensitive);
     overrides.verbose = decodeBool(editing.verbose);
@@ -2243,7 +2306,7 @@
           title={folderDirty ? "Save unsaved changes" : "No unsaved changes"}
           onclick={saveFolder}
         >
-          {#if savedHint && !folderDirty}✓ Saved{:else if folderDirty}Save *{:else}Save{/if}
+          {#if savedHint && !folderDirty}✓ Saved{:else if folderDirty}{saveWord} *{:else}{saveWord}{/if}
         </button>
         {#if !folder.catalog_id}
           <button onclick={addSubfolder} title="New subfolder">+ Folder</button>
@@ -2269,8 +2332,9 @@
       {/if}
       {#if isCatalogFolder && catRec}
         <CatalogBanner kind="folders" id={folder.id} name={folder.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
-        {#if catRec.can_write}
+        {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="folders" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending}
+            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
         {/if}
       {/if}
@@ -2570,7 +2634,7 @@
           title={dirty ? "Save unsaved changes" : "No unsaved changes"}
           onclick={saveConn}
         >
-          {#if savedHint && !dirty}✓ Saved{:else if dirty}Save *{:else}Save{/if}
+          {#if savedHint && !dirty}✓ Saved{:else if dirty}{saveWord} *{:else}{saveWord}{/if}
         </button>
         {#if isWeb}
           <button class="primary" onclick={() => connectionActions.openWeb(conn!.id)} title="Open in the browser of the folder's network profile (its VPN), else your normal browser">Open</button>
@@ -2700,8 +2764,9 @@
     <div class="form">
       {#if isCatalogConn && catRec}
         <CatalogBanner kind="connections" id={conn.id} name={conn.name} rec={catRec} {recordMode} onChanged={async () => { await tree.load(); await loadCatRec(); }} />
-        {#if catRec.can_write}
+        {#if catRec.can_write || catRec.can_suggest}
           <RecordModeBar rec={catRec} kind="connections" {recordMode} onMode={setRecordMode} bind:doc={recordDoc} pending={recordPending} offers={recordOffers} onOffer={answerFolderOffer} slotsOnFolder={recordFolderName}
+            suggest={suggestMode} bind:note={recordNote} suggestions={mySuggestions} onWithdraw={withdrawSuggestion}
             bind:slotNames={recordSlotNames} bind:resolve={recordResolve} stillLocal={recordStillLocal} busy={recordBusy} onRetry={retryRecord} onDiscard={discardRecord} />
         {/if}
       {/if}
@@ -2959,7 +3024,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3084,7 +3149,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3132,7 +3197,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3166,7 +3231,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3229,7 +3294,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3264,7 +3329,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}
@@ -3281,7 +3346,7 @@
       {#if dirty}
         <div class="span-2 dirty-hint">
           <span class="dirty-pill">Unsaved changes</span>
-          <button class="link-save" onclick={saveConn}>Save now</button>
+          <button class="link-save" onclick={saveConn}>{suggestMode && recordMode ? "Send suggestion" : "Save now"}</button>
           <button class="link-save" onclick={discardDraft} disabled={connSaving || folderSaving}>Discard</button>
         </div>
       {/if}

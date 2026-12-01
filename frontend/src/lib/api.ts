@@ -1428,6 +1428,8 @@ export interface CatalogRecordInfo {
   suggested_tunnel_autostart?: boolean;
   /** Record mode: this user may change the record itself. */
   can_write: boolean;
+  /** Read-only record: this user may suggest a change (writers decide). */
+  can_suggest?: boolean;
   folder_name: string;
   rev: number;
   form?: CatalogEditForm;
@@ -1461,6 +1463,17 @@ export interface CatalogSaveResult {
   field_errors?: { kind: string; uuid: string; code: string; path: string; message: string }[];
   warnings?: { kind: string; uuid: string; code: string; path: string; message: string }[];
   still_local?: string[];
+}
+// A suggested edit of a catalog record (PROTOCOL 6.6).
+export interface CatalogSuggestion {
+  id: string; kind: string; uuid: string; base_rev: number; patch: unknown; note: string;
+  status: string; author: string; mine: boolean; created_at: string;
+  decided_by?: string; decided_at?: string; decision_note?: string;
+}
+export interface CatalogSuggestResult {
+  sent: boolean; message?: string; plan?: CatalogEditPlan;
+  field_errors?: { kind: string; uuid: string; code: string; path: string; message: string }[];
+  suggestion?: CatalogSuggestion;
 }
 // "Set it on the folder instead": what setting one field on the folder
 // would do to the other connections there (CatalogFolderOffers).
@@ -1879,6 +1892,11 @@ export const api = {
     G.CatalogSetConfig(id, name, intervalSec) as unknown as Promise<void>,
   catalogSyncNow: (id: string) => G.CatalogSyncNow(id) as unknown as Promise<void>,
   catalogRecordSave: (inp: CatalogEditInput) => G.CatalogRecordSave(inp as any) as unknown as Promise<CatalogSaveResult>,
+  catalogSuggest: (inp: CatalogEditInput, note: string) => G.CatalogSuggest(inp as any, note) as unknown as Promise<CatalogSuggestResult>,
+  catalogSuggestions: (kind: "folders" | "connections", id: string) =>
+    G.CatalogSuggestions(kind, id) as unknown as Promise<CatalogSuggestion[] | null>,
+  catalogSuggestionWithdraw: (kind: "folders" | "connections", id: string, suggestionId: string) =>
+    G.CatalogSuggestionWithdraw(kind, id, suggestionId) as unknown as Promise<void>,
   catalogFolderOffers: (inp: CatalogEditInput) => G.CatalogFolderOffers(inp as any) as unknown as Promise<CatalogFolderOffer[]>,
   catalogRecordSaveOnFolder: (inp: CatalogEditInput, fields: string[]) =>
     G.CatalogRecordSaveOnFolder(inp as any, fields) as unknown as Promise<CatalogFolderSaveResult>,
