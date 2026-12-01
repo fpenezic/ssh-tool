@@ -32,6 +32,7 @@ func (NetBird) Name() string { return "netbird" }
 
 // netbirdPeer is one entry of the helper's peers event (PROTOCOL.md).
 type netbirdPeer struct {
+	ID         string `json:"id"`
 	Name       string `json:"name"`
 	FQDN       string `json:"fqdn"`
 	IP         string `json:"ip"`
@@ -67,12 +68,18 @@ func netbirdEntries(raw json.RawMessage) ([]Entry, error) {
 	for _, p := range peers {
 		// The overlay IP is the address: it dials through the tunnel's
 		// SOCKS proxy with no DNS involved, and NetBird keeps a peer's
-		// IP for its lifetime. The FQDN is the stable identity.
+		// IP for its lifetime.
 		host := p.IP
 		if host == "" {
 			host = p.FQDN
 		}
-		ext := strings.ToLower(p.FQDN)
+		// The identity: the WireGuard key survives a rename (which changes
+		// the FQDN; pins, jump references and remembered users hang on
+		// it). Older plugins send no id: FQDN, then IP.
+		ext := p.ID
+		if ext == "" {
+			ext = strings.ToLower(p.FQDN)
+		}
 		if ext == "" {
 			ext = p.IP
 		}
