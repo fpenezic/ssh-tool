@@ -356,20 +356,10 @@ func (d *DB) ContentFingerprint() string {
 		rows.Close()
 		b.WriteByte(';')
 	}
-	if rows, err := d.conn.Query(
-		`SELECT folder_id, external_id, username, credential_id
-		   FROM dynamic_entry_prefs ORDER BY folder_id, external_id`); err == nil {
-		h := sha256.New()
-		for rows.Next() {
-			var f, e, u, c string
-			if err := rows.Scan(&f, &e, &u, &c); err != nil {
-				continue
-			}
-			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", f, e, u, c)
-		}
-		rows.Close()
-		fmt.Fprintf(&b, "dynprefs=%x;", h.Sum(nil))
-	}
+	// The count above leaves edits in place to this signature, so a read
+	// failure must not pass for "unchanged": it signs as an error marker
+	// (different from any content hash) and is logged.
+	fmt.Fprintf(&b, "dynprefs=%s;", d.dynamicPrefsSignature())
 	if rows, err := d.conn.Query(
 		`SELECT id, IFNULL(parent_id, ''), name, sort_order, IFNULL(icon_name, ''),
 		        IFNULL(icon_color, ''), IFNULL(icon_image_id, '')

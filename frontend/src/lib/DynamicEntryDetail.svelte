@@ -309,7 +309,6 @@
     // The pane may show another host by the time the connect ends: the
     // entry and what it remembered are captured now.
     const keepEntryId = entry.id;
-    const keepBase = pref;
     rememberOverride = false;
     overrideCredId = "";
     overrideUsername = "";
@@ -336,8 +335,14 @@
       const res = outcome.value;
       if (keep) {
         prefGen++;
-        await api.dynamicEntryPrefSet(keepEntryId, ouser.trim() || keepBase?.username || "", cid || keepBase?.credential_id || "")
-          .catch((e) => toast.err("Could not remember the settings: " + errMsg(e)));
+        // Merge with what is stored now (not a snapshot from before the
+        // connect: a Forget or a pending read may have changed it).
+        try {
+          const cur = await api.dynamicEntryPrefGet(keepEntryId);
+          await api.dynamicEntryPrefSet(keepEntryId, ouser.trim() || cur?.username || "", cid || cur?.credential_id || "");
+        } catch (e) {
+          toast.err("Could not remember the settings: " + errMsg(e));
+        }
         if (keepEntryId === entryId) void loadPref();
       }
       sessions.add({
