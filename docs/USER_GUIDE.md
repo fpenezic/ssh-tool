@@ -4244,7 +4244,7 @@ Per-user, no administrator rights.
 
 ### Diagnostics > Logs, Diagnostics > About
 
-**Logs** is a live tail of backend log lines (the last 2000); the persistent `app.log` rotates at 5 MiB and keeps the last 3. See [Logs](#logs). **About** shows the version, commit, schema, platform, installed plugins, data and log locations and the bundled components.
+**Logs** is a live tail of backend log lines (the last 2000); the persistent `app.log` rotates at 5 MiB and keeps the last 3. See [Logs](#logs). **About** shows the version, commit, schema, platform, installed plugins, data and log locations and the bundled components. Its links open the GitHub repository, the issue tracker, the user guide, this version's release notes, the website, the VPN plugin releases and **Report a security issue** (a private report to the maintainer, not a public issue).
 
 ---
 

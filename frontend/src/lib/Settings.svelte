@@ -8184,6 +8184,18 @@
         <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/issues")}>Report an issue</button>
         <span class="hint inline">Apache 2.0</span>
       </div>
+      <!-- Where to read more. Release notes open this version's release
+           when it is a tagged build (vX.Y.Z or a release candidate),
+           else the list. -->
+      <div class="about-actions">
+        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/wiki")}>User guide</button>
+        <button class="link-btn" onclick={() => api.openURL(/^v\d+\.\d+\.\d+(-rc\d+)?$/.test(versionInfo?.version ?? "")
+          ? `https://github.com/fpenezic/ssh-tool/releases/tag/${versionInfo?.version}`
+          : "https://github.com/fpenezic/ssh-tool/releases")}>Release notes</button>
+        <button class="link-btn" onclick={() => api.openURL("https://sshtool.app")}>Website</button>
+        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool-plugins/releases")} title="NetBird, Tailscale, OpenConnect, OpenVPN and Check Point helpers, for a manual install">VPN plugins</button>
+        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/security/advisories/new")} title="Reported privately to the maintainer, not as a public issue">Report a security issue</button>
+      </div>
     {:else}
       <p class="hint">Loading…</p>
     {/if}
