@@ -23,6 +23,7 @@ while Wails v3 was a prerelease upstream.
 - **An unbound jump host or network placeholder is named in the Path** (`your-bastion (not bound)`, dashed): it showed as "(deleted connection)" or "missing profile", the tree's tooltip and filter said the same. A click opens it in Settings -> Catalogs to bind.
 - **The catalog's documentation of a folder or connection** has its own full-width section in the editor, instead of sitting inside the small "From the catalog" box.
 - Your open suggestions show the values you suggested (`Port: 2223`), not only which fields.
+- Settings -> Catalogs links to the catalog server's releases (packages, binaries) while no catalog is attached, next to who to ask for an address.
 - The page your browser shows after a catalog sign-in is a small card in light or dark ("Authorization received, return to ssh-tool") instead of one line of plain text.
 - **Open in Bitwarden** on a placeholder backed by a Bitwarden / Vaultwarden item, in Settings -> Catalogs and in the connect dialog, when the catalog's operator has set a link for it: the item opens in the team's web vault with your own account, for example to ask for access. Only https links open; a change of the link reaches the app on the next sync.
 
