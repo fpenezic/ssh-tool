@@ -47,6 +47,7 @@ func (a *App) dynamicConnection(entry *store.DynamicEntry, df *store.DynamicFold
 		a.applyBastion(&c, entry, df)
 		applyNetbirdRoute(&c, df)
 	}
+	a.applyDynamicEntryPref(&c, entry)
 	return c
 }
 

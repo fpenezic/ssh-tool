@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { tree, credentials, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { connectionActions, withTakeover } from "./connectionActions.svelte";
   import { api } from "./api";
@@ -37,6 +38,37 @@
   let overrideJumpHost = $state<string>("");
   let overrideJumpCredId = $state<string>("");
   let showOverride = $state(false);
+  // Store the override's credential / username for this host after a
+  // successful connect (dynamic_entry_prefs).
+  let rememberOverride = $state(false);
+
+  // What is remembered for this host. Reloaded when the entry changes and
+  // whenever a connect to it ends (the username prompt can remember too).
+  let pref = $state<{ username: string; credential_id: string } | null>(null);
+  async function loadPref() {
+    const id = entryId;
+    try {
+      const p = await api.dynamicEntryPrefGet(id);
+      if (id === entryId) pref = p && (p.username || p.credential_id) ? p : null;
+    } catch {
+      if (id === entryId) pref = null;
+    }
+  }
+  $effect(() => {
+    void entryId;
+    void inFlight;
+    if (!inFlight) untrack(() => void loadPref());
+  });
+  const prefCredName = $derived(
+    pref?.credential_id ? (credentials.list.find((c) => c.id === pref!.credential_id)?.name ?? "(deleted credential)") : "",
+  );
+  async function forgetPref() {
+    try {
+      await api.dynamicEntryPrefSet(entryId, "", "");
+    } finally {
+      await loadPref();
+    }
+  }
   // SshConnect blocks until auth+PTY succeed (can be seconds, longer with an
   // opkssh browser flow). Without a busy state the Connect button looks idle
   // and the user taps again - especially easy to do on mobile where there's
@@ -267,6 +299,8 @@
     const opass = overridePassword;
     const ojumpHost = overrideJumpHost.trim();
     const ojumpCred = overrideJumpCredId;
+    const keep = rememberOverride && (cid || ouser.trim());
+    rememberOverride = false;
     overrideCredId = "";
     overrideUsername = "";
     overridePassword = "";
@@ -290,6 +324,10 @@
         return;
       }
       const res = outcome.value;
+      if (keep) {
+        await api.dynamicEntryPrefSet(entry.id, ouser.trim() || pref?.username || "", cid || pref?.credential_id || "")
+          .catch((e) => connectionActions.recordConnectError(synthConnId, e));
+      }
       sessions.add({
         sessionId: res.session_id,
         connectionId: "dyn:" + entry.id,
@@ -480,6 +518,15 @@
     </div>
   </header>
 
+  {#if pref}
+    <div class="remembered">
+      <span>Remembered for this host:</span>
+      {#if pref.username}<span>user <code>{pref.username}</code></span>{/if}
+      {#if pref.credential_id}<span>credential <code>{prefCredName}</code></span>{/if}
+      <button type="button" class="forget" onclick={forgetPref}>Forget</button>
+    </div>
+  {/if}
+
   {#if showOverride}
     <div class="cred-override">
       <label class="cred-row">
@@ -526,9 +573,15 @@
           {/each}
         </select>
       </label>
+      <label class="cred-row remember-row">
+        <input type="checkbox" bind:checked={rememberOverride} disabled={!overrideCredId && !overrideUsername.trim()} />
+        <span>Remember the credential and username for this host</span>
+      </label>
       <p class="hint inline">
         All fields are independent and reset after the next
-        Connect press - nothing is saved. Jump host accepts
+        Connect press. Only the credential and username can be
+        remembered, and only after the connect works; the rest is
+        never saved. Jump host accepts
         <code>[user@]host[:port]</code> and replaces the entire
         chain parsed from Ansible vars.
       </p>
@@ -849,6 +902,17 @@
     min-width: 220px;
   }
   .hint.inline { display: inline; padding: 0; margin: 0.3rem 0 0; font-size: var(--fs-sm); color: var(--subtext0); }
+  .cred-override .remember-row input { min-width: 0; }
+  .remembered {
+    display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;
+    margin-bottom: 0.5rem; font-size: var(--fs-sm); color: var(--subtext0);
+  }
+  .remembered code { color: var(--text); }
+  .remembered .forget {
+    background: none; border: 1px solid var(--surface1); border-radius: var(--r-sm);
+    color: var(--subtext1); font: inherit; font-size: var(--fs-xs); padding: 0.05rem 0.45rem; cursor: pointer;
+  }
+  .remembered .forget:hover { color: var(--text); border-color: var(--overlay0); }
 
   /* Connect-error styles mirror DetailPane.svelte's so the failure
      panel looks identical whether the user clicked Connect on a

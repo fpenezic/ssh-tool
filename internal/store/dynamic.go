@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -307,4 +308,79 @@ func (d *DB) DeletePinByConnection(connID string) error {
 func (d *DB) DeletePinsByFolder(folderID string) error {
 	_, err := d.conn.Exec(`DELETE FROM pinned_dynamic_entries WHERE folder_id = ?`, folderID)
 	return err
+}
+
+// DynamicEntryPref is what the user chose to remember for one dynamic
+// host (table dynamic_entry_prefs): "" = not remembered.
+type DynamicEntryPref struct {
+	FolderID     string `json:"folder_id"`
+	ExternalID   string `json:"external_id"`
+	Username     string `json:"username"`
+	CredentialID string `json:"credential_id"`
+}
+
+// GetDynamicEntryPref returns the remembered values for a host, nil when
+// there are none.
+func (d *DB) GetDynamicEntryPref(folderID, externalID string) (*DynamicEntryPref, error) {
+	p := DynamicEntryPref{FolderID: folderID, ExternalID: externalID}
+	err := d.conn.QueryRow(`SELECT username, credential_id FROM dynamic_entry_prefs
+		WHERE folder_id = ? AND external_id = ?`, folderID, externalID).Scan(&p.Username, &p.CredentialID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// SetDynamicEntryPref stores the remembered values for a host; both empty
+// deletes the row.
+func (d *DB) SetDynamicEntryPref(p DynamicEntryPref) error {
+	if p.Username == "" && p.CredentialID == "" {
+		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs WHERE folder_id = ? AND external_id = ?`,
+			p.FolderID, p.ExternalID)
+		return err
+	}
+	_, err := d.conn.Exec(`INSERT INTO dynamic_entry_prefs (folder_id, external_id, username, credential_id, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (folder_id, external_id) DO UPDATE SET
+			username = excluded.username, credential_id = excluded.credential_id, updated_at = excluded.updated_at`,
+		p.FolderID, p.ExternalID, p.Username, p.CredentialID, time.Now().Unix())
+	return err
+}
+
+// PruneDynamicEntryPrefs drops the remembered values of hosts the provider
+// no longer lists (keep = every external_id of a successful fetch, before
+// the folder's filters, so hiding stopped hosts forgets nothing).
+func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
+	rows, err := d.conn.Query(`SELECT external_id FROM dynamic_entry_prefs WHERE folder_id = ?`, folderID)
+	if err != nil {
+		return err
+	}
+	var stale []string
+	keepSet := make(map[string]bool, len(keep))
+	for _, k := range keep {
+		keepSet[k] = true
+	}
+	for rows.Next() {
+		var ext string
+		if err := rows.Scan(&ext); err != nil {
+			rows.Close()
+			return err
+		}
+		if !keepSet[ext] {
+			stale = append(stale, ext)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, ext := range stale {
+		if _, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {
+			return err
+		}
+	}
+	return nil
 }

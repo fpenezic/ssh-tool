@@ -241,6 +241,17 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		return err
 	}
 
+	// Remembered users / credentials of hosts the provider no longer
+	// lists go now; the full list, before the folder's filters, so hiding
+	// stopped hosts forgets nothing.
+	keep := make([]string, 0, len(entries))
+	for _, e := range entries {
+		keep = append(keep, e.ExternalID)
+	}
+	if err := m.db.PruneDynamicEntryPrefs(folderID, keep); err != nil {
+		log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
+	}
+
 	// Apply per-folder filter (read from the same config blob).
 	filter := filterFromConfig(f.Config)
 	entries = filter.Apply(entries)

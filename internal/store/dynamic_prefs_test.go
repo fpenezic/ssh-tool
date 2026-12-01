@@ -1,0 +1,48 @@
+package store
+
+import "testing"
+
+func TestDynamicEntryPrefs(t *testing.T) {
+	db := openTestDB(t)
+	f, err := db.CreateFolder(NewFolder{Name: "nb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := db.GetDynamicEntryPref(f.ID, "k1"); err != nil || p != nil {
+		t.Fatalf("empty = %+v, %v", p, err)
+	}
+	for _, p := range []DynamicEntryPref{
+		{FolderID: f.ID, ExternalID: "k1", Username: "root"},
+		{FolderID: f.ID, ExternalID: "k1", Username: "ubuntu", CredentialID: "c1"},
+		{FolderID: f.ID, ExternalID: "k2", Username: "admin"},
+	} {
+		if err := db.SetDynamicEntryPref(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k1"); p == nil || p.Username != "ubuntu" || p.CredentialID != "c1" {
+		t.Fatalf("upsert = %+v", p)
+	}
+	// Pruning keeps listed hosts only.
+	if err := db.PruneDynamicEntryPrefs(f.ID, []string{"k1", "k3"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k2"); p != nil {
+		t.Fatalf("k2 should be pruned: %+v", p)
+	}
+	// Both empty forgets.
+	if err := db.SetDynamicEntryPref(DynamicEntryPref{FolderID: f.ID, ExternalID: "k1"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k1"); p != nil {
+		t.Fatalf("k1 should be forgotten: %+v", p)
+	}
+	// Gone with the folder.
+	_ = db.SetDynamicEntryPref(DynamicEntryPref{FolderID: f.ID, ExternalID: "k9", Username: "x"})
+	if err := db.DeleteFolder(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k9"); p != nil {
+		t.Fatalf("pref outlived its folder: %+v", p)
+	}
+}

@@ -27,6 +27,9 @@ while Wails v3 was a prerelease upstream.
 - The page your browser shows after a catalog sign-in is a small card in light or dark ("Authorization received, return to ssh-tool") instead of one line of plain text.
 - **Open in Bitwarden** on a placeholder backed by a Bitwarden / Vaultwarden item, in Settings -> Catalogs and in the connect dialog, when the catalog's operator has set a link for it: the item opens in the team's web vault with your own account, for example to ask for access. Only https links open; a change of the link reaches the app on the next sync.
 
+### Dynamic inventory
+- **Remember a username and credential per host**, without pinning it: **Use different credential...** has **Remember the credential and username for this host**, and the username prompt offers **Remember for <host>** (on by default). They are stored after a connect that works, win over the folder's settings, show in the host's detail pane with **Forget**, and survive refreshes; a host the provider stops listing loses them.
+
 ### Network profiles
 - **NetBird peers as a dynamic folder**: New dynamic folder -> **NetBird peers** lists the peers your NetBird profile can reach, without an API token (the NetBird plugin reports its network map). Connections go to the peer's NetBird IP through that profile; the list updates while the tunnel is up and the last one stays while it is down. Needs the NetBird plugin `netbird-v1.10` or newer.
 - **NetBird SSH**: a peer running NetBird's SSH server connects with your NetBird login instead of a key: the connect opens the NetBird login in the browser once and sends the token as the SSH password, later connects reuse it while it is fresh or renewable. A server started with `--disable-ssh-auth` needs no credential at all. Its NetBird-published host key is trusted without a prompt. Needs the NetBird plugin `netbird-v1.10` or newer.

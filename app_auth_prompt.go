@@ -11,6 +11,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,6 +36,9 @@ type UsernamePromptEvent struct {
 	Label    string `json:"label"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
+	// RememberFor names the dynamic host being connected: the prompt then
+	// offers to remember the username for it (answers[1] == "remember").
+	RememberFor string `json:"remember_for,omitempty"`
 }
 
 // AuthPromptQuestion is one server-issued challenge line.
@@ -101,9 +105,12 @@ func (a *App) promptUsername(label, host string, port int) (string, error) {
 	id, ch := a.registerPrompt()
 	defer a.unregisterPrompt(id)
 
-	EventsEmit("username_prompt", UsernamePromptEvent{
-		PromptID: id, Label: label, Host: host, Port: port,
-	})
+	ev := UsernamePromptEvent{PromptID: id, Label: label, Host: host, Port: port}
+	dyn := dynPromptFor(host)
+	if dyn != nil {
+		ev.RememberFor = dyn.name
+	}
+	EventsEmit("username_prompt", ev)
 	a.RequestAttention()
 
 	r, err := a.waitPrompt(id, ch)
@@ -112,6 +119,9 @@ func (a *App) promptUsername(label, host string, port int) (string, error) {
 	}
 	if len(r.answers) == 0 {
 		return "", fmt.Errorf("no username provided")
+	}
+	if dyn != nil && len(r.answers) > 1 && r.answers[1] == "remember" {
+		rememberDynPrompt(dyn, strings.TrimSpace(r.answers[0]))
 	}
 	return r.answers[0], nil
 }

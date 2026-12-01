@@ -13,11 +13,16 @@
     name?: string;
     instruction?: string;
     questions: AuthPromptQuestion[];
+    // username kind: a dynamic host's name; shows "Remember for <name>".
+    rememberFor?: string;
     // onRespond(answers) submits; onRespond(null) cancels.
     onRespond: (answers: string[] | null) => void;
     queueLength?: number;
   }
-  let { kind, label, host, port, user, name, instruction, questions, onRespond, queueLength = 0 }: Props = $props();
+  let { kind, label, host, port, user, name, instruction, questions, rememberFor, onRespond, queueLength = 0 }: Props = $props();
+
+  // On by default: a dynamic host asks again on every connect otherwise.
+  let remember = $state(true);
 
   // "user@host:port" when the account is known, so a prompt that arrives
   // mid-connect says whose password it wants - several hosts can be
@@ -49,6 +54,12 @@
   }
 
   function submit() {
+    // The backend reads a second answer "remember" for a username prompt
+    // (stored once the connect succeeds).
+    if (kind === "username" && rememberFor && remember) {
+      onRespond([answers[0] ?? "", "remember"]);
+      return;
+    }
     onRespond([...answers]);
   }
   function cancel() {
@@ -100,6 +111,13 @@
       {/each}
     </div>
 
+    {#if kind === "username" && rememberFor}
+      <label class="remember">
+        <input type="checkbox" bind:checked={remember} />
+        <span>Remember for {rememberFor}</span>
+      </label>
+    {/if}
+
     {#if queueLength > 0}
       <p class="queue-hint">
         <IconInfo size={13} /> <strong>{queueLength}</strong> more prompt{queueLength === 1 ? "" : "s"} waiting after this one.
@@ -140,6 +158,7 @@
   .fields { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.75rem 0; }
   .fields label { display: flex; flex-direction: column; gap: 0.25rem; }
   .fields .q { font-size: var(--fs-sm); color: var(--overlay0); }
+  .remember { display: flex; align-items: center; gap: 0.45rem; margin: 0 0 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); cursor: pointer; }
   .fields input {
     background: var(--crust); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-sm);
