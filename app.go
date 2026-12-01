@@ -540,9 +540,6 @@ func (a *App) initialise() {
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
-	if err := db.SeedDefaults(); err != nil {
-		log.Fatalf("seed defaults: %v", err)
-	}
 	if err := db.SeedDefaultSnippets(); err != nil {
 		log.Printf("seed default snippets: %v", err) // non-fatal - empty palette is fine
 	}

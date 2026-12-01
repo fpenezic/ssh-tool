@@ -626,10 +626,11 @@
     <div class="empty">
       <div class="ico"><IconHost size={36} /></div>
       <p>No connections yet.</p>
-      <p class="muted">
-        Click the new-connection button above to add one, or import an RDM
-        JSON export from Settings.
-      </p>
+      <div class="start-actions">
+        <button class="primary" onclick={addConnection}>New connection</button>
+        <button onclick={() => view.setTabSettingsSection("import")} title="~/.ssh/config, PuTTY / KiTTY, MobaXterm, SuperPuTTY, Devolutions RDM, kafka-tool">Import from another tool</button>
+        <button onclick={() => view.setTabSettingsSection("catalogs")} title="Your team shares its connections from a catalog server: add it with its address or a code from its web page">Connect a team catalog</button>
+      </div>
     </div>
   {:else}
     <div class="search-row">
@@ -868,7 +869,6 @@
   }
   .empty .ico { font-size: 2.5rem; opacity: 0.4; margin-bottom: 0.6rem; }
   .empty p { margin: 0.3rem 0; font-size: var(--fs-sm); }
-  .empty p.muted { color: var(--overlay0); font-size: var(--fs-sm); }
 
   /* Skeleton rows. Pulsing opacity gives a hint of motion without a
      full shimmer (and keeps the styles tiny). */
@@ -904,4 +904,13 @@
     background: var(--blue)11;
     box-shadow: inset 0 0 0 1px var(--blue)44;
   }
+  .start-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; align-items: stretch; }
+  /* The app's buttons (as in Settings). */
+  .start-actions button {
+    background: var(--surface0); color: var(--text); border: 0; border-radius: var(--r-sm);
+    padding: 0.4rem 0.85rem; cursor: pointer; font: inherit;
+  }
+  .start-actions button:hover { background: var(--surface1); }
+  .start-actions button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
+  .start-actions button.primary:hover { background: var(--lavender); }
 </style>
