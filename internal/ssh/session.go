@@ -685,6 +685,19 @@ func Connect(
 			material = applyOTPRef(db, settings, material)
 			methods = targetAuthMethods(material, settings.PasswordOverride, true,
 				h.Label, h.Hostname, int(h.Port), func() string { return h.Username })
+			// A host-supplied method goes first (a NetBird SSH JWT). x/crypto
+			// tries one method per name, so a JWT "password" replaces the
+			// configured password and the interactive prompt for this server.
+			if len(chain) == 1 && TargetAuthHook != nil {
+				extra, err := TargetAuthHook(ctx, settings, h.Hostname, int(h.Port), progress)
+				if err != nil {
+					cleanup(clients)
+					return nil, fmt.Errorf("%s: %w", h.Label, err)
+				}
+				if extra != nil {
+					methods = append([]ssh.AuthMethod{extra}, methods...)
+				}
+			}
 		}
 		if h.Username == "" {
 			// No configured username: prompt for one instead of failing, so a

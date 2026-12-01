@@ -645,6 +645,7 @@ func (a *App) initialise() {
 		return a.wgDialerFor(profileID)
 	}
 	inventory.NetBirdPeers = a.netbirdPeers
+	sshlayer.TargetAuthHook = a.netbirdSSHAuth
 	a.inventory = inventory.NewManager(db, vault, func(folderID string) {
 		EventsEmit("dynamic_folder_refreshed", folderID)
 	})

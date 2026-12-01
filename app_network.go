@@ -194,7 +194,7 @@ func netbirdKeyProblem(key string) string {
 // about its tunnel (routes, DNS domains - the app proxy routes names by
 // them), as the OpenConnect, OpenVPN and Check Point profiles do. A
 // helper that sends no info event changes nothing.
-func helperInfoOptions(a *App, id string) tunnelhelper.Options {
+func helperInfoOptions(a *App, id, name string) tunnelhelper.Options {
 	return tunnelhelper.Options{
 		OnInfo: func(p *tunnelhelper.Proc) {
 			a.rememberGateway(id, p.Info())
@@ -202,6 +202,8 @@ func helperInfoOptions(a *App, id string) tunnelhelper.Options {
 		},
 		// NetBird: a new peer list refreshes the profile's peers folders.
 		OnPeers: func(*tunnelhelper.Proc) { a.refreshNetbirdFolders(id) },
+		// NetBird: the IdP login for a NetBird SSH token.
+		OnOpenURL: func(u string) { a.openHelperLogin("network profile "+name, u) },
 	}
 }
 
@@ -480,7 +482,7 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 		args = append(args, "--control", cfg.ControlURL)
 	}
 	env := []string{"SSHTOOL_TS_AUTHKEY=" + authKey}
-	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID))
+	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID, row.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +576,7 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 		args = append(args, "--management", cfg.ManagementURL)
 	}
 	env := []string{"SSHTOOL_NB_SETUP_KEY=" + setupKey}
-	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID))
+	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID, row.Name))
 	if err != nil {
 		return nil, err
 	}

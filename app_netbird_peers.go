@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,4 +171,85 @@ func (a *App) netbirdHostKey(host string) gossh.PublicKey {
 		}
 	}
 	return nil
+}
+
+// netbirdJWTMarker is what a NetBird SSH server that requires a JWT adds
+// to its SSH version line (client/ssh/detection in NetBird).
+const netbirdJWTMarker = "NetBird-JWT-Required"
+
+// netbirdSSHAuth is sshlayer.TargetAuthHook: for a NetBird peer reached
+// through its NetBird profile, it reads the SSH server's version line on a
+// probe connection (as NetBird's own client does) and, when the server is
+// NetBird SSH requiring a JWT, gets one from the profile's helper (which
+// may open the IdP login in the browser) for the password method. Every
+// other case adds nothing and the connect goes on as configured.
+func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettings, host string, port int, progress func(string)) (gossh.AuthMethod, error) {
+	if settings == nil || settings.NetworkProfileID == nil || a.netbirdHostKey(host) == nil {
+		return nil, nil
+	}
+	row, err := a.db.GetNetworkProfile(*settings.NetworkProfileID)
+	if err != nil || row == nil || parsePolicy(row.ConfigJSON).Kind != kindNetbird {
+		return nil, nil
+	}
+	t, err := a.ensureTunnel(row)
+	if err != nil {
+		return nil, nil // the connect's own dial reports it
+	}
+	if !strings.Contains(sshVersionLine(ctx, t, net.JoinHostPort(host, strconv.Itoa(port))), netbirdJWTMarker) {
+		return nil, nil
+	}
+	p := a.nbman.Get(row.ID)
+	if p == nil {
+		return nil, fmt.Errorf("the NetBird tunnel %s stopped", row.Name)
+	}
+	if progress != nil {
+		progress("NetBird SSH login - finish it in the browser if it opened")
+	}
+	// A browser login takes longer than a connect timeout; the user's
+	// cancel still ends it.
+	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), netbirdSSHLoginWait)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	})
+	defer stop()
+	tok, err := p.SSHToken(tctx)
+	if err != nil {
+		if strings.Contains(err.Error(), "context deadline exceeded") {
+			return nil, fmt.Errorf("NetBird SSH login: no token in time - is the NetBird plugin netbird-v1.10 or newer?")
+		}
+		return nil, err
+	}
+	return gossh.Password(tok), nil
+}
+
+// netbirdSSHLoginWait bounds the wait for a NetBird SSH token: the helper's
+// own browser login gives up after five minutes.
+const netbirdSSHLoginWait = 6 * time.Minute
+
+// sshVersionLine dials addr through t and returns the server's SSH
+// identification line ("" when none comes within a few seconds).
+func sshVersionLine(ctx context.Context, t tunnelDialer, addr string) string {
+	dctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	c, err := t.DialContext(dctx, "tcp", addr)
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	// RFC 4253 4.2: the server may send other lines before the version.
+	br := bufio.NewReaderSize(c, 512)
+	for i := 0; i < 10; i++ {
+		line, err := br.ReadString('\n')
+		if strings.HasPrefix(line, "SSH-") {
+			return strings.TrimSpace(line)
+		}
+		if err != nil {
+			return ""
+		}
+	}
+	return ""
 }

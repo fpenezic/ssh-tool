@@ -152,6 +152,12 @@ func buildApp(appInst *App) *application.App {
 			// window binds to the launcher entry (and its icon).
 			ProgramName: "ssh-tool",
 		},
+		// Server mode (-tags server, the browser test rig) only: a binding
+		// call answers when it is done, and a connect can wait minutes on
+		// a prompt or a browser login (NetBird SSH). With Wails' default
+		// 30 s write timeout the response was cut off and the browser
+		// sent the call again, so the connect ran twice.
+		Server: application.ServerOptions{WriteTimeout: 15 * time.Minute},
 		Services: []application.Service{
 			application.NewService(appInst),
 			application.NewService(notifier),

@@ -2,6 +2,7 @@ package tunnelhelper
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,27 @@ func fakeHelper(mode string) {
 		out(map[string]any{"event": "peers", "list": []map[string]any{{"name": "web"}, {"name": "db"}}})
 		sc := bufio.NewScanner(os.Stdin)
 		for sc.Scan() {
+		}
+	case "token": // answers ssh_token: the first after a login page, the second refused
+		ln, _ := net.Listen("tcp", "127.0.0.1:0")
+		out(map[string]any{"event": "ready", "socks": ln.Addr().String(), "protocol": 1})
+		sc := bufio.NewScanner(os.Stdin)
+		n := 0
+		for sc.Scan() {
+			var c struct{ Cmd, ID string }
+			_ = json.Unmarshal(sc.Bytes(), &c)
+			if c.Cmd != "ssh_token" {
+				continue
+			}
+			n++
+			if n == 1 {
+				out(map[string]any{"event": "open_url", "url": "https://idp.example.com/authorize"})
+				out(map[string]any{"event": "ssh_token", "id": "other", "token": "not-yours"})
+				out(map[string]any{"event": "ssh_token", "id": c.ID, "token": "jwt-1"})
+			} else {
+				out(map[string]any{"event": "ssh_token", "id": c.ID, "error": "login refused"})
+				return // and exit: a third request must not hang
+			}
 		}
 	case "browser": // a browser login that fails
 		out(map[string]any{"event": "open_url", "url": "https://vpn.example.com/saml"})
@@ -258,5 +280,41 @@ func TestPeersEvent(t *testing.T) {
 	p.mu.Unlock()
 	if n != 2 {
 		t.Fatalf("status count = %d, want 2", n)
+	}
+}
+
+func TestSSHToken(t *testing.T) {
+	opened := make(chan string, 1)
+	p, err := fakeSpawn(t, "token", Options{ReadyTimeout: 20 * time.Second, OnOpenURL: func(u string) { opened <- u }})
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	defer closeFake(p)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if tok, err := p.SSHToken(ctx); err != nil || tok != "jwt-1" {
+		t.Fatalf("first token = %q, %v", tok, err)
+	}
+	select {
+	case u := <-opened:
+		if u != "https://idp.example.com/authorize" {
+			t.Fatalf("opened %q", u)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login page not opened")
+	}
+	if _, err := p.SSHToken(ctx); err == nil || !strings.Contains(err.Error(), "login refused") {
+		t.Fatalf("second token error = %v", err)
+	}
+	// The helper exited after that answer: a new request fails fast.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := p.SSHToken(ctx)
+		if err != nil && ctx.Err() == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("request to an exited helper did not fail")
+		}
 	}
 }

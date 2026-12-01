@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
+	"net"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gossh "golang.org/x/crypto/ssh"
 
@@ -92,5 +95,41 @@ func TestNetbirdHostKeyMatches(t *testing.T) {
 	}
 	if algos := a.makeAlgoLookup()("192.0.2.7", 22); slices.Contains(algos, gossh.KeyAlgoED25519) {
 		t.Fatalf("a non-NetBird host got the NetBird key type: %v", algos)
+	}
+}
+
+type listenDialer struct{}
+
+func (listenDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, network, addr)
+}
+
+func TestSSHVersionLine(t *testing.T) {
+	serve := func(greeting string) string {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		go func() {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(greeting))
+			time.Sleep(200 * time.Millisecond)
+			c.Close()
+		}()
+		return sshVersionLine(context.Background(), listenDialer{}, ln.Addr().String())
+	}
+	if got := serve("SSH-2.0-NetBird-0.80.0 NetBird-JWT-Required\r\n"); !strings.Contains(got, netbirdJWTMarker) {
+		t.Fatalf("JWT server line = %q", got)
+	}
+	if got := serve("hello there\r\nSSH-2.0-OpenSSH_9.6\r\n"); got != "SSH-2.0-OpenSSH_9.6" {
+		t.Fatalf("line after a banner = %q", got)
+	}
+	if got := serve("not ssh"); got != "" {
+		t.Fatalf("no version line = %q", got)
 	}
 }
