@@ -22,8 +22,12 @@ import "log"
 // application's config file, and rewriting that without being asked is
 // a bigger liberty than adjusting our own registrations. The UI warns
 // about it instead.
+// keepURLHandler: `--install --no-url-handler` leaves the ssh-tool://
+// handler alone entirely, also an existing one pointing elsewhere.
+var keepURLHandler bool
+
 func reRegisterMovedIntegrations(target string) {
-	if urlSchemeStatus() != "" {
+	if urlSchemeStatus() != "" && !keepURLHandler {
 		if err := registerURLSchemeAt(target); err != nil {
 			log.Printf("install: could not re-point the ssh-tool:// handler: %v", err)
 		}

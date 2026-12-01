@@ -1268,7 +1268,9 @@ class ConnectionActionsStore {
   async addConnectionUnder(folderId: string | null) {
     const name = await showPrompt("Connection name?");
     if (!name?.trim()) return;
-    const target = splitHostInput((await showPrompt("Hostname? (host, host:port or user@host:port)")) ?? "");
+    const host = await showPrompt("Hostname? (host, host:port or user@host:port)");
+    if (host === null) return;
+    const target = splitHostInput(host);
     try {
       const conn: any = await api.connectionsCreate({
         folderId: folderId ?? undefined,

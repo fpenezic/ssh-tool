@@ -220,11 +220,9 @@ func (a *App) UninstallUserPrefix() (bool, error) {
 
 	removed := false
 	var firstErr error
-
-	// The Installed apps entry, and the link handler / Explorer menu
-	// when they launch this copy.
-	removeIntegrationsFor(exe)
-	removeInstalledAppEntry()
+	// The exe is gone (or renamed aside): only then the registrations go,
+	// so a failed uninstall keeps its Installed apps entry to retry from.
+	exeGone := false
 
 	if lnk := startMenuShortcutPath(); lnk != "" {
 		err := os.Remove(lnk)
@@ -238,22 +236,32 @@ func (a *App) UninstallUserPrefix() (bool, error) {
 	}
 
 	if err := os.Remove(exe); err == nil {
-		removed = true
+		removed, exeGone = true, true
 		// Leave no empty directory behind; ignore failure, it only
 		// means something else is in there.
 		_ = os.Remove(progDir)
-	} else if !os.IsNotExist(err) {
+	} else if os.IsNotExist(err) {
+		exeGone = true
+	} else {
 		// Almost certainly "in use": this is the running exe. Move it
 		// aside so the install no longer looks present.
 		old := exe + ".old"
 		_ = os.Remove(old)
 		if rErr := os.Rename(exe, old); rErr == nil {
-			removed = true
+			removed, exeGone = true, true
 		} else if firstErr == nil {
 			firstErr = fmt.Errorf("remove %s (is it running?): %w", exe, err)
 		}
 	}
 
+	if exeGone {
+		// The link handler / Explorer menu when they launch this copy,
+		// and the Installed apps entry.
+		removeIntegrationsFor(exe)
+		if err := removeInstalledAppEntry(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	return removed, firstErr
 }
 

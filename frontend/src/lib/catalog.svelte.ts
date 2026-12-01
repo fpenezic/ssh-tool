@@ -93,6 +93,7 @@ class CatalogStore {
    * slots are fetched once when not loaded yet; the label follows.
    */
   markerShort(v: string | null | undefined): string | null {
+    void this.slotsRetry;
     const m = parseMarker(v);
     if (!m) return null;
     if (!m.unbound) return "not available to you";
@@ -103,13 +104,18 @@ class CatalogStore {
       // Not from inside a render or a derived: that may not write state.
       // A failed load is asked again after a pause (not on every render).
       queueMicrotask(() => void this.loadSlots(id).then(() => {
-        if (!this.slots[id]) setTimeout(() => this.slotsAsked.delete(id), 30_000);
+        if (this.slots[id]) return;
+        setTimeout(() => {
+          this.slotsAsked.delete(id);
+          this.slotsRetry++; // labels read again, and ask again
+        }, 30_000);
       }));
     }
     const slot = list?.find((s) => s.uuid === m.uuid);
     return slot ? `${slot.name} (not bound)` : "placeholder (not bound)";
   }
   private slotsAsked = new Set<string>();
+  private slotsRetry = $state(0);
 
   /** Text for a marker: the slot's name when known. */
   markerLabel(v: string | null | undefined): string | null {

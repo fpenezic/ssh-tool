@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -53,8 +54,13 @@ func writeInstalledAppEntry(target string) error {
 	return nil
 }
 
-func removeInstalledAppEntry() {
-	_ = registry.DeleteKey(registry.CURRENT_USER, installedAppKey)
+// removeInstalledAppEntry: an absent entry is no failure.
+func removeInstalledAppEntry() error {
+	err := registry.DeleteKey(registry.CURRENT_USER, installedAppKey)
+	if err == nil || errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("remove the Installed apps entry: %w", err)
 }
 
 // refreshInstalledAppEntry keeps DisplayVersion right after the in-app
@@ -80,9 +86,15 @@ func refreshInstalledAppEntry() {
 	}
 }
 
-// installCLIExtras: the ssh-tool:// handler for a managed install (the
-// in-app offer leaves it to Settings - Desktop integration).
+// installCLIExtras: what a managed install must have, as failures
+// (installFrom only logs them for the in-app offer). The Installed apps
+// entry is the deployment tool's detection rule, so it is written again
+// and its error returned; the ssh-tool:// handler for catalog links
+// unless --no-url-handler.
 func installCLIExtras(target string, links bool) error {
+	if err := writeInstalledAppEntry(target); err != nil {
+		return err
+	}
 	if !links {
 		return nil
 	}

@@ -283,7 +283,11 @@
     const folderId = targetFolderId();
     const name = await showPrompt(`Connection name? (${targetLabel(folderId)})`);
     if (!name) return;
-    const target = splitHostInput(await showPrompt("Hostname? (host, host:port or user@host:port)") ?? "");
+    // Cancel stops here; an empty answer still makes the connection
+    // (the hostname can be filled in its editor).
+    const host = await showPrompt("Hostname? (host, host:port or user@host:port)");
+    if (host === null) return;
+    const target = splitHostInput(host);
     const conn = await api.connectionsCreate({
       folderId,
       name,
