@@ -37,6 +37,7 @@ func runInstallCLI(args []string) int {
 		switch a {
 		case "--no-url-handler":
 			links = false
+			keepURLHandler = true
 		case "--quiet", "/quiet", "/S":
 			// Accepted for deployment tools that add them; there is
 			// nothing to ask either way.

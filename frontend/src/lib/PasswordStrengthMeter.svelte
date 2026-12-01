@@ -48,7 +48,7 @@
       <button type="button" class="more" onclick={() => (allTips = false)}>fewer tips</button>
     {:else}
       <div class="feedback">
-        {#if tips.length > 0}{tips[0]}{#if tips.length > 1}{" "}<button type="button" class="more" aria-expanded="false" onclick={() => (allTips = true)}>+{tips.length - 1} more</button>{/if}{/if}
+        {#if tips.length > 0}<span class="tip">{tips[0]}</span>{#if tips.length > 1}<button type="button" class="more" aria-expanded="false" onclick={() => (allTips = true)}>+{tips.length - 1} more</button>{/if}{/if}
       </div>
     {/if}
   {/if}
@@ -82,8 +82,11 @@
     font-size: var(--fs-xs);
     line-height: 1.4;
     min-height: 1.4em;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; gap: 0.4em; align-items: baseline;
   }
+  /* The tip shortens, the button always stays visible. */
+  .tip { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .feedback .more { flex: 0 0 auto; white-space: nowrap; }
   .more { background: none; border: 0; padding: 0; font: inherit; color: var(--sapphire); cursor: pointer; text-decoration: underline; align-self: flex-start; }
   .all { margin: 0; padding-left: 1rem; color: var(--overlay1); font-size: var(--fs-xs); line-height: 1.4; }
 </style>

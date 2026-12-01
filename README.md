@@ -93,7 +93,8 @@ It will offer to add itself to your applications menu - that copies the
 binary to `~/.local/bin` and registers the launcher entry and icon, with
 no root. You can do the same later from
 **Settings > Desktop integration**, and undo it there too.
-`build/linux/install-user.sh` does the same from a shell if you prefer.
+`build/linux/install-user.sh` does the same from a shell if you prefer,
+and so does `./ssh-tool-linux-amd64 --install` (`--uninstall` to undo).
 
 Or install a package, which pulls in GTK and WebKitGTK by itself and
 updates with the system. Every release attaches a `.deb` (Debian /
@@ -126,6 +127,13 @@ One `.exe`, no runtime and no installer. WebView2 ships with Windows 10
 and 11. It offers the same thing on first run: a copy into
 `%LOCALAPPDATA%\Programs\ssh-tool` and a Start Menu shortcut, no
 administrator rights.
+
+For managed deployment (Intune, SCCM, a login script),
+`ssh-tool.exe --install` does the same without a window and exits with
+0 or 1; it also registers the `ssh-tool://` link handler and an entry in
+Installed apps whose version a detection rule can read.
+`ssh-tool.exe --uninstall` removes it again and keeps the user's data.
+The user guide (Settings, Desktop integration) has the Intune settings.
 
 ### Android
 

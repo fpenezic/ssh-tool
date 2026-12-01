@@ -46,6 +46,7 @@
   function shown(f: string, v: unknown): string {
     if (v === null) return `${label(f)}: cleared`;
     if (opaque.has(f) || (typeof v === "object" && !Array.isArray(v))) return label(f);
+    if (Array.isArray(v) && v.some((x) => x !== null && typeof x === "object")) return label(f);
     const t = Array.isArray(v) ? v.join(", ") : String(v);
     return `${label(f)}: ${t.length > 40 ? t.slice(0, 39) + "..." : t}`;
   }
