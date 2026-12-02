@@ -1268,6 +1268,8 @@ export interface CatalogInfo {
   removed: number;
   // The network profile the catalog's traffic goes through, "" for direct.
   network_profile_id: string;
+  // Who to ask for access (access_help, revision 27); absent for none.
+  access_help?: string;
 }
 
 // What an ssh-tool://catalog/open link resolved to (catalog PROTOCOL 8.3).

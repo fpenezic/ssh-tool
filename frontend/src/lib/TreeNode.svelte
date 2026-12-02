@@ -1155,7 +1155,7 @@
       >{#if catLabel.tone === "busy"}<IconLoading size={10} class="spin" />{/if}{catLabel.text}</button>
     {/if}
     {#if folder.catalog_skeleton}
-      <span class="cat-mark muted" title="Only the outline of a catalog folder you cannot open; it is here because a folder below it is shared with you."><IconLock size={10} /></span>
+      <span class="cat-chip" title="Outline only. You see this folder because something inside it is shared with you. You cannot open it."><IconLock size={9} /> Outline only</span>
     {/if}
     {#if folder.catalog_state === "removed"}
       <span class="cat-mark warn" title="Removed from its catalog. You had local settings below it - right-click to keep it as your own or delete it."><IconAlertTriangle size={11} /></span>
@@ -1461,6 +1461,11 @@
   .cat-mark { display: inline-flex; align-items: center; margin-left: 3px; }
   .cat-mark.warn { color: var(--yellow); }
   .cat-mark.muted { opacity: 0.5; }
+  .cat-chip {
+    display: inline-flex; align-items: center; gap: 3px; margin-left: 5px; padding: 0 5px;
+    border: 1px solid var(--surface1); border-radius: 999px; font-size: var(--fs-xs);
+    color: var(--overlay1); font-style: normal; white-space: nowrap; flex: none;
+  }
   .row.skeleton .name { opacity: 0.55; font-style: italic; }
 
   .row {

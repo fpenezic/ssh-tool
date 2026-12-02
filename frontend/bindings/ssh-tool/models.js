@@ -1542,6 +1542,15 @@ export class CatalogInfo {
              */
             this["network_profile_id"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * AccessHelp: the catalog's "who to ask for access" line (revision
+             * 27), "" when it has none or was not read yet.
+             * @member
+             * @type {string | undefined}
+             */
+            this["access_help"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

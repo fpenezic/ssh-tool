@@ -17,6 +17,10 @@ type Config struct {
 	// ExternalLinks maps an external_ref backend to an https URL template
 	// whose {name} placeholders are the same-named external_ref fields.
 	ExternalLinks map[string]string `json:"external_links"`
+	// AccessHelp (revision 27): who to ask for access, one line of plain
+	// text an admin wrote ("" = none; older servers leave it out). URLs in
+	// it may be shown as links.
+	AccessHelp string `json:"access_help"`
 }
 
 // Config reads the operator settings. A server without the endpoint

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { splitHostInput } from "./hostInput";
   import HomePane from "./HomePane.svelte";
@@ -2324,9 +2325,10 @@
     {/if}
   {:else if folder && folder.catalog_skeleton}
     <header class="ed-head">
-      <div class="ed-title"><h1><IconLock size={16} /> <span class="ed-name skeleton-name">{folder.name}</span></h1></div>
+      <div class="ed-title"><h1><IconLock size={16} /> <span class="ed-name skeleton-name">{folder.name}</span></h1><span class="ed-sub">Outline only</span></div>
     </header>
-    <p class="hint">Only the outline of a catalog folder you cannot open. It is here because a folder below it is shared with you; the settings it hands down still apply there.</p>
+    <p class="hint">You see this folder because something inside it is shared with you. You cannot open it; the settings it hands down still apply to what is shared below it.</p>
+    <CatalogAccessHelp text={catalogs.byId(folder.catalog_id ?? "")?.access_help ?? ""} />
   {:else if folder && editingFolder}
     <header class="ed-head">
       <div class="ed-title">

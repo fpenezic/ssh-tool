@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   // Settings - Connections - Catalogs: attach a shared connection catalog,
   // sign in, sync, and bind its slots to your own credentials, network
   // profiles and bastions.
@@ -438,7 +439,14 @@
         {@const all = catalogs.slots[c.id] ?? []}
         {@const todo = all.filter(needsBinding)}
         {@const bound = all.length - todo.length}
-        {#if todo.length > 0}
+        {@const shared = catalogCounts(c)}
+        {#if c.state === "ok" && shared.conns === 0 && shared.folders === 0}
+          <div class="start">
+            <h3>Nothing shared with you yet</h3>
+            <p class="hint sub">You are signed in, but no space of {c.name} is shared with you so far. It appears here and in the tree with the next sync after someone gives you access.</p>
+            <CatalogAccessHelp text={c.access_help ?? ""} />
+          </div>
+        {:else if todo.length > 0}
           {@const n = catalogCounts(c)}
           <div class="start">
             <h3>Getting started</h3>

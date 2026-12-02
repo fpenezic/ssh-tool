@@ -10,6 +10,8 @@ while Wails v3 was a prerelease upstream.
 ## [Unreleased]
 
 ### Shared catalogs
+- **"Outline only"**: a catalog folder you see only because something inside it is shared with you now says so in the tree and its detail pane, in the same words as the catalog's web pages.
+- **Who to ask for access** (catalog servers from protocol revision 27): the line a catalog admin sets is shown where you lack access, on an outline-only folder and in Settings -> Catalogs while nothing is shared with you yet; its https links open in the browser.
 - **The page after a catalog sign-in matches the catalog's own login page**: same colours and card, headed by the catalog's name, with a check or a cross for the outcome. After a successful sign-in it tries to close itself; most browsers keep a tab they did not open from a script, so it still says to close it.
 - **"Slots" are now called placeholders**, in the app and on the catalog's web pages: a placeholder names what a connection needs (a credential, a network or a jump host), and each person binds it to their own; the catalog never holds the secret. Placeholders every space can use are listed under **All spaces**. Only the wording changed: existing bindings, catalogs and older apps are unaffected.
 - **Access to a single connection** (catalog servers from protocol revision 23): when a catalog manager gives you write access to one connection, you can edit it and its forwards for everyone, even inside a folder you only read or see as an outline. Moving or deleting it stays with the folder's writers.

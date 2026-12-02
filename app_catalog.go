@@ -60,6 +60,9 @@ type catalogRuntime struct {
 	// links: each catalog's external_links (GET /api/v1/config), read
 	// again on every successful pass; absent until the first one.
 	links map[string]map[string]string
+	// accessHelp: each catalog's access_help (same read, revision 27):
+	// who to ask for access, shown where the user lacks it.
+	accessHelp map[string]string
 	// apply serialises catalog writes with a profile-sync pull (MirrorFrom
 	// replaces the same rows).
 	apply   sync.Mutex
@@ -108,6 +111,7 @@ func (a *App) catRT() *catalogRuntime {
 		a.catalogs.next = map[string]time.Time{}
 		a.catalogs.signIn = map[string]*signInJob{}
 		a.catalogs.links = map[string]map[string]string{}
+		a.catalogs.accessHelp = map[string]string{}
 		a.catalogs.kick = make(chan struct{}, 1)
 	}
 	return &a.catalogs
@@ -191,6 +195,9 @@ type CatalogInfo struct {
 	// NetworkProfileID: the network profile the catalog's traffic goes
 	// through, "" for direct.
 	NetworkProfileID string `json:"network_profile_id"`
+	// AccessHelp: the catalog's "who to ask for access" line (revision
+	// 27), "" when it has none or was not read yet.
+	AccessHelp string `json:"access_help,omitempty"`
 }
 
 func (a *App) catalogInfo(c store.Catalog) CatalogInfo {
@@ -198,6 +205,7 @@ func (a *App) catalogInfo(c store.Catalog) CatalogInfo {
 	rt := a.catRT()
 	rt.mu.Lock()
 	st, known := rt.state[c.ID]
+	info.AccessHelp = rt.accessHelp[c.ID]
 	rt.mu.Unlock()
 	// A locked vault hides every token: that is what the user has to fix
 	// first, whatever the last pass said.
@@ -851,16 +859,36 @@ func (a *App) refreshCatalogLinks(cat *store.Catalog, c *catalog.Client, base co
 	for k, v := range cfg.ExternalLinks {
 		links[strings.ToLower(k)] = v
 	}
+	help := catalogAccessHelp(cfg.AccessHelp)
 	rt := a.catRT()
 	rt.mu.Lock()
 	prev, had := rt.links[cat.ID]
 	rt.links[cat.ID] = links
+	prevHelp := rt.accessHelp[cat.ID]
+	rt.accessHelp[cat.ID] = help
 	rt.mu.Unlock()
-	if (had && !maps.Equal(prev, links)) || (!had && len(links) > 0) {
+	if (had && !maps.Equal(prev, links)) || (!had && len(links) > 0) || help != prevHelp {
 		// The open placeholder list reloads on this; a pass with no
 		// record changes emits nothing else.
 		EventsEmit("catalog_changed", map[string]any{"catalog_id": cat.ID})
 	}
+}
+
+// catalogAccessHelp cleans a server's access_help for display: one line
+// (control characters and newlines become spaces), trimmed, at most 500
+// characters as the protocol promises (a longer one is cut, not trusted).
+func catalogAccessHelp(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 500 {
+		s = string(r[:500])
+	}
+	return s
 }
 
 // catalogSlotLink is the "open in the backend" link of an external slot.
