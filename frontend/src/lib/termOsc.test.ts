@@ -3,11 +3,17 @@ import { parseOsc9, parseOsc777, cleanText } from "./termOsc";
 
 describe("parseOsc9", () => {
   it("reads every ConEmu progress state", () => {
-    expect(parseOsc9("4;0")).toEqual({ kind: "progress", state: "none", pct: 0 });
+    expect(parseOsc9("4;0")).toEqual({ kind: "progress", state: "none", pct: null });
     expect(parseOsc9("4;1;42")).toEqual({ kind: "progress", state: "normal", pct: 42 });
     expect(parseOsc9("4;2;10")).toEqual({ kind: "progress", state: "error", pct: 10 });
-    expect(parseOsc9("4;3")).toEqual({ kind: "progress", state: "busy", pct: 0 });
+    expect(parseOsc9("4;3")).toEqual({ kind: "progress", state: "busy", pct: null });
     expect(parseOsc9("4;4;50")).toEqual({ kind: "progress", state: "paused", pct: 50 });
+  });
+
+  it("keeps an omitted percentage apart from an explicit zero", () => {
+    expect(parseOsc9("4;4")).toMatchObject({ state: "paused", pct: null });
+    expect(parseOsc9("4;4;")).toMatchObject({ state: "paused", pct: null });
+    expect(parseOsc9("4;4;0")).toMatchObject({ state: "paused", pct: 0 });
   });
 
   it("clamps the percentage", () => {

@@ -25,9 +25,12 @@ class TermProgress {
   private finished = $state<Record<string, "done" | "error">>({});
   private lastNotify: Record<string, number> = {};
 
-  report(sessionId: string, state: ProgressState, pct: number) {
+  /** report records a 9;4 update. A null pct (left out of the sequence)
+   *  keeps the last value, so `4;4` pauses where the bar was. */
+  report(sessionId: string, state: ProgressState, rawPct: number | null) {
     if (!sessionId) return;
     const prev = this.progress[sessionId];
+    const pct = rawPct ?? prev?.pct ?? 0;
     if (state === "none") {
       if (!prev) return;
       delete this.progress[sessionId];
