@@ -104,9 +104,17 @@
     { id: "updates", name: "Updates", desc: "A new version is available. Shown even while the app has focus, once per version." },
   ];
   let notifyKinds = $state<Record<string, boolean>>({});
-  // Kinds the user switched before their initial read came back: that late
-  // read must not flip the switch back.
-  const notifyKindsEdited = new Set<string>();
+  // The switches stay disabled until every kind's stored value is read, so
+  // an edit always starts from what is saved and a late read cannot undo it.
+  let notifyKindsLoaded = $state(false);
+  // One write at a time per kind, in click order: overlapping writes could
+  // commit out of order and leave the older value stored.
+  const notifyKindWrites: Record<string, Promise<void>> = {};
+  // Per kind: the value last confirmed stored, and a counter of clicks, so
+  // a failed write rolls back to what is saved, and only if no later click
+  // has changed the switch since.
+  const notifyKindSaved: Record<string, boolean> = {};
+  const notifyKindRev: Record<string, number> = {};
   let mcpAuditEnabled = $state<boolean>(true);
   let mcpAuditOutput = $state<boolean>(false);
   let recordingConfirm = $state<boolean>(true);
@@ -573,9 +581,11 @@
     for (const k of NOTIFY_KINDS) {
       try {
         const v = await api.settingsGet("notify_" + k.id);
-        if (!notifyKindsEdited.has(k.id)) notifyKinds[k.id] = v === "" || v === "1" || v === "true"; // default on
-      } catch { if (!notifyKindsEdited.has(k.id)) notifyKinds[k.id] = true; }
+        notifyKinds[k.id] = v === "" || v === "1" || v === "true"; // default on
+      } catch { notifyKinds[k.id] = true; }
+      notifyKindSaved[k.id] = notifyKinds[k.id];
     }
+    notifyKindsLoaded = true;
     try {
       const v = await api.settingsGet("mcp_audit_enabled");
       mcpAuditEnabled = v === "" || v === "1" || v === "true"; // default on
@@ -610,16 +620,22 @@
     catch (e) { console.warn("notifications toggle:", e); }
   }
 
-  async function toggleNotifyKind(kind: string, next: boolean) {
-    notifyKindsEdited.add(kind);
-    const prev = notifyKinds[kind] !== false;
+  function toggleNotifyKind(kind: string, next: boolean) {
+    const rev = (notifyKindRev[kind] ?? 0) + 1;
+    notifyKindRev[kind] = rev;
     notifyKinds[kind] = next;
-    try { await api.settingsSet("notify_" + kind, next ? "1" : "0"); }
-    catch (e) {
-      // Show what is actually saved, and say so.
-      notifyKinds[kind] = prev;
-      toast.err(`Could not save the notification setting: ${e}`);
-    }
+    const run = async () => {
+      try {
+        await api.settingsSet("notify_" + kind, next ? "1" : "0");
+        notifyKindSaved[kind] = next;
+      } catch (e) {
+        // Show what is actually saved, and say so, unless a later click
+        // changed the switch since: its own write follows this one.
+        if (notifyKindRev[kind] === rev) notifyKinds[kind] = notifyKindSaved[kind] ?? true;
+        toast.err(`Could not save the notification setting: ${e}`);
+      }
+    };
+    notifyKindWrites[kind] = (notifyKindWrites[kind] ?? Promise.resolve()).then(run);
   }
 
   async function toggleMcpAudit(next: boolean) {
@@ -4365,7 +4381,7 @@
         </div>
       </label>
     </fieldset>
-    <fieldset class="check-cards" disabled={!notificationsEnabled}>
+    <fieldset class="check-cards" disabled={!notificationsEnabled || !notifyKindsLoaded}>
       {#each NOTIFY_KINDS as k (k.id)}
         <label class:active={notificationsEnabled && notifyKinds[k.id] !== false}>
           <input

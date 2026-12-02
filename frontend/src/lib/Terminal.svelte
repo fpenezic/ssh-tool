@@ -1090,6 +1090,9 @@
   // session already queued in xterm is parsed after the switch, and its
   // OSC belongs to that session, not the new one.
   let oscSid: string | null = null;
+  // The session of the latest wiring, set at once (oscSid lags behind it by
+  // the barriers still queued).
+  let oscTarget: string | null = null;
   function unwire() {
     for (const fn of wiredUnsubs) fn();
     wiredUnsubs = [];
@@ -1706,14 +1709,19 @@
     wiredSid = sid;
     const gen = ++wireGen;
     const t = term;
-    const prevOsc = oscSid;
-    if (prevOsc === null || prevOsc === sid) oscSid = sid;
-    else {
+    const prevOsc = oscTarget;
+    oscTarget = sid;
+    if (prevOsc === null) oscSid = sid;
+    else if (prevOsc !== sid) {
       // xterm parses writes in order and runs a write's callback once that
       // piece is parsed, an empty one included: everything queued before
-      // this point is the old session's.
-      t.write("", () => {
-        if (gen !== wireGen) return;
+      // this point is the previous wiring's. No generation check: barriers
+      // of wirings that follow quickly run in the same order, so each
+      // session's queued output stays its own (A, then B, then C).
+      // An empty Uint8Array, not "": xterm's flushSync (run on resize)
+      // walks the queue with `while (chunk = shift())`, which stops at a
+      // falsy "" and then drops the rest of the queue.
+      t.write(new Uint8Array(0), () => {
         oscSid = sid;
         termProgress.forget(prevOsc);
       });
