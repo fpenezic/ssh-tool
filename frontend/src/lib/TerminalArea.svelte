@@ -1078,10 +1078,17 @@
   }
 
   // Progress a program in the tab reports with OSC 9;4 (Claude Code,
-  // winget, ...), folded over the tab's panes. Nothing for a closed tab: a
-  // session that dropped mid-run never sends the "done" that clears it.
+  // winget, ...), folded over the tab's live panes. A disconnected pane is
+  // left out: a session that dropped mid-run never sends the "done" that
+  // clears it, and its stale spinner would hide nothing but mislead.
+  function liveSessionIds(tabId: string): string[] {
+    return tabSessionIdArr(tabId).filter((sid) => {
+      const st = sessions.tabs.find((s) => s.sessionId === sid)?.status;
+      return st !== undefined && st !== "disconnected";
+    });
+  }
   function tabProgress(tabId: string) {
-    return foldProgress(tabSessionIdArr(tabId).map((sid) => termProgress.get(sid)));
+    return foldProgress(liveSessionIds(tabId).map((sid) => termProgress.get(sid)));
   }
   function tabFinished(tabId: string): "done" | "error" | undefined {
     let out: "done" | "error" | undefined;
@@ -1536,23 +1543,24 @@
           title={st.hint}
         >
           <span class="dot" style="background: {st.color}"></span>
-          {#if !st.isClosed}
-            {@const prog = tabProgress(t.tabId)}
-            {@const fin = prog ? undefined : tabFinished(t.tabId)}
+          {#each [tabProgress(t.tabId)] as prog (t.tabId)}
             {#if prog}
               <span
                 class="prog {prog.state}"
                 style:--pct={prog.state === "busy" ? null : `${prog.pct}%`}
                 title={progressHint(prog)}
               ></span>
-            {:else if fin}
-              <span
-                class="prog-done"
-                class:error={fin === "error"}
-                title={fin === "error" ? "Finished with an error while you were away" : "Finished while you were away"}
-              ></span>
+            {:else}
+              {@const fin = tabFinished(t.tabId)}
+              {#if fin}
+                <span
+                  class="prog-done"
+                  class:error={fin === "error"}
+                  title={fin === "error" ? "Finished with an error while you were away" : "Finished while you were away"}
+                ></span>
+              {/if}
             {/if}
-          {/if}
+          {/each}
           {#if tabQuickSession(t.tabId)}
             <span class="quick-chip" title="Quick connect - not saved. Right-click to save as a connection.">quick</span>
           {/if}
@@ -2215,7 +2223,9 @@
     flex-shrink: 0;
     margin-right: 0.15rem;
     --ring: var(--blue);
-    background: conic-gradient(var(--ring) var(--pct, 0%), var(--surface1) 0);
+    /* The track is tinted with the state colour, so a pause or an error at
+       0% still reads yellow or red. */
+    background: conic-gradient(var(--ring) var(--pct, 0%), color-mix(in srgb, var(--ring) 30%, var(--surface1)) 0);
     /* Punch the middle out so the ring sits on any tab background. */
     mask: radial-gradient(circle, transparent 2px, #000 2.5px);
   }

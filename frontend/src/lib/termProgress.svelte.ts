@@ -26,15 +26,18 @@ class TermProgress {
   private lastNotify: Record<string, number> = {};
 
   /** report records a 9;4 update. A null pct (left out of the sequence)
-   *  keeps the last value, so `4;4` pauses where the bar was. */
-  report(sessionId: string, state: ProgressState, rawPct: number | null) {
+   *  keeps the last value, so `4;4` pauses where the bar was. replay is
+   *  set while a restored scrollback is written back into a new terminal:
+   *  the state it ends on is current, but a run that ended inside the old
+   *  output is not news, so it leaves no "finished" mark. */
+  report(sessionId: string, state: ProgressState, rawPct: number | null, replay = false) {
     if (!sessionId) return;
     const prev = this.progress[sessionId];
     const pct = rawPct ?? prev?.pct ?? 0;
     if (state === "none") {
       if (!prev) return;
       delete this.progress[sessionId];
-      this.finished[sessionId] = prev.state === "error" ? "error" : "done";
+      if (!replay) this.finished[sessionId] = prev.state === "error" ? "error" : "done";
       return;
     }
     if (prev && prev.state === state && prev.pct === pct) return;

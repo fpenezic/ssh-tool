@@ -24,7 +24,7 @@ describe("parseOsc9", () => {
 
   it("ignores unknown states and other ConEmu subcommands", () => {
     expect(parseOsc9("4;7")).toEqual({ kind: "ignore" });
-    expect(parseOsc9("4")).toEqual({ kind: "ignore" });
+    expect(parseOsc9("4;")).toEqual({ kind: "ignore" });
     expect(parseOsc9("9;/home/user")).toEqual({ kind: "ignore" });
     expect(parseOsc9("1;500")).toEqual({ kind: "ignore" });
   });
@@ -32,6 +32,7 @@ describe("parseOsc9", () => {
   it("treats anything else as iTerm2 notification text", () => {
     expect(parseOsc9("Build finished")).toEqual({ kind: "notify", title: "", body: "Build finished" });
     expect(parseOsc9("4 tests failed")).toEqual({ kind: "notify", title: "", body: "4 tests failed" });
+    expect(parseOsc9("42")).toEqual({ kind: "notify", title: "", body: "42" });
     expect(parseOsc9("")).toEqual({ kind: "ignore" });
   });
 });
