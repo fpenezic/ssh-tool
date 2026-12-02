@@ -7,6 +7,13 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [1.4.1] - Web bookmarks reach their site through the VPN
+
+A web bookmark set to a network profile now sends its site into the VPN even when its name resolves to a public address on this machine.
+
+### Fixes
+- **A web bookmark behind a network profile opens its site through the VPN**: the profile's browser sends the name of a connection using the profile into the tunnel, but a bookmark's address was compared as a whole URL, so a site whose name resolved to a public address here went out directly.
+
 ## [1.4.0] - Catalog roles and suggestions, NetBird peers and SSH, progress on terminal tabs
 
 Shared catalogs grow up: catalog-wide roles, access to a single connection, suggestions on records you can only read, and a guided start after you connect one. NetBird peers become a dynamic folder with NetBird SSH, and a program that reports progress (Claude Code included) shows it on its terminal tab.
