@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestNetBirdEntries(t *testing.T) {
@@ -58,5 +59,26 @@ func TestNetBirdFetch(t *testing.T) {
 	got, err := (NetBird{}).Fetch(context.Background(), map[string]any{"network_profile_id": "np1"})
 	if err != nil || len(got) != 1 || got[0].Hostname != "100.90.1.7" {
 		t.Fatalf("fetch = %+v, %v", got, err)
+	}
+}
+
+// A refresh waiting for another one of the same folder returns when its
+// context ends instead of waiting the other one out.
+func TestRefreshGateCancellable(t *testing.T) {
+	m := &Manager{refreshing: map[string]chan struct{}{}}
+	gate := make(chan struct{}, 1)
+	gate <- struct{}{} // another refresh holds the folder
+	m.refreshing["f1"] = gate
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- m.Refresh(ctx, "f1", false) }()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiting refresh did not end with its context")
 	}
 }

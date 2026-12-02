@@ -39,7 +39,9 @@ type Manager struct {
 	// refreshing serializes Refresh per folder: two overlapping refreshes
 	// (timer, manual, a NetBird peer-list event) could otherwise write an
 	// older fetch after a newer one.
-	refreshing map[string]*sync.Mutex
+	// A buffered channel of one per folder: unlike a mutex, waiting for
+	// it can end with the caller's context.
+	refreshing map[string]chan struct{}
 }
 
 func NewManager(db *store.DB, vault *creds.Vault, onRefresh func(folderID string)) *Manager {
@@ -50,7 +52,7 @@ func NewManager(db *store.DB, vault *creds.Vault, onRefresh func(folderID string
 		onRefresh: onRefresh,
 		cancels:   map[string]context.CancelFunc{},
 
-		refreshing: map[string]*sync.Mutex{},
+		refreshing: map[string]chan struct{}{},
 	}
 }
 
@@ -175,14 +177,21 @@ func nextRetry(retry, interval time.Duration) time.Duration {
 // cycle kept the sync profile permanently dirty.
 func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) error {
 	m.mu.Lock()
-	fm := m.refreshing[folderID]
-	if fm == nil {
-		fm = &sync.Mutex{}
-		m.refreshing[folderID] = fm
+	gate := m.refreshing[folderID]
+	if gate == nil {
+		gate = make(chan struct{}, 1)
+		m.refreshing[folderID] = gate
 	}
 	m.mu.Unlock()
-	fm.Lock()
-	defer fm.Unlock()
+	select {
+	case gate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err() // e.g. a timer stopped while another refresh ran
+	}
+	defer func() { <-gate }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	f, err := m.db.GetDynamicFolder(folderID)
 	if err != nil {
