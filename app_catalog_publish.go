@@ -131,8 +131,9 @@ func catalogRevision(ctx context.Context, c *catalog.Client) (int, error) {
 	return r, nil
 }
 
-// catalogIsAdmin: the signed-in user is a catalog admin, asked only where
-// it matters (catalog-level slots, revision 12); false when unknown.
+// catalogIsAdmin: the signed-in user may write catalog-level slots (an
+// admin from revision 12, a catalog writer or manager from 28), asked only
+// where it matters; false when unknown.
 func catalogIsAdmin(ctx context.Context, c *catalog.Client, rev int) (bool, error) {
 	if rev < catalog.CatalogSlotsRevision {
 		return false, nil
@@ -141,9 +142,9 @@ func catalogIsAdmin(ctx context.Context, c *catalog.Client, rev int) (bool, erro
 	if err != nil {
 		// Not "not an admin": the plan would quietly put slots elsewhere
 		// than the dialog says.
-		return false, fmt.Errorf("catalog: check whether you are an admin: %v", err)
+		return false, fmt.Errorf("catalog: check whether you may write catalog-level placeholders: %v", err)
 	}
-	return w.Admin, nil
+	return w.CanWriteCatalogSlots(), nil
 }
 
 // catalogSingleConnSupported: a single-connection publish needs a server
@@ -216,8 +217,8 @@ func (a *App) CatalogPublishTargets(catalogID string) (*CatalogPublishTargets, e
 		if c, err := a.catalogClient(cat); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			if w, err := c.WhoAmI(ctx); err == nil {
-				out.CanCreateSpace = w.Admin
-				a.setCatalogAdmin(catalogID, w.Admin)
+				out.CanCreateSpace = w.CanManageSpaces()
+				a.setCatalogAdmin(catalogID, w.CanWriteCatalogSlots())
 			}
 			cancel()
 		}

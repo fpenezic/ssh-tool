@@ -390,7 +390,7 @@ func (a *App) catalogSignedIn(cat *store.Catalog, c *catalog.Client, via string)
 		server, rev = meta.Server.Name, int64(meta.Protocol.Revision)
 	}
 	_ = a.db.UpdateCatalogAccount(id, w.Subject, w.Name, server, rev)
-	a.setCatalogAdmin(id, w.Admin)
+	a.setCatalogAdmin(id, w.CanWriteCatalogSlots())
 	_ = a.db.SetCatalogSyncState(id, "", nil, "")
 	a.recordAudit("catalog.sign_in", id, map[string]string{"account": w.Name, "via": via})
 	a.setCatalogState(id, catStateOK, "")

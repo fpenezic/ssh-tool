@@ -500,10 +500,10 @@ func TestCatalogPublishAdminCheckFails(t *testing.T) {
 	pa.revision, pa.whoamiFail = catalog.CatalogSlotsRevision, true
 	pa.mu.Unlock()
 	in := CatalogPublishInput{CatalogID: pa.cat.ID, FolderID: pa.folder, SlotsAtCatalog: true}
-	if _, err := pa.a.CatalogPublishPreview(in); err == nil || !strings.Contains(err.Error(), "admin") {
+	if _, err := pa.a.CatalogPublishPreview(in); err == nil || !strings.Contains(err.Error(), "catalog-level placeholders") {
 		t.Fatalf("preview: %v", err)
 	}
-	if _, err := pa.a.CatalogPublish(in); err == nil || !strings.Contains(err.Error(), "admin") {
+	if _, err := pa.a.CatalogPublish(in); err == nil || !strings.Contains(err.Error(), "catalog-level placeholders") {
 		t.Fatalf("publish: %v", err)
 	}
 	if pa.postCount() != 0 {

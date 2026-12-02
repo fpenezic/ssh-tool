@@ -42,8 +42,9 @@ type PublishOptions struct {
 	TargetUUID string
 	// SlotNames: names for new slots, by PlanSlot.Key.
 	SlotNames map[string]string
-	// Admin: the publisher is a catalog admin (whoami). With Revision 12
-	// it enables catalog-level slots: SlotsAtCatalog puts new slots there
+	// Admin: the publisher may write catalog-level slots (whoami: an admin,
+	// or from revision 28 a catalog writer or manager; WhoAmI.
+	// CanWriteCatalogSlots). With Revision 12 it enables catalog-level slots: SlotsAtCatalog puts new slots there
 	// instead of in the published root, and a slot of another space bound
 	// to the same thing is moved there and reused, unless its key is in
 	// NoSlotMove.

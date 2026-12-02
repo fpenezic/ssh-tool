@@ -748,9 +748,10 @@ type CatalogDuplicateResult struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// catalogAdminKey: whether the signed-in user was a catalog admin at the
-// last sign-in or publish dialog (whoami). The server decides; this only
-// chooses what the app offers (editing catalog-level slots).
+// catalogAdminKey: whether the signed-in user could write catalog-level
+// slots at the last sign-in or publish dialog (whoami: an admin, or from
+// revision 28 a catalog writer or manager; the key keeps its old name).
+// The server decides; this only chooses what the app offers.
 func catalogAdminKey(catalogID string) string { return "catalog_admin:" + catalogID }
 
 func (a *App) catalogAdmin(catalogID string) bool {

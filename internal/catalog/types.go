@@ -59,6 +59,23 @@ type WhoAmI struct {
 	Groups  []string `json:"groups"`
 	Admin   bool     `json:"admin"`
 	Via     string   `json:"via"`
+	// CatalogRole (revision 28): the user's catalog-wide access, "read",
+	// "write" or "manage" ("manage" for admins), "" for none. Older
+	// servers leave it out; Admin then decides alone.
+	CatalogRole string `json:"catalog_role"`
+}
+
+// CanManageSpaces: may create, move and delete top-level folders (a "New
+// space"): admins, and from revision 28 catalog managers.
+func (w *WhoAmI) CanManageSpaces() bool {
+	return w.Admin || w.CatalogRole == "manage"
+}
+
+// CanWriteCatalogSlots: may create, edit and delete catalog-level slots
+// (and accept suggestions to them): admins, and from revision 28 catalog
+// writers and managers.
+func (w *WhoAmI) CanWriteCatalogSlots() bool {
+	return w.Admin || w.CatalogRole == "write" || w.CatalogRole == "manage"
 }
 
 // Feed is one page of GET /api/v1/changes.
