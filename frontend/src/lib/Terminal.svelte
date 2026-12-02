@@ -1081,10 +1081,15 @@
   // hide that would be fragile.
   let wiredSid: string | null = null;
   let wiredUnsubs: (() => void)[] = [];
+  // Bumped on every unwire and wire, so async work started for one wiring
+  // (the scrollback snapshot fetch) can tell it has been superseded, also
+  // when the same session is wired again (restoreScrollback).
+  let wireGen = 0;
   function unwire() {
     for (const fn of wiredUnsubs) fn();
     wiredUnsubs = [];
     wiredSid = null;
+    wireGen++;
   }
   onDestroy(unwire);
 
@@ -1690,6 +1695,7 @@
       unwire();
     }
     wiredSid = sid;
+    const gen = ++wireGen;
     const t = term;
 
     let watermark: number | null = null;
@@ -1904,6 +1910,13 @@
     (async () => {
       try {
         const snap = await scrollbackIPC(sid);
+        // This wiring was superseded while the snapshot was on its way (the
+        // pane moved to another session, or the same one was wired again):
+        // its listeners are gone, and writing its history would duplicate
+        // the screen or put the old session's output (and its OSC progress,
+        // which the parser reports under the current session id) into the
+        // new one. The catch below checks the same.
+        if (gen !== wireGen) return;
         if (snap.b64) {
           // Guard onData while xterm parses the replayed snapshot so query
           // responses in the history don't get echoed to the PTY. The write
@@ -1941,6 +1954,7 @@
         }
         watermark = snap.cum ?? 0;
       } catch {
+        if (gen !== wireGen) return;
         watermark = 0;
       }
       flushIfReady();
