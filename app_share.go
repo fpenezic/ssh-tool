@@ -141,7 +141,7 @@ func (a *App) requestGuestApproval(shareID, remoteIP, joinCode, fpWords string) 
 		Tabs:        tabs,
 	})
 	a.RequestAttention()
-	a.SendPromptNotification("Someone wants to join your shared session",
+	a.SendPromptNotification(notifySharing, "Someone wants to join your shared session",
 		remoteIP+" is waiting - allow only if the guest reads you the join code")
 
 	select {

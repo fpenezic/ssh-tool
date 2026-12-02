@@ -95,7 +95,7 @@ class TermProgress {
     if (now - (this.lastNotify[sessionId] ?? 0) < NOTIFY_GAP_MS) return;
     this.lastNotify[sessionId] = now;
     const t = title || fallbackTitle || "Terminal";
-    api.sendPromptNotification(t, body || t).catch(() => {});
+    api.sendPromptNotification("terminal", t, body || t).catch(() => {});
   }
 
   forget(sessionId: string) {

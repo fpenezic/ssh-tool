@@ -2600,7 +2600,11 @@ export const api = {
     G.ClaudeDesktopRegister() as unknown as Promise<string>,
   requestAttention: () => G.RequestAttention(),
   clearAttention: () => G.ClearAttention(),
-  sendPromptNotification: (title: string, body: string) => G.SendPromptNotification(title, body),
+  // kind picks the switch under Settings -> Notifications (master switch
+  // first): connect prompts, LLM approvals, session sharing, terminal
+  // programs.
+  sendPromptNotification: (kind: "prompt" | "llm" | "sharing" | "terminal", title: string, body: string) =>
+    G.SendPromptNotification(kind, title, body),
 
   // ----- browser session sharing -----
   shareStart: (input: ShareStartInput) =>

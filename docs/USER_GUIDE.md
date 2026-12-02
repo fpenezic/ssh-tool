@@ -1237,9 +1237,9 @@ A program that reports progress the way Windows Terminal and ConEmu read it (OSC
 
 Claude Code sends that progress only to a few terminals (ConEmu, Ghostty, iTerm2). Everywhere else it marks the terminal title instead: a turning `◐` / `◑` while it works, `✳` while it rests or waits for you. The tab reads that mark too, so Claude Code shows the same spinner and "finished" dot in a local shell, WSL or over SSH, without any setup.
 
-A program that asks for a notification (OSC 9 text as in iTerm2, or OSC 777 `notify;title;body` as in urxvt and Ghostty) gets an OS notification while the app is in the background, when **Desktop notifications for prompts that need you** is on (Settings -> LLM (MCP) access), at most one every few seconds per terminal. The other ConEmu OSC 9 commands are ignored.
+A program that asks for a notification (OSC 9 text as in iTerm2, or OSC 777 `notify;title;body` as in urxvt and Ghostty) gets an OS notification while the app is in the background, when **Programs in the terminal** is on in Settings -> Notifications, at most one every few seconds per terminal. The other ConEmu OSC 9 commands are ignored.
 
-To make Claude Code send its "needs your input" notification this way, set `"preferredNotifChannel": "iterm2"` (OSC 9) or `"ghostty"` (OSC 777) in its settings on the host it runs on.
+Claude Code sends one when it has been waiting for your input for a minute ("Claude is waiting for your input"); turn it off with `/config` in Claude Code, or here with that switch.
 
 ### Search
 
@@ -4106,6 +4106,12 @@ The side-nav groups the panels as the app does: **General**, **Terminal**, **Con
 - **Close to tray** - the close button hides the window into the tray instead of quitting; use **Quit** from the tray menu to exit. Saved as `close_to_tray`. SSH sessions and port forwards keep running while hidden. Without it, closing the window with a session alive asks first. Tray options do not apply on macOS (minimising goes to the Dock, and the menu-bar icon offers Show window / Quit). On Linux the tray icon needs StatusNotifier support; stock GNOME needs the AppIndicator extension, and without a visible tray icon close-to-tray makes the window hard to get back.
 - **Tray icon** - a click shows or hides the window. The right-click menu has **Show window**; **VPN profiles** and **Tunnels**, each ticked while it runs, where a click starts or stops it without opening the window (a failure comes back as a notification); **Favorites** and **Recent** (the last 10 connected, favorites left out - the same lists as Quick access above the tree), where a click opens the window and connects like a double-click in the tree; **Lock vault**; and **Quit**, which asks first when sessions are open. Empty submenus are left out.
 - **Startup: Reopen last session** - **Ask** (default) offers to reconnect the tabs that were open at the last quit once the vault unlocks, **Always** does it without asking, **Never** starts empty (the last session is still remembered). SSH connections, inventory hosts and local shells come back with their titles, tab groups and split panes; quick connects and VNC consoles do not. A pane that cannot reconnect is dropped and its split closed.
+
+### General > Notifications
+
+- **Desktop notifications** - the master switch for OS notifications (saved as `notifications_enabled`, on by default). Off silences every kind below.
+- One switch per kind, each on by default (saved as `notify_<kind>`): **Connection prompts** (a host key to confirm, a username, a password or code, a VPN login that did not finish), **LLM (MCP) approvals** (a command to approve, connections or a facts run the LLM prepared), **Session sharing** (a guest waiting to join), **Programs in the terminal** (OSC 9 / 777 from a program, such as Claude Code waiting for your input) and **Updates** (a new version, once per version).
+- Except for updates, a notification shows only while the app is in the background. The taskbar flash for a prompt does not depend on these switches. A failed start or stop from the tray menu answers only to the master switch.
 
 ### General > Updates
 

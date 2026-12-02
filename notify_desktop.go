@@ -15,7 +15,8 @@ import (
 // host-key TOFU) as an OS notification when the app is backgrounded, so a
 // prompt you're waiting on in another window doesn't sit unseen. The taskbar
 // flash (RequestAttention) is the always-on complement; the toast is opt-out
-// via the notifications_enabled setting (default on).
+// via the notifications_enabled setting (default on) and per kind
+// (notify_kinds.go).
 var notifier = notifications.New()
 
 // SendPromptNotification posts an OS toast for a blocking prompt. No-op when
@@ -23,12 +24,14 @@ var notifier = notifications.New()
 // setting is off, or when the platform/authorization refuses. Called from the
 // frontend when an approval / host-key modal appears; the taskbar flash is
 // handled separately by RequestAttention.
-func (a *App) SendPromptNotification(title, body string) {
+// kind is one of the notify* kinds; its own switch is checked after the
+// master switch.
+func (a *App) SendPromptNotification(kind, title, body string) {
 	if a.windowFocused.Load() {
 		log.Printf("notification: skipped (window focused): %s", title)
 		return
 	}
-	if !a.notificationsEnabled() {
+	if !a.notificationsEnabled(kind) {
 		log.Printf("notification: skipped (disabled): %s", title)
 		return
 	}
@@ -56,7 +59,7 @@ func (a *App) SendPromptNotification(title, body string) {
 // respects the notifications_enabled toggle. The caller (CheckForUpdate) gates
 // this so it fires at most once per new version.
 func (a *App) SendUpdateNotification(title, body string) {
-	if !a.notificationsEnabled() {
+	if !a.notificationsEnabled(notifyUpdates) {
 		return
 	}
 	if notifier == nil {
@@ -73,16 +76,20 @@ func (a *App) SendUpdateNotification(title, body string) {
 	log.Printf("update notification: sent %q", title)
 }
 
-// notificationsEnabled reads the toggle (default true when unset).
-func (a *App) notificationsEnabled() bool {
+// notificationsEnabled reads the master switch and the kind's own switch
+// (both default on when unset).
+func (a *App) notificationsEnabled(kind string) bool {
 	if a.db == nil {
 		return false
 	}
-	v, ok, err := a.db.GetSetting("notifications_enabled")
-	if err != nil || !ok || v == "" {
-		return true // default on
+	if !settingOn(a.db.GetSetting("notifications_enabled")) {
+		return false
 	}
-	return v == "1" || v == "true"
+	key := notificationKindSetting(kind)
+	if key == "" {
+		return true
+	}
+	return settingOn(a.db.GetSetting(key))
 }
 
 // requestNotificationAuth asks the OS for notification permission once at

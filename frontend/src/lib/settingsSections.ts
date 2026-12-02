@@ -8,6 +8,7 @@ export type SectionId =
   | "appearance"
   | "tree"
   | "window"
+  | "notifications"
   | "shells"
   | "connection"
   | "network"
@@ -74,6 +75,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
   { id: "appearance",  title: "Appearance",        group: "General",        keywords: ["theme", "colors", "font", "look", "density", "status bar", "server status"] },
   { id: "tree",        title: "Connection tree",   group: "General",        keywords: ["jump host", "bastion", "marks", "row", "color tag", "active row", "sidebar"] },
   { id: "window",      title: "Window & startup",  group: "General",        keywords: ["tray", "minimise", "minimize", "close", "startup", "restore", "tabs"] },
+  { id: "notifications", title: "Notifications",   group: "General",        keywords: ["toast", "alert", "desktop notification", "osc", "claude", "taskbar", "prompt"] },
   { id: "updates",     title: "Updates",           group: "General",        keywords: ["version", "upgrade", "release", "changelog"] },
   { id: "terminal",    title: "Terminal",          group: "Terminal",       keywords: ["xterm", "font", "webgl", "scrollback", "cursor", "copy", "paste", "timestamp", "color scheme"] },
   { id: "shells",      title: "Shells",            group: "Terminal",       keywords: ["local shell", "wsl", "powershell", "cmd", "external terminal", "windows terminal"] },

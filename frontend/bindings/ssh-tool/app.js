@@ -4655,12 +4655,15 @@ export function SaveTextFile(suggestedName, content) {
  * setting is off, or when the platform/authorization refuses. Called from the
  * frontend when an approval / host-key modal appears; the taskbar flash is
  * handled separately by RequestAttention.
+ * kind is one of the notify* kinds; its own switch is checked after the
+ * master switch.
+ * @param {string} kind
  * @param {string} title
  * @param {string} body
  * @returns {$CancellablePromise<void>}
  */
-export function SendPromptNotification(title, body) {
-    return $Call.ByID(2460147150, title, body);
+export function SendPromptNotification(kind, title, body) {
+    return $Call.ByID(2460147150, kind, title, body);
 }
 
 /**
