@@ -258,3 +258,18 @@ func portPlaceholderInAuthority(u string) bool {
 	}
 	return strings.HasSuffix(authority, ":{port}") && len(authority) > len(":{port}")
 }
+
+// DeviceRenameRevision: from it PATCH /api/v1/sessions/{id} renames one of
+// the caller's devices (PROTOCOL 10.6).
+const DeviceRenameRevision = 31
+
+// Session is one of the caller's live sessions (GET /api/v1/sessions).
+type Session struct {
+	ID         string `json:"id"`
+	Client     string `json:"client"`
+	DeviceName string `json:"device_name"`
+	Via        string `json:"via"`
+	CreatedAt  string `json:"created_at"`
+	LastUsedAt string `json:"last_used_at"`
+	Current    bool   `json:"current"`
+}

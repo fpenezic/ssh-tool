@@ -63,6 +63,9 @@ type catalogRuntime struct {
 	// accessHelp: each catalog's access_help (same read, revision 27):
 	// who to ask for access, shown where the user lacks it.
 	accessHelp map[string]string
+	// vaultServers: each catalog's vault_servers hints (revision 30),
+	// backend -> https address; never contacted on our own.
+	vaultServers map[string]map[string]string
 	// apply serialises catalog writes with a profile-sync pull (MirrorFrom
 	// replaces the same rows).
 	apply   sync.Mutex
@@ -112,6 +115,7 @@ func (a *App) catRT() *catalogRuntime {
 		a.catalogs.signIn = map[string]*signInJob{}
 		a.catalogs.links = map[string]map[string]string{}
 		a.catalogs.accessHelp = map[string]string{}
+		a.catalogs.vaultServers = map[string]map[string]string{}
 		a.catalogs.kick = make(chan struct{}, 1)
 	}
 	return &a.catalogs
@@ -198,6 +202,12 @@ type CatalogInfo struct {
 	// AccessHelp: the catalog's "who to ask for access" line (revision
 	// 27), "" when it has none or was not read yet.
 	AccessHelp string `json:"access_help,omitempty"`
+	// VaultServers: the team's external-secret servers the catalog names
+	// (revision 30), backend -> https address; a hint for "Add this
+	// server", never contacted by the app on its own.
+	VaultServers map[string]string `json:"vault_servers,omitempty"`
+	// DeviceRename: the server can rename this device (revision 31).
+	DeviceRename bool `json:"device_rename,omitempty"`
 }
 
 func (a *App) catalogInfo(c store.Catalog) CatalogInfo {
@@ -206,7 +216,9 @@ func (a *App) catalogInfo(c store.Catalog) CatalogInfo {
 	rt.mu.Lock()
 	st, known := rt.state[c.ID]
 	info.AccessHelp = rt.accessHelp[c.ID]
+	info.VaultServers = rt.vaultServers[c.ID]
 	rt.mu.Unlock()
+	info.DeviceRename = c.ProtocolRevision >= catalog.DeviceRenameRevision
 	// A locked vault hides every token: that is what the user has to fix
 	// first, whatever the last pass said.
 	vaultLocked := a.vault == nil || a.vault.Status().Kind != creds.StatusUnlocked
@@ -860,14 +872,17 @@ func (a *App) refreshCatalogLinks(cat *store.Catalog, c *catalog.Client, base co
 		links[strings.ToLower(k)] = v
 	}
 	help := catalogAccessHelp(cfg.AccessHelp)
+	vault := catalog.VaultServerHints(cfg.VaultServers)
 	rt := a.catRT()
 	rt.mu.Lock()
 	prev, had := rt.links[cat.ID]
 	rt.links[cat.ID] = links
 	prevHelp := rt.accessHelp[cat.ID]
 	rt.accessHelp[cat.ID] = help
+	prevVault := rt.vaultServers[cat.ID]
+	rt.vaultServers[cat.ID] = vault
 	rt.mu.Unlock()
-	if (had && !maps.Equal(prev, links)) || (!had && len(links) > 0) || help != prevHelp {
+	if (had && !maps.Equal(prev, links)) || (!had && len(links) > 0) || help != prevHelp || !maps.Equal(prevVault, vault) {
 		// The open placeholder list reloads on this; a pass with no
 		// record changes emits nothing else.
 		EventsEmit("catalog_changed", map[string]any{"catalog_id": cat.ID})
@@ -1458,4 +1473,59 @@ func (a *App) saveCatalogFolderEdit(in FoldersUpdateInput) (*store.Folder, error
 		a.rematerialiseCatalogs()
 	}
 	return a.db.GetFolder(f.ID)
+}
+
+// CatalogDeviceName is this app's device name at the catalog (its own
+// session in GET /api/v1/sessions), "" when the list has none current.
+func (a *App) CatalogDeviceName(catalogID string) (string, error) {
+	cat, err := a.db.GetCatalog(catalogID)
+	if err != nil {
+		return "", err
+	}
+	c, err := a.catalogClient(cat)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s, err := c.CurrentSession(ctx)
+	if err != nil || s == nil {
+		return "", err
+	}
+	return s.DeviceName, nil
+}
+
+// CatalogRenameDevice renames this app's device at the catalog (revision
+// 31): the name the catalog's web pages list for this machine. The server
+// cleans it (control characters, at most 100 characters).
+func (a *App) CatalogRenameDevice(catalogID, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("the device name cannot be empty")
+	}
+	cat, err := a.db.GetCatalog(catalogID)
+	if err != nil {
+		return err
+	}
+	if cat.ProtocolRevision < catalog.DeviceRenameRevision {
+		return fmt.Errorf("this catalog server cannot rename devices (needs protocol revision %d)", catalog.DeviceRenameRevision)
+	}
+	c, err := a.catalogClient(cat)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s, err := c.CurrentSession(ctx)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return fmt.Errorf("the catalog lists no session of this app; sign in again")
+	}
+	if err := c.RenameSession(ctx, s.ID, name); err != nil {
+		return err
+	}
+	a.recordAudit("catalog.device_rename", cat.ID, map[string]string{"name": name})
+	return nil
 }

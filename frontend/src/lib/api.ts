@@ -1270,6 +1270,11 @@ export interface CatalogInfo {
   network_profile_id: string;
   // Who to ask for access (access_help, revision 27); absent for none.
   access_help?: string;
+  // The team's external-secret servers (vault_servers, revision 30):
+  // backend -> https address; a hint, never contacted on its own.
+  vault_servers?: Record<string, string>;
+  // The server can rename this device (revision 31).
+  device_rename?: boolean;
 }
 
 // What an ssh-tool://catalog/open link resolved to (catalog PROTOCOL 8.3).
@@ -2384,6 +2389,10 @@ export const api = {
     config: Record<string, any>;
     refresh_seconds: number;
   }) => G.DynamicFolderCreate(input as any) as unknown as Promise<{ id: string; name: string; parent_id: string | null }>,
+  // This app's device name at a catalog, and renaming it (revision 31).
+  catalogDeviceName: (catalogId: string) => G.CatalogDeviceName(catalogId) as unknown as Promise<string>,
+  catalogRenameDevice: (catalogId: string, name: string) =>
+    G.CatalogRenameDevice(catalogId, name) as unknown as Promise<void>,
   dynamicFolderUpdate: (input: {
     folder_id: string;
     provider: string;

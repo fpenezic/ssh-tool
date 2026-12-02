@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { vaultHints, bitwardenPrefill } from "./vaultHints.svelte";
   import { onMount } from "svelte";
   import PasswordInput from "./PasswordInput.svelte";
   import SearchableSelect from "./SearchableSelect.svelte";
@@ -56,7 +57,23 @@
       loading = false;
     }
   }
-  onMount(load);
+  onMount(async () => {
+    await load();
+    // Opened from a catalog's "Add this server": the add form, filled in.
+    if (bitwardenPrefill.url) {
+      openNew();
+      form.serverURL = bitwardenPrefill.url;
+      form.name = bitwardenPrefill.name;
+      bitwardenPrefill.url = "";
+      bitwardenPrefill.name = "";
+    }
+  });
+  const hints = $derived(vaultHints("bitwarden", servers.map((s) => s.server_url)));
+  function addHint(h: { url: string; catalog: string }) {
+    openNew();
+    form.serverURL = h.url;
+    form.name = h.catalog + " vault";
+  }
 
   function openNew() {
     editing = "";
@@ -218,6 +235,13 @@
   {/if}
 
   {#if editing === null}
+    {#each hints as h (h.url)}
+      <p class="hint bw-hint">
+        {h.catalog} names your team's server <code>{h.url}</code>.
+        <button class="linklike" onclick={() => addHint(h)}>Add this server</button>
+        (you sign in with your own account).
+      </p>
+    {/each}
     <button class="primary" onclick={openNew}>Add server</button>
   {/if}
 {/if}
@@ -327,4 +351,6 @@
   .hint-inline { font-weight: 400; opacity: 0.6; font-size: var(--fs-sm); }
   .hint.sub { margin: 0; font-size: var(--fs-sm); }
   .danger { color: var(--danger, #e66); }
+  .bw-hint code { font-size: var(--fs-sm); }
+  .linklike { background: none; border: none; padding: 0; color: var(--sapphire); cursor: pointer; font-size: inherit; text-decoration: underline; }
 </style>

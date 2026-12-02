@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,7 +37,8 @@ type fakeServer struct {
 	pages     []Feed
 	busy      int // answer this many requests with 429 first
 	sinceLog  []string
-	seatsFull bool // answer token requests with 403 seats_full
+	seatsFull bool   // answer token requests with 403 seats_full
+	renamed   string // last PATCH /api/v1/sessions/{id}: "id|content-type|body"
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -113,6 +115,16 @@ func newFakeServer(t *testing.T) *fakeServer {
 	mux.HandleFunc("GET /api/v1/folders/{uuid}", auth(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 		w.Write([]byte(`{"error":{"code":"not_found","message":"No such record."}}`))
+	}))
+	mux.HandleFunc("GET /api/v1/sessions", auth(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"sessions":[{"id":"s-web","client":"web","device_name":"web browser","current":false},{"id":"s-app","client":"ssh-tool","device_name":"laptop","current":true}]}`))
+	}))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.renamed = r.PathValue("id") + "|" + r.Header.Get("Content-Type") + "|" + string(b)
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -414,5 +426,35 @@ func TestSeatsFullOnEnrollment(t *testing.T) {
 	var sf *SeatsFullError
 	if !errors.As(err, &sf) || errors.Is(err, ErrEnrollmentInvalid) {
 		t.Fatalf("want SeatsFullError, got %v", err)
+	}
+}
+
+func TestSessionsAndRename(t *testing.T) {
+	f := newFakeServer(t)
+	c, _ := newTestClient(t, f, "rt-1")
+	cur, err := c.CurrentSession(context.Background())
+	if err != nil || cur == nil || cur.ID != "s-app" || cur.DeviceName != "laptop" {
+		t.Fatalf("current = %+v, %v", cur, err)
+	}
+	if err := c.RenameSession(context.Background(), "s-app", "Work laptop"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	got := f.renamed
+	f.mu.Unlock()
+	if got != `s-app|application/merge-patch+json|{"device_name":"Work laptop"}` {
+		t.Fatalf("rename request = %q", got)
+	}
+}
+
+func TestVaultServerHints(t *testing.T) {
+	got := VaultServerHints(map[string]string{
+		"Bitwarden": "https://vault.example.com/",
+		"keepass":   "http://vault.example.com",
+		"infisical": "https://user@secrets.example.com",
+		"x":         "https://x.example.com/?a=1",
+	})
+	if len(got) != 1 || got["bitwarden"] != "https://vault.example.com" {
+		t.Fatalf("hints = %v", got)
 	}
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bitwardenPrefill } from "./vaultHints.svelte";
   import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   // Settings - Connections - Catalogs: attach a shared connection catalog,
   // sign in, sync, and bind its slots to your own credentials, network
@@ -31,6 +32,32 @@
   let busy = $state<Record<string, boolean>>({});
   let open = $state<string | null>(null); // catalog whose slots are shown
   let edit = $state<{ id: string; name: string; interval: number; network: string; networkWas: string } | null>(null);
+  // This device's name at the catalog (revision 31), read when Edit opens.
+  let device = $state<{ id: string; name: string; was: string; busy: boolean; err: string } | null>(null);
+  async function openDevice(c: CatalogInfo) {
+    device = null;
+    if (!c.device_rename || c.state === "no_login" || c.state === "signed_out") return;
+    const d = { id: c.id, name: "", was: "", busy: true, err: "" };
+    device = d;
+    try {
+      const n = await api.catalogDeviceName(c.id);
+      if (device?.id === c.id) device = { ...d, name: n, was: n, busy: false };
+    } catch (e) {
+      if (device?.id === c.id) device = { ...d, busy: false, err: errMsg(e) };
+    }
+  }
+  async function renameDevice() {
+    if (!device || !device.name.trim()) return;
+    const d = device;
+    device = { ...d, busy: true, err: "" };
+    try {
+      await api.catalogRenameDevice(d.id, d.name.trim());
+      device = { ...d, was: d.name.trim(), name: d.name.trim(), busy: false };
+      toast.ok("Device renamed");
+    } catch (e) {
+      device = { ...d, busy: false, err: errMsg(e) };
+    }
+  }
   // The network a new catalog is reached through ("" = direct).
   let addNet = $state("");
   // Writers: a slot being edited, and the add-slot form.
@@ -335,7 +362,12 @@
       <div class="slot-doc md" role="presentation" onclick={onDocClick}>{@html renderMarkdown(s.doc_md)}</div>
     {/if}
     {#if s.kind === "external" && s.state === "unbound"}
-      <p class="hint sub">Names an item in Bitwarden / Vaultwarden: add your team's server under <button class="linklike" onclick={() => view.setTabSettingsSection("external")}>External secrets</button> and it is found there, or bind the placeholder by hand.</p>
+      {@const hint = c.vault_servers?.[(s.backend || "bitwarden").toLowerCase()]}
+      {#if hint}
+        <p class="hint sub">Names an item in Bitwarden / Vaultwarden. {c.name} names your team's server <code>{hint}</code>: <button class="linklike" onclick={() => { bitwardenPrefill.url = hint; bitwardenPrefill.name = c.name + " vault"; view.setTabSettingsSection("external"); }}>Add this server</button> (you sign in with your own account) and it is found there, or bind the placeholder by hand.</p>
+      {:else}
+        <p class="hint sub">Names an item in Bitwarden / Vaultwarden: add your team's server under <button class="linklike" onclick={() => view.setTabSettingsSection("external")}>External secrets</button> and it is found there, or bind the placeholder by hand.</p>
+      {/if}
     {/if}
     <div class="slot-bind">
       {#if optionsFor(s).length === 0}
@@ -395,7 +427,7 @@
               <IconRefresh size={14} /> Sync
             </button>
           {/if}
-          <button onclick={() => (edit = { id: c.id, name: c.name, interval: Math.round(c.sync_interval_sec / 60), network: c.network_profile_id ?? "", networkWas: c.network_profile_id ?? "" })}>Edit</button>
+          <button onclick={() => { edit = { id: c.id, name: c.name, interval: Math.round(c.sync_interval_sec / 60), network: c.network_profile_id ?? "", networkWas: c.network_profile_id ?? "" }; void openDevice(c); }}>Edit</button>
           <button class="danger" title="Remove catalog" onclick={() => remove(c)}><IconTrash size={14} /></button>
         </div>
       </div>
@@ -425,6 +457,16 @@
             </select>
             <span class="hint sub">For a catalog server behind a VPN. Sync now, sign-in and your edits may bring the VPN up; the background sync only uses it when it is already up (or reaches the server directly in the profile's auto mode), otherwise it waits.</span>
           </label>
+          {#if device && device.id === c.id}
+            <label>This device at the catalog
+              <span class="device-row">
+                <input bind:value={device.name} maxlength="100" disabled={device.busy} placeholder={device.busy ? "Loading..." : ""} />
+                <button onclick={renameDevice} disabled={device.busy || !device.name.trim() || device.name.trim() === device.was}>Rename</button>
+              </span>
+              <span class="hint sub">How the catalog's web pages list this machine among your devices (Sessions). Saved on the server at once, separately from Save below.</span>
+              {#if device.err}<span class="hint warn-note">{device.err}</span>{/if}
+            </label>
+          {/if}
           <div class="cat-form-actions">
             <button class="primary" onclick={saveConfig} disabled={savingConfig}>{savingConfig ? "Saving..." : "Save"}</button>
             <button onclick={() => (edit = null)}>Cancel</button>
@@ -620,4 +662,6 @@
   .slot-act { padding: 0 6px; }
   .slot-act.danger { color: var(--red); }
   .slot-add { align-self: flex-start; margin-top: 4px; }
+  .device-row { display: flex; gap: 0.4rem; align-items: center; }
+  .device-row input { flex: 1; }
 </style>

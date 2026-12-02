@@ -21,6 +21,26 @@ type Config struct {
 	// text an admin wrote ("" = none; older servers leave it out). URLs in
 	// it may be shown as links.
 	AccessHelp string `json:"access_help"`
+	// VaultServers (revision 30): per external-secret backend, the https
+	// address of the team's server ("bitwarden": "https://vault.example.com").
+	// A hint for setting the backend up; the app never contacts it on its
+	// own. Empty when none is set; older servers leave it out.
+	VaultServers map[string]string `json:"vault_servers"`
+}
+
+// VaultServerHints is VaultServers checked for display: lower-case backend
+// keys, only https URLs with a host and nothing but an optional path (no
+// user info, query or fragment), without a trailing slash.
+func VaultServerHints(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		u, err := url.Parse(strings.TrimSpace(v))
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			continue
+		}
+		out[strings.ToLower(strings.TrimSpace(k))] = strings.TrimRight(u.String(), "/")
+	}
+	return out
 }
 
 // Config reads the operator settings. A server without the endpoint
@@ -72,4 +92,38 @@ func ExternalLink(links map[string]string, backend, refJSON string) string {
 		return ""
 	}
 	return out
+}
+
+// Sessions lists the caller's live sessions, newest first (PROTOCOL 10.6).
+func (c *Client) Sessions(ctx context.Context) ([]Session, error) {
+	var out struct {
+		Sessions []Session `json:"sessions"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v1/sessions", nil, &out, true); err != nil {
+		return nil, err
+	}
+	return out.Sessions, nil
+}
+
+// CurrentSession is the session of this client's own token, nil when the
+// list has none marked current.
+func (c *Client) CurrentSession(ctx context.Context) (*Session, error) {
+	ss, err := c.Sessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ss {
+		if ss[i].Current {
+			return &ss[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// RenameSession sets a session's device name (revision 31). The server
+// cleans it like the sign-in's device_name; an empty one is refused.
+func (c *Client) RenameSession(ctx context.Context, id, name string) error {
+	return c.send(ctx, http.MethodPatch, "/api/v1/sessions/"+url.PathEscape(id),
+		map[string]string{"device_name": name}, nil, true,
+		map[string]string{"Content-Type": "application/merge-patch+json"})
 }

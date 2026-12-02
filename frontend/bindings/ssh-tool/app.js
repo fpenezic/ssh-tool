@@ -668,6 +668,16 @@ export function CatalogDeleteRemoved(kind, id) {
 }
 
 /**
+ * CatalogDeviceName is this app's device name at the catalog (its own
+ * session in GET /api/v1/sessions), "" when the list has none current.
+ * @param {string} catalogID
+ * @returns {$CancellablePromise<string>}
+ */
+export function CatalogDeviceName(catalogID) {
+    return $Call.ByID(4128584673, catalogID);
+}
+
+/**
  * CatalogDuplicate makes a new catalog connection next to a catalog
  * connection, with the same settings (slots included), protocol, tags,
  * notes, icon, documentation and forwards, under a new name and address.
@@ -927,6 +937,18 @@ export function CatalogRemoveKeepLocal(id) {
     return $Call.ByID(1889245196, id).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType29($result);
     }));
+}
+
+/**
+ * CatalogRenameDevice renames this app's device at the catalog (revision
+ * 31): the name the catalog's web pages list for this machine. The server
+ * cleans it (control characters, at most 100 characters).
+ * @param {string} catalogID
+ * @param {string} name
+ * @returns {$CancellablePromise<void>}
+ */
+export function CatalogRenameDevice(catalogID, name) {
+    return $Call.ByID(1697779796, catalogID, name);
 }
 
 /**

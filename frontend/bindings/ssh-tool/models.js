@@ -1551,6 +1551,24 @@ export class CatalogInfo {
              */
             this["access_help"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * VaultServers: the team's external-secret servers the catalog names
+             * (revision 30), backend -> https address; a hint for "Add this
+             * server", never contacted by the app on its own.
+             * @member
+             * @type {{ [_ in string]?: string } | undefined}
+             */
+            this["vault_servers"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * DeviceRename: the server can rename this device (revision 31).
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["device_rename"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1561,7 +1579,11 @@ export class CatalogInfo {
      * @returns {CatalogInfo}
      */
     static createFrom($$source = {}) {
+        const $$createField21_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("vault_servers" in $$parsedSource) {
+            $$parsedSource["vault_servers"] = $$createField21_0($$parsedSource["vault_servers"]);
+        }
         return new CatalogInfo(/** @type {Partial<CatalogInfo>} */($$parsedSource));
     }
 }
@@ -1599,8 +1621,8 @@ export class CatalogMatchAmbiguous {
      * @returns {CatalogMatchAmbiguous}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType8;
-        const $$createField1_0 = $$createType9;
+        const $$createField0_0 = $$createType9;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local" in $$parsedSource) {
             $$parsedSource["local"] = $$createField0_0($$parsedSource["local"]);
@@ -1754,7 +1776,7 @@ export class CatalogMatchDuplicate {
      * @returns {CatalogMatchDuplicate}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local" in $$parsedSource) {
             $$parsedSource["local"] = $$createField0_0($$parsedSource["local"]);
@@ -1803,9 +1825,9 @@ export class CatalogMatchPair {
      * @returns {CatalogMatchPair}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType8;
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType11;
+        const $$createField0_0 = $$createType9;
+        const $$createField1_0 = $$createType9;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local" in $$parsedSource) {
             $$parsedSource["local"] = $$createField0_0($$parsedSource["local"]);
@@ -1883,9 +1905,9 @@ export class CatalogMatchPreview {
      * @returns {CatalogMatchPreview}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType13;
-        const $$createField1_0 = $$createType15;
-        const $$createField2_0 = $$createType17;
+        const $$createField0_0 = $$createType14;
+        const $$createField1_0 = $$createType16;
+        const $$createField2_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pairs" in $$parsedSource) {
             $$parsedSource["pairs"] = $$createField0_0($$parsedSource["pairs"]);
@@ -2319,7 +2341,7 @@ export class CatalogPublishInput {
      * @returns {CatalogPublishInput}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType18;
+        const $$createField4_0 = $$createType8;
         const $$createField5_0 = $$createType4;
         const $$createField7_0 = $$createType4;
         const $$createField8_0 = $$createType4;
@@ -5410,7 +5432,7 @@ export class FleetDownloadInput {
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType4;
         const $$createField1_0 = $$createType51;
-        const $$createField2_0 = $$createType18;
+        const $$createField2_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ids" in $$parsedSource) {
             $$parsedSource["ids"] = $$createField0_0($$parsedSource["ids"]);
@@ -5469,7 +5491,7 @@ export class FleetUploadInput {
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType4;
         const $$createField1_0 = $$createType52;
-        const $$createField2_0 = $$createType18;
+        const $$createField2_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ids" in $$parsedSource) {
             $$parsedSource["ids"] = $$createField0_0($$parsedSource["ids"]);
@@ -6464,7 +6486,7 @@ export class KafkaCreateTopicInput {
      * @returns {KafkaCreateTopicInput}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType18;
+        const $$createField3_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("configs" in $$parsedSource) {
             $$parsedSource["configs"] = $$createField3_0($$parsedSource["configs"]);
@@ -6751,7 +6773,7 @@ export class KeepassSaveInput {
      * @returns {KeepassSaveInput}
      */
     static createFrom($$source = {}) {
-        const $$createField9_0 = $$createType18;
+        const $$createField9_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("remote_config" in $$parsedSource) {
             $$parsedSource["remote_config"] = $$createField9_0($$parsedSource["remote_config"]);
@@ -9515,7 +9537,7 @@ export class SharedProxyDetails {
         const $$createField2_0 = $$createType78;
         const $$createField3_0 = $$createType78;
         const $$createField4_0 = $$createType4;
-        const $$createField7_0 = $$createType18;
+        const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("routes" in $$parsedSource) {
             $$parsedSource["routes"] = $$createField1_0($$parsedSource["routes"]);
@@ -10736,7 +10758,7 @@ export class TcpdumpStartInput {
      * @returns {TcpdumpStartInput}
      */
     static createFrom($$source = {}) {
-        const $$createField10_0 = $$createType18;
+        const $$createField10_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("port_overrides" in $$parsedSource) {
             $$parsedSource["port_overrides"] = $$createField10_0($$parsedSource["port_overrides"]);
@@ -11301,17 +11323,17 @@ const $$createType4 = $Create.Array($Create.Any);
 const $$createType5 = catalog$0.EditForm.createFrom;
 const $$createType6 = CatalogSaveResult.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = CatalogMatchConn.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = CatalogMatchChange.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = CatalogMatchPair.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = CatalogMatchAmbiguous.createFrom;
-const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = CatalogMatchDuplicate.createFrom;
-const $$createType17 = $Create.Array($$createType16);
-const $$createType18 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = CatalogMatchConn.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = CatalogMatchChange.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = CatalogMatchPair.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = CatalogMatchAmbiguous.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = CatalogMatchDuplicate.createFrom;
+const $$createType18 = $Create.Array($$createType17);
 const $$createType19 = CatalogPublishProblem.createFrom;
 const $$createType20 = $Create.Array($$createType19);
 const $$createType21 = catalog$0.Refusal.createFrom;

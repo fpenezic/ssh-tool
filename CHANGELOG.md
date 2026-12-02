@@ -11,6 +11,8 @@ while Wails v3 was a prerelease upstream.
 
 ### Shared catalogs
 - **"Outline only"**: a catalog folder you see only because something inside it is shared with you now says so in the tree and its detail pane, in the same words as the catalog's web pages.
+- **Your team's vault server, suggested by the catalog** (catalog servers from protocol revision 30): when a catalog names its Bitwarden / Vaultwarden server, an unbound placeholder for an item there and Settings -> External secrets offer **Add this server** with the address filled in. You still sign in with your own account; the app never contacts the server on its own.
+- **Rename this device at a catalog** (catalog servers from protocol revision 31): Settings -> Catalogs -> Edit has the name the catalog's web pages list this machine under, with Rename. It still starts as the hostname.
 - **Catalog-wide roles** (catalog servers from protocol revision 28): a catalog manager can publish a new space and a catalog writer can make catalog-level placeholders from the app, not only admins, as the server allows.
 - **Who to ask for access** (catalog servers from protocol revision 27): the line a catalog admin sets is shown where you lack access, on an outline-only folder and in Settings -> Catalogs while nothing is shared with you yet; its https links open in the browser.
 - **The page after a catalog sign-in matches the catalog's own login page**: same colours and card, headed by the catalog's name, with a check or a cross for the outcome. After a successful sign-in it tries to close itself; most browsers keep a tab they did not open from a script, so it still says to close it.
