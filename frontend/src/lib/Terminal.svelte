@@ -2,6 +2,8 @@
   import { onMount, onDestroy } from "svelte";
   import { EventsOn } from "./wailsRuntime";
   import { sessionCwd, parseOsc7 } from "./sessionCwd.svelte";
+  import { parseOsc9, parseOsc777, type Osc9 } from "./termOsc";
+  import { termProgress } from "./termProgress.svelte";
   import { parseOsc52 } from "./osc52";
   import { userIsTypingElsewhere, keyboardIsClaimed, onKeyboardReleased } from "./paneFocus";
   import { Terminal, type IDecoration, type IMarker } from "@xterm/xterm";
@@ -1257,6 +1259,12 @@
     rendererScheduler.cancel();
     backgroundRenderers.remove(suspendNow);
   });
+  // Progress belongs to the session: drop it when this pane lets go of one
+  // (unmount, or the pane swapped to another session).
+  $effect(() => {
+    const sid = sessionId;
+    return () => termProgress.forget(sid);
+  });
   $effect(() => {
     const isActive = active;
     if (!term) return;
@@ -1480,6 +1488,23 @@
       }
       return true;
     });
+
+    // OSC 9;4 is progress (ConEmu, Windows Terminal), which the tab bar
+    // shows; a bare OSC 9 (iTerm2) and OSC 777;notify (urxvt, Ghostty) ask
+    // for a notification. Claude Code sends the first while it works, so a
+    // background tab running it shows a spinner and a "done" mark after.
+    // The other ConEmu subcommands are swallowed: several of them (message
+    // box, GUI macro) are things a remote host must not be able to do here.
+    const onOscNotice = (res: Osc9) => {
+      if (res.kind === "progress") termProgress.report(sessionId, res.state, res.pct);
+      else if (res.kind === "notify") {
+        const name = sessions.tabs.find((t) => t.sessionId === sessionId)?.name ?? "";
+        termProgress.notify(sessionId, name, res.title, res.body);
+      }
+      return true;
+    };
+    term.parser.registerOscHandler(9, (payload) => onOscNotice(parseOsc9(payload)));
+    term.parser.registerOscHandler(777, (payload) => onOscNotice(parseOsc777(payload)));
 
     // WebGL is off by default on mobile: the Android WebView's WebGL glyph
     // atlas is flaky (garbled / overlapping text - "hieroglyphs" - after

@@ -43,6 +43,10 @@ while Wails v3 was a prerelease upstream.
 - **A WireGuard profile up on your other machine now offers the take-over everywhere**: connecting to a dynamic inventory host (double-click in the tree, Ctrl+K) and Connect on a network profile asked nothing and failed with a plain "not reachable"; they now show the same "Network profile in use" dialog (Take over / Connect anyway) as saved connections.
 - A catalog behind such a profile no longer fails with a raw error on every background sync, and never asks: its state says the profile is in use on the other machine, and **Sync now** offers the take-over.
 
+### Terminal
+- **Progress on the tab**: a program that reports progress for Windows Terminal (OSC 9;4, as Claude Code does while it works) shows a spinner or a filling ring on its tab, yellow when paused and red on an error, and a dot after it finishes in a tab you were not looking at, until you open it.
+- **Notifications from programs**: OSC 9 (iTerm2) and OSC 777 `notify` (urxvt, Ghostty) post an OS notification while the app is in the background, at most one every few seconds per terminal.
+
 ### Install
 - **Unattended install for Intune and other deployment tools**: `ssh-tool.exe --install` makes the per-user install (as the in-app "Add to the Start Menu" offer: `%LOCALAPPDATA%\Programs\ssh-tool`, Start menu entry) without a window and exits with 0 or 1; it also registers the `ssh-tool://` link handler for catalog links (`--no-url-handler` leaves it out). `--uninstall` removes it again and keeps your data. A per-user install now also shows in Windows' Installed apps, with its version for detection rules, kept current by in-app updates. The user guide has the Intune settings. The same options work on Linux.
 

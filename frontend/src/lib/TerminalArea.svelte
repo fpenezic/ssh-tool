@@ -34,6 +34,7 @@
   import { endSession, kafkaEnabledFor, kafkaListenSummary, kafkaTabs } from "./kafkaState.svelte";
   import { IconKafka, IconDb } from "./iconMap";
   import { dbEnabledFor, dbTabs, dbTabTitle } from "./dbState.svelte";
+  import { termProgress, foldProgress } from "./termProgress.svelte";
   let broadcastManagerOpen = $state(false);
   let shareDialogOpen = $state(false);
   // The ShareDialog defaults its tab selection to the ACTIVE tab, so switch to
@@ -1076,6 +1077,38 @@
     return { color: "var(--green)", hint: "connected", isClosed: false };
   }
 
+  // Progress a program in the tab reports with OSC 9;4 (Claude Code,
+  // winget, ...), folded over the tab's panes. Nothing for a closed tab: a
+  // session that dropped mid-run never sends the "done" that clears it.
+  function tabProgress(tabId: string) {
+    return foldProgress(tabSessionIdArr(tabId).map((sid) => termProgress.get(sid)));
+  }
+  function tabFinished(tabId: string): "done" | "error" | undefined {
+    let out: "done" | "error" | undefined;
+    for (const sid of tabSessionIdArr(tabId)) {
+      const f = termProgress.finishedOf(sid);
+      if (f === "error") return f;
+      if (f) out = f;
+    }
+    return out;
+  }
+  function progressHint(p: { state: string; pct: number }): string {
+    switch (p.state) {
+      case "normal": return `Working: ${p.pct}%`;
+      case "error": return `Reported an error (${p.pct}%)`;
+      case "paused": return "Paused";
+      default: return "Working";
+    }
+  }
+  // Looking at a tab is what clears its "finished" mark, including a run
+  // that ends while the tab is already in front.
+  $effect(() => {
+    const id = paneTabs.activeTabId;
+    if (!id) return;
+    const sids = tabSessionIdArr(id);
+    if (sids.some((sid) => termProgress.finishedOf(sid))) termProgress.ack(sids);
+  });
+
   // The Kafka consumers running in a tab: how many topics it listens to, how
   // many failed, and the tooltip listing them.
   function tabKafkaListen(tabId: string) {
@@ -1503,6 +1536,23 @@
           title={st.hint}
         >
           <span class="dot" style="background: {st.color}"></span>
+          {#if !st.isClosed}
+            {@const prog = tabProgress(t.tabId)}
+            {@const fin = prog ? undefined : tabFinished(t.tabId)}
+            {#if prog}
+              <span
+                class="prog {prog.state}"
+                style:--pct={prog.state === "busy" ? null : `${prog.pct}%`}
+                title={progressHint(prog)}
+              ></span>
+            {:else if fin}
+              <span
+                class="prog-done"
+                class:error={fin === "error"}
+                title={fin === "error" ? "Finished with an error while you were away" : "Finished while you were away"}
+              ></span>
+            {/if}
+          {/if}
           {#if tabQuickSession(t.tabId)}
             <span class="quick-chip" title="Quick connect - not saved. Right-click to save as a connection.">quick</span>
           {/if}
@@ -2156,6 +2206,45 @@
     width: 7px; height: 7px;
     border-radius: 50%;
     display: inline-block;
+  }
+  /* OSC 9;4 progress. A ring: spinning arc while busy, filled by --pct
+     for a percentage, yellow when paused, red on an error. */
+  .prog {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-right: 0.15rem;
+    --ring: var(--blue);
+    background: conic-gradient(var(--ring) var(--pct, 0%), var(--surface1) 0);
+    /* Punch the middle out so the ring sits on any tab background. */
+    mask: radial-gradient(circle, transparent 2px, #000 2.5px);
+  }
+  .prog.paused { --ring: var(--yellow); }
+  .prog.error { --ring: var(--red); }
+  .prog.busy {
+    background: none;
+    mask: none;
+    border: 2px solid var(--surface1);
+    border-top-color: var(--blue);
+    width: 5px; height: 5px;
+    animation: prog-spin 0.9s linear infinite;
+  }
+  @keyframes prog-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .prog.busy { animation: none; border-color: var(--blue); }
+  }
+  /* A run finished in a tab you were not looking at. Cleared on view. */
+  .prog-done {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-right: 0.15rem;
+    background: var(--blue);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, transparent);
+  }
+  .prog-done.error {
+    background: var(--red);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 30%, transparent);
   }
   .rec-dot {
     width: 7px;
