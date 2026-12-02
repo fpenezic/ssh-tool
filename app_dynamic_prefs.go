@@ -137,20 +137,12 @@ func rememberDynPrompt(ref *dynPromptRef, user string) {
 	dynPrompts.Unlock()
 }
 
-// storeRememberedUser keeps the host's remembered credential and sets its
-// username.
-// A failure is logged and does not touch the session that just connected.
+// storeRememberedUser sets the host's remembered username; its remembered
+// credential stays as stored (written by one statement, so a credential
+// edit at the same moment is not undone). A failure is logged and does
+// not touch the session that just connected.
 func (a *App) storeRememberedUser(e *store.DynamicEntry, user string) {
-	p, err := a.db.GetDynamicEntryPref(e.FolderID, e.ExternalID)
-	if err != nil {
-		log.Printf("remember username for %s: %v", e.Name, err)
-		return
-	}
-	cred := ""
-	if p != nil {
-		cred = p.CredentialID
-	}
-	if err := a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: e.FolderID, ExternalID: e.ExternalID, Username: user, CredentialID: cred}); err != nil {
+	if err := a.db.SetDynamicEntryUsername(e.FolderID, e.ExternalID, user); err != nil {
 		log.Printf("remember username for %s: %v", e.Name, err)
 	}
 }

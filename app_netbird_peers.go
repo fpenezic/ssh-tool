@@ -197,13 +197,23 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 		return nil, nil
 	}
 	row, err := a.db.GetNetworkProfile(*settings.NetworkProfileID)
-	if err != nil || row == nil || parsePolicy(row.ConfigJSON).Kind != kindNetbird {
+	if err != nil || row == nil {
+		return nil, nil
+	}
+	if pol := parsePolicy(row.ConfigJSON); pol.Kind != kindNetbird || pol.Paused {
+		// A paused profile dials directly: no tunnel to probe through,
+		// and starting one would defeat the pause.
 		return nil, nil
 	}
 	t, err := a.ensureTunnel(row)
 	if err != nil {
 		return nil, nil // the connect's own dial reports it
 	}
+	// Hold the tunnel for the probe and the login: ensureTunnel's touch
+	// lasts 30 s, and the idle stop could end the helper mid-login.
+	hold := fmt.Sprintf("netbird-ssh-login:%s:%d", row.ID, time.Now().UnixNano())
+	a.wgAcquire(row.ID, hold)
+	defer a.wgRelease(hold)
 	if !strings.Contains(sshVersionLine(ctx, t, net.JoinHostPort(host, strconv.Itoa(port))), netbirdJWTMarker) {
 		return nil, nil
 	}

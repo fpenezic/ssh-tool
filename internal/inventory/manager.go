@@ -35,6 +35,11 @@ type Manager struct {
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc // folderID -> ctx cancel for its timer
+
+	// refreshing serializes Refresh per folder: two overlapping refreshes
+	// (timer, manual, a NetBird peer-list event) could otherwise write an
+	// older fetch after a newer one.
+	refreshing map[string]*sync.Mutex
 }
 
 func NewManager(db *store.DB, vault *creds.Vault, onRefresh func(folderID string)) *Manager {
@@ -44,6 +49,8 @@ func NewManager(db *store.DB, vault *creds.Vault, onRefresh func(folderID string
 		providers: defaultProviders(),
 		onRefresh: onRefresh,
 		cancels:   map[string]context.CancelFunc{},
+
+		refreshing: map[string]*sync.Mutex{},
 	}
 }
 
@@ -167,6 +174,16 @@ func nextRetry(retry, interval time.Duration) time.Duration {
 // poll), and writing an unchanged-in-substance entry set every
 // cycle kept the sync profile permanently dirty.
 func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) error {
+	m.mu.Lock()
+	fm := m.refreshing[folderID]
+	if fm == nil {
+		fm = &sync.Mutex{}
+		m.refreshing[folderID] = fm
+	}
+	m.mu.Unlock()
+	fm.Lock()
+	defer fm.Unlock()
+
 	f, err := m.db.GetDynamicFolder(folderID)
 	if err != nil {
 		return err

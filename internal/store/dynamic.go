@@ -353,6 +353,28 @@ func (d *DB) SetDynamicEntryPref(p DynamicEntryPref) error {
 	return err
 }
 
+// SetDynamicEntryUsername stores only the remembered username of a host,
+// leaving its remembered credential as it is in the row (a concurrent
+// credential edit is not undone). An empty username on a row without a
+// credential deletes it.
+func (d *DB) SetDynamicEntryUsername(folderID, externalID, username string) error {
+	if username == "" {
+		if _, err := d.conn.Exec(`UPDATE dynamic_entry_prefs SET username = '', updated_at = ?
+			WHERE folder_id = ? AND external_id = ?`, time.Now().Unix(), folderID, externalID); err != nil {
+			return err
+		}
+		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs
+			WHERE folder_id = ? AND external_id = ? AND username = '' AND credential_id = ''`, folderID, externalID)
+		return err
+	}
+	_, err := d.conn.Exec(`INSERT INTO dynamic_entry_prefs (folder_id, external_id, username, credential_id, updated_at)
+		VALUES (?, ?, ?, '', ?)
+		ON CONFLICT (folder_id, external_id) DO UPDATE SET
+			username = excluded.username, updated_at = excluded.updated_at`,
+		folderID, externalID, username, time.Now().Unix())
+	return err
+}
+
 // PruneDynamicEntryPrefs drops the remembered values of hosts the provider
 // no longer lists (keep = every external_id of a successful fetch, before
 // the folder's filters, so hiding stopped hosts forgets nothing).
