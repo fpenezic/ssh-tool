@@ -1235,6 +1235,8 @@ xterm's textarea consumes the paste.
 
 A program that reports progress the way Windows Terminal and ConEmu read it (OSC 9;4: Claude Code while it works, winget, some build tools) shows it on its tab: a spinning ring while it is busy, a filling ring for a percentage, yellow when paused and red on an error. When the run ends in a tab you are not looking at, the tab keeps a blue dot (red after an error) until you open it.
 
+Claude Code sends that progress only to a few terminals (ConEmu, Ghostty, iTerm2). Everywhere else it marks the terminal title instead: a turning `◐` / `◑` while it works, `✳` while it rests or waits for you. The tab reads that mark too, so Claude Code shows the same spinner and "finished" dot in a local shell, WSL or over SSH, without any setup.
+
 A program that asks for a notification (OSC 9 text as in iTerm2, or OSC 777 `notify;title;body` as in urxvt and Ghostty) gets an OS notification while the app is in the background, when **Desktop notifications for prompts that need you** is on (Settings -> LLM (MCP) access), at most one every few seconds per terminal. The other ConEmu OSC 9 commands are ignored.
 
 To make Claude Code send its "needs your input" notification this way, set `"preferredNotifChannel": "iterm2"` (OSC 9) or `"ghostty"` (OSC 777) in its settings on the host it runs on.
