@@ -138,3 +138,20 @@ func TestServeSOCKSTriesNextAddress(t *testing.T) {
 		t.Fatalf("relay %q, %v", got, err)
 	}
 }
+func TestConnectionHost(t *testing.T) {
+	cases := []struct {
+		proto, host, want string
+	}{
+		{"ssh", " db1.example.com ", "db1.example.com"},
+		{"web", "https://app.example.com:8443/login?x=1", "app.example.com"},
+		{"web", "intranet.example.com/wiki", "intranet.example.com"},
+		{"web", "http://10.0.0.5/", "10.0.0.5"},
+		{"web", "http://[fd00::1]:8080/", "fd00::1"},
+	}
+	for _, c := range cases {
+		got := connectionHost(store.Connection{Protocol: c.proto, Hostname: c.host})
+		if got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.proto, c.host, got, c.want)
+		}
+	}
+}

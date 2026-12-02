@@ -16,6 +16,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,7 +237,7 @@ func (a *App) profileHostname(id, host string) bool {
 	}
 	folders, _ := a.db.ListFolders()
 	for _, c := range conns {
-		if !strings.EqualFold(strings.TrimSpace(c.Hostname), host) {
+		if !strings.EqualFold(connectionHost(c), host) {
 			continue
 		}
 		rs := resolver.ResolveWith(c, folders)
@@ -245,6 +246,25 @@ func (a *App) profileHostname(id, host string) bool {
 		}
 	}
 	return false
+}
+
+// connectionHost is the host a connection dials: its hostname, or for a
+// web bookmark (protocol "web", a whole URL in hostname) the URL's host,
+// so a bookmark's site goes into its profile's tunnel even when the name
+// resolves outside the profile's networks here.
+func connectionHost(c store.Connection) string {
+	h := strings.TrimSpace(c.Hostname)
+	if c.Protocol != "web" {
+		return h
+	}
+	if !strings.Contains(h, "://") {
+		h = "http://" + h
+	}
+	u, err := neturl.Parse(h)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 // ConnectionOpenWeb opens a web bookmark connection (protocol "web", the
