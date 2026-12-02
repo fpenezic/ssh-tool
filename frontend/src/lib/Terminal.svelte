@@ -1085,6 +1085,11 @@
   // (the scrollback snapshot fetch) can tell it has been superseded, also
   // when the same session is wired again (restoreScrollback).
   let wireGen = 0;
+  // The session OSC progress / title marks are reported under. It follows
+  // sessionId through a write barrier, not at once: output of the previous
+  // session already queued in xterm is parsed after the switch, and its
+  // OSC belongs to that session, not the new one.
+  let oscSid: string | null = null;
   function unwire() {
     for (const fn of wiredUnsubs) fn();
     wiredUnsubs = [];
@@ -1504,10 +1509,11 @@
     // through the parser again: its notifications were posted the first
     // time, and a run that finished in it is not new.
     const onOscNotice = (res: Osc9) => {
-      if (res.kind === "progress") termProgress.report(sessionId, res.state, res.pct, replaying);
+      const sid = oscSid ?? sessionId;
+      if (res.kind === "progress") termProgress.report(sid, res.state, res.pct, replaying);
       else if (res.kind === "notify" && !replaying) {
-        const name = sessions.tabs.find((t) => t.sessionId === sessionId)?.name ?? "";
-        termProgress.notify(sessionId, name, res.title, res.body);
+        const name = sessions.tabs.find((t) => t.sessionId === sid)?.name ?? "";
+        termProgress.notify(sid, name, res.title, res.body);
       }
       return true;
     };
@@ -1515,7 +1521,7 @@
     term.parser.registerOscHandler(777, (payload) => onOscNotice(parseOsc777(payload)));
     // Claude Code shows its state as a mark at the start of the title (OSC
     // 0 / 2) in terminals it does not send 9;4 to; see parseTitleMark.
-    term.onTitleChange((title) => termProgress.reportTitle(sessionId, parseTitleMark(title), replaying));
+    term.onTitleChange((title) => termProgress.reportTitle(oscSid ?? sessionId, parseTitleMark(title), replaying));
 
     // WebGL is off by default on mobile: the Android WebView's WebGL glyph
     // atlas is flaky (garbled / overlapping text - "hieroglyphs" - after
@@ -1700,6 +1706,18 @@
     wiredSid = sid;
     const gen = ++wireGen;
     const t = term;
+    const prevOsc = oscSid;
+    if (prevOsc === null || prevOsc === sid) oscSid = sid;
+    else {
+      // xterm parses writes in order and runs a write's callback once that
+      // piece is parsed, an empty one included: everything queued before
+      // this point is the old session's.
+      t.write("", () => {
+        if (gen !== wireGen) return;
+        oscSid = sid;
+        termProgress.forget(prevOsc);
+      });
+    }
 
     let watermark: number | null = null;
     let snapshotWritten = false;
