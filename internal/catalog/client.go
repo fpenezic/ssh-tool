@@ -181,6 +181,15 @@ func (c *Client) SetAccessToken(token string, expiry time.Time) {
 }
 
 // Meta fetches (once) and returns GET /api/v1/meta. It is anonymous.
+// FreshMeta reads meta again instead of the copy this client keeps: a
+// server upgraded while the app runs reports its new revision.
+func (c *Client) FreshMeta(ctx context.Context) (*Meta, error) {
+	c.mu.Lock()
+	c.meta = nil
+	c.mu.Unlock()
+	return c.Meta(ctx)
+}
+
 func (c *Client) Meta(ctx context.Context) (*Meta, error) {
 	c.mu.Lock()
 	if c.meta != nil {

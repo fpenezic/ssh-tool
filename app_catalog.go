@@ -862,6 +862,18 @@ type CatalogSlotInfo struct {
 func (a *App) refreshCatalogLinks(cat *store.Catalog, c *catalog.Client, base context.Context) {
 	ctx, cancel := context.WithTimeout(base, 20*time.Second)
 	defer cancel()
+	// The stored revision decides which features the app offers; it was
+	// only set at sign-in, so a server upgraded since stayed at its old
+	// revision until the next sign-in.
+	if m, err := c.FreshMeta(ctx); err == nil {
+		if rev := int64(m.Protocol.Revision); rev != cat.ProtocolRevision || m.Server.Name != cat.ServerName {
+			if err := a.db.SetCatalogServer(cat.ID, m.Server.Name, rev); err == nil {
+				log.Printf("catalog %s: server now at protocol revision %d", cat.Name, rev)
+				cat.ProtocolRevision, cat.ServerName = rev, m.Server.Name
+				EventsEmit("catalog_changed", map[string]any{"catalog_id": cat.ID})
+			}
+		}
+	}
 	cfg, err := c.Config(ctx)
 	if err != nil {
 		log.Printf("catalog %s: reading its config: %v", cat.Name, err)

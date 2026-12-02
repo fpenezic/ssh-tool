@@ -237,6 +237,14 @@ func (d *DB) UpdateCatalogAccount(id, subject, accountName, serverName string, p
 	return err
 }
 
+// SetCatalogServer updates the server's reported name and protocol
+// revision (a server upgraded since the sign-in).
+func (d *DB) SetCatalogServer(id, serverName string, protocolRevision int64) error {
+	_, err := d.conn.Exec(`UPDATE catalogs SET server_name = ?, protocol_revision = ? WHERE id = ?`,
+		serverName, protocolRevision, id)
+	return err
+}
+
 // SetCatalogSyncState records the outcome of a sync pass. An empty cursor
 // keeps the stored one (a failed pass leaves it where it was).
 func (d *DB) SetCatalogSyncState(id, cursor string, syncedAt *int64, lastError string) error {
