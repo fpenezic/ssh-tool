@@ -1,0 +1,91 @@
+// Progress reported by programs inside a terminal (OSC 9;4), keyed by
+// session id, plus a "finished while you were elsewhere" marker.
+//
+// Claude Code, winget, some build tools and anything else written for
+// Windows Terminal or ConEmu send `ESC ] 9 ; 4 ; state ; pct BEL` while they
+// work and `9;4;0` when they are done. The tab bar shows it, so a long job in
+// a background tab is visible without switching to it.
+
+import { api } from "./api";
+import type { ProgressState } from "./termOsc";
+
+export interface Progress {
+  state: ProgressState;
+  pct: number;
+}
+
+// One notification per session per this many ms. The text comes from the
+// remote side; a loop printing OSC 9 must not turn into a wall of toasts.
+const NOTIFY_GAP_MS = 5000;
+
+class TermProgress {
+  private progress = $state<Record<string, Progress>>({});
+  // sessionId -> how the last run ended ("done" or "error"), set when the
+  // progress clears and kept until the user looks at the tab.
+  private finished = $state<Record<string, "done" | "error">>({});
+  private lastNotify: Record<string, number> = {};
+
+  report(sessionId: string, state: ProgressState, pct: number) {
+    if (!sessionId) return;
+    const prev = this.progress[sessionId];
+    if (state === "none") {
+      if (!prev) return;
+      delete this.progress[sessionId];
+      this.finished[sessionId] = prev.state === "error" ? "error" : "done";
+      return;
+    }
+    if (prev && prev.state === state && prev.pct === pct) return;
+    this.progress[sessionId] = { state, pct };
+    delete this.finished[sessionId];
+  }
+
+  get(sessionId: string): Progress | undefined {
+    return this.progress[sessionId];
+  }
+
+  finishedOf(sessionId: string): "done" | "error" | undefined {
+    return this.finished[sessionId];
+  }
+
+  /** ack clears the finished marker of sessions the user is looking at. */
+  ack(sessionIds: string[]) {
+    for (const sid of sessionIds) {
+      if (this.finished[sid]) delete this.finished[sid];
+    }
+  }
+
+  /** notify posts an OS notification for an OSC 9 / 777 request. The
+   *  backend drops it while the window has focus or when notifications are
+   *  off in Settings, which is the behaviour wanted here too: the user is
+   *  already looking at the app. */
+  notify(sessionId: string, fallbackTitle: string, title: string, body: string) {
+    const now = Date.now();
+    if (now - (this.lastNotify[sessionId] ?? 0) < NOTIFY_GAP_MS) return;
+    this.lastNotify[sessionId] = now;
+    const t = title || fallbackTitle || "Terminal";
+    api.sendPromptNotification(t, body || t).catch(() => {});
+  }
+
+  forget(sessionId: string) {
+    delete this.progress[sessionId];
+    delete this.finished[sessionId];
+    delete this.lastNotify[sessionId];
+  }
+}
+
+export const termProgress = new TermProgress();
+
+/** tabProgress folds the panes of one tab into what the tab shows: an error
+ *  outranks a pause, a pause outranks work in progress, and with several
+ *  panes reporting a percentage the lowest one wins (the tab is done when
+ *  the slowest pane is). */
+export function foldProgress(list: (Progress | undefined)[]): Progress | undefined {
+  let out: Progress | undefined;
+  const rank: Record<ProgressState, number> = { none: 0, normal: 1, busy: 2, paused: 3, error: 4 };
+  for (const p of list) {
+    if (!p) continue;
+    if (!out || rank[p.state] > rank[out.state]) out = { ...p };
+    else if (p.state === out.state && p.state === "normal") out.pct = Math.min(out.pct, p.pct);
+  }
+  return out;
+}

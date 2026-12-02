@@ -1231,6 +1231,14 @@ are present. Per-session opt-out checkbox on the modal. The guard
 intercepts at the host div in the capture phase so it fires before
 xterm's textarea consumes the paste.
 
+### Progress and notifications from programs
+
+A program that reports progress the way Windows Terminal and ConEmu read it (OSC 9;4: Claude Code while it works, winget, some build tools) shows it on its tab: a spinning ring while it is busy, a filling ring for a percentage, yellow when paused and red on an error. When the run ends in a tab you are not looking at, the tab keeps a blue dot (red after an error) until you open it.
+
+A program that asks for a notification (OSC 9 text as in iTerm2, or OSC 777 `notify;title;body` as in urxvt and Ghostty) gets an OS notification while the app is in the background, when **Desktop notifications for prompts that need you** is on (Settings -> LLM (MCP) access), at most one every few seconds per terminal. The other ConEmu OSC 9 commands are ignored.
+
+To make Claude Code send its "needs your input" notification this way, set `"preferredNotifChannel": "iterm2"` (OSC 9) or `"ghostty"` (OSC 777) in its settings on the host it runs on.
+
 ### Search
 
 Ctrl+F (or click the search icon) opens an in-pane search bar over
