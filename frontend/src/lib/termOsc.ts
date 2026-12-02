@@ -14,7 +14,9 @@
 export type ProgressState = "none" | "normal" | "error" | "busy" | "paused";
 
 export type Osc9 =
-  | { kind: "progress"; state: ProgressState; pct: number }
+  // pct is null when the sequence leaves it out: a pause or an error
+  // without a value keeps the last one (ConEmu allows omitting it there).
+  | { kind: "progress"; state: ProgressState; pct: number | null }
   | { kind: "notify"; title: string; body: string }
   | { kind: "ignore" };
 
@@ -33,8 +35,9 @@ export function cleanText(s: string): string {
   return t.length > MAX_TEXT ? t.slice(0, MAX_TEXT - 3) + "..." : t;
 }
 
-function clampPct(raw: string | undefined): number {
-  const n = Number.parseInt(raw ?? "", 10);
+function clampPct(raw: string | undefined): number | null {
+  if (raw === undefined || raw === "") return null;
+  const n = Number.parseInt(raw, 10);
   if (!Number.isFinite(n)) return 0;
   return Math.min(100, Math.max(0, n));
 }
