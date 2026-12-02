@@ -16,24 +16,6 @@ Description: Team catalog of SSH connections for the ssh-tool desktop app.
 
 Package: ssh-tool
 Architecture: amd64
-Version: 1.0.1-1
-Priority: extra
-Section: default
-Maintainer: Filip Penezic <108677346+fpenezic@users.noreply.github.com>
-Installed-Size: 63926
-Depends: libgtk-4-1, libwebkitgtk-6.0-4
-Filename: pool/main/ssh-tool_1.0.1_amd64.deb
-Size: 21654990
-MD5sum: 97986dd330b04fb4cdb381a6b4e38588
-SHA1: f55cbedfb0138360ced8c7c7e78d628a7a3e2dda
-SHA256: d9b5484a0e893f02de289e5b0c0b11cb72f1c5243839f601e2010361626753df
-SHA512: 0cc569bfcfb2d614be958c6d22e9e6ec3f292106d6c162f6d69f0980587c67241fa0d69ee7e7e1c750c0456326ec59ba2c596a3259e049fba5bdaa29f218b373
-Homepage: https://sshtool.app
-Description: Cross-platform SSH connection manager
-License: Apache-2.0
-
-Package: ssh-tool
-Architecture: amd64
 Version: 1.1.0-1
 Priority: extra
 Section: default
@@ -100,6 +82,24 @@ MD5sum: fb61eab55e40cb8f202111c964774fc4
 SHA1: 2924a8e877833d1128fc808f3f39f5f1df98ad7a
 SHA256: 0e00ff78bcf24267eec266708106573b2c149cb862f401cf2bc430a2acebc3ac
 SHA512: c49fc31e410b074e384d403f0058867af940fe3fbc42e69094d227d34259e1744c7cd6f5f2953451e6225a6c01146da56bb15e725e20390c3d14e5dc18d35468
+Homepage: https://sshtool.app
+Description: Cross-platform SSH connection manager
+License: Apache-2.0
+
+Package: ssh-tool
+Architecture: amd64
+Version: 1.4.0-1
+Priority: extra
+Section: default
+Maintainer: Filip Penezic <108677346+fpenezic@users.noreply.github.com>
+Installed-Size: 66765
+Depends: libgtk-4-1, libwebkitgtk-6.0-4
+Filename: pool/main/ssh-tool_1.4.0_amd64.deb
+Size: 22767202
+MD5sum: ceab1154a45db18b57c00d436a017ed9
+SHA1: 47af6c00e96473f272b74b6520ba9c0ba5d2408e
+SHA256: c3f4e532a7bea21ff5a0896d7a28e50896b01660832543e1f653a73e2143a4ef
+SHA512: c89076e2a5312434e154112dce9ad475cde29c950694daf3a7931cb53c4710cb56756a25b80b6273e6883b3f8278fa8755ae5b430d85f0827ee46df1e13641fe
 Homepage: https://sshtool.app
 Description: Cross-platform SSH connection manager
 License: Apache-2.0
