@@ -279,6 +279,8 @@ func (c *Client) endpoints(m *Meta) oauthpkce.Endpoints {
 		AnyPort:    true,
 		Timeout:    10 * time.Minute,
 		HTTPClient: c.HTTP,
+		// The page after the redirect is headed by the catalog's name.
+		DisplayName: m.Server.Name,
 	}
 	if c.DeviceName != "" {
 		ep.ExtraTokenParams = map[string]string{"device_name": c.DeviceName}

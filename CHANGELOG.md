@@ -10,6 +10,7 @@ while Wails v3 was a prerelease upstream.
 ## [Unreleased]
 
 ### Shared catalogs
+- **The page after a catalog sign-in matches the catalog's own login page**: same colours and card, headed by the catalog's name, with a check or a cross for the outcome. After a successful sign-in it tries to close itself; most browsers keep a tab they did not open from a script, so it still says to close it.
 - **"Slots" are now called placeholders**, in the app and on the catalog's web pages: a placeholder names what a connection needs (a credential, a network or a jump host), and each person binds it to their own; the catalog never holds the secret. Placeholders every space can use are listed under **All spaces**. Only the wording changed: existing bindings, catalogs and older apps are unaffected.
 - **Access to a single connection** (catalog servers from protocol revision 23): when a catalog manager gives you write access to one connection, you can edit it and its forwards for everyone, even inside a folder you only read or see as an outline. Moving or deleting it stays with the folder's writers.
 - **Suggest a change to a catalog record you can only read**: the connection or folder editor offers **Suggest a change** next to My settings. Edit the record as a writer would, add a note, and the change goes to the folder's writers, who accept or reject it on the catalog's web page; an accepted one reaches everyone with the next sync. Your open suggestions show in the editor with **Withdraw**. Needs a catalog server from protocol revision 7.

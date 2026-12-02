@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -218,3 +219,29 @@ func TestRefreshUsesGivenClient(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestClosePage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeClosePage(rec, "Acme <catalog>", true, "Signed in", "done & dusted")
+	body := rec.Body.String()
+	for _, want := range []string{"Acme &lt;catalog&gt;", "done &amp; dusted", "window.close()", "#a6e3a1", "max-width:400px"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("success page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "%!") {
+		t.Fatalf("format error in page: %s", body)
+	}
+	rec = httptest.NewRecorder()
+	writeClosePage(rec, "", false, "Sign-in failed", "x")
+	body = rec.Body.String()
+	if strings.Contains(body, "window.close()") || !strings.Contains(body, "<h1>ssh-tool</h1>") || !strings.Contains(body, "#d20f39") {
+		t.Fatalf("failure page = %s", body)
+	}
+	if os.Getenv("CLOSEPAGE_DUMP") != "" {
+		ok := httptest.NewRecorder()
+		writeClosePage(ok, "Example catalog", true, "Signed in", "ssh-tool finishes connecting. This tab closes by itself in a moment; if it stays open, close it.")
+		_ = os.WriteFile(os.Getenv("CLOSEPAGE_DUMP")+"/ok.html", ok.Body.Bytes(), 0o644)
+		_ = os.WriteFile(os.Getenv("CLOSEPAGE_DUMP")+"/err.html", rec.Body.Bytes(), 0o644)
+	}
+}

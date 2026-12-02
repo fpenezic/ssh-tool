@@ -55,6 +55,9 @@ type Endpoints struct {
 	// ExtraTokenParams are added to the authorization-code exchange (the
 	// catalog's device_name).
 	ExtraTokenParams map[string]string
+	// DisplayName heads the page the browser shows after the redirect (a
+	// catalog's name); "" shows "ssh-tool".
+	DisplayName string
 }
 
 // defaultRedirectPort is the loopback port used when a provider does not pin
@@ -207,17 +210,17 @@ func Authorize(ctx context.Context, ep Endpoints, clientID, clientSecret string,
 				return
 			}
 			if e := q.Get("error"); e != "" {
-				writeClosePage(w, false, "Sign-in failed", "The sign-in was not completed. You can close this tab; ssh-tool shows what happened.")
+				writeClosePage(w, ep.DisplayName, false, "Sign-in failed", "The sign-in was not completed. You can close this tab; ssh-tool shows what happened.")
 				deliver(callback{err: &AuthError{Code: e, Description: q.Get("error_description")}})
 				return
 			}
 			code := q.Get("code")
 			if code == "" {
-				writeClosePage(w, false, "Sign-in failed", "No authorization code came back. You can close this tab and try again in ssh-tool.")
+				writeClosePage(w, ep.DisplayName, false, "Sign-in failed", "No authorization code came back. You can close this tab and try again in ssh-tool.")
 				deliver(callback{err: fmt.Errorf("no authorization code in redirect")})
 				return
 			}
-			writeClosePage(w, true, "Authorization received", "Return to ssh-tool: it finishes signing in. You can close this tab.")
+			writeClosePage(w, ep.DisplayName, true, "Signed in", "ssh-tool finishes connecting. This tab closes by itself in a moment; if it stays open, close it.")
 			deliver(callback{code: code})
 		}),
 	}
@@ -394,25 +397,48 @@ func randomToken(nBytes int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// closePage is the page the browser shows after the redirect: a small
-// card in the system's light or dark scheme. No script, no external
-// resources; the texts are fixed strings, escaped anyway.
-const closePage = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s - ssh-tool</title>
+// closePage is the page the browser shows after the redirect, in the
+// catalog sign-in page's colours (Catppuccin Mocha, Latte when the system is
+// light) and layout, so the hand-back from a catalog's login looks like its
+// last step. No external resources; the texts are escaped. After a success
+// the page tries to close itself: browsers allow that only for a tab a
+// script opened, so the text still says to close it.
+const closePage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%[1]s - %[2]s</title>
 <style>
-:root{color-scheme:light dark;--bg:#eff1f5;--card:#e6e9ef;--text:#4c4f69;--sub:#6c6f85;--accent:%s}
-@media (prefers-color-scheme:dark){:root{--bg:#1e1e2e;--card:#313244;--text:#cdd6f4;--sub:#a6adc8}}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-.card{background:var(--card);border-radius:12px;padding:28px 32px;max-width:420px;margin:16px;border-top:4px solid var(--accent)}
-h1{margin:0 0 8px;font-size:20px}p{margin:0;color:var(--sub)}
-</style></head><body><div class="card"><h1>%s</h1><p>%s</p></div></body></html>`
+:root{--bg:#11111b;--card:#1e1e2e;--line:#313244;--text:#cdd6f4;--muted:#a6adc8;--accent:%[3]s;--on:#1e1e2e;color-scheme:dark}
+@media (prefers-color-scheme: light){:root{--bg:#e6e9ef;--card:#eff1f5;--line:#ccd0da;--text:#4c4f69;--muted:#6c6f85;--accent:%[4]s;--on:#fff;color-scheme:light}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:100%%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.mark{width:48px;height:48px;border-radius:12px;background:var(--accent);color:var(--on);display:flex;align-items:center;justify-content:center;flex:none}
+h1{font-size:20px;margin:0;font-weight:800;overflow-wrap:anywhere}
+.sub{margin:2px 0 0;color:var(--muted);font-size:14px}
+p.msg{margin:0;color:var(--muted)}
+</style></head><body><main>
+<div class="brand"><span class="mark" aria-hidden="true">%[5]s</span><div><h1>%[2]s</h1><p class="sub">%[1]s</p></div></div>
+<p class="msg">%[6]s</p>
+</main>%[7]s</body></html>`
 
-func writeClosePage(w http.ResponseWriter, ok bool, title, msg string) {
+// Status marks for the page (inline SVG: no font or emoji dependency).
+const (
+	markOK  = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`
+	markErr = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`
+	// closeSoon tries to close the tab once the user has seen the result.
+	closeSoon = `<script>setTimeout(function(){window.close()},2500)</script>`
+)
+
+func writeClosePage(w http.ResponseWriter, name string, ok bool, title, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	accent := "#d20f39"
-	if ok {
-		accent = "#40a02b"
+	if strings.TrimSpace(name) == "" {
+		name = "ssh-tool"
 	}
-	t := html.EscapeString(title)
-	fmt.Fprintf(w, closePage, t, accent, t, html.EscapeString(msg))
+	// Catppuccin red / green, Mocha and Latte.
+	dark, light, mark, script := "#f38ba8", "#d20f39", markErr, ""
+	if ok {
+		dark, light, mark, script = "#a6e3a1", "#40a02b", markOK, closeSoon
+	}
+	fmt.Fprintf(w, closePage, html.EscapeString(title), html.EscapeString(name), dark, light, mark, html.EscapeString(msg), script)
 }
