@@ -1495,9 +1495,12 @@
     // background tab running it shows a spinner and a "done" mark after.
     // The other ConEmu subcommands are swallowed: several of them (message
     // box, GUI macro) are things a remote host must not be able to do here.
+    // A restored scrollback (reattach, a tab moved to another window) runs
+    // through the parser again: its notifications were posted the first
+    // time, and a run that finished in it is not new.
     const onOscNotice = (res: Osc9) => {
-      if (res.kind === "progress") termProgress.report(sessionId, res.state, res.pct);
-      else if (res.kind === "notify") {
+      if (res.kind === "progress") termProgress.report(sessionId, res.state, res.pct, replaying);
+      else if (res.kind === "notify" && !replaying) {
         const name = sessions.tabs.find((t) => t.sessionId === sessionId)?.name ?? "";
         termProgress.notify(sessionId, name, res.title, res.body);
       }

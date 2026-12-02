@@ -43,10 +43,11 @@ function clampPct(raw: string | undefined): number | null {
 }
 
 export function parseOsc9(payload: string): Osc9 {
-  const m = /^(\d+)(?:;(.*))?$/s.exec(payload);
+  // The separator is required: a bare number ("42") is notification text.
+  const m = /^(\d+);(.*)$/s.exec(payload);
   if (m) {
     if (m[1] !== "4") return { kind: "ignore" };
-    const parts = (m[2] ?? "").split(";");
+    const parts = m[2].split(";");
     const st = Number.parseInt(parts[0] ?? "", 10);
     const state = STATES[st];
     if (state === undefined) return { kind: "ignore" };
