@@ -7,7 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.4.0] - Catalog roles and suggestions, NetBird peers and SSH, progress on terminal tabs
+
+Shared catalogs grow up: catalog-wide roles, access to a single connection, suggestions on records you can only read, and a guided start after you connect one. NetBird peers become a dynamic folder with NetBird SSH, and a program that reports progress (Claude Code included) shows it on its terminal tab.
 
 ### Shared catalogs
 - **"Outline only"**: a catalog folder you see only because something inside it is shared with you now says so in the tree and its detail pane, in the same words as the catalog's web pages.
