@@ -141,7 +141,7 @@ func (a *App) holdAfterLogin(id, name string, err error, gen uint64) {
 	log.Printf("network: %q: a VPN login started in the background did not finish (%v); no new background login until the profile is connected again", name, err)
 	msg := fmt.Sprintf("VPN %s: the login did not finish. Background connections through it (app proxy, Kafka and Database tabs, tunnel reconnects) wait until you press Connect on the profile.", name)
 	EventsEmit("forward_notice", map[string]string{"level": "err", "message": msg})
-	a.SendPromptNotification("VPN login needed", msg)
+	a.SendPromptNotification(notifyPrompt, "VPN login needed", msg)
 	EventsEmit("network_tunnel_changed", id)
 }
 

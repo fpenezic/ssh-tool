@@ -316,9 +316,11 @@ func (t *trayController) toggleTunnel(tn trayTunnel) {
 }
 
 // notify reports a failed tray action. The window is usually hidden
-// then, so unlike prompt notifications it does not check focus.
+// then, so unlike prompt notifications it does not check focus. It answers
+// an action the user just took from the tray, so only the master switch
+// applies (no kind of its own).
 func (t *trayController) notify(title, body string) {
-	if notifier == nil || !t.a.notificationsEnabled() {
+	if notifier == nil || !t.a.notificationsEnabled("") {
 		return
 	}
 	if err := notifier.SendNotification(notifications.NotificationOptions{

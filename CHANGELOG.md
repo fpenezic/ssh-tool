@@ -45,7 +45,10 @@ while Wails v3 was a prerelease upstream.
 
 ### Terminal
 - **Progress on the tab**: a program that reports progress (OSC 9;4, as ConEmu and Windows Terminal read it) shows a spinner or a filling ring on its tab, yellow when paused and red on an error, and a dot after it finishes in a tab you were not looking at, until you open it. Claude Code gets the same from the working / resting mark it puts in the terminal title, in any shell, WSL or SSH session.
-- **Notifications from programs**: OSC 9 (iTerm2) and OSC 777 `notify` (urxvt, Ghostty) post an OS notification while the app is in the background, at most one every few seconds per terminal.
+- **Notifications from programs**: OSC 9 (iTerm2) and OSC 777 `notify` (urxvt, Ghostty) post an OS notification while the app is in the background, at most one every few seconds per terminal. Claude Code uses this when it has been waiting for your input for a minute.
+
+### Interface
+- **Settings -> Notifications**: the desktop notification switch moved here from LLM (MCP) access, with a switch per kind under it: connection prompts, LLM (MCP) approvals, session sharing, programs in the terminal and updates. Your current setting carries over, and every kind starts on.
 
 ### Install
 - **Unattended install for Intune and other deployment tools**: `ssh-tool.exe --install` makes the per-user install (as the in-app "Add to the Start Menu" offer: `%LOCALAPPDATA%\Programs\ssh-tool`, Start menu entry) without a window and exits with 0 or 1; it also registers the `ssh-tool://` link handler for catalog links (`--no-url-handler` leaves it out). `--uninstall` removes it again and keeps your data. A per-user install now also shows in Windows' Installed apps, with its version for detection rules, kept current by in-app updates. The user guide has the Intune settings. The same options work on Linux.

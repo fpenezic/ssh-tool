@@ -2218,7 +2218,8 @@
   /* OSC 9;4 progress. A ring: spinning arc while busy, filled by --pct
      for a percentage, yellow when paused, red on an error. */
   .prog {
-    width: 9px; height: 9px;
+    box-sizing: border-box;
+    width: 11px; height: 11px;
     border-radius: 50%;
     flex-shrink: 0;
     margin-right: 0.15rem;
@@ -2227,7 +2228,7 @@
        0% still reads yellow or red. */
     background: conic-gradient(var(--ring) var(--pct, 0%), color-mix(in srgb, var(--ring) 30%, var(--surface1)) 0);
     /* Punch the middle out so the ring sits on any tab background. */
-    mask: radial-gradient(circle, transparent 2px, #000 2.5px);
+    mask: radial-gradient(circle, transparent 2.5px, #000 3px);
   }
   .prog.paused { --ring: var(--yellow); }
   .prog.error { --ring: var(--red); }
@@ -2236,7 +2237,9 @@
     mask: none;
     border: 2px solid var(--surface1);
     border-top-color: var(--blue);
-    width: 5px; height: 5px;
+    /* Same outer size as the ring: border-box counts the border in. */
+    box-sizing: border-box;
+    width: 11px; height: 11px;
     animation: prog-spin 0.9s linear infinite;
   }
   @keyframes prog-spin { to { transform: rotate(360deg); } }
@@ -2245,7 +2248,7 @@
   }
   /* A run finished in a tab you were not looking at. Cleared on view. */
   .prog-done {
-    width: 7px; height: 7px;
+    width: 8px; height: 8px;
     border-radius: 50%;
     flex-shrink: 0;
     margin-right: 0.15rem;

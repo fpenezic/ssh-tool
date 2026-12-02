@@ -94,6 +94,19 @@
   // read from the backend each open, dies with the process.
   let mcpManage = $state<boolean>(false);
   let notificationsEnabled = $state<boolean>(true);
+  // Per-kind switches under Settings -> Notifications (notify_<kind>,
+  // default on); the backend checks them after notificationsEnabled.
+  const NOTIFY_KINDS: { id: string; name: string; desc: string }[] = [
+    { id: "prompt", name: "Connection prompts", desc: "A host key to confirm, a username, a password or code, a VPN login that did not finish." },
+    { id: "llm", name: "LLM (MCP) approvals", desc: "A command to approve, connections or a facts run the LLM prepared." },
+    { id: "sharing", name: "Session sharing", desc: "A guest waiting to join a session you shared." },
+    { id: "terminal", name: "Programs in the terminal", desc: "A program asking for a notification with OSC 9 or OSC 777, such as Claude Code waiting for your input. At most one every few seconds per terminal." },
+    { id: "updates", name: "Updates", desc: "A new version is available. Shown even while the app has focus, once per version." },
+  ];
+  let notifyKinds = $state<Record<string, boolean>>({});
+  // Kinds the user switched before their initial read came back: that late
+  // read must not flip the switch back.
+  const notifyKindsEdited = new Set<string>();
   let mcpAuditEnabled = $state<boolean>(true);
   let mcpAuditOutput = $state<boolean>(false);
   let recordingConfirm = $state<boolean>(true);
@@ -557,6 +570,12 @@
       const v = await api.settingsGet("notifications_enabled");
       notificationsEnabled = v === "" || v === "1" || v === "true"; // default on
     } catch { /* default on */ }
+    for (const k of NOTIFY_KINDS) {
+      try {
+        const v = await api.settingsGet("notify_" + k.id);
+        if (!notifyKindsEdited.has(k.id)) notifyKinds[k.id] = v === "" || v === "1" || v === "true"; // default on
+      } catch { if (!notifyKindsEdited.has(k.id)) notifyKinds[k.id] = true; }
+    }
     try {
       const v = await api.settingsGet("mcp_audit_enabled");
       mcpAuditEnabled = v === "" || v === "1" || v === "true"; // default on
@@ -589,6 +608,18 @@
     notificationsEnabled = next;
     try { await api.settingsSet("notifications_enabled", next ? "1" : "0"); }
     catch (e) { console.warn("notifications toggle:", e); }
+  }
+
+  async function toggleNotifyKind(kind: string, next: boolean) {
+    notifyKindsEdited.add(kind);
+    const prev = notifyKinds[kind] !== false;
+    notifyKinds[kind] = next;
+    try { await api.settingsSet("notify_" + kind, next ? "1" : "0"); }
+    catch (e) {
+      // Show what is actually saved, and say so.
+      notifyKinds[kind] = prev;
+      toast.err(`Could not save the notification setting: ${e}`);
+    }
   }
 
   async function toggleMcpAudit(next: boolean) {
@@ -3657,7 +3688,7 @@
   // "desktop" holds the install offer, the file-manager context menu and
   // the URL-scheme handler - all desktop-only, so on Android the section
   // would render a heading and nothing else.
-  const MOBILE_HIDDEN_SECTIONS = new Set(["browser", "llm", "desktop", "shells"]);
+  const MOBILE_HIDDEN_SECTIONS = new Set(["browser", "llm", "desktop", "shells", "notifications"]);
 
   // Group sections by their group label for the side nav.
   const sectionsByGroup = $derived.by(() => {
@@ -4312,6 +4343,43 @@
       {/each}
     </fieldset>
 
+  </div>
+  {/if}
+
+  {#if activeSection === "notifications"}
+  <div class="group">
+    <h2>Notifications</h2>
+    <p class="hint">
+      OS notifications for things that wait on you. Except for updates they are shown only while the app is in the background; the taskbar flash for a prompt does not depend on these switches.
+    </p>
+    <fieldset class="check-cards">
+      <label class:active={notificationsEnabled}>
+        <input
+          type="checkbox"
+          checked={notificationsEnabled}
+          onchange={(e) => toggleNotifications((e.target as HTMLInputElement).checked)}
+        />
+        <div>
+          <div class="mode-name">Desktop notifications</div>
+          <div class="mode-desc">Off silences every kind below.</div>
+        </div>
+      </label>
+    </fieldset>
+    <fieldset class="check-cards" disabled={!notificationsEnabled}>
+      {#each NOTIFY_KINDS as k (k.id)}
+        <label class:active={notificationsEnabled && notifyKinds[k.id] !== false}>
+          <input
+            type="checkbox"
+            checked={notifyKinds[k.id] !== false}
+            onchange={(e) => toggleNotifyKind(k.id, (e.target as HTMLInputElement).checked)}
+          />
+          <div>
+            <div class="mode-name">{k.name}</div>
+            <div class="mode-desc">{k.desc}</div>
+          </div>
+        </label>
+      {/each}
+    </fieldset>
   </div>
   {/if}
 
@@ -7586,23 +7654,11 @@
       </label>
     </fieldset>
 
+    <p class="hint">
+      An approval waiting while the app is in the background pops an OS notification; turn that off in
+      <button type="button" class="link-btn" onclick={() => (activeSection = "notifications")}>Notifications</button>.
+    </p>
     <fieldset class="check-cards">
-      <label class:active={notificationsEnabled}>
-        <input
-          type="checkbox"
-          checked={notificationsEnabled}
-          onchange={(e) => toggleNotifications((e.target as HTMLInputElement).checked)}
-        />
-        <div>
-          <div class="mode-name">Desktop notifications for prompts that need you</div>
-          <div class="mode-desc">
-            When the app is in the background, pop an OS notification (plus a
-            taskbar flash) for a blocking prompt - an LLM approval request or a
-            host-key confirmation - so you don't leave it waiting unseen.
-          </div>
-        </div>
-      </label>
-
       <label class:active={mcpAuditEnabled}>
         <input
           type="checkbox"

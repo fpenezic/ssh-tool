@@ -825,6 +825,7 @@
   EventsOn("host_key_challenge", (data: any) => {
     api.requestAttention().catch(() => {});
     api.sendPromptNotification(
+      "prompt",
       "Host key verification",
       `Confirm the host key for ${data.hostname ?? "a host"} to continue connecting.`,
     ).catch(() => {});
@@ -844,6 +845,7 @@
   EventsOn("username_prompt", (data: any) => {
     api.requestAttention().catch(() => {});
     api.sendPromptNotification(
+      "prompt",
       "Username required",
       `Enter a username to connect to ${data.host ?? "the server"}.`,
     ).catch(() => {});
@@ -863,6 +865,7 @@
   EventsOn("auth_prompt", (data: any) => {
     api.requestAttention().catch(() => {});
     api.sendPromptNotification(
+      "prompt",
       "Authentication required",
       data.user
         ? `${data.user}@${data.host ?? "server"} is asking for a password or verification code.`
@@ -889,6 +892,7 @@
       : data.kind === "file" ? "download a file"
       : "run a command";
     api.sendPromptNotification(
+      "llm",
       "LLM approval needed",
       `An LLM wants to ${verb} on ${data.session_name ?? "a session"}.`,
     ).catch(() => {});
@@ -906,6 +910,7 @@
     api.requestAttention().catch(() => {});
     const cn = data?.counts?.connections ?? 0;
     api.sendPromptNotification(
+      "llm",
       "LLM wants to create connections",
       `Review ${cn} connection${cn === 1 ? "" : "s"} the LLM prepared before they are added.`,
     ).catch(() => {});
@@ -916,6 +921,7 @@
     api.requestAttention().catch(() => {});
     const n = data?.hosts?.length ?? 0;
     api.sendPromptNotification(
+      "llm",
       "LLM wants to gather facts",
       `Review the ${n} host${n === 1 ? "" : "s"} and the facts before anything connects.`,
     ).catch(() => {});
@@ -943,6 +949,7 @@
   EventsOn("share_approval_request", (data: any) => {
     api.requestAttention().catch(() => {});
     api.sendPromptNotification(
+      "sharing",
       "Someone wants to join your shared session",
       `${data.remote_ip ?? "A guest"} is waiting - allow only if they read you the join code.`,
     ).catch(() => {});
