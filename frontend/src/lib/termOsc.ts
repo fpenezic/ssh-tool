@@ -65,3 +65,19 @@ export function parseOsc777(payload: string): Osc9 {
   if (!t && !b) return { kind: "ignore" };
   return { kind: "notify", title: t, body: b };
 }
+
+// Claude Code marks the terminal title instead of sending 9;4 in most
+// terminals (it sends 9;4 only to ConEmu, Ghostty and iTerm2, and never
+// under Windows Terminal): "\u25D0" / "\u25D1" in turn while it works,
+// "\u2733" while it rests or waits for input. Windows Terminal's taskbar
+// button shows that title, which is the "icon" that changes there. Only
+// these glyphs count: the ASCII fallbacks (">" and "*") start too many
+// ordinary titles. A title without a mark is null: the program changed it
+// or exited.
+export type TitleMark = "busy" | "idle" | null;
+
+export function parseTitleMark(title: string): TitleMark {
+  const m = /^([\u25D0\u25D1\u2733])\uFE0F?(?:\s|$)/u.exec(title);
+  if (!m) return null;
+  return m[1] === "\u2733" ? "idle" : "busy";
+}

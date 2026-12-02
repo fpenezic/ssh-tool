@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseOsc9, parseOsc777, cleanText } from "./termOsc";
+import { parseOsc9, parseOsc777, cleanText, parseTitleMark } from "./termOsc";
 
 describe("parseOsc9", () => {
   it("reads every ConEmu progress state", () => {
@@ -54,5 +54,23 @@ describe("cleanText", () => {
   it("strips control characters and caps the length", () => {
     expect(cleanText("a\x1b[31mb\x07c")).toBe("a [31mb c");
     expect(cleanText("x".repeat(500))).toHaveLength(200);
+  });
+});
+
+describe("parseTitleMark", () => {
+  it("reads Claude Code's working and resting marks", () => {
+    expect(parseTitleMark("\u25D0 my-project")).toBe("busy");
+    expect(parseTitleMark("\u25D1 my-project")).toBe("busy");
+    expect(parseTitleMark("\u2733 my-project")).toBe("idle");
+    expect(parseTitleMark("\u2733\uFE0F my-project")).toBe("idle");
+    expect(parseTitleMark("\u2733")).toBe("idle");
+  });
+
+  it("ignores other titles and the ASCII fallbacks", () => {
+    expect(parseTitleMark("user@host: ~")).toBeNull();
+    expect(parseTitleMark("> my-project")).toBeNull();
+    expect(parseTitleMark("* my-project")).toBeNull();
+    expect(parseTitleMark("\u25D0abc")).toBeNull();
+    expect(parseTitleMark("")).toBeNull();
   });
 });

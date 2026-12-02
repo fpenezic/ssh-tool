@@ -44,7 +44,7 @@ while Wails v3 was a prerelease upstream.
 - A catalog behind such a profile no longer fails with a raw error on every background sync, and never asks: its state says the profile is in use on the other machine, and **Sync now** offers the take-over.
 
 ### Terminal
-- **Progress on the tab**: a program that reports progress for Windows Terminal (OSC 9;4, as Claude Code does while it works) shows a spinner or a filling ring on its tab, yellow when paused and red on an error, and a dot after it finishes in a tab you were not looking at, until you open it.
+- **Progress on the tab**: a program that reports progress (OSC 9;4, as ConEmu and Windows Terminal read it) shows a spinner or a filling ring on its tab, yellow when paused and red on an error, and a dot after it finishes in a tab you were not looking at, until you open it. Claude Code gets the same from the working / resting mark it puts in the terminal title, in any shell, WSL or SSH session.
 - **Notifications from programs**: OSC 9 (iTerm2) and OSC 777 `notify` (urxvt, Ghostty) post an OS notification while the app is in the background, at most one every few seconds per terminal.
 
 ### Install

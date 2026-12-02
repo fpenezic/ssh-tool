@@ -7,7 +7,7 @@
 // a background tab is visible without switching to it.
 
 import { api } from "./api";
-import type { ProgressState } from "./termOsc";
+import type { ProgressState, TitleMark } from "./termOsc";
 
 export interface Progress {
   state: ProgressState;
@@ -20,6 +20,9 @@ const NOTIFY_GAP_MS = 5000;
 
 class TermProgress {
   private progress = $state<Record<string, Progress>>({});
+  // Sessions whose title carries Claude Code's "working" mark. Kept apart
+  // from 9;4 progress, which wins when a program sends both.
+  private titleBusy = $state<Record<string, boolean>>({});
   // sessionId -> how the last run ended ("done" or "error"), set when the
   // progress clears and kept until the user looks at the tab.
   private finished = $state<Record<string, "done" | "error">>({});
@@ -46,7 +49,30 @@ class TermProgress {
   }
 
   get(sessionId: string): Progress | undefined {
-    return this.progress[sessionId];
+    return this.progress[sessionId] ?? (this.titleBusy[sessionId] ? { state: "busy", pct: 0 } : undefined);
+  }
+
+  /** reportTitle records the mark in a title the program set. Busy shows
+   *  the spinner; going from busy to the resting mark is a finished run.
+   *  A title without a mark (the program exited or renamed the tab) just
+   *  drops the spinner: nothing says the work finished. */
+  reportTitle(sessionId: string, mark: TitleMark, replay = false) {
+    if (!sessionId) return;
+    const was = !!this.titleBusy[sessionId];
+    if (mark === "busy") {
+      if (!was) {
+        this.titleBusy[sessionId] = true;
+        delete this.finished[sessionId];
+      }
+      return;
+    }
+    if (!was) return;
+    delete this.titleBusy[sessionId];
+    // A run that 9;4 already reported as finished (an error included)
+    // keeps that outcome.
+    if (mark === "idle" && !replay && !this.progress[sessionId] && !this.finished[sessionId]) {
+      this.finished[sessionId] = "done";
+    }
   }
 
   finishedOf(sessionId: string): "done" | "error" | undefined {
@@ -74,6 +100,7 @@ class TermProgress {
 
   forget(sessionId: string) {
     delete this.progress[sessionId];
+    delete this.titleBusy[sessionId];
     delete this.finished[sessionId];
     delete this.lastNotify[sessionId];
   }

@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { EventsOn } from "./wailsRuntime";
   import { sessionCwd, parseOsc7 } from "./sessionCwd.svelte";
-  import { parseOsc9, parseOsc777, type Osc9 } from "./termOsc";
+  import { parseOsc9, parseOsc777, parseTitleMark, type Osc9 } from "./termOsc";
   import { termProgress } from "./termProgress.svelte";
   import { parseOsc52 } from "./osc52";
   import { userIsTypingElsewhere, keyboardIsClaimed, onKeyboardReleased } from "./paneFocus";
@@ -1513,6 +1513,9 @@
     };
     term.parser.registerOscHandler(9, (payload) => onOscNotice(parseOsc9(payload)));
     term.parser.registerOscHandler(777, (payload) => onOscNotice(parseOsc777(payload)));
+    // Claude Code shows its state as a mark at the start of the title (OSC
+    // 0 / 2) in terminals it does not send 9;4 to; see parseTitleMark.
+    term.onTitleChange((title) => termProgress.reportTitle(sessionId, parseTitleMark(title), replaying));
 
     // WebGL is off by default on mobile: the Android WebView's WebGL glyph
     // atlas is flaky (garbled / overlapping text - "hieroglyphs" - after
