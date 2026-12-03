@@ -45,6 +45,8 @@
   // What is remembered for this host. Reloaded when the entry changes and
   // whenever a connect to it ends (the username prompt can remember too).
   let pref = $state<{ username: string; credential_id: string } | null>(null);
+  // A password saved at the connect prompt (in the vault, not in pref).
+  let hasPass = $state(false);
   // Bumped by every read and every write: a read that started before a
   // newer read or a Forget / Remember must not put its stale result back.
   let prefGen = 0;
@@ -52,10 +54,13 @@
     const id = entryId;
     const gen = ++prefGen;
     try {
-      const p = await api.dynamicEntryPrefGet(id);
-      if (gen === prefGen && id === entryId) pref = p && (p.username || p.credential_id) ? p : null;
+      const [p, hp] = await Promise.all([api.dynamicEntryPrefGet(id), api.dynamicEntryHasPassword(id)]);
+      if (gen === prefGen && id === entryId) {
+        pref = p && (p.username || p.credential_id) ? p : null;
+        hasPass = hp;
+      }
     } catch {
-      if (gen === prefGen && id === entryId) pref = null;
+      if (gen === prefGen && id === entryId) { pref = null; hasPass = false; }
     }
   }
   $effect(() => {
@@ -68,9 +73,17 @@
   );
   async function forgetPref() {
     prefGen++;
+    // The host asked about, not whichever one is selected when the first
+    // write returns.
+    const id = entryId;
+    const hadPass = hasPass;
     pref = null;
+    hasPass = false;
     try {
-      await api.dynamicEntryPrefSet(entryId, "", "");
+      await api.dynamicEntryPrefSet(id, "", "");
+      if (hadPass) await api.dynamicEntryForgetPassword(id);
+    } catch (e) {
+      toast.err("Could not forget: " + errMsg(e));
     } finally {
       await loadPref();
     }
@@ -535,11 +548,12 @@
     </div>
   </header>
 
-  {#if pref}
+  {#if pref || hasPass}
     <div class="remembered">
       <span>Remembered for this host:</span>
-      {#if pref.username}<span>user <code>{pref.username}</code></span>{/if}
-      {#if pref.credential_id}<span>credential <code>{prefCredName}</code></span>{/if}
+      {#if pref?.username}<span>user <code>{pref.username}</code></span>{/if}
+      {#if pref?.credential_id}<span>credential <code>{prefCredName}</code></span>{/if}
+      {#if hasPass}<span>a saved password</span>{/if}
       <button type="button" class="forget" onclick={forgetPref}>Forget</button>
     </div>
   {/if}

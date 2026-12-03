@@ -441,6 +441,38 @@ func CatalogTokenAccount(catalogID string) string {
 	return catalogTokenPrefix + catalogID + ":" + catalogMachineTag()
 }
 
+// DynPasswordAccount is the vault account of the password remembered for
+// one dynamic-inventory host (typed at the connect prompt with Save
+// ticked), keyed like its other remembered settings: the folder and the
+// provider's stable id, so a refresh keeps it.
+func DynPasswordAccount(folderID, externalID string) string {
+	return DynPasswordPrefix(folderID) + externalID
+}
+
+// DynPasswordPrefix matches every remembered password of one dynamic
+// folder, for pruning hosts the provider no longer lists.
+func DynPasswordPrefix(folderID string) string {
+	return "dyn_pass:" + folderID + ":"
+}
+
+// AccountsWithPrefix lists the stored accounts starting with prefix; nil
+// while the vault is locked.
+func (v *Vault) AccountsWithPrefix(prefix string) []string {
+	v.mu.Lock()
+	file := v.file
+	v.mu.Unlock()
+	if file == nil {
+		return nil
+	}
+	var out []string
+	for _, acct := range file.Accounts() {
+		if strings.HasPrefix(acct, prefix) {
+			out = append(out, acct)
+		}
+	}
+	return out
+}
+
 // CatalogTokenAccountPrefix matches every machine's token account for one
 // catalog, for cleanup when the catalog is removed.
 func CatalogTokenAccountPrefix(catalogID string) string {

@@ -881,6 +881,8 @@
       name: data.name ?? "",
       instruction: data.instruction ?? "",
       questions: (data.questions ?? []).map((q: any) => ({ echo: !!q.echo, text: q.text ?? "" })),
+      saveFor: data.save_for || undefined,
+      saveLocked: !!data.save_locked,
     });
   });
 
@@ -1768,6 +1770,8 @@
       name={authPromptStore.pending.name}
       instruction={authPromptStore.pending.instruction}
       rememberFor={authPromptStore.pending.rememberFor}
+      saveFor={authPromptStore.pending.saveFor}
+      saveLocked={authPromptStore.pending.saveLocked}
       questions={authPromptStore.pending.questions}
       queueLength={Math.max(0, authPromptStore.queue.length - 1)}
       onRespond={async (answers) => {

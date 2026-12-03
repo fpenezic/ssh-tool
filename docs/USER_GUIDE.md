@@ -1283,12 +1283,9 @@ credential up front:
   (key, saved password, opkssh) is always tried first; the prompt only
   shows when that is not enough or the server insists.
 
-A connection with no credential at all is fully promptable - you are
-asked for the username, then for whatever the server challenges you with.
-These prompts apply to the connection's **target host**; jump hosts in a
-chain still use their configured credentials. Like the host-key modal,
-the prompt flashes the taskbar and raises an OS notification when
-ssh-tool is in the background.
+A connection with no credential at all is fully promptable - you are asked for the username, then for whatever the server challenges you with. These prompts apply to the connection's **target host**; jump hosts in a chain still use their configured credentials. Like the host-key modal, the prompt flashes the taskbar and raises an OS notification when ssh-tool is in the background.
+
+- **Save the password you typed.** When the target host asks for a password and has none stored (a saved connection without its own password, or an inventory host without a saved one), the prompt offers **Save password for <name>** (off by default). It is kept in the vault only after the login works, so a typo is never saved, and the next connect logs in without asking. A saved connection keeps it as its own password, as if set in the connection's settings, without creating a credential; an inventory host keeps it with what is remembered for it (its detail pane shows it, and **Forget** removes it), and loses it when the provider no longer lists the host. A verification code or anything other than a lone password question is never offered, and with the vault locked the option is greyed out.
 
 ### Auto-close on clean exit
 
