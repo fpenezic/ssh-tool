@@ -165,7 +165,7 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 	if len(answers) > len(prompts) {
 		answers = answers[:len(prompts)]
 	}
-	if t != nil && !offer && asksPassword(prompts) {
+	if t != nil && !offer && mentionsPassword(prompts) {
 		// A later round asking for a password again (with a code, say)
 		// means the one noted before was not the one that logged in.
 		savePromptPassword(t, "")
@@ -193,7 +193,27 @@ func isPasswordChallenge(prompts []sshlayer.InteractiveAuthPrompt) bool {
 
 // oneTimeWords marks a question for a one-time secret, as whole words
 // ("Password (typing hidden):" is not a PIN).
-var oneTimeWords = regexp.MustCompile(`\b(one[- ]time|otp|token|verification|code|pin)\b`)
+var oneTimeWords = regexp.MustCompile(`\b(one[- ]time|[th]?otp|token|verification|code|pin)\b`)
+
+// oneTimePassword is the phrase of a one-time password ("One-time
+// password:", "TOTP password:"), the second factor after the password; a
+// question whose only "password" is in it does not ask for the password.
+var oneTimePassword = regexp.MustCompile(`\b(one[- ]time|[th]?otp)[\s-]+password`)
+
+// mentionsPassword reports whether any hidden question of a challenge asks
+// for the password again, a combined one included ("Password and
+// verification code:"): such a later round means a password noted for
+// saving before was not the one that logged in. A one-time password alone
+// is the second factor after it and keeps the noted one.
+func mentionsPassword(prompts []sshlayer.InteractiveAuthPrompt) bool {
+	for _, p := range prompts {
+		t := strings.ToLower(p.Text)
+		if !p.Echo && strings.Contains(oneTimePassword.ReplaceAllString(t, ""), "password") {
+			return true
+		}
+	}
+	return false
+}
 
 // asksPassword reports whether a challenge has a hidden question for a
 // reusable password, not a one-time one ("One-time password:", "OTP

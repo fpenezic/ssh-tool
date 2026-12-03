@@ -76,14 +76,14 @@ func (a *App) DynamicEntryPrefSet(entryID, username, credentialID string) error 
 }
 
 // DynamicEntryHasPassword reports whether a password is saved for a
-// dynamic host (typed at its connect prompt with Save ticked).
-func (a *App) DynamicEntryHasPassword(entryID string) bool {
+// dynamic host (typed at its connect prompt with Save ticked): "yes",
+// "no", or "unknown" while the vault is locked (it cannot be read then).
+func (a *App) DynamicEntryHasPassword(entryID string) string {
 	e, err := a.db.GetDynamicEntry(entryID)
 	if err != nil || e == nil || e.ExternalID == "" {
-		return false
+		return "no"
 	}
-	pass, ok, _ := a.vault.Get(creds.DynPasswordAccount(e.FolderID, e.ExternalID))
-	return ok && pass != ""
+	return a.vault.HasStored(creds.DynPasswordAccount(e.FolderID, e.ExternalID))
 }
 
 // DynamicEntryForgetPassword drops the password saved for a dynamic host;
@@ -96,11 +96,7 @@ func (a *App) DynamicEntryForgetPassword(entryID string) error {
 	if e == nil || e.ExternalID == "" {
 		return fmt.Errorf("dynamic entry not found")
 	}
-	// Delete on a locked vault only clears the memory copy.
-	if a.vault.Status().Kind != creds.StatusUnlocked {
-		return fmt.Errorf("unlock the vault to forget the saved password")
-	}
-	if err := a.vault.Delete(creds.DynPasswordAccount(e.FolderID, e.ExternalID)); err != nil {
+	if err := a.vault.DeleteStored(creds.DynPasswordAccount(e.FolderID, e.ExternalID)); err != nil {
 		return err
 	}
 	a.recordAudit("dynamic.password.forget", "dyn:"+entryID, map[string]string{"name": e.Name, "folder_id": e.FolderID})

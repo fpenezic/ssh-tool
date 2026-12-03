@@ -82,12 +82,37 @@ func TestIsPasswordChallenge(t *testing.T) {
 		{q(false, "OTP password: "), false},
 		{q(false, "Password (typing hidden):"), true},
 		{q(false, "PIN or password:"), false},
+		{q(false, "TOTP password:"), false},
+		{q(false, "HOTP password:"), false},
+		{q(false, "Password and verification code:"), false},
 		{q(true, "Password:"), false},
 		{append(q(false, "Password:"), q(false, "OTP:")...), false},
 		{nil, false},
 	} {
 		if got := isPasswordChallenge(c.prompts); got != c.want {
 			t.Errorf("%+v: got %v", c.prompts, got)
+		}
+	}
+}
+
+// A round asking for the password again drops a noted one; a one-time
+// password alone (the second factor) keeps it.
+func TestMentionsPassword(t *testing.T) {
+	q := func(text string) []sshlayer.InteractiveAuthPrompt {
+		return []sshlayer.InteractiveAuthPrompt{{Echo: false, Text: text}}
+	}
+	for text, want := range map[string]bool{
+		"Password:":                       true,
+		"Password and verification code:": true,
+		"One-time password:":              false,
+		"TOTP password:":                  false,
+		"Password and TOTP:":              true,
+		"One-time-password:":              false,
+		"Password and one-time-password:": true,
+		"Verification code:":              false,
+	} {
+		if got := mentionsPassword(q(text)); got != want {
+			t.Errorf("%q: got %v", text, got)
 		}
 	}
 }
