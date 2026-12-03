@@ -64,7 +64,9 @@
         hasPass = hp;
       }
     } catch {
-      if (gen === prefGen && id === entryId) { pref = null; hasPass = "no"; }
+      // A failed read leaves presence unknown, so a Forget still tries
+      // the password.
+      if (gen === prefGen && id === entryId) { pref = null; hasPass = "unknown"; }
     }
   }
   $effect(() => {

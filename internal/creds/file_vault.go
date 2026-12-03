@@ -317,9 +317,14 @@ func (v *UnlockedVault) Put(account, secret string) error {
 func (v *UnlockedVault) Delete(account string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if _, ok := v.file.Entries[account]; ok {
+	if item, ok := v.file.Entries[account]; ok {
 		delete(v.file.Entries, account)
-		return v.flush()
+		if err := v.flush(); err != nil {
+			// Not on disk: keep it in the map too, so a retry writes
+			// the delete instead of finding nothing to do.
+			v.file.Entries[account] = item
+			return err
+		}
 	}
 	return nil
 }

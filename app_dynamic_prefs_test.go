@@ -137,3 +137,18 @@ func TestPromptTargetSavePass(t *testing.T) {
 		t.Fatalf("pass = %q", pass)
 	}
 }
+
+// A round asking for the password again with two connects to one host at
+// once drops the noted password of both.
+func TestClearPromptPasswords(t *testing.T) {
+	a := &promptTarget{name: "a", offerSave: true}
+	b := &promptTarget{name: "b", offerSave: true}
+	endA := beginPromptTarget("192.0.2.20", a)
+	endB := beginPromptTarget("192.0.2.20", b)
+	savePromptPassword(a, "old")
+	clearPromptPasswords("192.0.2.20")
+	if _, pass := endA(); pass != "" {
+		t.Fatalf("a kept %q", pass)
+	}
+	endB()
+}

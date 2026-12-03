@@ -165,10 +165,12 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 	if len(answers) > len(prompts) {
 		answers = answers[:len(prompts)]
 	}
-	if t != nil && !offer && mentionsPassword(prompts) {
+	if !offer && mentionsPassword(prompts) {
 		// A later round asking for a password again (with a code, say)
 		// means the one noted before was not the one that logged in.
-		savePromptPassword(t, "")
+		// Without one target to tell, every connect to this host drops
+		// its noted password: saving none is safe, a stale one is not.
+		clearPromptPasswords(host)
 	}
 	if offer && !ev.SaveLocked && len(answers) == 1 {
 		// The last password typed for the target is what logged in (or
