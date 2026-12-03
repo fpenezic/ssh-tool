@@ -2137,9 +2137,10 @@ export function DynamicEntryForgetPassword(entryID) {
 
 /**
  * DynamicEntryHasPassword reports whether a password is saved for a
- * dynamic host (typed at its connect prompt with Save ticked).
+ * dynamic host (typed at its connect prompt with Save ticked): "yes",
+ * "no", or "unknown" while the vault is locked (it cannot be read then).
  * @param {string} entryID
- * @returns {$CancellablePromise<boolean>}
+ * @returns {$CancellablePromise<string>}
  */
 export function DynamicEntryHasPassword(entryID) {
     return $Call.ByID(1257271651, entryID);

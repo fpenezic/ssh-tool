@@ -2416,7 +2416,7 @@ export const api = {
     G.DynamicEntryPrefSet(entryId, username, credentialId) as unknown as Promise<void>,
   // A password saved at the host's connect prompt (kept in the vault).
   dynamicEntryHasPassword: (entryId: string) =>
-    G.DynamicEntryHasPassword(entryId) as unknown as Promise<boolean>,
+    G.DynamicEntryHasPassword(entryId) as unknown as Promise<"yes" | "no" | "unknown">,
   dynamicEntryForgetPassword: (entryId: string) =>
     G.DynamicEntryForgetPassword(entryId) as unknown as Promise<void>,
   dynamicFoldersList: () =>
