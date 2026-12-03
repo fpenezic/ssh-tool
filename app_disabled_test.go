@@ -31,6 +31,9 @@ func TestDisabledRefusesConnect(t *testing.T) {
 		if _, err := a.KafkaOpen(id); err != errConnectionDisabled {
 			t.Errorf("%s: kafka err = %v", name, err)
 		}
+		if _, err := a.VncOpenPinnedProxmox(id); err != errConnectionDisabled {
+			t.Errorf("%s: pinned proxmox console err = %v", name, err)
+		}
 	}
 	if s, err := a.resolveAnyConnection(optOut.ID); err != nil || s.Disabled {
 		t.Errorf("opted-out connection resolves disabled: %+v %v", s, err)
@@ -79,6 +82,20 @@ func TestDisabledDynamicEntry(t *testing.T) {
 	}
 	if _, err := a.SshConnectDynamic(inv.ID, "entry-1"); err != errConnectionDisabled {
 		t.Errorf("connect err = %v", err)
+	}
+	if _, err := a.VncOpenProxmox(inv.ID, "entry-1"); err != errConnectionDisabled {
+		t.Errorf("proxmox console err = %v", err)
+	}
+	// A host under a disabled inventory folder is refused the console too.
+	yes := true
+	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{Disabled: &yes}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VncOpenProxmox(inv.ID, "entry-2"); err != errConnectionDisabled {
+		t.Errorf("proxmox console under a disabled folder: err = %v", err)
+	}
+	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{}}); err != nil {
+		t.Fatal(err)
 	}
 	// A later username edit leaves the host disabled.
 	if err := a.DynamicEntryPrefSet("entry-1", "", ""); err != nil {

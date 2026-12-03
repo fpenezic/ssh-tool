@@ -328,8 +328,8 @@ class ConnectionActionsStore {
   // refuses too; this says why without a failed attempt in the editor.
   private refuseDisabled(id: string): boolean {
     if (!tree.isConnectionDisabled(id)) return false;
-    const name = tree.connectionById(id)?.name ?? "This connection";
-    toast.info(`${name} is disabled - right-click it and choose Enable to use it`, 5000);
+    const c = tree.connectionById(id);
+    toast.info(tree.disabledHint(c?.name ?? "This connection", c?.overrides?.disabled === true, c?.folder_id ?? null), 5000);
     return true;
   }
 

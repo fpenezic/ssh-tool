@@ -119,7 +119,7 @@
     // an unsaved prompt says Stay.
     if (!selection.isDynamicEntrySelected(folderId, entry.id) && !(await selection.selectDynamicEntry(folderId, entry.id))) return;
     if (tree.isDynamicEntryDisabled(folderId, entry.id)) {
-      toast.info(`${entry.name} is disabled - right-click it and choose Enable to use it`, 5000);
+      toast.info(tree.disabledHint(entry.name, tree.isDynamicEntryOwnDisabled(entry.id), folderId), 5000);
       return;
     }
     if (entry.status === "stopped") {
@@ -832,10 +832,13 @@
     const one = sel.length <= 1;
     const targets = one ? [{ folderId, entryId: entry.id }] : sel;
     // A host disabled through its folder is enabled on the folder, not here.
-    const ownOff = targets.every((t) => tree.dynamicEntries[t.folderId]?.find((x) => x.id === t.entryId)?.disabled);
+    const ownOff = targets.every((t) => tree.isDynamicEntryOwnDisabled(t.entryId));
     const folderOff = targets.some((t) => tree.isFolderDisabled(t.folderId));
+    // Connect stays while any target can be opened; connectDynamicMany
+    // skips and reports the disabled ones.
+    const allOff = targets.every((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
     contextMenu.show(e, [
-      ...(ownOff || folderOff ? [] : [{
+      ...(allOff ? [] : [{
         label: one ? "Connect" : `Connect all (${sel.length})`,
         iconComponent: IconPlay,
         onSelect: () => (one ? connectDynamic(folderId, entry) : connectionActions.connectDynamicMany(sel)),

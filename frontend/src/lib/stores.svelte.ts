@@ -86,6 +86,16 @@ class TreeStore {
     raw?: any;
     disabled?: boolean;
   }>>>({});
+  // Entry id -> its own disabled flag, rebuilt when dynamicEntries changes,
+  // so a tree row's disabled check is a lookup rather than a scan of its
+  // folder's entries (quadratic in a large provider folder).
+  private dynDisabledIdx = $derived.by(() => {
+    const m = new Map<string, boolean>();
+    for (const list of Object.values(this.dynamicEntries)) {
+      for (const e of list) m.set(e.id, !!e.disabled);
+    }
+    return m;
+  });
   loading = $state(false);
   error = $state<string | null>(null);
   // Bumped every load() - derived consumers that want a guaranteed
@@ -406,8 +416,37 @@ class TreeStore {
 
   // An inventory host is disabled on its own or through its folder.
   isDynamicEntryDisabled(folderId: string, entryId: string): boolean {
-    if (this.dynamicEntries[folderId]?.find((e) => e.id === entryId)?.disabled) return true;
+    if (this.dynDisabledIdx.get(entryId)) return true;
     return this.isFolderDisabled(folderId);
+  }
+
+  // An inventory host's own flag, without its folder's.
+  isDynamicEntryOwnDisabled(entryId: string): boolean {
+    return this.dynDisabledIdx.get(entryId) ?? false;
+  }
+
+  // The folder whose flag disables folderId (itself or the nearest
+  // ancestor that sets it), or null when it is not disabled.
+  disablingFolder(id: string | null) {
+    let cur = this.folderById(id);
+    let guard = 0;
+    while (cur && guard++ < 10000) {
+      const v = cur.settings?.disabled;
+      if (v != null) return v ? cur : null;
+      cur = this.folderById(cur.parent_id ?? null);
+    }
+    return null;
+  }
+
+  // What to tell the user who tries to open a disabled host: a host
+  // disabled on its own is enabled on itself, one disabled through a
+  // folder is enabled on that folder (its own menu does not offer Enable).
+  disabledHint(name: string, own: boolean, folderId: string | null): string {
+    if (own) return `${name} is disabled - right-click it and choose Enable to use it`;
+    const f = this.disablingFolder(folderId);
+    return f
+      ? `${name} is in the disabled folder ${f.name} - right-click the folder and choose Enable to use it`
+      : `${name} is disabled - right-click it and choose Enable to use it`;
   }
 
   resolveColorForFolder(id: string | null): string {

@@ -400,7 +400,9 @@ func (a *App) mcpGatherFacts(in factsGatherRequest) (string, error) {
 	})
 	var ids []string
 	for _, id := range picked {
-		if offered[id] {
+		// Checked again: a host or bastion may have been disabled (or
+		// marked sensitive) while the approval dialog was open.
+		if offered[id] && a.factsSensitiveSkip(id) == "" {
 			ids = append(ids, id)
 		}
 	}

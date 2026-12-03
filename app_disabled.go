@@ -16,9 +16,11 @@ import (
 // out), and on a dynamic-inventory host in its remembered settings
 // (dynamic_entry_prefs, applied by applyDynamicEntryPref). It resolves like
 // Sensitive, and every way of opening the host checks it here: a terminal,
-// a local shell, a tunnel, VNC, Kafka, a database, a batch run, a jump-proxy
-// dial. A session that is already open stays open; only new ones are
-// refused.
+// a local shell, a tunnel, VNC and the Proxmox console, Kafka, a database, a
+// batch run, a jump-proxy dial. The liveness probe skips it too (it shows
+// unknown), so a parked host gets no traffic at all. A session that is
+// already open stays open; only new ones are refused, and a VNC console
+// re-checks when it dials again.
 //
 // A disabled host may still be a hop in another connection's jump chain:
 // parking a bastion must not take down every host behind it. The LLM, on
@@ -59,6 +61,18 @@ func (a *App) DynamicEntrySetDisabled(entryID string, disabled bool) error {
 	}
 	a.recordAudit(action, "dyn:"+entryID, map[string]string{"name": e.Name, "folder_id": e.FolderID})
 	return nil
+}
+
+// connectionRefusal resolves id - a saved connection or "dyn:<entry>",
+// folder inheritance included - and returns errConnectionDisabled if it is
+// disabled. For the open paths that do not resolve settings themselves
+// (the Proxmox consoles) and for re-checks at dial time.
+func (a *App) connectionRefusal(id string) error {
+	s, err := a.resolveAnyConnection(id)
+	if err != nil {
+		return err
+	}
+	return disabledRefusal(s)
 }
 
 // refusedText is err's text, "" for nil (sshlayer.BatchHostInput.Refused).

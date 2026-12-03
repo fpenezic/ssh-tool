@@ -293,7 +293,7 @@
   async function connect() {
     if (!entry || connecting) return;
     if (ownOff || folderOff) {
-      toast.info(`${entry.name} is disabled - enable it to connect`, 5000);
+      toast.info(ownOff ? `${entry.name} is disabled - enable it to connect` : tree.disabledHint(entry.name, false, folderId), 5000);
       return;
     }
     if (entry.status === "stopped") {
