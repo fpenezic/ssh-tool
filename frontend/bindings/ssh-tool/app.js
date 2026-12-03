@@ -2126,6 +2126,26 @@ export function DynamicEntriesList(folderID) {
 }
 
 /**
+ * DynamicEntryForgetPassword drops the password saved for a dynamic host;
+ * the next connect asks again.
+ * @param {string} entryID
+ * @returns {$CancellablePromise<void>}
+ */
+export function DynamicEntryForgetPassword(entryID) {
+    return $Call.ByID(1830389486, entryID);
+}
+
+/**
+ * DynamicEntryHasPassword reports whether a password is saved for a
+ * dynamic host (typed at its connect prompt with Save ticked).
+ * @param {string} entryID
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function DynamicEntryHasPassword(entryID) {
+    return $Call.ByID(1257271651, entryID);
+}
+
+/**
  * DynamicEntryPrefGet returns what is remembered for a dynamic host (both
  * fields empty when nothing is).
  * @param {string} entryID

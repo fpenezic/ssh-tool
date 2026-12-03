@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
 
@@ -29,16 +30,16 @@ func TestApplyDynamicEntryPref(t *testing.T) {
 	}
 	// The prompt's remember is stored after a success and keeps the
 	// remembered credential.
-	end := beginDynPrompt("100.90.1.7", &store.DynamicEntry{FolderID: f.ID, ExternalID: "k1", Name: "web"})
-	ref := dynPromptFor("100.90.1.7")
+	end := beginPromptTarget("100.90.1.7", &promptTarget{name: "web", dyn: &store.DynamicEntry{FolderID: f.ID, ExternalID: "k1", Name: "web"}})
+	ref := promptTargetFor("100.90.1.7")
 	if ref == nil || ref.name != "web" {
 		t.Fatalf("prompt ref = %+v", ref)
 	}
-	rememberDynPrompt(ref, "admin")
-	if got := end(); got != "admin" {
+	rememberPromptUser(ref, "admin")
+	if got, _ := end(); got != "admin" {
 		t.Fatalf("end = %q", got)
 	}
-	if dynPromptFor("100.90.1.7") != nil {
+	if promptTargetFor("100.90.1.7") != nil {
 		t.Fatal("ref should be gone after the connect")
 	}
 	a.storeRememberedUser(e, "admin")
@@ -50,17 +51,64 @@ func TestApplyDynamicEntryPref(t *testing.T) {
 // Two dynamic connects to one address at once: the prompt cannot tell
 // whose it is, so it offers nothing to remember until one ends.
 func TestDynPromptCollision(t *testing.T) {
-	endA := beginDynPrompt("192.0.2.9", &store.DynamicEntry{ExternalID: "a", Name: "a"})
-	endB := beginDynPrompt("192.0.2.9", &store.DynamicEntry{ExternalID: "b", Name: "b"})
-	if dynPromptFor("192.0.2.9") != nil {
+	endA := beginPromptTarget("192.0.2.9", &promptTarget{name: "a"})
+	endB := beginPromptTarget("192.0.2.9", &promptTarget{name: "b"})
+	if promptTargetFor("192.0.2.9") != nil {
 		t.Fatal("ambiguous host should offer no remember")
 	}
 	endA()
-	if r := dynPromptFor("192.0.2.9"); r == nil || r.name != "b" {
+	if r := promptTargetFor("192.0.2.9"); r == nil || r.name != "b" {
 		t.Fatalf("after A ends = %+v", r)
 	}
 	endB()
-	if dynPromptFor("192.0.2.9") != nil {
+	if promptTargetFor("192.0.2.9") != nil {
 		t.Fatal("registry should be empty")
+	}
+}
+
+// Only a lone hidden question naming a password is offered for saving.
+func TestIsPasswordChallenge(t *testing.T) {
+	q := func(echo bool, text string) []sshlayer.InteractiveAuthPrompt {
+		return []sshlayer.InteractiveAuthPrompt{{Echo: echo, Text: text}}
+	}
+	for _, c := range []struct {
+		prompts []sshlayer.InteractiveAuthPrompt
+		want    bool
+	}{
+		{q(false, "Password:"), true},
+		{q(false, "root@db1.example.com's password: "), true},
+		{q(false, "Verification code:"), false},
+		{q(false, "One-time password:"), false},
+		{q(false, "OTP password: "), false},
+		{q(false, "Password (typing hidden):"), true},
+		{q(false, "PIN or password:"), false},
+		{q(true, "Password:"), false},
+		{append(q(false, "Password:"), q(false, "OTP:")...), false},
+		{nil, false},
+	} {
+		if got := isPasswordChallenge(c.prompts); got != c.want {
+			t.Errorf("%+v: got %v", c.prompts, got)
+		}
+	}
+}
+
+// The last answer at the prompt decides what is saved: a ticked password
+// is kept, an unticked later answer drops it.
+func TestPromptTargetSavePass(t *testing.T) {
+	tg := &promptTarget{name: "db1", offerSave: true}
+	end := beginPromptTarget("db1.example.com", tg)
+	if r := promptTargetFor("DB1.example.com"); r != tg {
+		t.Fatal("lookup should ignore case")
+	}
+	savePromptPassword(tg, "first")
+	savePromptPassword(tg, "")
+	if _, pass := end(); pass != "" {
+		t.Fatalf("unticked retry kept %q", pass)
+	}
+	tg2 := &promptTarget{name: "db1", offerSave: true}
+	end2 := beginPromptTarget("db1.example.com", tg2)
+	savePromptPassword(tg2, "s3cret")
+	if _, pass := end2(); pass != "s3cret" {
+		t.Fatalf("pass = %q", pass)
 	}
 }

@@ -2780,6 +2780,9 @@ export interface AuthPrompt {
   // username kind: the dynamic host being connected; the prompt offers
   // to remember the username for it.
   rememberFor?: string;
+  // auth prompt: name of the connection / host whose password can be saved.
+  saveFor?: string;
+  saveLocked?: boolean;
   questions: AuthPromptQuestion[];
 }
 

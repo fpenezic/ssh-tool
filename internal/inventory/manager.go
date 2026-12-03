@@ -277,6 +277,21 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	if err := m.db.PruneDynamicEntryPrefs(folderID, keep); err != nil {
 		log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
 	}
+	// Passwords remembered at the connect prompt live in the vault, not in
+	// the prefs table; while it is locked they wait for a later refresh.
+	if m.vault != nil {
+		keepSet := make(map[string]bool, len(keep))
+		for _, k := range keep {
+			keepSet[creds.DynPasswordAccount(folderID, k)] = true
+		}
+		for _, acct := range m.vault.AccountsWithPrefix(creds.DynPasswordPrefix(folderID)) {
+			if !keepSet[acct] {
+				if err := m.vault.Delete(acct); err != nil {
+					log.Printf("inventory %s: forget a saved password: %v", folderID, err)
+				}
+			}
+		}
+	}
 
 	// Apply per-folder filter (read from the same config blob).
 	filter := filterFromConfig(f.Config)

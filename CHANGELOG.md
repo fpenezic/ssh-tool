@@ -7,6 +7,11 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+### Connections
+- **Save the password you typed at the login prompt**: when a host asks for a password and has none stored, the prompt offers **Save password for <name>**. It is kept in the vault only after the login works, as the connection's own password (no credential is created) or, for an inventory host, with what is remembered for it (**Forget** on its detail pane). Never offered for a verification code.
+
 ## [1.4.1] - Web bookmarks reach their site through the VPN
 
 A web bookmark set to a network profile now sends its site into the VPN even when its name resolves to a public address on this machine.
