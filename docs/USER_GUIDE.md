@@ -1289,10 +1289,7 @@ A connection with no credential at all is fully promptable - you are asked for t
 
 ### Auto-close on clean exit
 
-If a remote shell exits cleanly (`Ctrl+D`, `exit 0`), the tab closes
-after a 250 ms delay so the user sees the disconnect message briefly.
-Abnormal closes stay open so the reason is visible. Toggle via
-Settings > Terminal: "Auto-close tab on clean exit".
+If a remote shell exits cleanly (`Ctrl+D`, `exit`, `logout`), the tab closes after a 250 ms delay so the user sees the disconnect message briefly. A shell that ran for at least 10 seconds counts as clean whatever its exit status (`logout` hands back the status of the last command); a shorter one counts only with status 0 or a Ctrl+C / termination signal, so a forced command or a broken profile that fails at once leaves its error readable. A dropped connection always stays open with its reason. Toggle via Settings > Terminal: "Auto-close tab on clean exit".
 
 ### Auto-reconnect
 

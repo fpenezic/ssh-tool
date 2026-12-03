@@ -12,6 +12,9 @@ while Wails v3 was a prerelease upstream.
 ### Connections
 - **Save the password you typed at the login prompt**: when a host asks for a password and has none stored, the prompt offers **Save password for <name>**. It is kept in the vault only after the login works, as the connection's own password (no credential is created) or, for an inventory host, with what is remembered for it (**Forget** on its detail pane). Never offered for a verification code.
 
+### Fixes
+- **The tab closes after `logout` even when the last command failed**: Ctrl+D or `logout` hands back the last command's exit status, so a failed command right before it kept the tab open as if the session had broken. A shell that ran for 10 seconds or more now closes its tab on any exit status; a quicker failure (a forced command, a broken profile) still stays open with its reason.
+
 ## [1.4.1] - Web bookmarks reach their site through the VPN
 
 A web bookmark set to a network profile now sends its site into the VPN even when its name resolves to a public address on this machine.
