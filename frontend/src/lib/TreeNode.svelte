@@ -831,9 +831,11 @@
     const sel = selection.selectedDynamicEntries();
     const one = sel.length <= 1;
     const targets = one ? [{ folderId, entryId: entry.id }] : sel;
-    // A host disabled through its folder is enabled on the folder, not here.
-    const ownOff = targets.every((t) => tree.isDynamicEntryOwnDisabled(t.entryId));
-    const folderOff = targets.some((t) => tree.isFolderDisabled(t.folderId));
+    // A host disabled through its folder is enabled on the folder, not
+    // here: the toggle acts on the hosts in enabled folders only, and stays
+    // while there is one.
+    const hostTargets = targets.filter((t) => !tree.isFolderDisabled(t.folderId));
+    const ownOff = hostTargets.length > 0 && hostTargets.every((t) => tree.isDynamicEntryOwnDisabled(t.entryId));
     // Connect stays while any target can be opened; connectDynamicMany
     // skips and reports the disabled ones.
     const allOff = targets.every((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
@@ -843,10 +845,10 @@
         iconComponent: IconPlay,
         onSelect: () => (one ? connectDynamic(folderId, entry) : connectionActions.connectDynamicMany(sel)),
       }]),
-      ...(folderOff ? [] : [{
-        label: ownOff ? (one ? "Enable" : `Enable ${targets.length} hosts`) : (one ? "Disable" : `Disable ${targets.length} hosts`),
+      ...(hostTargets.length === 0 ? [] : [{
+        label: ownOff ? (one ? "Enable" : `Enable ${hostTargets.length} hosts`) : (one ? "Disable" : `Disable ${hostTargets.length} hosts`),
         iconComponent: ownOff ? IconEnable : IconDisable,
-        onSelect: () => connectionActions.setDynamicDisabled(targets, !ownOff),
+        onSelect: () => connectionActions.setDynamicDisabled(hostTargets, !ownOff),
       }]),
       ...(() => {
         const hosts = selection.fleetHostIds();

@@ -525,6 +525,7 @@
       {/if}
       {#if provider === "proxmox" && (entry.kind === "guest_vm" || entry.kind === "guest_lxc" || entry.kind === "host")}
         <button
+          disabled={ownOff || folderOff}
           title={entry.kind === "host"
             ? "Open the Proxmox node shell (needs a VNC console login set on the dynamic folder)"
             : "Open the Proxmox noVNC console for this guest in a new tab"}

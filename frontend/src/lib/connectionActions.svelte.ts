@@ -966,6 +966,7 @@ class ConnectionActionsStore {
   async openVncConnection(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     try {
       let vs: import("./api").VncSession;
@@ -999,6 +1000,7 @@ class ConnectionActionsStore {
   async openDb(id: string, targetId = ""): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     if (!(await catalogBindGate([id], "db:" + targetId))) { this.clearConnectError(id); return false; }
     const existing = sessions.tabs.find(
       (s) => s.kind === "db" && s.connectionId === id && (dbTabs.get(s.sessionId)?.target_id ?? "") === targetId,
@@ -1073,6 +1075,7 @@ class ConnectionActionsStore {
   async openKafka(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     if (!(await catalogBindGate([id], "kafka"))) { this.clearConnectError(id); return false; }
     const existing = sessions.tabs.find((s) => s.kind === "kafka" && s.connectionId === id);
     if (existing) {
@@ -1121,6 +1124,11 @@ class ConnectionActionsStore {
   async openVncProxmox(folderId: string, entryId: string): Promise<boolean> {
     const entries = tree.dynamicEntries[folderId] ?? [];
     const meta = entries.find((e) => e.id === entryId);
+    // Same hint as a connect; the backend refuses it too.
+    if (tree.isDynamicEntryDisabled(folderId, entryId)) {
+      toast.info(tree.disabledHint(meta?.name ?? "This host", tree.isDynamicEntryOwnDisabled(entryId), folderId), 5000);
+      return false;
+    }
     try {
       const vs = await api.vncOpenProxmox(folderId, entryId);
       vncSessions.set(vs);
