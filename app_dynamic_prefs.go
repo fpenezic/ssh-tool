@@ -80,7 +80,10 @@ func (a *App) DynamicEntryPrefSet(entryID, username, credentialID string) error 
 // "no", or "unknown" while the vault is locked (it cannot be read then).
 func (a *App) DynamicEntryHasPassword(entryID string) string {
 	e, err := a.db.GetDynamicEntry(entryID)
-	if err != nil || e == nil || e.ExternalID == "" {
+	if err != nil {
+		return "unknown" // a failed read is no answer; Forget still tries
+	}
+	if e == nil || e.ExternalID == "" {
 		return "no"
 	}
 	return a.vault.HasStored(creds.DynPasswordAccount(e.FolderID, e.ExternalID))
@@ -172,6 +175,16 @@ func rememberPromptUser(t *promptTarget, user string) {
 	promptTargets.Lock()
 	t.remember = user
 	promptTargets.Unlock()
+}
+
+// clearPromptPasswords drops the noted password of every connect
+// registered for host.
+func clearPromptPasswords(host string) {
+	promptTargets.Lock()
+	defer promptTargets.Unlock()
+	for _, t := range promptTargets.byHost[promptTargetKey(host)] {
+		t.savePass = ""
+	}
 }
 
 // savePromptPassword notes the password typed at a prompt: kept with
