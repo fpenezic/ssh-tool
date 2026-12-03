@@ -3,7 +3,7 @@
 // keyboard shortcut later). Each `open*` function tells App.svelte which
 // modal to render; the modals close themselves through these same flags.
 
-import { api, type Connection } from "./api";
+import { api, type Connection, type InheritableSettings } from "./api";
 import { splitHostInput, hostOverrides } from "./hostInput";
 import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode } from "./stores.svelte";
 import { catalogBindGate } from "./catalogBindGate.svelte";
@@ -15,7 +15,7 @@ import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { toast } from "./toast.svelte.ts";
 import { isMobile } from "./platform";
-import { unwrapRaw } from "./connectErrors";
+import { unwrapRaw, errMsg } from "./connectErrors";
 import { presenceTakeover, isBusyElsewhere } from "./presenceTakeover.svelte.ts";
 import { EventsOn } from "./wailsRuntime";
 import { connectPrefs, BULK_CONCURRENT, BULK_STAGGER_MS, BULK_CONFIRM_ABOVE } from "./connectPrefs.svelte";
@@ -281,6 +281,58 @@ class ConnectionActionsStore {
     await tree.load();
   }
 
+  // Disable / enable connections from the tree. Disabling sets the flag on
+  // each connection; enabling clears it, or sets it to false when a
+  // disabled folder above would still cover the connection (an opt-out).
+  async setDisabled(ids: string[], disabled: boolean) {
+    for (const id of ids) {
+      const c = tree.connectionById(id);
+      if (!c) continue;
+      const overrides: InheritableSettings = { ...(c.overrides ?? {}) };
+      if (disabled) overrides.disabled = true;
+      else if (tree.isFolderDisabled(c.folder_id ?? null)) overrides.disabled = false;
+      else delete overrides.disabled;
+      try { await api.connectionsUpdate({ id: c.id, overrides }); }
+      catch (e) { toast.err(`${c.name}: ${errMsg(e)}`, 8000); }
+    }
+    await tree.load();
+  }
+
+  // The same for folders: the flag covers everything under the folder.
+  async setFoldersDisabled(ids: string[], disabled: boolean) {
+    for (const id of ids) {
+      const f = tree.folderById(id);
+      if (!f) continue;
+      const settings: InheritableSettings = { ...(f.settings ?? {}) };
+      if (disabled) settings.disabled = true;
+      else if (tree.isFolderDisabled(f.parent_id ?? null)) settings.disabled = false;
+      else delete settings.disabled;
+      try { await api.foldersUpdate({ id: f.id, settings }); }
+      catch (e) { toast.err(`${f.name}: ${errMsg(e)}`, 8000); }
+    }
+    await tree.load();
+  }
+
+  // And for inventory hosts, kept by the provider's id across refreshes.
+  async setDynamicDisabled(targets: Array<{ folderId: string; entryId: string }>, disabled: boolean) {
+    const folders = new Set<string>();
+    for (const t of targets) {
+      try { await api.dynamicEntrySetDisabled(t.entryId, disabled); }
+      catch (e) { toast.err(errMsg(e), 8000); }
+      folders.add(t.folderId);
+    }
+    for (const f of folders) await tree.loadDynamicEntries(f);
+  }
+
+  // A disabled connection is not opened from any gesture. The backend
+  // refuses too; this says why without a failed attempt in the editor.
+  private refuseDisabled(id: string): boolean {
+    if (!tree.isConnectionDisabled(id)) return false;
+    const name = tree.connectionById(id)?.name ?? "This connection";
+    toast.info(`${name} is disabled - right-click it and choose Enable to use it`, 5000);
+    return true;
+  }
+
   // Last failed connect attempt: connectionID -> {message, debug lines}.
   // DetailPane reads this to render the same error + diagnostics it
   // would have shown if its own Connect button had been pressed. Any
@@ -452,6 +504,7 @@ class ConnectionActionsStore {
   async connectDefault(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     if (c.protocol === "local") return this.connectLocal(c);
     if (c.protocol === "web") return this.openWeb(c.id);
     // Unbound catalog slots are asked for here, on the click.
@@ -494,6 +547,7 @@ class ConnectionActionsStore {
   async connectOne(id: string, opts?: { overrideCredentialId?: string }): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     // Local-shell connection: spawn a local PTY running its initial
     // command (telnet / serial / "claude" / a REPL). No SSH dial, no
     // credential override, no WG take-over - none of that applies.
@@ -556,6 +610,7 @@ class ConnectionActionsStore {
   async connectSessionOnly(id: string): Promise<string | null> {
     const c = tree.connectionById(id);
     if (!c) return null;
+    if (this.refuseDisabled(id)) return null;
     try {
       if (c.protocol === "local") {
         const r = await api.localConnect(c.id);
@@ -704,6 +759,12 @@ class ConnectionActionsStore {
   // Connect to many connections. Pushes a tab per success; failures
   // land in lastConnectError keyed by connectionID.
   async connectMany(ids: string[]) {
+    // Disabled connections in the selection are skipped, with one note.
+    const off = ids.filter((id) => tree.isConnectionDisabled(id));
+    if (off.length > 0) {
+      ids = ids.filter((id) => !tree.isConnectionDisabled(id));
+      toast.info(off.length > 1 ? `Skipped ${off.length} disabled connections` : `Skipped disabled ${tree.connectionById(off[0])?.name ?? "connection"}`, 4000);
+    }
     // Tunnels in the selection start in the tunnel manager; the rest open
     // terminals as before.
     const tunnelIds = ids.filter((id) => tunnels.isTunnel(id));
@@ -806,6 +867,12 @@ class ConnectionActionsStore {
   // Promise.allSettled shape as connectMany so partial failures
   // don't block the rest.
   async connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
+    // Disabled hosts are skipped, with one note.
+    const off = targets.filter((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
+    if (off.length > 0) {
+      targets = targets.filter((t) => !tree.isDynamicEntryDisabled(t.folderId, t.entryId));
+      toast.info(off.length > 1 ? `Skipped ${off.length} disabled hosts` : "Skipped a disabled host", 4000);
+    }
     // Deduplicated: one attempt per host, and one tracking entry each.
     targets = targets.filter((t, i) => targets.findIndex((u) => u.entryId === t.entryId) === i);
     if (targets.length === 0) return;
@@ -1286,6 +1353,7 @@ class ConnectionActionsStore {
   // Open a web bookmark: the backend picks the network profile's browser
   // (inherited like any setting) or the normal one.
   async openWeb(id: string): Promise<boolean> {
+    if (this.refuseDisabled(id)) return false;
     try {
       await api.connectionOpenWeb(id);
       return true;

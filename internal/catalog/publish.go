@@ -1266,6 +1266,12 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 		layer["broadcast_group_id"] = v
 		delete(m, "broadcast_group_id")
 	}
+	// Disabled is the publisher's own choice to park a host; readers
+	// decide for themselves.
+	if v, ok := m["disabled"]; ok {
+		layer["disabled"] = v
+		delete(m, "disabled")
+	}
 	// Sent as the catalog's suggestion; the publisher keeps their own.
 	if v, ok := m["tunnel_autostart"]; ok {
 		layer["tunnel_autostart"] = v

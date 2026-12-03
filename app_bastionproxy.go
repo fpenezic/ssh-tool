@@ -107,6 +107,9 @@ func (a *App) jumpDial(ctx context.Context, connectionID, addr string) (net.Conn
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, nil, err
+	}
 	c, cleanup, err := sshlayer.DialVia(ctx, a.db, a.vault, settings, addr,
 		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout())
 	if err != nil {

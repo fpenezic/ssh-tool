@@ -120,6 +120,10 @@ export interface InheritableSettings {
   // Production or otherwise critical: off limits to the LLM, writes and
   // deletes confirmed. Inherited; false on a connection opts it out.
   sensitive?: boolean;
+  // Parked: greyed out in the tree, cannot be opened and hidden from the
+  // LLM until enabled again. Inherited; false on a connection opts it out.
+  // Never sent to a catalog.
+  disabled?: boolean;
 }
 
 export interface Folder {
@@ -224,6 +228,7 @@ export interface ResolvedSettings {
   db_label: string;
   db_default_target: string;
   sensitive: boolean;
+  disabled: boolean;
 }
 
 export interface DbTarget {
@@ -2414,6 +2419,9 @@ export const api = {
     G.DynamicEntryPrefGet(entryId) as unknown as Promise<{ username: string; credential_id: string } | null>,
   dynamicEntryPrefSet: (entryId: string, username: string, credentialId: string) =>
     G.DynamicEntryPrefSet(entryId, username, credentialId) as unknown as Promise<void>,
+  // Disable or enable one inventory host (kept across refreshes).
+  dynamicEntrySetDisabled: (entryId: string, disabled: boolean) =>
+    G.DynamicEntrySetDisabled(entryId, disabled) as unknown as Promise<void>,
   dynamicFoldersList: () =>
     G.DynamicFoldersList() as unknown as Promise<Array<{
       folder_id: string;
@@ -2443,6 +2451,8 @@ export const api = {
       status: string;
       tags: string[];
       raw?: any;
+      // The host itself is disabled (a folder above may be too).
+      disabled?: boolean;
     }>>,
   sshQuickConnect: (input: { target: string; credential_id?: string; folder_id?: string }) =>
     (G.SshQuickConnect({ target: input.target, credential_id: input.credential_id ?? "", folder_id: input.folder_id ?? "" } as any) as unknown as Promise<{
@@ -3649,6 +3659,8 @@ export interface TunnelInfo {
   // that start, so the window that asked reports its outcome.
   gen: number;
   by_hand: boolean;
+  // The connection is disabled: listed, but the tunnel cannot start.
+  disabled?: boolean;
 }
 
 export interface ForwardCreateInput {

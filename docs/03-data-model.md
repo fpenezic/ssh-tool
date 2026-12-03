@@ -2,7 +2,7 @@
 
 The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`,
 WAL mode, foreign keys on). Schema is versioned in `schema_meta.value`
-and migrated in order on every startup. Current head: **v33**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+and migrated in order on every startup. Current head: **v34**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -256,6 +256,7 @@ the network profile to dial the server through, empty meaning direct.
 - v30: `catalog_publish_pending` - the client-generated uuids of a publish, recorded before the request so a publish the server accepted but the app never finished is completed in place by the next sync.
 - v32: `catalog_publish_pending.extra_json` - the record's local layer and (on the first row) the bindings of a publish, so a publish whose answer was lost is finished with the publisher's side intact.
 - v33: `dynamic_entry_prefs` - the username and / or credential remembered for one dynamic-inventory host, keyed by folder and the provider's external id (like `pinned_dynamic_entries`); gone with the folder, pruned when a refresh no longer lists the host.
+- v34: `dynamic_entry_prefs.disabled` - an inventory host the user disabled (greyed out, refused on connect, hidden from the LLM). Saved connections and folders keep the same flag as `disabled` in their settings JSON, so they need no column.
 - v31: `images.sha256` - catalog icon images are addressed by SHA-256; the column maps an address to the local row with those bytes (backfilled on the first miss).
 
 ### `audit_events` (v13, separate DB)

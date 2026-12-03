@@ -84,6 +84,7 @@ class TreeStore {
     status: string;
     tags: string[];
     raw?: any;
+    disabled?: boolean;
   }>>>({});
   loading = $state(false);
   error = $state<string | null>(null);
@@ -378,6 +379,35 @@ class TreeStore {
     const own = c.overrides?.color_tag;
     if (own != null) return own ? resolveColorTag(own) : "";
     return this.resolveColorForFolder(c.folder_id ?? null);
+  }
+
+  // Disabled resolves like the backend: the connection's own value wins
+  // (false opts it out of a disabled folder), else the nearest folder
+  // above that sets it.
+  isConnectionDisabled(id: string): boolean {
+    const c = this.connectionById(id);
+    if (!c) return false;
+    const own = c.overrides?.disabled;
+    if (own != null) return own;
+    return this.isFolderDisabled(c.folder_id ?? null);
+  }
+
+  // isFolderDisabled: the folder's own value, else its nearest ancestor's.
+  isFolderDisabled(id: string | null): boolean {
+    let cur = this.folderById(id);
+    let guard = 0;
+    while (cur && guard++ < 10000) {
+      const v = cur.settings?.disabled;
+      if (v != null) return v;
+      cur = this.folderById(cur.parent_id ?? null);
+    }
+    return false;
+  }
+
+  // An inventory host is disabled on its own or through its folder.
+  isDynamicEntryDisabled(folderId: string, entryId: string): boolean {
+    if (this.dynamicEntries[folderId]?.find((e) => e.id === entryId)?.disabled) return true;
+    return this.isFolderDisabled(folderId);
   }
 
   resolveColorForFolder(id: string | null): string {

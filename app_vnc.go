@@ -205,6 +205,9 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
 	if settings.Hostname == "" {
 		return nil, fmt.Errorf("connection has no hostname")
 	}

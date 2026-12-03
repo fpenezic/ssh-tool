@@ -91,7 +91,9 @@ func (t *translator) conn(uuid string) string {
 // keys removed from catalog settings before use: broadcast_group_id is a
 // local concept; tunnel_autostart is a suggestion that must not start
 // anything until the user enables it in their own layer (PROTOCOL 3.4).
-var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart"}
+// disabled is each user's own choice to park a host; a publish never
+// sends it, and one that arrives anyway is not applied.
+var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled"}
 
 var credFields = []string{"auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref"}
 

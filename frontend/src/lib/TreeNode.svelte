@@ -16,7 +16,7 @@
   import Icon from "./Icon.svelte";
   import { IconFolder, IconHost, IconTunnel, IconLoading, IconX, IconStar, IconGlobe, dynamicEntryIcon,
     IconFolderPlus, IconKey, IconPencil, IconTrash, IconSettings, IconRefresh, IconPlay,
-    IconExternalLink, IconCopy, IconDownload, IconMoveToFolder, IconTerminal, IconEyeOff } from "./iconMap";
+    IconExternalLink, IconCopy, IconDownload, IconMoveToFolder, IconTerminal, IconEyeOff, IconDisable, IconEnable } from "./iconMap";
   import { computeIntent, isInvalidDrop, applyDrop, applyMultiDrop, catalogDropKind, type DragKind, type DropIntent } from "./treeDnd";
   import { setMultiDragImage } from "./dragImage";
   import { contextMenu } from "./contextMenu.svelte.ts";
@@ -118,6 +118,10 @@
     // Through the selection guard (double-click, Enter): no connect while
     // an unsaved prompt says Stay.
     if (!selection.isDynamicEntrySelected(folderId, entry.id) && !(await selection.selectDynamicEntry(folderId, entry.id))) return;
+    if (tree.isDynamicEntryDisabled(folderId, entry.id)) {
+      toast.info(`${entry.name} is disabled - right-click it and choose Enable to use it`, 5000);
+      return;
+    }
     if (entry.status === "stopped") {
       const ok = await showConfirm({
         title: "Host is stopped",
@@ -604,6 +608,18 @@
     return false;
   }
 
+  // Disable / Enable for folders: the flag covers everything under them.
+  function folderDisableItem(ids: string[], single: boolean) {
+    const allOff = ids.every((id) => tree.isFolderDisabled(id));
+    return {
+      label: allOff
+        ? (single ? "Enable folder" : `Enable ${ids.length} folders`)
+        : (single ? "Disable folder" : `Disable ${ids.length} folders`),
+      iconComponent: allOff ? IconEnable : IconDisable,
+      onSelect: () => connectionActions.setFoldersDisabled(ids, !allOff),
+    };
+  }
+
   async function openFolderMenu(e: MouseEvent) {
     // Desktop right-click selects the row first (both panes are visible, so
     // selecting is harmless and lets the menu act on the multi-selection).
@@ -630,6 +646,7 @@
           toast.push("info", `${folder.name} hidden from your tree - click to show hidden folders`, 8000, () => catalogs.open(folder.catalog_id!));
         } }] : []),
         ...(cat && folder.catalog_writable && !isMobile && folder.remote_uuid && folder.catalog_state !== "removed" ? catalogWriterItems(cat.id) : []),
+        folderDisableItem([folder.id], true),
         ...(cat ? [{ label: "Placeholders…", iconComponent: IconKey, onSelect: () => catalogs.open(cat.id, "slots") },
           { label: "Catalog settings…", iconComponent: IconSettings, onSelect: () => catalogs.open(cat.id) }] : []),
       ]);
@@ -662,6 +679,7 @@
         single ? (tree.folderById(folder.id)?.name ?? "folder") : `${ids.length} folders`,
         single ? folder.id : undefined,
       ),
+      folderDisableItem(ids, single),
       {
         label: single ? "Move to folder…" : `Move ${ids.length} folders to…`,
         iconComponent: IconMoveToFolder,
@@ -704,6 +722,7 @@
     const ids = selection.selectedConnectionIds();
     const allFav = ids.every((id) => tree.connectionById(id)?.favorite);
     const allTunnels = ids.every((id) => tunnels.isTunnel(id));
+    const allOff = ids.every((id) => tree.isConnectionDisabled(id));
     const anyCatalog = ids.some((id) => !!tree.connectionById(id)?.catalog_id);
     const one = ids.length === 1 ? tree.connectionById(ids[0]) : undefined;
     // Export leaves catalog rows out, so it is not offered on them either.
@@ -737,7 +756,7 @@
       ...(one?.catalog_id && one.remote_uuid && one.catalog_state !== "removed" ? [{ label: "Copy to my connections…", iconComponent: IconCopy, onSelect: () => catalogLocal.startCopy("connections", one.id, one.name) }] : []),
       ...(one && !one.catalog_id && one.protocol !== "local" && !isMobile && catalogs.list.length > 0 ? [{ label: "Publish to catalog…", iconComponent: IconUsers, onSelect: () => publishModal.showConnection(one.id, one.name) }] : []),
       ...connectionActions.tunnelMenuItems(ids),
-      ...(allTunnels ? [] : [{
+      ...(allTunnels || allOff ? [] : [{
         label: ids.length > 1 ? `Connect all (${ids.length})` : "Connect",
         iconComponent: IconPlay,
         onSelect: () => connectionActions.connectMany(ids),
@@ -748,6 +767,13 @@
         onSelect: () => connectionActions.launchExternal(ids[0]),
       }] : []),
       ...connectionActions.serviceMenuItems(ids),
+      {
+        label: allOff
+          ? (ids.length > 1 ? `Enable ${ids.length} connections` : "Enable")
+          : (ids.length > 1 ? `Disable ${ids.length} connections` : "Disable"),
+        iconComponent: allOff ? IconEnable : IconDisable,
+        onSelect: () => connectionActions.setDisabled(ids, !allOff),
+      },
       {
         label: allFav
           ? (ids.length > 1 ? "Remove from favourites" : "Remove favourite")
@@ -804,12 +830,21 @@
     if (!selection.isDynamicEntrySelected(folderId, entry.id) && !(await selection.selectDynamicEntry(folderId, entry.id))) return;
     const sel = selection.selectedDynamicEntries();
     const one = sel.length <= 1;
+    const targets = one ? [{ folderId, entryId: entry.id }] : sel;
+    // A host disabled through its folder is enabled on the folder, not here.
+    const ownOff = targets.every((t) => tree.dynamicEntries[t.folderId]?.find((x) => x.id === t.entryId)?.disabled);
+    const folderOff = targets.some((t) => tree.isFolderDisabled(t.folderId));
     contextMenu.show(e, [
-      {
+      ...(ownOff || folderOff ? [] : [{
         label: one ? "Connect" : `Connect all (${sel.length})`,
         iconComponent: IconPlay,
         onSelect: () => (one ? connectDynamic(folderId, entry) : connectionActions.connectDynamicMany(sel)),
-      },
+      }]),
+      ...(folderOff ? [] : [{
+        label: ownOff ? (one ? "Enable" : `Enable ${targets.length} hosts`) : (one ? "Disable" : `Disable ${targets.length} hosts`),
+        iconComponent: ownOff ? IconEnable : IconDisable,
+        onSelect: () => connectionActions.setDynamicDisabled(targets, !ownOff),
+      }]),
       ...(() => {
         const hosts = selection.fleetHostIds();
         return fleetItems(hosts, hosts.length === 1 ? entry.name : `${hosts.length} selected hosts`);
@@ -1047,6 +1082,7 @@
     data-kind="folder"
     data-id={folder.id}
     class:skeleton={folder.catalog_skeleton}
+    class:disabled={tree.isFolderDisabled(folder.id)}
     draggable={(!isCatalogRow || catalogMovable(folder, !!folder.catalog_writable)) && !renameState.editing("folder", folder.id)}
     onmousedown={recordMods}
     onclick={(e) => onFolderRowClick(e)}
@@ -1195,6 +1231,7 @@
               data-kind="dynamic"
               data-id={"dyn:" + e.id}
               class:stopped={e.status === "stopped"}
+              class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
               class:selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1217,7 +1254,7 @@
                 }
                 else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
               }}
-              title="Click to inspect, double-click to connect ({e.hostname})"
+              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `Disabled - right-click to enable (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >
               <span class="dyn-probe" class:live={dynLive}
                 class:connecting={dynStage !== undefined && dynStage !== "Queued"}
@@ -1250,6 +1287,7 @@
               data-kind="dynamic"
               data-id={"dyn:" + e.id}
               class:stopped={e.status === "stopped"}
+              class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
               class:selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1272,7 +1310,7 @@
                 }
                 else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
               }}
-              title="Click to inspect, double-click to connect ({e.hostname})"
+              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `Disabled - right-click to enable (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >
               <span class="dyn-probe" class:live={dynLive}
                 class:connecting={dynStage !== undefined && dynStage !== "Queued"}
@@ -1311,6 +1349,7 @@
         {@const rowTitle = jumpChain.length > 0
           ? `${conn.hostname}\nvia ${jumpChain.join(" -> ")}`
           : conn.hostname}
+        {@const connOff = tree.isConnectionDisabled(conn.id)}
         <div
           class="row conn {indicatorClass('connection', conn.id)}"
           class:selected={selConn && !treeBookmarks.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
@@ -1320,6 +1359,7 @@
           class:tagged={!!connColor}
           class:tag-bg={!!connColor && appPrefs.tagBackground}
           class:active-session={appPrefs.activeRowEmphasis && conn.id === activeConnId}
+          class:disabled={connOff}
           style="--depth: {depth + 1}; --tag-color: {connColor};"
           role="treeitem"
           tabindex="0"
@@ -1327,7 +1367,7 @@
           data-kind="connection"
           data-id={conn.id}
           draggable={!isConn && (!conn.catalog_id || catalogMovable(conn, !!(conn.folder_id && tree.folderById(conn.folder_id)?.catalog_writable))) && !renameState.editing("connection", conn.id)}
-          title={rowTitle}
+          title={connOff ? `${rowTitle}\nDisabled - right-click to enable` : rowTitle}
           onmousedown={recordMods}
           onclick={(e) => handleConnClick(e, conn.id, conn.name, conn.hostname)}
           oncontextmenu={(e) => openConnMenu(e, conn)}
@@ -1748,4 +1788,7 @@
   }
   .row.dyn-entry.stopped .dyn-name,
   .row.dyn-entry.stopped .dyn-host { opacity: 0.55; }
+  /* Disabled (parked) rows: still there, clearly not in use. */
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .name, .row.disabled .dyn-name { font-style: italic; }
 </style>

@@ -91,6 +91,9 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
 	if !settings.KafkaEnabled {
 		return nil, fmt.Errorf("Kafka is not enabled on this connection")
 	}

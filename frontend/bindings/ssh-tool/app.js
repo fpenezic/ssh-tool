@@ -2150,6 +2150,19 @@ export function DynamicEntryPrefSet(entryID, username, credentialID) {
 }
 
 /**
+ * DynamicEntrySetDisabled disables or enables one dynamic-inventory host.
+ * Kept by the provider's stable external id, so it survives a refresh; a
+ * refresh that no longer lists the host forgets it with the rest of its
+ * remembered settings.
+ * @param {string} entryID
+ * @param {boolean} disabled
+ * @returns {$CancellablePromise<void>}
+ */
+export function DynamicEntrySetDisabled(entryID, disabled) {
+    return $Call.ByID(3251090206, entryID, disabled);
+}
+
+/**
  * DynamicEntrySaveAsConnection saves inventory host dynID ("dyn:<entry>")
  * as a connection in folderID ("" = top level). repoint also points every
  * jump host of the user's own rows that goes through the host at it.

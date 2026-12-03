@@ -109,6 +109,9 @@
     return list.find((e) => e.id === entryId) ?? null;
   });
   const provider = $derived(meta?.provider ?? "");
+  // Disabled on its own (toggled here) or through a folder above it.
+  const ownOff = $derived(!!entry?.disabled);
+  const folderOff = $derived(tree.isFolderDisabled(folderId));
 
   // ----- provider-specific decoders -----
   // Proxmox raw is the cluster/resources row (type, node, vmid, tags,
@@ -289,6 +292,10 @@
 
   async function connect() {
     if (!entry || connecting) return;
+    if (ownOff || folderOff) {
+      toast.info(`${entry.name} is disabled - enable it to connect`, 5000);
+      return;
+    }
     if (entry.status === "stopped") {
       const ok = await showConfirm({
         title: "Host is stopped",
@@ -492,9 +499,18 @@
       {#if entry.status}
         <span class="status status-{entry.status}">{entry.status}</span>
       {/if}
+      {#if ownOff || folderOff}
+        <span class="status status-disabled" title={folderOff && !ownOff ? "Disabled by a folder above it" : "Disabled"}>disabled</span>
+      {/if}
     </h1>
     <div class="head-actions">
-      <button class="primary" onclick={connect} disabled={inFlight}>
+      {#if !folderOff}
+        <button
+          title={ownOff ? "Enable this host again" : "Park this host: greyed out, cannot be opened, hidden from the LLM"}
+          onclick={() => connectionActions.setDynamicDisabled([{ folderId, entryId: entry.id }], !ownOff)}
+        >{ownOff ? "Enable" : "Disable"}</button>
+      {/if}
+      <button class="primary" onclick={connect} disabled={inFlight || ownOff || folderOff}>
         {inFlight
           ? (storeStage ? storeStage : "Connecting…")
           : overrideCredId ? "Connect (override)" : "Connect"}
@@ -781,6 +797,7 @@
   .status { font-size: var(--fs-xs); padding: 0.1rem 0.5rem; border-radius: var(--r-sm); text-transform: uppercase; letter-spacing: 0.05em; }
   .status-running { color: var(--green); background: color-mix(in oklab, var(--green) 12%, var(--bg-panel)); }
   .status-stopped { color: var(--yellow); background: color-mix(in oklab, var(--yellow) 14%, var(--bg-panel)); }
+  .status-disabled { color: var(--overlay1); background: color-mix(in oklab, var(--overlay1) 14%, var(--bg-panel)); }
 
   .facts-grid {
     display: grid;

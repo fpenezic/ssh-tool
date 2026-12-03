@@ -80,3 +80,51 @@ func TestSetDynamicEntryUsername(t *testing.T) {
 		t.Fatalf("an empty username creates nothing: %+v, %v", p, err)
 	}
 }
+
+// Disabled rides the host's remembered-settings row: it outlives clearing
+// the login, the login outlives enabling it, and a row with nothing left
+// is dropped.
+func TestSetDynamicEntryDisabled(t *testing.T) {
+	db := openTestDB(t)
+	f, err := db.CreateFolder(NewFolder{Name: "inv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := db.dynamicPrefsSignature()
+	if err := db.SetDynamicEntryDisabled(f.ID, "k", true); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := db.GetDynamicEntryPref(f.ID, "k"); err != nil || p == nil || !p.Disabled {
+		t.Fatalf("disable = %+v, %v", p, err)
+	}
+	if db.dynamicPrefsSignature() == before {
+		t.Error("disabling a host did not change the sync signature")
+	}
+	if err := db.SetDynamicEntryPref(DynamicEntryPref{FolderID: f.ID, ExternalID: "k", Username: "root"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetDynamicEntryUsername(f.ID, "k", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k"); p == nil || !p.Disabled {
+		t.Fatalf("clearing the username dropped the disabled row: %+v", p)
+	}
+	if err := db.SetDynamicEntryPref(DynamicEntryPref{FolderID: f.ID, ExternalID: "k", CredentialID: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetDynamicEntryDisabled(f.ID, "k", false); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k"); p == nil || p.Disabled || p.CredentialID != "c1" {
+		t.Fatalf("enabling touched the credential: %+v", p)
+	}
+	if err := db.SetDynamicEntryPref(DynamicEntryPref{FolderID: f.ID, ExternalID: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := db.GetDynamicEntryPref(f.ID, "k"); p != nil {
+		t.Fatalf("empty, enabled row kept: %+v", p)
+	}
+	if db.dynamicPrefsSignature() != before {
+		t.Error("signature of an empty table changed")
+	}
+}

@@ -11044,6 +11044,14 @@ export class TunnelInfo {
              */
             this["by_hand"] = false;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Disabled: the connection is disabled, so the tunnel cannot start.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["disabled"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

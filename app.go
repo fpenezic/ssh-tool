@@ -1274,6 +1274,9 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(&settings); err != nil {
+		return nil, err
+	}
 
 	// Per-attempt credential override for dynamic entries.
 	if overrideCredentialID != "" {
@@ -3436,6 +3439,9 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
 	if settings.Hostname == "" {
 		return nil, fmt.Errorf("connection has no hostname")
 	}
@@ -4391,6 +4397,9 @@ func (a *App) LocalConnect(connectionID string) (*LocalShellOpenResult, error) {
 	}
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(settings); err != nil {
 		return nil, err
 	}
 	kind := ""
@@ -9526,6 +9535,7 @@ func (a *App) batchHosts(ids []string) []sshlayer.BatchHostInput {
 			hosts = append(hosts, sshlayer.BatchHostInput{
 				ConnectionID: cid, Settings: &s,
 				Name: entry.Name, Hostname: entry.Hostname,
+				Refused: refusedText(disabledRefusal(&s)),
 			})
 			continue
 		}
@@ -9562,6 +9572,7 @@ func (a *App) batchHosts(ids []string) []sshlayer.BatchHostInput {
 			Settings:     s,
 			Name:         name,
 			Hostname:     s.Hostname,
+			Refused:      refusedText(disabledRefusal(s)),
 		})
 	}
 	return hosts

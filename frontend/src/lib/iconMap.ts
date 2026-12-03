@@ -162,8 +162,12 @@ import Pause from "@lucide/svelte/icons/pause";
 import ExternalLink from "@lucide/svelte/icons/external-link";
 import PictureInPicture from "@lucide/svelte/icons/picture-in-picture";
 import Bookmark from "@lucide/svelte/icons/bookmark";
+import Ban from "@lucide/svelte/icons/ban";
+import Power from "@lucide/svelte/icons/power";
 export {
   Bookmark as IconBookmark,
+  Ban as IconDisable,
+  Power as IconEnable,
   Cable as IconTunnel,
   Play as IconPlay,
   Square as IconStop,

@@ -15,9 +15,9 @@ import (
 // They sit between a one-off override from "Use different credential..."
 // (wins) and the folder's inherited settings, Ansible host vars included.
 
-// applyDynamicEntryPref puts a host's remembered username / credential on
-// its synthetic connection. A remembered credential that was deleted
-// since is skipped.
+// applyDynamicEntryPref puts a host's remembered username / credential and
+// whether it is disabled on its synthetic connection. A remembered
+// credential that was deleted since is skipped.
 func (a *App) applyDynamicEntryPref(c *store.Connection, entry *store.DynamicEntry) {
 	if entry == nil || entry.ExternalID == "" {
 		return
@@ -29,6 +29,10 @@ func (a *App) applyDynamicEntryPref(c *store.Connection, entry *store.DynamicEnt
 	if p.Username != "" {
 		u := p.Username
 		c.Overrides.Username = &u
+	}
+	if p.Disabled {
+		on := true
+		c.Overrides.Disabled = &on
 	}
 	if p.CredentialID != "" {
 		if cred, err := a.db.GetCredential(p.CredentialID); err == nil && cred != nil {

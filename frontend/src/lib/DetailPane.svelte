@@ -726,6 +726,7 @@
     colorTag: string;
     autoReconnect: string;
     sensitive: string;
+    disabled: string;
     verbose: string;
     probeLiveness: string;
     keepalive: string;
@@ -856,6 +857,7 @@
         colorTag: fsrc.settings.color_tag ?? "",
         autoReconnect: encodeBool(fsrc.settings.auto_reconnect),
         sensitive: encodeBool(fsrc.settings.sensitive),
+        disabled: encodeBool(fsrc.settings.disabled),
         verbose: encodeBool(fsrc.settings.verbose),
         probeLiveness: encodeBool(fsrc.settings.probe_liveness),
         keepalive: fsrc.settings.keepalive_interval !== undefined
@@ -899,6 +901,7 @@
       editingFolder.colorTag !== (s.color_tag ?? "") ||
       editingFolder.autoReconnect !== encodeBool(s.auto_reconnect) ||
       editingFolder.sensitive !== encodeBool(s.sensitive) ||
+      editingFolder.disabled !== encodeBool(s.disabled) ||
       editingFolder.verbose !== encodeBool(s.verbose) ||
       editingFolder.probeLiveness !== encodeBool(s.probe_liveness) ||
       editingFolder.tunnelOnly !== encodeBool(s.tunnel_only) ||
@@ -945,6 +948,8 @@
     settings.color_tag = editingFolder.colorTag || (isCatalogFolder && !recordMode ? "" : undefined);
     settings.auto_reconnect = decodeBool(editingFolder.autoReconnect);
     settings.sensitive = decodeBool(editingFolder.sensitive);
+    // Disabled is the user's own: never part of a catalog record edit.
+    settings.disabled = recordMode ? undefined : decodeBool(editingFolder.disabled);
     settings.verbose = decodeBool(editingFolder.verbose);
     settings.probe_liveness = decodeBool(editingFolder.probeLiveness);
     settings.tunnel_only = decodeBool(editingFolder.tunnelOnly);
@@ -1149,6 +1154,7 @@
     colorTag: string;
     autoReconnect: string;
     sensitive: string;
+    disabled: string;
     verbose: string;
     keepalive: string;
     vncEnabled: string;
@@ -1568,6 +1574,7 @@
         colorTag: src.overrides?.color_tag ?? "",
         autoReconnect: encodeBool(src.overrides?.auto_reconnect),
         sensitive: encodeBool(src.overrides?.sensitive),
+        disabled: encodeBool(src.overrides?.disabled),
         verbose: encodeBool(src.overrides?.verbose),
         keepalive: src.overrides?.keepalive_interval !== undefined
           ? String(src.overrides.keepalive_interval)
@@ -1628,6 +1635,7 @@
       editing.colorTag !== (o.color_tag ?? "") ||
       editing.autoReconnect !== encodeBool(o.auto_reconnect) ||
       editing.sensitive !== encodeBool(o.sensitive) ||
+      editing.disabled !== encodeBool(o.disabled) ||
       editing.verbose !== encodeBool(o.verbose) ||
       numText(editing.keepalive) !== (o.keepalive_interval !== undefined ? String(o.keepalive_interval) : "") ||
       editing.vncEnabled !== encodeBool(o.vnc_enabled) ||
@@ -1703,6 +1711,7 @@
     overrides.color_tag = editing.colorTag || (isCatalogConn && !recordMode ? "" : undefined);
     overrides.auto_reconnect = decodeBool(editing.autoReconnect);
     overrides.sensitive = decodeBool(editing.sensitive);
+    overrides.disabled = recordMode ? undefined : decodeBool(editing.disabled);
     overrides.verbose = decodeBool(editing.verbose);
     {
       const k = numText(editing.keepalive);
@@ -2408,6 +2417,17 @@
           <option value="off">No</option>
         </select>
       </label>
+      {#if !recordMode}
+        {@const inhOff = tree.inheritedFieldForFolder(folder.id, "disabled")}
+        <label title="Parked: not in use now, kept for later. Everything here is greyed out in the tree and cannot be opened, and the LLM (MCP) does not see it, until it is enabled again. One connection can opt out. Only on this profile: never sent to a catalog.">
+          Disabled
+          <select bind:value={editingFolder.disabled}>
+            <option value="">(inherit: {inhOff.value ? "yes" : "no"}{inhOff.from ? `, from ${inhOff.from.name}` : ""})</option>
+            <option value="on">Yes - greyed out, cannot be opened, hidden from the LLM</option>
+            <option value="off">No</option>
+          </select>
+        </label>
+      {/if}
       <div class="row">
         <label class="grow">Default username
           <input bind:value={editingFolder.username} placeholder="(not set)" />
@@ -2848,6 +2868,17 @@
           <select bind:value={editing.sensitive}>
             <option value="">(inherit: {inhSens.value ? "yes" : "no"}{inhSens.from ? `, from ${inhSens.from.name}` : ""})</option>
             <option value="on">Yes - off limits to the LLM, writes and deletes confirmed</option>
+            <option value="off">No</option>
+          </select>
+        </label>
+      {/if}
+      {#if !recordMode}
+        {@const inhOff = tree.inheritedFieldForConnection(conn.id, "disabled")}
+        <label title="Parked: not in use now, kept for later. Greyed out in the tree, cannot be opened (by hand, as a tunnel or from a workspace) and the LLM (MCP) does not see it, until it is enabled again. Only on this profile: never sent to a catalog.">
+          Disabled
+          <select bind:value={editing.disabled}>
+            <option value="">(inherit: {inhOff.value ? "yes" : "no"}{inhOff.from ? `, from ${inhOff.from.name}` : ""})</option>
+            <option value="on">Yes - greyed out, cannot be opened, hidden from the LLM</option>
             <option value="off">No</option>
           </select>
         </label>

@@ -37,6 +37,9 @@ type DynamicEntry struct {
 	Tags       []string        `json:"tags"`
 	Raw        json.RawMessage `json:"raw"`
 	SortOrder  int             `json:"sort_order"`
+	// Disabled: the user disabled this host itself (dynamic_entry_prefs).
+	// Read-only here; a folder above it being disabled is not reflected.
+	Disabled bool `json:"disabled"`
 }
 
 // CreateDynamicFolder inserts a `dynamic_folders` row alongside the
@@ -169,7 +172,8 @@ func (d *DB) SetDynamicFolderError(folderID, errMsg string) error {
 // by sort_order (i.e. provider order).
 func (d *DB) ListDynamicEntries(folderID string) ([]DynamicEntry, error) {
 	rows, err := d.conn.Query(`
-		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order
+		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order,
+		       `+entryDisabledSQL+`
 		FROM dynamic_entries WHERE folder_id = ? ORDER BY sort_order`, folderID)
 	if err != nil {
 		return nil, err
@@ -180,7 +184,7 @@ func (d *DB) ListDynamicEntries(folderID string) ([]DynamicEntry, error) {
 		var e DynamicEntry
 		var tags, raw string
 		if err := rows.Scan(&e.ID, &e.FolderID, &e.ExternalID, &e.Name, &e.Hostname,
-			&e.Kind, &e.Status, &tags, &raw, &e.SortOrder); err != nil {
+			&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled); err != nil {
 			return nil, err
 		}
 		if tags != "" {
@@ -194,15 +198,21 @@ func (d *DB) ListDynamicEntries(folderID string) ([]DynamicEntry, error) {
 	return out, rows.Err()
 }
 
+// entryDisabledSQL reads a dynamic_entries row's disabled flag from its
+// remembered settings (none = enabled).
+const entryDisabledSQL = `IFNULL((SELECT p.disabled FROM dynamic_entry_prefs p
+		        WHERE p.folder_id = dynamic_entries.folder_id AND p.external_id = dynamic_entries.external_id), 0)`
+
 // GetDynamicEntry resolves a single entry by id.
 func (d *DB) GetDynamicEntry(entryID string) (*DynamicEntry, error) {
 	row := d.conn.QueryRow(`
-		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order
+		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order,
+		       `+entryDisabledSQL+`
 		FROM dynamic_entries WHERE id = ?`, entryID)
 	var e DynamicEntry
 	var tags, raw string
 	if err := row.Scan(&e.ID, &e.FolderID, &e.ExternalID, &e.Name, &e.Hostname,
-		&e.Kind, &e.Status, &tags, &raw, &e.SortOrder); err != nil {
+		&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -320,14 +330,17 @@ type DynamicEntryPref struct {
 	ExternalID   string `json:"external_id"`
 	Username     string `json:"username"`
 	CredentialID string `json:"credential_id"`
+	// Disabled: the user parked this host (see Disabled in
+	// InheritableSettings). Written only by SetDynamicEntryDisabled.
+	Disabled bool `json:"disabled"`
 }
 
 // GetDynamicEntryPref returns the remembered values for a host, nil when
 // there are none.
 func (d *DB) GetDynamicEntryPref(folderID, externalID string) (*DynamicEntryPref, error) {
 	p := DynamicEntryPref{FolderID: folderID, ExternalID: externalID}
-	err := d.conn.QueryRow(`SELECT username, credential_id FROM dynamic_entry_prefs
-		WHERE folder_id = ? AND external_id = ?`, folderID, externalID).Scan(&p.Username, &p.CredentialID)
+	err := d.conn.QueryRow(`SELECT username, credential_id, disabled FROM dynamic_entry_prefs
+		WHERE folder_id = ? AND external_id = ?`, folderID, externalID).Scan(&p.Username, &p.CredentialID, &p.Disabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -337,11 +350,17 @@ func (d *DB) GetDynamicEntryPref(folderID, externalID string) (*DynamicEntryPref
 	return &p, nil
 }
 
-// SetDynamicEntryPref stores the remembered values for a host; both empty
-// deletes the row.
+// SetDynamicEntryPref stores the remembered username and credential for a
+// host; both empty deletes the row unless the host is disabled. Disabled
+// itself is left as it is (SetDynamicEntryDisabled).
 func (d *DB) SetDynamicEntryPref(p DynamicEntryPref) error {
 	if p.Username == "" && p.CredentialID == "" {
-		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs WHERE folder_id = ? AND external_id = ?`,
+		if _, err := d.conn.Exec(`UPDATE dynamic_entry_prefs SET username = '', credential_id = '', updated_at = ?
+			WHERE folder_id = ? AND external_id = ?`, time.Now().Unix(), p.FolderID, p.ExternalID); err != nil {
+			return err
+		}
+		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs
+			WHERE folder_id = ? AND external_id = ? AND username = '' AND credential_id = '' AND disabled = 0`,
 			p.FolderID, p.ExternalID)
 		return err
 	}
@@ -364,7 +383,7 @@ func (d *DB) SetDynamicEntryUsername(folderID, externalID, username string) erro
 			return err
 		}
 		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs
-			WHERE folder_id = ? AND external_id = ? AND username = '' AND credential_id = ''`, folderID, externalID)
+			WHERE folder_id = ? AND external_id = ? AND username = '' AND credential_id = '' AND disabled = 0`, folderID, externalID)
 		return err
 	}
 	_, err := d.conn.Exec(`INSERT INTO dynamic_entry_prefs (folder_id, external_id, username, credential_id, updated_at)
@@ -372,6 +391,27 @@ func (d *DB) SetDynamicEntryUsername(folderID, externalID, username string) erro
 		ON CONFLICT (folder_id, external_id) DO UPDATE SET
 			username = excluded.username, updated_at = excluded.updated_at`,
 		folderID, externalID, username, time.Now().Unix())
+	return err
+}
+
+// SetDynamicEntryDisabled stores only whether a host is disabled, leaving
+// its remembered username and credential as they are. Enabling a host
+// that has nothing else remembered deletes its row.
+func (d *DB) SetDynamicEntryDisabled(folderID, externalID string, disabled bool) error {
+	if !disabled {
+		if _, err := d.conn.Exec(`UPDATE dynamic_entry_prefs SET disabled = 0, updated_at = ?
+			WHERE folder_id = ? AND external_id = ?`, time.Now().Unix(), folderID, externalID); err != nil {
+			return err
+		}
+		_, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs
+			WHERE folder_id = ? AND external_id = ? AND username = '' AND credential_id = '' AND disabled = 0`, folderID, externalID)
+		return err
+	}
+	_, err := d.conn.Exec(`INSERT INTO dynamic_entry_prefs (folder_id, external_id, username, credential_id, disabled, updated_at)
+		VALUES (?, ?, '', '', 1, ?)
+		ON CONFLICT (folder_id, external_id) DO UPDATE SET
+			disabled = 1, updated_at = excluded.updated_at`,
+		folderID, externalID, time.Now().Unix())
 	return err
 }
 
@@ -413,7 +453,7 @@ func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
 // dynamicPrefsSignature hashes dynamic_entry_prefs in key order for the
 // sync fingerprint; "error" when the table cannot be read in full.
 func (d *DB) dynamicPrefsSignature() string {
-	rows, err := d.conn.Query(`SELECT folder_id, external_id, username, credential_id
+	rows, err := d.conn.Query(`SELECT folder_id, external_id, username, credential_id, disabled
 		FROM dynamic_entry_prefs ORDER BY folder_id, external_id`)
 	if err != nil {
 		log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
@@ -423,11 +463,18 @@ func (d *DB) dynamicPrefsSignature() string {
 	h := sha256.New()
 	for rows.Next() {
 		var f, e, u, c string
-		if err := rows.Scan(&f, &e, &u, &c); err != nil {
+		var disabled bool
+		if err := rows.Scan(&f, &e, &u, &c, &disabled); err != nil {
 			log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
 			return "error"
 		}
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", f, e, u, c)
+		// Only a disabled row gets the marker, so every other row signs
+		// as before and an upgrade does not look like an edit to sync.
+		if disabled {
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00disabled\n", f, e, u, c)
+		} else {
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", f, e, u, c)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		log.Printf("store: fingerprint dynamic_entry_prefs: %v", err)
