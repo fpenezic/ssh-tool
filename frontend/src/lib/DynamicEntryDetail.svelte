@@ -45,6 +45,12 @@
   // What is remembered for this host. Reloaded when the entry changes and
   // whenever a connect to it ends (the username prompt can remember too).
   let pref = $state<{ username: string; credential_id: string } | null>(null);
+  // A password saved at the connect prompt (in the vault, not in pref).
+  // "unknown" while the vault is locked: it cannot be read then.
+  let hasPass = $state<"yes" | "no" | "unknown">("no");
+  // A Forget that failed (vault locked): the section stays with its button
+  // for the retry after the unlock, even while presence reads "unknown".
+  let forgetRetry = $state(false);
   // Bumped by every read and every write: a read that started before a
   // newer read or a Forget / Remember must not put its stale result back.
   let prefGen = 0;
@@ -52,12 +58,21 @@
     const id = entryId;
     const gen = ++prefGen;
     try {
-      const p = await api.dynamicEntryPrefGet(id);
-      if (gen === prefGen && id === entryId) pref = p && (p.username || p.credential_id) ? p : null;
+      const [p, hp] = await Promise.all([api.dynamicEntryPrefGet(id), api.dynamicEntryHasPassword(id)]);
+      if (gen === prefGen && id === entryId) {
+        pref = p && (p.username || p.credential_id) ? p : null;
+        hasPass = hp;
+      }
     } catch {
-      if (gen === prefGen && id === entryId) pref = null;
+      // A failed read leaves presence unknown, so a Forget still tries
+      // the password.
+      if (gen === prefGen && id === entryId) { pref = null; hasPass = "unknown"; }
     }
   }
+  $effect(() => {
+    void entryId;
+    forgetRetry = false;
+  });
   $effect(() => {
     void entryId;
     void inFlight;
@@ -68,9 +83,20 @@
   );
   async function forgetPref() {
     prefGen++;
-    pref = null;
+    // The host asked about, not whichever one is selected when the first
+    // write returns.
+    const id = entryId;
+    const hadPass = hasPass;
     try {
-      await api.dynamicEntryPrefSet(entryId, "", "");
+      // The password first: unknown counts as present (a locked vault
+      // hides it), and a locked vault refuses, so nothing is cleared and
+      // Forget stays for a retry after the unlock.
+      if (hadPass !== "no") await api.dynamicEntryForgetPassword(id);
+      await api.dynamicEntryPrefSet(id, "", "");
+      if (id === entryId) { pref = null; hasPass = "no"; forgetRetry = false; }
+    } catch (e) {
+      if (id === entryId) forgetRetry = true;
+      toast.err("Could not forget: " + errMsg(e) + " (unlock the vault and Forget again)");
     } finally {
       await loadPref();
     }
@@ -552,11 +578,12 @@
     </div>
   </header>
 
-  {#if pref}
+  {#if pref || hasPass === "yes" || forgetRetry}
     <div class="remembered">
       <span>Remembered for this host:</span>
-      {#if pref.username}<span>user <code>{pref.username}</code></span>{/if}
-      {#if pref.credential_id}<span>credential <code>{prefCredName}</code></span>{/if}
+      {#if pref?.username}<span>user <code>{pref.username}</code></span>{/if}
+      {#if pref?.credential_id}<span>credential <code>{prefCredName}</code></span>{/if}
+      {#if hasPass === "yes"}<span>a saved password</span>{:else if forgetRetry && hasPass === "unknown"}<span>a saved password, if any (vault locked)</span>{/if}
       <button type="button" class="forget" onclick={forgetPref}>Forget</button>
     </div>
   {/if}

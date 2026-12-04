@@ -1239,9 +1239,26 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 		syntheticConn.Overrides.JumpHost = buildJumpChainFromHops([]string{jumpHostOverride}, effectiveJumpCred)
 	}
 
-	// The username prompt may offer to remember the answer for this host;
-	// it is stored only if the connect succeeds.
-	endPrompt := beginDynPrompt(syntheticConn.Hostname, entry)
+	// A password saved at an earlier prompt, unless this connect brings
+	// its own credential or password.
+	dynPassAcct := ""
+	if entry.ExternalID != "" {
+		dynPassAcct = creds.DynPasswordAccount(entry.FolderID, entry.ExternalID)
+	}
+	hasSavedPass := false
+	if dynPassAcct != "" && overrideCredentialID == "" && overridePassword == "" {
+		if pass, ok, _ := a.vault.Get(dynPassAcct); ok && pass != "" {
+			overridePassword = pass
+			hasSavedPass = true
+		}
+	}
+
+	// The prompts may offer to remember the username and save the password
+	// for this host; they are stored only if the connect succeeds.
+	endPrompt := beginPromptTarget(syntheticConn.Hostname, &promptTarget{
+		name: entry.Name, dyn: entry,
+		offerSave: dynPassAcct != "" && !hasSavedPass && overrideCredentialID == "" && overridePassword == "",
+	})
 	res, err := a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword,
 		func(sessionID string, settings *store.ResolvedSettings) {
 			dynUser := ""
@@ -1257,8 +1274,16 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 				"name":       entry.Name,
 			})
 		})
-	if user := endPrompt(); err == nil && user != "" {
+	user, pass := endPrompt()
+	if err == nil && user != "" {
 		a.storeRememberedUser(entry, user)
+	}
+	if err == nil && pass != "" {
+		if perr := a.vault.Put(dynPassAcct, pass); perr != nil {
+			log.Printf("save password for %s: %v", entry.Name, perr)
+		} else {
+			a.recordAudit("dynamic.password.save", "dyn:"+entryID, map[string]string{"name": entry.Name, "folder_id": folderID})
+		}
 	}
 	return res, err
 }
@@ -3481,6 +3506,21 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		}
 	}
 
+	// The password prompt may offer to save what is typed as this
+	// connection's password, when it has none and this connect brings no
+	// credential or password of its own; stored only if the connect
+	// succeeds.
+	// Every attempt registers, eligible or not: two connects to one
+	// address at once then offer nothing, so one cannot save what was
+	// typed for the other.
+	var target *promptTarget
+	if connErr == nil {
+		target = &promptTarget{name: rawConn.Name,
+			offerSave: rawConn.PasswordVaultKey == nil && overrideCredentialID == "" && overridePassword == ""}
+		endPrompt := beginPromptTarget(settings.Hostname, target)
+		defer func() { _, _ = endPrompt() }()
+	}
+
 	// One-shot username override (advanced UI). Empty value means
 	// "leave whatever is resolved".
 	if overrideUsername != "" {
@@ -3661,6 +3701,18 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		"port":       strconv.Itoa(int(settings.Port)),
 		"user":       user,
 	})
+	if target != nil {
+		promptTargets.Lock()
+		pass := target.savePass
+		promptTargets.Unlock()
+		if pass != "" {
+			if perr := a.SetConnectionPassword(connectionID, pass); perr != nil {
+				log.Printf("save password for %s: %v", connectionID, perr)
+			} else {
+				a.recordAudit("connection.password.save", connectionID, map[string]string{"name": rawConn.Name})
+			}
+		}
+	}
 
 	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, settings)}, nil
 }

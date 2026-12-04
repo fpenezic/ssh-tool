@@ -441,6 +441,74 @@ func CatalogTokenAccount(catalogID string) string {
 	return catalogTokenPrefix + catalogID + ":" + catalogMachineTag()
 }
 
+// HasStored reports whether account holds a non-empty secret: "yes",
+// "no", or "unknown" while the vault is locked. One step under the vault
+// lock, so a lock in between cannot turn "unknown" into "no".
+func (v *Vault) HasStored(account string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.file == nil {
+		return "unknown"
+	}
+	s, ok, err := v.file.Get(account)
+	if err != nil {
+		return "unknown"
+	}
+	if ok && s != "" {
+		return "yes"
+	}
+	return "no"
+}
+
+// DeleteStored removes account from the file vault and memory, and fails
+// while the vault is locked (Delete then only clears the memory copy and
+// the stored entry would come back with the next unlock). The check and
+// the delete are one step: a lock in between cannot make it a no-op.
+func (v *Vault) DeleteStored(account string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.file == nil {
+		return errors.New("vault is locked; unlock it to remove a saved secret")
+	}
+	if b, ok := v.memory[account]; ok {
+		wipeBytes(b)
+	}
+	delete(v.memory, account)
+	return v.file.Delete(account)
+}
+
+// DynPasswordAccount is the vault account of the password remembered for
+// one dynamic-inventory host (typed at the connect prompt with Save
+// ticked), keyed like its other remembered settings: the folder and the
+// provider's stable id, so a refresh keeps it.
+func DynPasswordAccount(folderID, externalID string) string {
+	return DynPasswordPrefix(folderID) + externalID
+}
+
+// DynPasswordPrefix matches every remembered password of one dynamic
+// folder, for pruning hosts the provider no longer lists.
+func DynPasswordPrefix(folderID string) string {
+	return "dyn_pass:" + folderID + ":"
+}
+
+// AccountsWithPrefix lists the stored accounts starting with prefix; nil
+// while the vault is locked.
+func (v *Vault) AccountsWithPrefix(prefix string) []string {
+	v.mu.Lock()
+	file := v.file
+	v.mu.Unlock()
+	if file == nil {
+		return nil
+	}
+	var out []string
+	for _, acct := range file.Accounts() {
+		if strings.HasPrefix(acct, prefix) {
+			out = append(out, acct)
+		}
+	}
+	return out
+}
+
 // CatalogTokenAccountPrefix matches every machine's token account for one
 // catalog, for cleanup when the catalog is removed.
 func CatalogTokenAccountPrefix(catalogID string) string {

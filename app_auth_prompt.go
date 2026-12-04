@@ -11,11 +11,13 @@ package main
 import (
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"ssh-tool/internal/creds"
 	sshlayer "ssh-tool/internal/ssh"
 )
 
@@ -58,6 +60,13 @@ type AuthPromptEvent struct {
 	Name        string               `json:"name"`        // server-provided title
 	Instruction string               `json:"instruction"` // server-provided instruction
 	Questions   []AuthPromptQuestion `json:"questions"`
+	// SaveFor names the connection or inventory host being connected when
+	// the challenge is a single password question and the target has no
+	// stored password: the prompt then offers to save it (an extra answer
+	// "save" after the password), stored once the connect succeeds.
+	SaveFor string `json:"save_for,omitempty"`
+	// SaveLocked: saving needs the vault, which is locked.
+	SaveLocked bool `json:"save_locked,omitempty"`
 }
 
 // initAuthPrompts wires the ssh-layer hooks to the IPC-backed implementations.
@@ -106,9 +115,9 @@ func (a *App) promptUsername(label, host string, port int) (string, error) {
 	defer a.unregisterPrompt(id)
 
 	ev := UsernamePromptEvent{PromptID: id, Label: label, Host: host, Port: port}
-	dyn := dynPromptFor(host)
-	if dyn != nil {
-		ev.RememberFor = dyn.name
+	t := promptTargetFor(host)
+	if t != nil && t.dyn != nil {
+		ev.RememberFor = t.name
 	}
 	EventsEmit("username_prompt", ev)
 	a.RequestAttention()
@@ -120,8 +129,8 @@ func (a *App) promptUsername(label, host string, port int) (string, error) {
 	if len(r.answers) == 0 {
 		return "", fmt.Errorf("no username provided")
 	}
-	if dyn != nil && len(r.answers) > 1 && r.answers[1] == "remember" {
-		rememberDynPrompt(dyn, strings.TrimSpace(r.answers[0]))
+	if t != nil && t.dyn != nil && len(r.answers) > 1 && r.answers[1] == "remember" {
+		rememberPromptUser(t, strings.TrimSpace(r.answers[0]))
 	}
 	return r.answers[0], nil
 }
@@ -135,17 +144,94 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 	for i, p := range prompts {
 		qs[i] = AuthPromptQuestion{Echo: p.Echo, Text: p.Text}
 	}
-	EventsEmit("auth_prompt", AuthPromptEvent{
+	ev := AuthPromptEvent{
 		PromptID: id, Label: label, Host: host, Port: port, User: user,
 		Name: name, Instruction: instruction, Questions: qs,
-	})
+	}
+	t := promptTargetFor(host)
+	offer := t != nil && t.offerSave && isPasswordChallenge(prompts)
+	if offer {
+		ev.SaveFor = t.name
+		ev.SaveLocked = a.vault.Status().Kind != creds.StatusUnlocked
+	}
+	EventsEmit("auth_prompt", ev)
 	a.RequestAttention()
 
 	r, err := a.waitPrompt(id, ch)
 	if err != nil {
 		return nil, err
 	}
-	return r.answers, nil
+	answers := r.answers
+	if len(answers) > len(prompts) {
+		answers = answers[:len(prompts)]
+	}
+	if mentionsPassword(prompts) {
+		// Every round asking for a password again (with a code, say)
+		// means the one noted before was not the one that logged in; a
+		// ticked answer below notes the new one. Without one target to
+		// tell, every connect to this host drops its noted password:
+		// saving none is safe, a stale one is not.
+		clearPromptPasswords(host)
+	}
+	if offer && !ev.SaveLocked && len(answers) == 1 {
+		// The last password typed for the target is what logged in (or
+		// nothing is stored at all); an unticked answer drops an earlier
+		// ticked one.
+		pass := ""
+		if len(r.answers) > 1 && r.answers[1] == "save" {
+			pass = answers[0]
+		}
+		savePromptPassword(t, pass)
+	}
+	return answers, nil
+}
+
+// isPasswordChallenge reports whether a challenge asks only for a
+// password: one hidden question that names it. A verification code, an
+// OTP or anything else is never offered for saving (a one-time code
+// stored as a password would only fail the next login).
+func isPasswordChallenge(prompts []sshlayer.InteractiveAuthPrompt) bool {
+	return len(prompts) == 1 && asksPassword(prompts)
+}
+
+// oneTimeWords marks a question for a one-time secret, as whole words
+// ("Password (typing hidden):" is not a PIN).
+var oneTimeWords = regexp.MustCompile(`\b(one[- ]time|[th]?otp|token|verification|code|pin)\b`)
+
+// oneTimePassword is the phrase of a one-time password ("One-time
+// password:", "TOTP password:"), the second factor after the password; a
+// question whose only "password" is in it does not ask for the password.
+var oneTimePassword = regexp.MustCompile(`\b(one[- ]time|[th]?otp)[\s-]+password`)
+
+// mentionsPassword reports whether any hidden question of a challenge asks
+// for the password again, a combined one included ("Password and
+// verification code:"): such a later round means a password noted for
+// saving before was not the one that logged in. A one-time password alone
+// is the second factor after it and keeps the noted one.
+func mentionsPassword(prompts []sshlayer.InteractiveAuthPrompt) bool {
+	for _, p := range prompts {
+		t := strings.ToLower(p.Text)
+		if !p.Echo && strings.Contains(oneTimePassword.ReplaceAllString(t, ""), "password") {
+			return true
+		}
+	}
+	return false
+}
+
+// asksPassword reports whether a challenge has a hidden question for a
+// reusable password, not a one-time one ("One-time password:", "OTP
+// password", a token or verification code).
+func asksPassword(prompts []sshlayer.InteractiveAuthPrompt) bool {
+	for _, p := range prompts {
+		if p.Echo {
+			continue
+		}
+		t := strings.ToLower(p.Text)
+		if strings.Contains(t, "password") && !oneTimeWords.MatchString(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // SshRespondAuthPrompt is called by the frontend to answer a username or

@@ -2422,6 +2422,11 @@ export const api = {
   // Disable or enable one inventory host (kept across refreshes).
   dynamicEntrySetDisabled: (entryId: string, disabled: boolean) =>
     G.DynamicEntrySetDisabled(entryId, disabled) as unknown as Promise<void>,
+  // A password saved at the host's connect prompt (kept in the vault).
+  dynamicEntryHasPassword: (entryId: string) =>
+    G.DynamicEntryHasPassword(entryId) as unknown as Promise<"yes" | "no" | "unknown">,
+  dynamicEntryForgetPassword: (entryId: string) =>
+    G.DynamicEntryForgetPassword(entryId) as unknown as Promise<void>,
   dynamicFoldersList: () =>
     G.DynamicFoldersList() as unknown as Promise<Array<{
       folder_id: string;

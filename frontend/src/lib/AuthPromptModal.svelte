@@ -15,14 +15,21 @@
     questions: AuthPromptQuestion[];
     // username kind: a dynamic host's name; shows "Remember for <name>".
     rememberFor?: string;
+    // auth kind, one password question: the connection or host whose
+    // password can be saved ("Save password for <name>").
+    saveFor?: string;
+    // saveFor is set but the vault is locked, so nothing can be saved.
+    saveLocked?: boolean;
     // onRespond(answers) submits; onRespond(null) cancels.
     onRespond: (answers: string[] | null) => void;
     queueLength?: number;
   }
-  let { kind, label, host, port, user, name, instruction, questions, rememberFor, onRespond, queueLength = 0 }: Props = $props();
+  let { kind, label, host, port, user, name, instruction, questions, rememberFor, saveFor, saveLocked = false, onRespond, queueLength = 0 }: Props = $props();
 
   // On by default: a dynamic host asks again on every connect otherwise.
   let remember = $state(true);
+  // Off by default: keeping a password is a choice, not a side effect.
+  let savePass = $state(false);
 
   // "user@host:port" when the account is known, so a prompt that arrives
   // mid-connect says whose password it wants - several hosts can be
@@ -58,6 +65,11 @@
     // (stored once the connect succeeds).
     if (kind === "username" && rememberFor && remember) {
       onRespond([answers[0] ?? "", "remember"]);
+      return;
+    }
+    // ... and "save" after the password (stored once the login worked).
+    if (kind === "auth" && saveFor && !saveLocked && savePass && questions.length === 1) {
+      onRespond([answers[0] ?? "", "save"]);
       return;
     }
     onRespond([...answers]);
@@ -118,6 +130,14 @@
       </label>
     {/if}
 
+    {#if kind === "auth" && saveFor}
+      <label class="remember" class:off={saveLocked}
+        title={saveLocked ? "Unlock the vault to save passwords" : "Kept in the vault once the login works; forget it in the connection's or host's details"}>
+        <input type="checkbox" bind:checked={savePass} disabled={saveLocked} />
+        <span>Save password for {saveFor}{#if saveLocked} (vault locked){/if}</span>
+      </label>
+    {/if}
+
     {#if queueLength > 0}
       <p class="queue-hint">
         <IconInfo size={13} /> <strong>{queueLength}</strong> more prompt{queueLength === 1 ? "" : "s"} waiting after this one.
@@ -159,6 +179,7 @@
   .fields label { display: flex; flex-direction: column; gap: 0.25rem; }
   .fields .q { font-size: var(--fs-sm); color: var(--overlay0); }
   .remember { display: flex; align-items: center; gap: 0.45rem; margin: 0 0 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); cursor: pointer; }
+  .remember.off { opacity: 0.6; cursor: default; }
   .fields input {
     background: var(--crust); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-sm);

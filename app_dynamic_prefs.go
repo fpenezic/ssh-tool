@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"ssh-tool/internal/creds"
 	"ssh-tool/internal/store"
 )
 
@@ -78,67 +79,124 @@ func (a *App) DynamicEntryPrefSet(entryID, username, credentialID string) error 
 	})
 }
 
-// The username prompt can offer "Remember for <host>" while a dynamic host
-// is being connected: the connect registers the host here, the prompt
-// looks it up by address, and a ticked answer is stored once the connect
-// succeeded (so a typo that fails to log in is not remembered).
-type dynPromptRef struct {
-	folderID, externalID, name string
-	remember                   string // the username to store on success
+// DynamicEntryHasPassword reports whether a password is saved for a
+// dynamic host (typed at its connect prompt with Save ticked): "yes",
+// "no", or "unknown" while the vault is locked (it cannot be read then).
+func (a *App) DynamicEntryHasPassword(entryID string) string {
+	e, err := a.db.GetDynamicEntry(entryID)
+	if err != nil {
+		return "unknown" // a failed read is no answer; Forget still tries
+	}
+	if e == nil || e.ExternalID == "" {
+		return "no"
+	}
+	return a.vault.HasStored(creds.DynPasswordAccount(e.FolderID, e.ExternalID))
 }
 
-var dynPrompts = struct {
+// DynamicEntryForgetPassword drops the password saved for a dynamic host;
+// the next connect asks again.
+func (a *App) DynamicEntryForgetPassword(entryID string) error {
+	e, err := a.db.GetDynamicEntry(entryID)
+	if err != nil {
+		return err
+	}
+	if e == nil || e.ExternalID == "" {
+		return fmt.Errorf("dynamic entry not found")
+	}
+	if err := a.vault.DeleteStored(creds.DynPasswordAccount(e.FolderID, e.ExternalID)); err != nil {
+		return err
+	}
+	a.recordAudit("dynamic.password.forget", "dyn:"+entryID, map[string]string{"name": e.Name, "folder_id": e.FolderID})
+	return nil
+}
+
+// The connect prompts can offer to keep what is typed: the username of a
+// dynamic host ("Remember for <host>") and the password of the host being
+// connected ("Save password"). The connect registers its target here, the
+// prompt looks it up by address, and a ticked answer is stored once the
+// connect succeeded (so a typo that fails to log in is not kept).
+type promptTarget struct {
+	name string
+	// dyn is the dynamic host being connected (nil for a saved
+	// connection): only it offers to remember a username.
+	dyn *store.DynamicEntry
+	// offerSave: the target has no stored password, so the password
+	// prompt offers to save the one typed.
+	offerSave bool
+
+	remember string // the username to store on success
+	savePass string // the password to store on success
+}
+
+var promptTargets = struct {
 	sync.Mutex
-	byHost map[string][]*dynPromptRef
-}{byHost: map[string][]*dynPromptRef{}}
+	byHost map[string][]*promptTarget
+}{byHost: map[string][]*promptTarget{}}
 
-func dynPromptKey(host string) string { return strings.ToLower(strings.TrimSpace(host)) }
+func promptTargetKey(host string) string { return strings.ToLower(strings.TrimSpace(host)) }
 
-// beginDynPrompt registers a dynamic connect to host; the returned func
-// ends it and returns the username to remember ("" for none).
-func beginDynPrompt(host string, e *store.DynamicEntry) func() string {
-	k := dynPromptKey(host)
-	ref := &dynPromptRef{folderID: e.FolderID, externalID: e.ExternalID, name: e.Name}
-	dynPrompts.Lock()
-	dynPrompts.byHost[k] = append(dynPrompts.byHost[k], ref)
-	dynPrompts.Unlock()
-	return func() string {
-		dynPrompts.Lock()
-		defer dynPrompts.Unlock()
-		refs := dynPrompts.byHost[k]
+// beginPromptTarget registers a connect to host; the returned func ends
+// it and returns what to keep (empty for nothing).
+func beginPromptTarget(host string, t *promptTarget) func() (user, pass string) {
+	k := promptTargetKey(host)
+	promptTargets.Lock()
+	promptTargets.byHost[k] = append(promptTargets.byHost[k], t)
+	promptTargets.Unlock()
+	return func() (string, string) {
+		promptTargets.Lock()
+		defer promptTargets.Unlock()
+		refs := promptTargets.byHost[k]
 		for i, r := range refs {
-			if r == ref {
+			if r == t {
 				refs = append(refs[:i:i], refs[i+1:]...)
 				break
 			}
 		}
 		if len(refs) == 0 {
-			delete(dynPrompts.byHost, k)
+			delete(promptTargets.byHost, k)
 		} else {
-			dynPrompts.byHost[k] = refs
+			promptTargets.byHost[k] = refs
 		}
-		return ref.remember
+		return t.remember, t.savePass
 	}
 }
 
-// dynPromptFor is the dynamic host being connected at host. nil when none,
-// or when two dynamic connects to the same address run at once: the prompt
-// cannot tell which one asks, so it offers nothing to remember.
-func dynPromptFor(host string) *dynPromptRef {
-	dynPrompts.Lock()
-	defer dynPrompts.Unlock()
-	if refs := dynPrompts.byHost[dynPromptKey(host)]; len(refs) == 1 {
+// promptTargetFor is the connect target at host. nil when none, or when
+// two connects to the same address run at once: the prompt cannot tell
+// which one asks, so it offers nothing to keep.
+func promptTargetFor(host string) *promptTarget {
+	promptTargets.Lock()
+	defer promptTargets.Unlock()
+	if refs := promptTargets.byHost[promptTargetKey(host)]; len(refs) == 1 {
 		return refs[0]
 	}
 	return nil
 }
 
-// rememberDynPrompt notes the username typed at a prompt with Remember
-// ticked, for beginDynPrompt's end to store.
-func rememberDynPrompt(ref *dynPromptRef, user string) {
-	dynPrompts.Lock()
-	ref.remember = user
-	dynPrompts.Unlock()
+// rememberPromptUser notes the username typed at a prompt with Remember
+// ticked, for the connect's end to store.
+func rememberPromptUser(t *promptTarget, user string) {
+	promptTargets.Lock()
+	t.remember = user
+	promptTargets.Unlock()
+}
+
+// clearPromptPasswords drops the noted password of every connect
+// registered for host.
+func clearPromptPasswords(host string) {
+	promptTargets.Lock()
+	defer promptTargets.Unlock()
+	for _, t := range promptTargets.byHost[promptTargetKey(host)] {
+		t.savePass = ""
+	}
+}
+
+// savePromptPassword notes the password typed at a prompt: kept with
+// Save ticked, dropped when a later answer leaves it unticked.
+func savePromptPassword(t *promptTarget, pass string) {
+	promptTargets.Lock()
+	t.savePass = pass
+	promptTargets.Unlock()
 }
 
 // storeRememberedUser sets the host's remembered username; its remembered

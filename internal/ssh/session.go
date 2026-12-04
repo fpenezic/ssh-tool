@@ -974,6 +974,7 @@ func Connect(
 	go drainUnexpectedStderr(s.ID, stderr)
 
 	// Wait + emit final state
+	shellStart := time.Now()
 	go func() {
 		err := sess.Wait()
 		var reason string
@@ -985,11 +986,7 @@ func Connect(
 			code := xe.ExitStatus()
 			reason = fmt.Sprintf("remote closed (exit %d)", code)
 			sink.EmitExitStatus(sessionID, uint32(code))
-			// Treat 0 and the two common user-initiated signal exits
-			// (130 = SIGINT, 143 = SIGTERM - bash convention 128+N) as
-			// clean. Those are "I'm done, abort", not real failures, and
-			// users expect the tab to auto-close just like with `exit 0`.
-			clean = code == 0 || code == 130 || code == 143
+			clean = cleanExit(code, time.Since(shellStart))
 		} else {
 			reason = fmt.Sprintf("session ended: %v", err)
 		}
@@ -1563,3 +1560,23 @@ func (e *HandshakeStallError) Error() string {
 }
 
 func (e *HandshakeStallError) Unwrap() error { return os.ErrDeadlineExceeded }
+
+// cleanExitAfter is how long a shell has to have run for any exit status
+// to count as the user leaving it.
+const cleanExitAfter = 10 * time.Second
+
+// cleanExit reports whether a shell that ended with an exit status ended
+// the way the user meant, so the tab may close on its own. The status
+// alone does not say: `logout` or Ctrl+D hands back the status of the
+// last command (a failed curl makes it 7). A status at all means the
+// shell ended by itself (a dropped link reports none), so after a
+// session of some length any status counts. A quick one keeps the tab
+// with its reason unless it is 0 or a user signal exit (130 SIGINT, 143
+// SIGTERM): a forced command or a broken profile that fails at once
+// should stay readable.
+func cleanExit(code int, ran time.Duration) bool {
+	if code == 0 || code == 130 || code == 143 {
+		return true
+	}
+	return ran >= cleanExitAfter
+}
