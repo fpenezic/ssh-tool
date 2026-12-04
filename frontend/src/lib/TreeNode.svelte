@@ -119,7 +119,7 @@
     // an unsaved prompt says Stay.
     if (!selection.isDynamicEntrySelected(folderId, entry.id) && !(await selection.selectDynamicEntry(folderId, entry.id))) return;
     if (tree.isDynamicEntryDisabled(folderId, entry.id)) {
-      toast.info(tree.disabledHint(entry.name, tree.isDynamicEntryOwnDisabled(entry.id), folderId), 5000);
+      toast.info(tree.dynamicDisabledHint(entry.name, folderId), 5000);
       return;
     }
     if (entry.status === "stopped") {
@@ -1259,7 +1259,7 @@
                 }
                 else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
               }}
-              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `Disabled - right-click to enable (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
+              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `${tree.dynamicDisabledTitle(folder.id)} (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >
               <span class="dyn-probe" class:live={dynLive}
                 class:connecting={dynStage !== undefined && dynStage !== "Queued"}
@@ -1315,7 +1315,7 @@
                 }
                 else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
               }}
-              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `Disabled - right-click to enable (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
+              title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `${tree.dynamicDisabledTitle(folder.id)} (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >
               <span class="dyn-probe" class:live={dynLive}
                 class:connecting={dynStage !== undefined && dynStage !== "Queued"}

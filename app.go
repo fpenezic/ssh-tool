@@ -1239,6 +1239,14 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 		syntheticConn.Overrides.JumpHost = buildJumpChainFromHops([]string{jumpHostOverride}, effectiveJumpCred)
 	}
 
+	// A disabled host is refused before anything is read for it (its
+	// saved password included); connectSynthetic checks again.
+	if s, rerr := resolver.ResolveWithRefs(a.db, syntheticConn, folders); rerr == nil {
+		if err := disabledRefusal(&s); err != nil {
+			return nil, err
+		}
+	}
+
 	// A password saved at an earlier prompt, unless this connect brings
 	// its own credential or password.
 	dynPassAcct := ""
