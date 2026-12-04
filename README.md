@@ -291,6 +291,10 @@ For scale: during the port and the first months in summer 2026 there were up to 
 
 Current release: the latest `v*` tag on `main` and [CHANGELOG.md](CHANGELOG.md). Builds are published at [sshtool.app](https://sshtool.app).
 
+## Support
+
+If ssh-tool saves you time, you can support its development through [GitHub Sponsors](https://github.com/sponsors/fpenezic).
+
 ## License
 
 [Apache License 2.0](LICENSE). Copyright 2026 Filip Penezic.
