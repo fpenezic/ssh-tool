@@ -75,6 +75,17 @@ func (a *App) connectionRefusal(id string) error {
 	return disabledRefusal(s)
 }
 
+// ConnectionCheckEnabled tells Reconnect, before it tears a session down,
+// whether the session's connection id (a saved connection or
+// "dyn:<entry>") can be opened again: errConnectionDisabled when it is
+// disabled, the resolve error when it does not resolve (both of which
+// SshReopen would report only after the teardown), nil otherwise. The
+// frontend cannot always tell on its own: a restored inventory session's
+// folder may not be loaded yet. Reads no secret.
+func (a *App) ConnectionCheckEnabled(connectionID string) error {
+	return a.connectionRefusal(connectionID)
+}
+
 // refusedText is err's text, "" for nil (sshlayer.BatchHostInput.Refused).
 func refusedText(err error) string {
 	if err == nil {

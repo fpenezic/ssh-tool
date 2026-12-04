@@ -1744,6 +1744,10 @@ export const api = {
   // the synthetic "dyn:<entryId>" a dynamic-inventory session carries -
   // sshConnect only understands the former.
   sshReopen: (connectionId: string) => nn(G.SshReopen(connectionId)).then(recordVia),
+  // Rejects when the connection (saved or "dyn:<entry>") is disabled or
+  // does not resolve: Reconnect asks before it tears the session down.
+  connectionCheckEnabled: (connectionId: string) =>
+    G.ConnectionCheckEnabled(connectionId) as unknown as Promise<void>,
   // overrideCredentialId: empty string falls through to SshConnect
   // behaviour (use the connection's persisted auth_ref). Non-empty
   // forces this credential for the target hop on this one attempt

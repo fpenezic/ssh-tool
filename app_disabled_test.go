@@ -86,6 +86,13 @@ func TestDisabledDynamicEntry(t *testing.T) {
 	if _, err := a.VncOpenProxmox(inv.ID, "entry-1"); err != errConnectionDisabled {
 		t.Errorf("proxmox console err = %v", err)
 	}
+	// Reconnect asks first, folder entries loaded in the UI or not.
+	if err := a.ConnectionCheckEnabled("dyn:entry-1"); err != errConnectionDisabled {
+		t.Errorf("check of the disabled host: err = %v", err)
+	}
+	if err := a.ConnectionCheckEnabled("dyn:entry-2"); err != nil {
+		t.Errorf("check of the enabled host: err = %v", err)
+	}
 	// A host under a disabled inventory folder is refused the console too.
 	yes := true
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{Disabled: &yes}}); err != nil {
@@ -93,6 +100,21 @@ func TestDisabledDynamicEntry(t *testing.T) {
 	}
 	if _, err := a.VncOpenProxmox(inv.ID, "entry-2"); err != errConnectionDisabled {
 		t.Errorf("proxmox console under a disabled folder: err = %v", err)
+	}
+	if err := a.ConnectionCheckEnabled("dyn:entry-2"); err != errConnectionDisabled {
+		t.Errorf("check under a disabled folder: err = %v", err)
+	}
+	// A jump chain naming a deleted connection fails the connect before
+	// the saved password is read (the test app has no vault to read).
+	gone := "deleted-bastion"
+	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{
+		Disabled: &yes,
+		JumpHost: &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{Hostname: "bastion.example.com", ConnectionID: &gone}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SshConnectDynamic(inv.ID, "entry-2"); err == nil {
+		t.Errorf("connect through a deleted bastion succeeded")
 	}
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{}}); err != nil {
 		t.Fatal(err)

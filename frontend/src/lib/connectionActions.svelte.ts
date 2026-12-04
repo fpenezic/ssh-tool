@@ -171,6 +171,9 @@ class ConnectionActionsStore {
     // teardown: the backend would refuse the reopen only after it.
     const off = tree.sessionDisabledHint(sess.connectionId, sess.name);
     if (off) throw new Error(off);
+    // The tree may not know (an inventory session restored before its
+    // folder was loaded): the backend resolves it the way sshReopen will.
+    await api.connectionCheckEnabled(sess.connectionId);
     // Tear down first so the new session doesn't share quirks with the
     // dying one (forwards / SFTP cache live on Session).
     try { await api.sshDisconnect(oldId); } catch { /* already gone */ }
@@ -310,23 +313,22 @@ class ConnectionActionsStore {
   // still disabled afterwards.
   async setFoldersDisabled(ids: string[], disabled: boolean) {
     const picked = new Set(ids);
-    // A folder's own flag once this enable has landed.
-    const ownAfter = (id: string): boolean | undefined => {
-      const f = tree.folderById(id);
-      if (!f) return undefined;
-      if (!picked.has(id)) return f.settings?.disabled ?? undefined;
-      return offAfter(f.parent_id ?? null) ? false : undefined;
-    };
-    // Whether a folder resolves disabled once this enable has landed.
+    // Whether a folder resolves disabled once this enable has landed,
+    // worked out once per folder: a picked folder keeps false only under
+    // a folder still disabled, any other keeps its own flag, and a folder
+    // without one takes its parent's state.
+    const after = new Map<string, boolean>();
     const offAfter = (id: string | null): boolean => {
-      let cur = tree.folderById(id);
-      let guard = 0;
-      while (cur && guard++ < 10000) {
-        const v = ownAfter(cur.id);
-        if (v != null) return v;
-        cur = tree.folderById(cur.parent_id ?? null);
-      }
-      return false;
+      const f = tree.folderById(id);
+      if (!f) return false;
+      const known = after.get(f.id);
+      if (known != null) return known;
+      after.set(f.id, false); // a parent cycle in bad data ends here
+      const parentOff = offAfter(f.parent_id ?? null);
+      const own = picked.has(f.id) ? (parentOff ? false : undefined) : f.settings?.disabled;
+      const v = own ?? parentOff;
+      after.set(f.id, v);
+      return v;
     };
     for (const id of ids) {
       const f = tree.folderById(id);
