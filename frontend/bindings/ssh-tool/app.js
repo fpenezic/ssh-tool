@@ -1283,6 +1283,10 @@ export function ConfirmQuit() {
  * SshReopen would report only after the teardown), nil otherwise. The
  * frontend cannot always tell on its own: a restored inventory session's
  * folder may not be loaded yet. Reads no secret.
+ * 
+ * A quick connect ("quick:<uuid>") lives only in App.quick, not in the
+ * store, and has no disabled setting of its own: it passes as long as it
+ * is still there, the same thing SshReopen asks of it.
  * @param {string} connectionID
  * @returns {$CancellablePromise<void>}
  */

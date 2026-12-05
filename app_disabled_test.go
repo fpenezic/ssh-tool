@@ -93,6 +93,15 @@ func TestDisabledDynamicEntry(t *testing.T) {
 	if err := a.ConnectionCheckEnabled("dyn:entry-2"); err != nil {
 		t.Errorf("check of the enabled host: err = %v", err)
 	}
+	// A quick connect is not in the store: it passes while App.quick
+	// still holds it, as SshReopen would reopen it.
+	a.quick.put(store.Connection{ID: "quick:test", Name: "quick", Hostname: "quick.example.com"})
+	if err := a.ConnectionCheckEnabled("quick:test"); err != nil {
+		t.Errorf("check of a quick connect: err = %v", err)
+	}
+	if err := a.ConnectionCheckEnabled("quick:gone"); err == nil {
+		t.Errorf("check of a forgotten quick connect passed")
+	}
 	// A host under a disabled inventory folder is refused the console too.
 	yes := true
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{Disabled: &yes}}); err != nil {

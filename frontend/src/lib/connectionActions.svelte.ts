@@ -534,7 +534,25 @@ class ConnectionActionsStore {
   async connectDefault(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
-    if (this.refuseDisabled(id)) return false;
+    if (tree.isConnectionDisabled(id)) {
+      // A Database or Kafka default still brings its open tab forward, as
+      // the direct open does: openDb / openKafka look for the tab first and
+      // refuse only a new session. Any other default is refused here. The
+      // order of the checks below is the one the enabled path takes.
+      if (c.protocol !== "local" && c.protocol !== "web") {
+        try {
+          const r = await api.connectionsResolve(id);
+          if (!r?.tunnel_only && !(r?.vnc_enabled && r?.vnc_default)) {
+            if (r?.kafka_enabled && r?.kafka_default) return this.openKafka(id);
+            if (r?.db_enabled && r?.db_default) return this.openDb(id, r.db_default_target ?? "");
+          }
+        } catch {
+          // resolve failed - refused below
+        }
+      }
+      this.refuseDisabled(id);
+      return false;
+    }
     if (c.protocol === "local") return this.connectLocal(c);
     if (c.protocol === "web") return this.openWeb(c.id);
     // Unbound catalog slots are asked for here, on the click.
