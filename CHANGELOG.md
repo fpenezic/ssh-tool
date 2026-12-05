@@ -14,6 +14,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Fixes
 - **The tab closes after `logout` even when the last command failed**: Ctrl+D or `logout` hands back the last command's exit status, so a failed command right before it kept the tab open as if the session had broken. A shell that ran for 10 seconds or more now closes its tab on any exit status; a quicker failure (a forced command, a broken profile) still stays open with its reason.
+- **Reconnect to a host that is still down keeps the tab usable**: a failed Reconnect used to drop the session from its pane, so the Reconnect buttons and Duplicate did nothing afterwards and the pane showed no reason. The pane now keeps its Reconnect button and shows why the attempt failed, so the next click works once the host is back. Duplicate on such a tab opens a new session too (inventory and quick-connect hosts included) and reports a failure instead of doing nothing.
 
 ## [1.4.1] - Web bookmarks reach their site through the VPN
 

@@ -2,6 +2,7 @@
   import { sessions, paneTabs, view, drag, tree, closedTabs, mcpShared, mcpBridge, shareBridge, shareShared, tabSelection, type PaneNode as PaneNodeType, encodePaneLayout, decodePaneLayout } from "./stores.svelte";
   import { api, type McpGrantLevel } from "./api";
   import { toast } from "./toast.svelte";
+  import { unwrapRaw } from "./connectErrors";
   import GridPicker from "./GridPicker.svelte";
   import PaneNode from "./PaneNode.svelte";
   import ShareDialog from "./ShareDialog.svelte";
@@ -986,20 +987,23 @@
         paneTabs.addTab(r.sessionId, r.name);
         return;
       }
-      // SSH connection: re-dial the same connection.
-      const conn = sess.connectionId ? tree.connectionById(sess.connectionId) : null;
-      if (!conn) return; // dynamic-inventory / unknown - nothing to re-dial
-      const r = await api.sshConnect(conn.id);
+      // SSH: re-dial what the session is connected to. sshReopen takes a
+      // saved connection, "dyn:<entry>" and "quick:<id>" alike, and the
+      // name / host come off the session, so a dropped session duplicates
+      // as well as a live one.
+      if (!sess.connectionId) return;
+      const r = await api.sshReopen(sess.connectionId);
       sessions.add({
         sessionId: r.session_id,
-        connectionId: conn.id,
-        name: conn.name,
-        hostname: conn.hostname,
+        connectionId: sess.connectionId,
+        name: sess.name,
+        hostname: sess.hostname,
         status: "connected",
       });
-      paneTabs.addTab(r.session_id, conn.name);
+      paneTabs.addTab(r.session_id, sess.name);
     } catch (e) {
       console.error("duplicate tab failed", e);
+      toast.err(`Duplicate failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
     }
   }
 
