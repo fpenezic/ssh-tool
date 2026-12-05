@@ -1285,8 +1285,10 @@ export function ConfirmQuit() {
  * folder may not be loaded yet. Reads no secret.
  * 
  * A quick connect ("quick:<uuid>") lives only in App.quick, not in the
- * store, and has no disabled setting of its own: it passes as long as it
- * is still there, the same thing SshReopen asks of it.
+ * store, and has no disabled setting of its own, but it can inherit one
+ * from the folder it was opened in. It is resolved against the current
+ * folders the way connectQuick does, so a folder disabled while its
+ * session is open refuses here, before the teardown.
  * @param {string} connectionID
  * @returns {$CancellablePromise<void>}
  */

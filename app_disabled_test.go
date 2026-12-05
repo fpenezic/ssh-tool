@@ -102,6 +102,16 @@ func TestDisabledDynamicEntry(t *testing.T) {
 	if err := a.ConnectionCheckEnabled("quick:gone"); err == nil {
 		t.Errorf("check of a forgotten quick connect passed")
 	}
+	// One opened in a folder that has been disabled since is refused.
+	on := true
+	parked, err := a.db.CreateFolder(store.NewFolder{Name: "parked", Settings: store.InheritableSettings{Disabled: &on}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.quick.put(store.Connection{ID: "quick:parked", Name: "parked", Hostname: "parked.example.com", FolderID: &parked.ID})
+	if err := a.ConnectionCheckEnabled("quick:parked"); err != errConnectionDisabled {
+		t.Errorf("check of a quick connect under a disabled folder: err = %v", err)
+	}
 	// A host under a disabled inventory folder is refused the console too.
 	yes := true
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: inv.ID, Settings: &store.InheritableSettings{Disabled: &yes}}); err != nil {

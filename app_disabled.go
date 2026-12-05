@@ -85,14 +85,25 @@ func (a *App) connectionRefusal(id string) error {
 // folder may not be loaded yet. Reads no secret.
 //
 // A quick connect ("quick:<uuid>") lives only in App.quick, not in the
-// store, and has no disabled setting of its own: it passes as long as it
-// is still there, the same thing SshReopen asks of it.
+// store, and has no disabled setting of its own, but it can inherit one
+// from the folder it was opened in. It is resolved against the current
+// folders the way connectQuick does, so a folder disabled while its
+// session is open refuses here, before the teardown.
 func (a *App) ConnectionCheckEnabled(connectionID string) error {
 	if strings.HasPrefix(connectionID, "quick:") {
-		if _, ok := a.quick.get(connectionID); !ok {
+		c, ok := a.quick.get(connectionID)
+		if !ok {
 			return fmt.Errorf("quick connection not found")
 		}
-		return nil
+		folders, err := a.db.ListFolders()
+		if err != nil {
+			return err
+		}
+		s, err := resolver.ResolveWithRefs(a.db, c, folders)
+		if err != nil {
+			return err
+		}
+		return disabledRefusal(&s)
 	}
 	return a.connectionRefusal(connectionID)
 }

@@ -307,16 +307,20 @@ class ConnectionActionsStore {
   }
 
   // The same for folders: the flag covers everything under the folder.
-  // Enabling works out the state the selection ends in first, so a folder
-  // enabled together with its parent drops its own flag instead of keeping
-  // an opt-out it no longer needs; false stays only under a folder that is
-  // still disabled afterwards.
+  // Enabling goes parents first and works out each folder's flag from the
+  // updates that have landed, so a folder enabled together with its parent
+  // drops its own flag instead of keeping an opt-out it no longer needs,
+  // and keeps false when that parent's update failed and it stays disabled.
   async setFoldersDisabled(ids: string[], disabled: boolean) {
     const picked = new Set(ids);
-    // Whether a folder resolves disabled once this enable has landed,
-    // worked out once per folder: a picked folder keeps false only under
-    // a folder still disabled, any other keeps its own flag, and a folder
-    // without one takes its parent's state.
+    // Picked folders whose update failed: they keep the flag they had.
+    const failed = new Set<string>();
+    // Whether a folder resolves disabled after the updates so far, worked
+    // out once per folder: a picked folder that was updated keeps false
+    // only under a folder still disabled, any other keeps its own flag,
+    // and a folder without one takes its parent's state. A folder is
+    // asked about only once its own update is done, since only folders
+    // below it ask and those come later in the parents-first order.
     const after = new Map<string, boolean>();
     const offAfter = (id: string | null): boolean => {
       const f = tree.folderById(id);
@@ -325,12 +329,23 @@ class ConnectionActionsStore {
       if (known != null) return known;
       after.set(f.id, false); // a parent cycle in bad data ends here
       const parentOff = offAfter(f.parent_id ?? null);
-      const own = picked.has(f.id) ? (parentOff ? false : undefined) : f.settings?.disabled;
+      const updated = picked.has(f.id) && !failed.has(f.id);
+      const own = updated ? (parentOff ? false : undefined) : f.settings?.disabled;
       const v = own ?? parentOff;
       after.set(f.id, v);
       return v;
     };
-    for (const id of ids) {
+    const depth = (id: string): number => {
+      let d = 0;
+      let cur = tree.folderById(tree.folderById(id)?.parent_id ?? null);
+      while (cur && d < 10000) {
+        d++;
+        cur = tree.folderById(cur.parent_id ?? null);
+      }
+      return d;
+    };
+    const order = [...ids].sort((x, y) => depth(x) - depth(y));
+    for (const id of order) {
       const f = tree.folderById(id);
       if (!f) continue;
       const settings: InheritableSettings = { ...(f.settings ?? {}) };
@@ -338,7 +353,10 @@ class ConnectionActionsStore {
       else if (offAfter(f.parent_id ?? null)) settings.disabled = false;
       else delete settings.disabled;
       try { await api.foldersUpdate({ id: f.id, settings }); }
-      catch (e) { toast.err(`${f.name}: ${errMsg(e)}`, 8000); }
+      catch (e) {
+        failed.add(f.id);
+        toast.err(`${f.name}: ${errMsg(e)}`, 8000);
+      }
     }
     await tree.load();
   }
