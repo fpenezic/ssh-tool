@@ -87,6 +87,9 @@ type BatchHostInput struct {
 	// fleet transfers on selected tabs reuse its SFTP client (no new
 	// login, so hosts behind an interactive prompt or 2FA work too).
 	Session *Session
+	// Refused, when set, reports the host with this error without
+	// dialing it (a disabled connection).
+	Refused string
 }
 
 func runOneBatch(
@@ -104,6 +107,10 @@ func runOneBatch(
 		Hostname:     h.Hostname,
 		Name:         h.Name,
 		State:        "error",
+	}
+	if h.Refused != "" {
+		r.Error = h.Refused
+		return r
 	}
 	if h.Settings == nil {
 		r.Error = "could not resolve connection settings"

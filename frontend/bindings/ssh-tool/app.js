@@ -1276,6 +1276,27 @@ export function ConfirmQuit() {
 }
 
 /**
+ * ConnectionCheckEnabled tells Reconnect, before it tears a session down,
+ * whether the session's connection id (a saved connection or
+ * "dyn:<entry>") can be opened again: errConnectionDisabled when it is
+ * disabled, the resolve error when it does not resolve (both of which
+ * SshReopen would report only after the teardown), nil otherwise. The
+ * frontend cannot always tell on its own: a restored inventory session's
+ * folder may not be loaded yet. Reads no secret.
+ * 
+ * A quick connect ("quick:<uuid>") lives only in App.quick, not in the
+ * store, and has no disabled setting of its own, but it can inherit one
+ * from the folder it was opened in. It is resolved against the current
+ * folders the way connectQuick does, so a folder disabled while its
+ * session is open refuses here, before the teardown.
+ * @param {string} connectionID
+ * @returns {$CancellablePromise<void>}
+ */
+export function ConnectionCheckEnabled(connectionID) {
+    return $Call.ByID(4232018360, connectionID);
+}
+
+/**
  * @param {string} connectionID
  * @returns {$CancellablePromise<$models.ConnectionCopyInfo | null>}
  */
@@ -2186,6 +2207,19 @@ export function DynamicEntrySaveAsConnection(dynID, folderID, repoint) {
 }
 
 /**
+ * DynamicEntrySetDisabled disables or enables one dynamic-inventory host.
+ * Kept by the provider's stable external id, so it survives a refresh; a
+ * refresh that no longer lists the host forgets it with the rest of its
+ * remembered settings.
+ * @param {string} entryID
+ * @param {boolean} disabled
+ * @returns {$CancellablePromise<void>}
+ */
+export function DynamicEntrySetDisabled(entryID, disabled) {
+    return $Call.ByID(3251090206, entryID, disabled);
+}
+
+/**
  * @param {$models.DynamicFolderCreateInput} $in
  * @returns {$CancellablePromise<store$0.Folder | null>}
  */
@@ -2719,8 +2753,6 @@ export function GetConnectionHasVncPassword(connectionID) {
 }
 
 /**
- * GetInstallState reports where the binary lives. Called once by the
- * frontend on startup.
  * @returns {$CancellablePromise<$models.InstallState>}
  */
 export function GetInstallState() {
@@ -2977,15 +3009,9 @@ export function InfisicalTestLogin(id) {
 }
 
 /**
- * InstallToUserPrefix copies the running binary into ~/.local/bin and
- * writes the desktop entry and icons, the same layout
- * build/linux/install-user.sh produces.
- * 
- * Everything lands under $HOME, so this never needs root, and because
- * the user owns the result the in-app updater keeps working - which is
- * the whole reason to prefer this over a distro package.
- * 
- * Returns the path the binary was installed to.
+ * InstallToUserPrefix copies the running exe into the per-user program
+ * directory and creates a Start Menu shortcut. No admin, and the exe
+ * stays user-owned so in-app updates keep working.
  * @returns {$CancellablePromise<string>}
  */
 export function InstallToUserPrefix() {
@@ -4619,11 +4645,6 @@ export function RegisterURLScheme() {
 
 /**
  * RelaunchFromInstall restarts the app from the freshly installed copy.
- * 
- * Separate from AppRelaunch because the path differs: the running
- * process came from ~/Downloads, and restarting that would leave the
- * window bound to a binary with no desktop entry, which is the problem
- * the install just solved. Called after the user accepts the restart.
  * @param {string} path
  * @returns {$CancellablePromise<void>}
  */
@@ -5953,17 +5974,15 @@ export function URLSchemeStatus() {
 }
 
 /**
- * UninstallUserPrefix removes what InstallToUserPrefix put in place:
- * the desktop entry, the icons, and the copy in ~/.local/bin.
+ * UninstallUserPrefix removes the Start Menu shortcut and the copy in
+ * %LOCALAPPDATA%\Programs\ssh-tool.
  * 
- * It does NOT touch the database, the vault or any other user data -
- * this removes the desktop integration, not the app's contents. The
- * wording in Settings says so, because "uninstall" invites the other
- * reading.
+ * It does NOT touch the database, the vault or any other user data.
  * 
- * Deleting the binary while it is the one running is fine on Unix: the
- * process holds its inode and keeps working until it exits. The user is
- * told the app is still running from where it was.
+ * Unlike Unix, Windows refuses to delete a running exe. When that is the
+ * file being removed, the shortcut still goes and the exe is renamed
+ * aside as .old so the directory is not left looking installed - the
+ * next install cleans it up, and a stale .old is harmless.
  * 
  * Returns false when there was nothing to remove.
  * @returns {$CancellablePromise<boolean>}

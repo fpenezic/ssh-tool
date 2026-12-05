@@ -44,6 +44,10 @@ type VncSession struct {
 // the entry, and registers a bridge upstream that runs the vncproxy POST
 // + vncwebsocket on connect. Returns the ws URL the webview connects to.
 func (a *App) VncOpenProxmox(folderID, entryID string) (*VncSession, error) {
+	// Its own flag or its folder's, like a connect.
+	if err := a.connectionRefusal("dyn:" + entryID); err != nil {
+		return nil, err
+	}
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("vault is locked")
 	}
@@ -141,6 +145,9 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 // pinned_dynamic_entries (folder + external_id like "qemu:114"/"lxc:110")
 // and look up the current node by vmid via /cluster/resources.
 func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
+	if err := a.connectionRefusal(connectionID); err != nil {
+		return nil, err
+	}
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("vault is locked")
 	}
@@ -203,6 +210,9 @@ func boolOf(v any) bool { b, _ := v.(bool); return b }
 func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(settings); err != nil {
 		return nil, err
 	}
 	if settings.Hostname == "" {
@@ -293,6 +303,11 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 		// VNC bridge keeps opening its session the way it always has.
 		settings.TunnelOnly = false
 		open = func(ctx context.Context) (sshlayer.VncUpstream, error) {
+			// A reconnect of a console opened before the host was disabled.
+			if err := a.connectionRefusal(connID); err != nil {
+				a.setVncError(sessionID, err)
+				return nil, err
+			}
 			sink := vncNullSink{}
 			// ctx: a websocket that goes away cancels a pending connect.
 			sess, e := sshlayer.Connect(ctx, a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0, nil)
@@ -326,6 +341,10 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 		// the VNC host itself need not run sshd). No jump -> plain dial.
 		addr := fmt.Sprintf("%s:%d", settings.Hostname, port)
 		open = func(ctx context.Context) (sshlayer.VncUpstream, error) {
+			if err := a.connectionRefusal(connID); err != nil {
+				a.setVncError(sessionID, err)
+				return nil, err
+			}
 			jumpClient, jumpCleanup, jerr := sshlayer.BuildJumpChain(
 				a.db, a.vault, settings, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0)
 			if jerr != nil {

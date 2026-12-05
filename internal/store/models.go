@@ -271,6 +271,13 @@ type InheritableSettings struct {
 	// topic or group name before deleting it. Set on a folder it covers
 	// everything under it; false on a connection opts it out.
 	Sensitive *bool `json:"sensitive,omitempty"`
+	// Disabled parks a host the user does not use now but wants to keep:
+	// the tree shows it greyed out, it cannot be opened (by hand, by a
+	// tunnel or a workspace) until it is enabled again, and the LLM (MCP)
+	// does not see it at all, as for Sensitive. Set on a folder it covers
+	// everything under it; false on a connection opts it out. A local
+	// choice: a catalog publish never sends it.
+	Disabled *bool `json:"disabled,omitempty"`
 }
 
 // DbTarget is one database under a connection.
@@ -434,6 +441,8 @@ type ResolvedSettings struct {
 	DbDefaultTarget string     `json:"db_default_target"`
 	// Sensitive: see InheritableSettings. Defaults to false.
 	Sensitive bool `json:"sensitive"`
+	// Disabled: see InheritableSettings. Defaults to false.
+	Disabled bool `json:"disabled"`
 	// PasswordOverride carries a per-connection plaintext password resolved
 	// from the vault by app.go before passing to the SSH layer. Never
 	// serialised to JSON (not shown in the resolved-settings preview).

@@ -881,11 +881,11 @@ func (a *App) planDiscard() {
 
 // errSensitiveConn: the user marked the connection sensitive, so the LLM
 // may not open it, edit it, add forwards to it or route through it.
-var errSensitiveConn = fmt.Errorf("that connection is marked sensitive; the LLM cannot open, change or route through it")
+var errSensitiveConn = fmt.Errorf("that connection is marked sensitive or disabled; the LLM cannot open, change or route through it")
 
 // errSensitiveFolder: the folder is sensitive or holds something that is,
 // and its settings and name flow down to those hosts.
-var errSensitiveFolder = fmt.Errorf("that folder is marked sensitive or holds a sensitive connection; the LLM cannot change it")
+var errSensitiveFolder = fmt.Errorf("that folder is marked sensitive or disabled, or holds such a connection; the LLM cannot change it")
 
 var errManageOff = fmt.Errorf("the manage grant is off; the user must enable \"Allow manage\" in the LLM Share popover before you can create connections")
 

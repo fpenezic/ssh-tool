@@ -541,6 +541,7 @@ tab) are saved by their own Create / Save, not by the connection's Save.
   before a delete. Set it on a folder (customer, prod) and it covers
   every connection and subfolder there; **No** on a connection opts it
   out.
+- **Disabled** - Yes / No / Inherit. Parks a host you do not use now but want to keep (its credential, folder and settings stay): the tree shows it greyed out, it cannot be opened - not by hand, as a tunnel, from a workspace or in a fleet run - and the LLM (MCP) does not see it at all, until you enable it again. The reachability probe leaves it alone too (it shows unknown), so a parked host gets no traffic at all. A session already open stays open. Set it on a folder and it covers everything there; **No** on a connection opts it out. **Disable** / **Enable** in the right-click menu of a connection, a folder or an inventory host does the same in one click (an inventory host keeps it across refreshes). A disabled connection still works as a jump host for others. It is your own choice: a catalog publish never sends it.
 - **Hostname / IP address** and **Port**, **Username**
 - **Credential** - pick from your credential list, or leave blank
   to inherit from a folder. **None** (first in the list) stops the
@@ -2232,6 +2233,7 @@ see [Connection editor](#connection-editor)) are off limits in every
 LLM tool: not listed, not opened, not changed, not used as a jump host.
 The LLM cannot change a folder that is sensitive or holds a sensitive
 connection either, since its settings flow down to those hosts.
+**Disabled** connections, folders and inventory hosts get the same treatment, so the LLM never sees a host you parked and cannot enable it again; only you can, in the app.
 
 Setup, once:
 

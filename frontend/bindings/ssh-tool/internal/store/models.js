@@ -1305,6 +1305,15 @@ export class DynamicEntry {
              */
             this["sort_order"] = 0;
         }
+        if (!("disabled" in $$source)) {
+            /**
+             * Disabled: the user disabled this host itself (dynamic_entry_prefs).
+             * Read-only here; a folder above it being disabled is not reflected.
+             * @member
+             * @type {boolean}
+             */
+            this["disabled"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1361,6 +1370,15 @@ export class DynamicEntryPref {
              * @type {string}
              */
             this["credential_id"] = "";
+        }
+        if (!("disabled" in $$source)) {
+            /**
+             * Disabled: the user parked this host (see Disabled in
+             * InheritableSettings). Written only by SetDynamicEntryDisabled.
+             * @member
+             * @type {boolean}
+             */
+            this["disabled"] = false;
         }
 
         Object.assign(this, $$source);
@@ -2267,6 +2285,19 @@ export class InheritableSettings {
              * @type {boolean | null | undefined}
              */
             this["sensitive"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Disabled parks a host the user does not use now but wants to keep:
+             * the tree shows it greyed out, it cannot be opened (by hand, by a
+             * tunnel or a workspace) until it is enabled again, and the LLM (MCP)
+             * does not see it at all, as for Sensitive. Set on a folder it covers
+             * everything under it; false on a connection opts it out. A local
+             * choice: a catalog publish never sends it.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["disabled"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -3189,6 +3220,14 @@ export class ResolvedSettings {
              * @type {boolean}
              */
             this["sensitive"] = false;
+        }
+        if (!("disabled" in $$source)) {
+            /**
+             * Disabled: see InheritableSettings. Defaults to false.
+             * @member
+             * @type {boolean}
+             */
+            this["disabled"] = false;
         }
 
         Object.assign(this, $$source);

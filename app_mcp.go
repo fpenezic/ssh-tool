@@ -737,8 +737,8 @@ type mcpConnectionInfo struct {
 // mcpListConnections returns saved connections AND dynamic-inventory hosts
 // whose name or folder path matches query (case-insensitive substring; empty
 // query returns all). Only exposed when the bridge is enabled. Saved
-// connections flagged Sensitive are omitted entirely - they never surface to
-// the LLM.
+// connections flagged Sensitive or Disabled are omitted entirely - they never
+// surface to the LLM. So are disabled dynamic hosts.
 func (a *App) mcpListConnections(query string) ([]mcpConnectionInfo, error) {
 	conns, err := a.db.ListConnections(nil)
 	if err != nil {
@@ -791,7 +791,7 @@ func (a *App) mcpListConnections(query string) ([]mcpConnectionInfo, error) {
 				continue
 			}
 			for _, e := range entries {
-				if !matches(e.Name, folder) {
+				if e.Disabled || !matches(e.Name, folder) {
 					continue
 				}
 				out = append(out, mcpConnectionInfo{
@@ -848,11 +848,11 @@ func (a *App) folderPathIndex() map[string]string {
 }
 
 // errSensitiveTarget / errSensitiveChain: the LLM may not open a
-// connection that resolves sensitive (set on it or on a folder above it),
-// nor one whose jump chain goes through such a connection.
+// connection that resolves sensitive or disabled (set on it or on a folder
+// above it), nor one whose jump chain goes through such a connection.
 var (
-	errSensitiveTarget = fmt.Errorf("connection is marked sensitive and cannot be opened by the LLM")
-	errSensitiveChain  = fmt.Errorf("this connection's jump chain goes through a connection marked sensitive, which the LLM cannot use")
+	errSensitiveTarget = fmt.Errorf("connection is marked sensitive or disabled and cannot be opened by the LLM")
+	errSensitiveChain  = fmt.Errorf("this connection's jump chain goes through a connection marked sensitive or disabled, which the LLM cannot use")
 )
 
 // llmSensitiveRefusal is the gate before the LLM opens connectionID (a
@@ -918,13 +918,22 @@ func (a *App) sensitiveState(connectionID string) (target, chain bool, err error
 	}
 	rs := resolver.ResolveWith(conn, folders)
 	_ = resolver.ExpandJumpRefs(&rs, conn.ID, folders, lookup)
-	return rs.Sensitive, chain, nil
+	return llmOffLimits(rs), chain, nil
 }
 
-// connSensitive reports whether c resolves sensitive: set on it, or on a
-// folder above it and not turned off on the connection.
+// llmOffLimits reports whether resolved settings keep a host away from the
+// LLM: marked sensitive, or disabled by the user (app_disabled.go). A
+// disabled host gets the same treatment so the LLM neither sees it nor can
+// enable it again; only the user does that, in the app.
+func llmOffLimits(rs store.ResolvedSettings) bool {
+	return rs.Sensitive || rs.Disabled
+}
+
+// connSensitive reports whether c is off limits to the LLM: sensitive or
+// disabled, set on it, or on a folder above it and not turned off on the
+// connection.
 func connSensitive(c store.Connection, folders []store.Folder) bool {
-	return resolver.ResolveWith(c, folders).Sensitive
+	return llmOffLimits(resolver.ResolveWith(c, folders))
 }
 
 // folderSensitive reports whether folderID resolves sensitive.

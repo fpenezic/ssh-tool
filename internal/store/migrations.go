@@ -602,6 +602,16 @@ var migrations = []struct {
 		    PRIMARY KEY (folder_id, external_id)
 		);`,
 	},
+	{
+		34,
+		// A dynamic-inventory host the user disabled: greyed out in the
+		// tree, refused on connect and hidden from the LLM until enabled
+		// again (Disabled in InheritableSettings is the same for saved
+		// connections and folders, in overrides_json). Rides the host's
+		// remembered-settings row, keyed by external_id, so a refresh keeps
+		// it. Older apps mirror around the extra column.
+		`ALTER TABLE dynamic_entry_prefs ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

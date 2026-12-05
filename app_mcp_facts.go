@@ -153,6 +153,9 @@ func (a *App) folderFactHosts(folderID string) ([]FactsApprovalHost, []string, e
 		if p := c.Protocol; p != "" && p != "ssh" {
 			continue
 		}
+		if connDisabled(c, folders) {
+			continue // parked by the user: left out without a word
+		}
 		if why := a.factsSensitiveSkip(c.ID); why != "" {
 			skipped = append(skipped, c.Name+why)
 			continue
@@ -164,6 +167,9 @@ func (a *App) folderFactHosts(folderID string) ([]FactsApprovalHost, []string, e
 			if !under[df.FolderID] {
 				continue
 			}
+			if folderDisabled(df.FolderID, folders) {
+				continue
+			}
 			if folderSensitive(df.FolderID, folders) {
 				skipped = append(skipped, paths[df.FolderID]+": marked sensitive")
 				continue
@@ -173,7 +179,7 @@ func (a *App) folderFactHosts(folderID string) ([]FactsApprovalHost, []string, e
 				continue
 			}
 			for _, e := range entries {
-				if e.Status == "stopped" {
+				if e.Status == "stopped" || e.Disabled {
 					continue
 				}
 				if why := a.factsSensitiveSkip("dyn:" + e.ID); why != "" {
@@ -195,9 +201,9 @@ func (a *App) factsSensitiveSkip(id string) string {
 	case nil:
 		return ""
 	case errSensitiveTarget:
-		return ": marked sensitive"
+		return ": marked sensitive or disabled"
 	case errSensitiveChain:
-		return ": its jump chain goes through a sensitive connection"
+		return ": its jump chain goes through a sensitive or disabled connection"
 	default:
 		return ": cannot tell whether it is sensitive"
 	}
@@ -394,7 +400,9 @@ func (a *App) mcpGatherFacts(in factsGatherRequest) (string, error) {
 	})
 	var ids []string
 	for _, id := range picked {
-		if offered[id] {
+		// Checked again: a host or bastion may have been disabled (or
+		// marked sensitive) while the approval dialog was open.
+		if offered[id] && a.factsSensitiveSkip(id) == "" {
 			ids = append(ids, id)
 		}
 	}

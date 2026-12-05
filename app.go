@@ -1239,6 +1239,18 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 		syntheticConn.Overrides.JumpHost = buildJumpChainFromHops([]string{jumpHostOverride}, effectiveJumpCred)
 	}
 
+	// A disabled host is refused before anything is read for it (its
+	// saved password included); connectSynthetic checks again. So is one
+	// that does not resolve (a jump chain naming a deleted connection):
+	// connectSynthetic would fail on the same error, after the read.
+	resolved, rerr := resolver.ResolveWithRefs(a.db, syntheticConn, folders)
+	if rerr != nil {
+		return nil, rerr
+	}
+	if err := disabledRefusal(&resolved); err != nil {
+		return nil, err
+	}
+
 	// A password saved at an earlier prompt, unless this connect brings
 	// its own credential or password.
 	dynPassAcct := ""
@@ -1297,6 +1309,9 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.Folder, name, hostname, overrideCredentialID, overrideUsername, overridePassword string, audit func(sessionID string, settings *store.ResolvedSettings)) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveWithRefs(a.db, syntheticConn, folders)
 	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(&settings); err != nil {
 		return nil, err
 	}
 
@@ -3461,6 +3476,9 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
 	if settings.Hostname == "" {
 		return nil, fmt.Errorf("connection has no hostname")
 	}
@@ -4443,6 +4461,9 @@ func (a *App) LocalConnect(connectionID string) (*LocalShellOpenResult, error) {
 	}
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(settings); err != nil {
 		return nil, err
 	}
 	kind := ""
@@ -9578,6 +9599,7 @@ func (a *App) batchHosts(ids []string) []sshlayer.BatchHostInput {
 			hosts = append(hosts, sshlayer.BatchHostInput{
 				ConnectionID: cid, Settings: &s,
 				Name: entry.Name, Hostname: entry.Hostname,
+				Refused: refusedText(disabledRefusal(&s)),
 			})
 			continue
 		}
@@ -9614,6 +9636,7 @@ func (a *App) batchHosts(ids []string) []sshlayer.BatchHostInput {
 			Settings:     s,
 			Name:         name,
 			Hostname:     s.Hostname,
+			Refused:      refusedText(disabledRefusal(s)),
 		})
 	}
 	return hosts

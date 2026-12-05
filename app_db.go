@@ -146,6 +146,9 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 	if err != nil {
 		return nil, err
 	}
+	if err := disabledRefusal(resolved); err != nil {
+		return nil, err
+	}
 	if !resolved.DbEnabled {
 		return nil, fmt.Errorf("the database is not enabled on this connection")
 	}

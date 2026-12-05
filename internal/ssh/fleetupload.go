@@ -138,6 +138,9 @@ func openFleetSFTP(db *store.DB, vault *creds.Vault, hostKeyCB ssh.HostKeyCallba
 	if strings.HasPrefix(h.ConnectionID, "session:") {
 		return nil, func() {}, fmt.Errorf("the tab's session is closed")
 	}
+	if h.Refused != "" {
+		return nil, func() {}, errors.New(h.Refused)
+	}
 	if h.Settings == nil {
 		return nil, func() {}, fmt.Errorf("could not resolve connection settings")
 	}

@@ -77,8 +77,8 @@ func (a *App) probeOne(id string) string {
 		return probeUnknown // no SSH port to knock on
 	}
 	s, err := resolver.ResolveConnection(a.db, id)
-	if err != nil || s.Hostname == "" {
-		return probeUnknown
+	if err != nil || s.Hostname == "" || s.Disabled {
+		return probeUnknown // a disabled host is not knocked on either
 	}
 	if !s.ProbeLiveness {
 		return probeUnknown

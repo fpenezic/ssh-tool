@@ -84,7 +84,18 @@ class TreeStore {
     status: string;
     tags: string[];
     raw?: any;
+    disabled?: boolean;
   }>>>({});
+  // Entry id -> its own disabled flag, rebuilt when dynamicEntries changes,
+  // so a tree row's disabled check is a lookup rather than a scan of its
+  // folder's entries (quadratic in a large provider folder).
+  private dynDisabledIdx = $derived.by(() => {
+    const m = new Map<string, boolean>();
+    for (const list of Object.values(this.dynamicEntries)) {
+      for (const e of list) m.set(e.id, !!e.disabled);
+    }
+    return m;
+  });
   loading = $state(false);
   error = $state<string | null>(null);
   // Bumped every load() - derived consumers that want a guaranteed
@@ -378,6 +389,97 @@ class TreeStore {
     const own = c.overrides?.color_tag;
     if (own != null) return own ? resolveColorTag(own) : "";
     return this.resolveColorForFolder(c.folder_id ?? null);
+  }
+
+  // Disabled resolves like the backend: the connection's own value wins
+  // (false opts it out of a disabled folder), else the nearest folder
+  // above that sets it.
+  isConnectionDisabled(id: string): boolean {
+    const c = this.connectionById(id);
+    if (!c) return false;
+    const own = c.overrides?.disabled;
+    if (own != null) return own;
+    return this.isFolderDisabled(c.folder_id ?? null);
+  }
+
+  // isFolderDisabled: the folder's own value, else its nearest ancestor's.
+  isFolderDisabled(id: string | null): boolean {
+    let cur = this.folderById(id);
+    let guard = 0;
+    while (cur && guard++ < 10000) {
+      const v = cur.settings?.disabled;
+      if (v != null) return v;
+      cur = this.folderById(cur.parent_id ?? null);
+    }
+    return false;
+  }
+
+  // An inventory host is disabled on its own or through its folder.
+  isDynamicEntryDisabled(folderId: string, entryId: string): boolean {
+    if (this.dynDisabledIdx.get(entryId)) return true;
+    return this.isFolderDisabled(folderId);
+  }
+
+  // An inventory host's own flag, without its folder's.
+  isDynamicEntryOwnDisabled(entryId: string): boolean {
+    return this.dynDisabledIdx.get(entryId) ?? false;
+  }
+
+  // The folder whose flag disables folderId (itself or the nearest
+  // ancestor that sets it), or null when it is not disabled.
+  disablingFolder(id: string | null) {
+    let cur = this.folderById(id);
+    let guard = 0;
+    while (cur && guard++ < 10000) {
+      const v = cur.settings?.disabled;
+      if (v != null) return v ? cur : null;
+      cur = this.folderById(cur.parent_id ?? null);
+    }
+    return null;
+  }
+
+  // What to tell the user who tries to open a disabled connection: one
+  // disabled on its own is enabled on itself (its menu can opt it out of a
+  // disabled folder too), one disabled through a folder on that folder.
+  disabledHint(name: string, own: boolean, folderId: string | null): string {
+    if (own) return `${name} is disabled - right-click it and choose Enable to use it`;
+    return this.folderFirstHint(name, folderId);
+  }
+
+  // The same for an inventory host. Its menu offers no Enable while a
+  // folder above disables it, so the folder comes first even when the host
+  // is disabled on its own as well.
+  dynamicDisabledHint(name: string, folderId: string): string {
+    return this.folderFirstHint(name, folderId);
+  }
+
+  private folderFirstHint(name: string, folderId: string | null): string {
+    const f = this.disablingFolder(folderId);
+    return f
+      ? `${name} is in the disabled folder ${f.name} - right-click the folder and choose Enable to use it`
+      : `${name} is disabled - right-click it and choose Enable to use it`;
+  }
+
+  // Tooltip of a disabled inventory host row: where it is enabled again.
+  dynamicDisabledTitle(folderId: string): string {
+    const f = this.disablingFolder(folderId);
+    return f ? `Disabled by the folder ${f.name} - enable the folder to use it` : "Disabled - right-click to enable";
+  }
+
+  // The hint for the connection id an open session carries (a saved
+  // connection or "dyn:<entryId>"); null when it is not disabled.
+  sessionDisabledHint(connectionId: string, name: string): string | null {
+    if (!connectionId.startsWith("dyn:")) {
+      if (!this.isConnectionDisabled(connectionId)) return null;
+      const c = this.connectionById(connectionId);
+      return this.disabledHint(c?.name ?? name, c?.overrides?.disabled === true, c?.folder_id ?? null);
+    }
+    const entryId = connectionId.slice(4);
+    for (const [fid, list] of Object.entries(this.dynamicEntries)) {
+      if (!list.some((e) => e.id === entryId)) continue;
+      return this.isDynamicEntryDisabled(fid, entryId) ? this.dynamicDisabledHint(name, fid) : null;
+    }
+    return null;
   }
 
   resolveColorForFolder(id: string | null): string {

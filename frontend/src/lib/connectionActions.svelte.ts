@@ -3,7 +3,7 @@
 // keyboard shortcut later). Each `open*` function tells App.svelte which
 // modal to render; the modals close themselves through these same flags.
 
-import { api, type Connection } from "./api";
+import { api, type Connection, type InheritableSettings } from "./api";
 import { splitHostInput, hostOverrides } from "./hostInput";
 import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode } from "./stores.svelte";
 import { catalogBindGate } from "./catalogBindGate.svelte";
@@ -15,7 +15,7 @@ import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { toast } from "./toast.svelte.ts";
 import { isMobile } from "./platform";
-import { unwrapRaw } from "./connectErrors";
+import { unwrapRaw, errMsg } from "./connectErrors";
 import { presenceTakeover, isBusyElsewhere } from "./presenceTakeover.svelte.ts";
 import { EventsOn } from "./wailsRuntime";
 import { connectPrefs, BULK_CONCURRENT, BULK_STAGGER_MS, BULK_CONFIRM_ABOVE } from "./connectPrefs.svelte";
@@ -166,6 +166,14 @@ class ConnectionActionsStore {
   async reconnectSession(oldId: string): Promise<void> {
     const sess = sessions.tabs.find((s) => s.sessionId === oldId);
     if (!sess) return;
+    // A connection disabled while its session was open keeps that session
+    // (disabling leaves open sessions alone), so refuse before the
+    // teardown: the backend would refuse the reopen only after it.
+    const off = tree.sessionDisabledHint(sess.connectionId, sess.name);
+    if (off) throw new Error(off);
+    // The tree may not know (an inventory session restored before its
+    // folder was loaded): the backend resolves it the way sshReopen will.
+    await api.connectionCheckEnabled(sess.connectionId);
     // Tear down first so the new session doesn't share quirks with the
     // dying one (forwards / SFTP cache live on Session).
     try { await api.sshDisconnect(oldId); } catch { /* already gone */ }
@@ -279,6 +287,98 @@ class ConnectionActionsStore {
       catch (e) { console.error("toggle favorite failed", c.id, e); }
     }
     await tree.load();
+  }
+
+  // Disable / enable connections from the tree. Disabling sets the flag on
+  // each connection; enabling clears it, or sets it to false when a
+  // disabled folder above would still cover the connection (an opt-out).
+  async setDisabled(ids: string[], disabled: boolean) {
+    for (const id of ids) {
+      const c = tree.connectionById(id);
+      if (!c) continue;
+      const overrides: InheritableSettings = { ...(c.overrides ?? {}) };
+      if (disabled) overrides.disabled = true;
+      else if (tree.isFolderDisabled(c.folder_id ?? null)) overrides.disabled = false;
+      else delete overrides.disabled;
+      try { await api.connectionsUpdate({ id: c.id, overrides }); }
+      catch (e) { toast.err(`${c.name}: ${errMsg(e)}`, 8000); }
+    }
+    await tree.load();
+  }
+
+  // The same for folders: the flag covers everything under the folder.
+  // Enabling goes parents first and works out each folder's flag from the
+  // updates that have landed, so a folder enabled together with its parent
+  // drops its own flag instead of keeping an opt-out it no longer needs,
+  // and keeps false when that parent's update failed and it stays disabled.
+  async setFoldersDisabled(ids: string[], disabled: boolean) {
+    const picked = new Set(ids);
+    // Picked folders whose update failed: they keep the flag they had.
+    const failed = new Set<string>();
+    // Whether a folder resolves disabled after the updates so far, worked
+    // out once per folder: a picked folder that was updated keeps false
+    // only under a folder still disabled, any other keeps its own flag,
+    // and a folder without one takes its parent's state. A folder is
+    // asked about only once its own update is done, since only folders
+    // below it ask and those come later in the parents-first order.
+    const after = new Map<string, boolean>();
+    const offAfter = (id: string | null): boolean => {
+      const f = tree.folderById(id);
+      if (!f) return false;
+      const known = after.get(f.id);
+      if (known != null) return known;
+      after.set(f.id, false); // a parent cycle in bad data ends here
+      const parentOff = offAfter(f.parent_id ?? null);
+      const updated = picked.has(f.id) && !failed.has(f.id);
+      const own = updated ? (parentOff ? false : undefined) : f.settings?.disabled;
+      const v = own ?? parentOff;
+      after.set(f.id, v);
+      return v;
+    };
+    const depth = (id: string): number => {
+      let d = 0;
+      let cur = tree.folderById(tree.folderById(id)?.parent_id ?? null);
+      while (cur && d < 10000) {
+        d++;
+        cur = tree.folderById(cur.parent_id ?? null);
+      }
+      return d;
+    };
+    const order = [...ids].sort((x, y) => depth(x) - depth(y));
+    for (const id of order) {
+      const f = tree.folderById(id);
+      if (!f) continue;
+      const settings: InheritableSettings = { ...(f.settings ?? {}) };
+      if (disabled) settings.disabled = true;
+      else if (offAfter(f.parent_id ?? null)) settings.disabled = false;
+      else delete settings.disabled;
+      try { await api.foldersUpdate({ id: f.id, settings }); }
+      catch (e) {
+        failed.add(f.id);
+        toast.err(`${f.name}: ${errMsg(e)}`, 8000);
+      }
+    }
+    await tree.load();
+  }
+
+  // And for inventory hosts, kept by the provider's id across refreshes.
+  async setDynamicDisabled(targets: Array<{ folderId: string; entryId: string }>, disabled: boolean) {
+    const folders = new Set<string>();
+    for (const t of targets) {
+      try { await api.dynamicEntrySetDisabled(t.entryId, disabled); }
+      catch (e) { toast.err(errMsg(e), 8000); }
+      folders.add(t.folderId);
+    }
+    for (const f of folders) await tree.loadDynamicEntries(f);
+  }
+
+  // A disabled connection is not opened from any gesture. The backend
+  // refuses too; this says why without a failed attempt in the editor.
+  private refuseDisabled(id: string): boolean {
+    if (!tree.isConnectionDisabled(id)) return false;
+    const c = tree.connectionById(id);
+    toast.info(tree.disabledHint(c?.name ?? "This connection", c?.overrides?.disabled === true, c?.folder_id ?? null), 5000);
+    return true;
   }
 
   // Last failed connect attempt: connectionID -> {message, debug lines}.
@@ -452,6 +552,25 @@ class ConnectionActionsStore {
   async connectDefault(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (tree.isConnectionDisabled(id)) {
+      // A Database or Kafka default still brings its open tab forward, as
+      // the direct open does: openDb / openKafka look for the tab first and
+      // refuse only a new session. Any other default is refused here. The
+      // order of the checks below is the one the enabled path takes.
+      if (c.protocol !== "local" && c.protocol !== "web") {
+        try {
+          const r = await api.connectionsResolve(id);
+          if (!r?.tunnel_only && !(r?.vnc_enabled && r?.vnc_default)) {
+            if (r?.kafka_enabled && r?.kafka_default) return this.openKafka(id);
+            if (r?.db_enabled && r?.db_default) return this.openDb(id, r.db_default_target ?? "");
+          }
+        } catch {
+          // resolve failed - refused below
+        }
+      }
+      this.refuseDisabled(id);
+      return false;
+    }
     if (c.protocol === "local") return this.connectLocal(c);
     if (c.protocol === "web") return this.openWeb(c.id);
     // Unbound catalog slots are asked for here, on the click.
@@ -494,6 +613,7 @@ class ConnectionActionsStore {
   async connectOne(id: string, opts?: { overrideCredentialId?: string }): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     // Local-shell connection: spawn a local PTY running its initial
     // command (telnet / serial / "claude" / a REPL). No SSH dial, no
     // credential override, no WG take-over - none of that applies.
@@ -556,6 +676,7 @@ class ConnectionActionsStore {
   async connectSessionOnly(id: string): Promise<string | null> {
     const c = tree.connectionById(id);
     if (!c) return null;
+    if (this.refuseDisabled(id)) return null;
     try {
       if (c.protocol === "local") {
         const r = await api.localConnect(c.id);
@@ -704,6 +825,12 @@ class ConnectionActionsStore {
   // Connect to many connections. Pushes a tab per success; failures
   // land in lastConnectError keyed by connectionID.
   async connectMany(ids: string[]) {
+    // Disabled connections in the selection are skipped, with one note.
+    const off = ids.filter((id) => tree.isConnectionDisabled(id));
+    if (off.length > 0) {
+      ids = ids.filter((id) => !tree.isConnectionDisabled(id));
+      toast.info(off.length > 1 ? `Skipped ${off.length} disabled connections` : `Skipped disabled ${tree.connectionById(off[0])?.name ?? "connection"}`, 4000);
+    }
     // Tunnels in the selection start in the tunnel manager; the rest open
     // terminals as before.
     const tunnelIds = ids.filter((id) => tunnels.isTunnel(id));
@@ -806,6 +933,12 @@ class ConnectionActionsStore {
   // Promise.allSettled shape as connectMany so partial failures
   // don't block the rest.
   async connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
+    // Disabled hosts are skipped, with one note.
+    const off = targets.filter((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
+    if (off.length > 0) {
+      targets = targets.filter((t) => !tree.isDynamicEntryDisabled(t.folderId, t.entryId));
+      toast.info(off.length > 1 ? `Skipped ${off.length} disabled hosts` : "Skipped a disabled host", 4000);
+    }
     // Deduplicated: one attempt per host, and one tracking entry each.
     targets = targets.filter((t, i) => targets.findIndex((u) => u.entryId === t.entryId) === i);
     if (targets.length === 0) return;
@@ -899,6 +1032,7 @@ class ConnectionActionsStore {
   async openVncConnection(id: string): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
+    if (this.refuseDisabled(id)) return false;
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     try {
       let vs: import("./api").VncSession;
@@ -944,6 +1078,9 @@ class ConnectionActionsStore {
         return true;
       }
     }
+    // A tab opened before the connection was disabled is still brought
+    // forward above; only a new session is refused.
+    if (this.refuseDisabled(id)) return false;
     const sid = await this.openDbSessionOnly(id, targetId, true);
     if (!sid) return false;
     paneTabs.addDbTab(sid, dbTabTitle(dbTabs.get(sid)));
@@ -1016,6 +1153,8 @@ class ConnectionActionsStore {
         return true;
       }
     }
+    // As for a Database tab: an open one comes forward, a new one is refused.
+    if (this.refuseDisabled(id)) return false;
     const sid = await this.openKafkaSessionOnly(id);
     if (!sid) return false;
     paneTabs.addKafkaTab(sid, `${c.name} (Kafka)`);
@@ -1054,6 +1193,11 @@ class ConnectionActionsStore {
   async openVncProxmox(folderId: string, entryId: string): Promise<boolean> {
     const entries = tree.dynamicEntries[folderId] ?? [];
     const meta = entries.find((e) => e.id === entryId);
+    // Same hint as a connect; the backend refuses it too.
+    if (tree.isDynamicEntryDisabled(folderId, entryId)) {
+      toast.info(tree.dynamicDisabledHint(meta?.name ?? "This host", folderId), 5000);
+      return false;
+    }
     try {
       const vs = await api.vncOpenProxmox(folderId, entryId);
       vncSessions.set(vs);
@@ -1286,6 +1430,7 @@ class ConnectionActionsStore {
   // Open a web bookmark: the backend picks the network profile's browser
   // (inherited like any setting) or the normal one.
   async openWeb(id: string): Promise<boolean> {
+    if (this.refuseDisabled(id)) return false;
     try {
       await api.connectionOpenWeb(id);
       return true;

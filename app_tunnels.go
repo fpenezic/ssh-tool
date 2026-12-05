@@ -117,6 +117,8 @@ type TunnelInfo struct {
 	// asked for by the user. See tunnelEntry.
 	Gen    uint64 `json:"gen"`
 	ByHand bool   `json:"by_hand"`
+	// Disabled: the connection is disabled, so the tunnel cannot start.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 func (a *App) emitTunnelsChanged() {
@@ -196,8 +198,11 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			ConnectionID: c.ID,
 			Name:         c.Name,
 			Hostname:     rs.Hostname,
-			Autostart:    rs.TunnelOnly && rs.TunnelAutostart,
-			State:        tunnelStopped,
+			// A disabled connection's tunnel is listed (greyed out) but
+			// never started on launch.
+			Autostart: rs.TunnelOnly && rs.TunnelAutostart && !rs.Disabled,
+			Disabled:  rs.Disabled,
+			State:     tunnelStopped,
 		}
 		if c.FolderID != nil {
 			info.FolderPath = paths[*c.FolderID]
@@ -289,6 +294,9 @@ func (a *App) TunnelStart(connectionID string) error {
 func (a *App) tunnelStart(connectionID string, patient bool) error {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
+		return err
+	}
+	if err := disabledRefusal(settings); err != nil {
 		return err
 	}
 	if !settings.TunnelOnly {

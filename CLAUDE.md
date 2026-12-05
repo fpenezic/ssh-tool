@@ -101,7 +101,7 @@ ssh-tool/
 ├─ wails3_runtime.go       shim: EventsEmit (+ mobile enqueue) / BrowserOpenURL
 ├─ Taskfile.yml            top-level task routing (android: namespace too)
 ├─ internal/
-│  ├─ store/               SQLite + migrations + CRUD (DB schema at v33; audit log in a separate audit.db)
+│  ├─ store/               SQLite + migrations + CRUD (DB schema at v34; audit log in a separate audit.db)
 │  ├─ importer/
 │  │   ├─ rdm/             Devolutions RDM JSON importer (3-pass)
 │  │   ├─ sshconfig/       ~/.ssh/config importer
@@ -175,7 +175,7 @@ Tests + checks:
 go build ./...
 go test ./...                      # 34 packages carry tests
 cd frontend && npm run check       # svelte-check, 0 errors expected
-cd frontend && npm run test        # vitest, 49 files / 427 cases
+cd frontend && npm run test        # vitest, 50 files / 429 cases
 ```
 
 The Database tests that need a real server skip unless `DBTEST_PG` /
