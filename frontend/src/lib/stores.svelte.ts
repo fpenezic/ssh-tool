@@ -2697,6 +2697,17 @@ class SessionStore {
       return next;
     });
   }
+  // Stop listening to a session's backend events but keep its tab: a
+  // Reconnect tears the old session down and must not let that
+  // teardown's late "disconnected" (or a clean-exit auto-close) touch the
+  // tab it is about to reuse or mark failed itself.
+  detachEvents(sessionId: string) {
+    const un = this.unsubs.get(sessionId);
+    if (un) {
+      un();
+      this.unsubs.delete(sessionId);
+    }
+  }
   remove(sessionId: string) {
     const un = this.unsubs.get(sessionId);
     if (un) {

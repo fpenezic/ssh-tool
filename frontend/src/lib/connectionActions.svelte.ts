@@ -158,44 +158,51 @@ export async function deleteEach(ids: string[], del: (id: string) => Promise<unk
 }
 
 class ConnectionActionsStore {
-  // Session ids with a Reconnect in flight (not reactive: a guard only).
-  private reconnecting = new Set<string>();
+  // Reconnects in flight by session id (not reactive): a second click or a
+  // batch reconnect of the same tab waits for that attempt and gets its
+  // result instead of starting another one.
+  private reconnecting = new Map<string, Promise<void>>();
 
   // Reconnect an open SSH session in place: tear it down, open a new one
   // for the same connection and swap it into the panes that showed the
   // old one. Throws on failure (the caller reports). Name/hostname come
   // off the tab, not tree.connectionById: a dynamic-inventory session's
   // connectionId is "dyn:<entryId>", which sshReopen resolves backend-side.
-  async reconnectSession(oldId: string): Promise<void> {
+  reconnectSession(oldId: string): Promise<void> {
+    const running = this.reconnecting.get(oldId);
+    if (running) return running;
+    const p = this.reconnectOnce(oldId).finally(() => this.reconnecting.delete(oldId));
+    this.reconnecting.set(oldId, p);
+    return p;
+  }
+
+  private async reconnectOnce(oldId: string): Promise<void> {
     const sess = sessions.tabs.find((s) => s.sessionId === oldId);
     if (!sess) return;
-    if (this.reconnecting.has(oldId)) return; // a second click while the first runs
-    this.reconnecting.add(oldId);
+    // A connection disabled while its session was open keeps that session
+    // (disabling leaves open sessions alone), so refuse before the
+    // teardown: the backend would refuse the reopen only after it.
+    const off = tree.sessionDisabledHint(sess.connectionId, sess.name);
+    if (off) throw new Error(off);
+    // The tree may not know (an inventory session restored before its
+    // folder was loaded): the backend resolves it the way sshReopen will.
+    await api.connectionCheckEnabled(sess.connectionId);
     // Tear down first so the new session doesn't share quirks with the
     // dying one (forwards / SFTP cache live on Session). The tab itself
     // stays until the new session is up: when the host is still down the
     // pane keeps its Reconnect button and shows why the attempt failed,
-    // instead of losing the session it was bound to.
+    // instead of losing the session it was bound to. Its events are
+    // detached first, so the teardown's own "disconnected" cannot
+    // overwrite that or auto-close the tab.
+    sessions.detachEvents(oldId);
+    try { await api.sshDisconnect(oldId); } catch { /* already gone */ }
+    sessions.setStatus(oldId, "connecting", "reconnecting");
     let r: Awaited<ReturnType<typeof api.sshReopen>>;
     try {
-      // A connection disabled while its session was open keeps that session
-      // (disabling leaves open sessions alone), so refuse before the
-      // teardown: the backend would refuse the reopen only after it.
-      const off = tree.sessionDisabledHint(sess.connectionId, sess.name);
-      if (off) throw new Error(off);
-      // The tree may not know (an inventory session restored before its
-      // folder was loaded): the backend resolves it the way sshReopen will.
-      await api.connectionCheckEnabled(sess.connectionId);
-      try { await api.sshDisconnect(oldId); } catch { /* already gone */ }
-      sessions.setStatus(oldId, "connecting", "reconnecting");
-      try {
-        r = await api.sshReopen(sess.connectionId);
-      } catch (e) {
-        sessions.setStatus(oldId, "disconnected", `reconnect failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
-        throw e;
-      }
-    } finally {
-      this.reconnecting.delete(oldId);
+      r = await api.sshReopen(sess.connectionId);
+    } catch (e) {
+      sessions.setStatus(oldId, "disconnected", `reconnect failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
+      throw e;
     }
     sessions.remove(oldId);
     sessions.add({
