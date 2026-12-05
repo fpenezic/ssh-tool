@@ -8681,6 +8681,22 @@ export class ProfileStats {
              */
             this["folders"] = 0;
         }
+        if (!("catalog_connections" in $$source)) {
+            /**
+             * Of those, the ones a shared catalog owns (catalog_id set; a
+             * catalog's root folder counts as a folder).
+             * @member
+             * @type {number}
+             */
+            this["catalog_connections"] = 0;
+        }
+        if (!("catalog_folders" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["catalog_folders"] = 0;
+        }
         if (!("dynamic_folders" in $$source)) {
             /**
              * @member

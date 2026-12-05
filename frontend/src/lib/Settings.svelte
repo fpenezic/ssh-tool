@@ -8254,6 +8254,7 @@
         </button>
         <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool")}>GitHub</button>
         <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/issues")}>Report an issue</button>
+        <button class="link-btn" onclick={() => api.openURL("https://github.com/sponsors/fpenezic")} title="Support ssh-tool through GitHub Sponsors">Sponsor</button>
         <span class="hint inline">Apache 2.0</span>
       </div>
       <!-- Where to read more. Release notes open this version's release
@@ -8278,15 +8279,21 @@
         <dt>Connections</dt>
         <dd>
           {ps.connections}
-          {#if ps.vnc_enabled > 0}
-            <span class="hint inline">({ps.vnc_enabled} with VNC)</span>
+          {#if ps.vnc_enabled > 0 || ps.catalog_connections > 0}
+            <span class="hint inline">({[
+              ps.catalog_connections > 0 ? `${ps.catalog_connections} from catalogs` : "",
+              ps.vnc_enabled > 0 ? `${ps.vnc_enabled} with VNC` : "",
+            ].filter(Boolean).join(", ")})</span>
           {/if}
         </dd>
         <dt>Folders</dt>
         <dd>
           {ps.folders}
-          {#if ps.dynamic_folders > 0}
-            <span class="hint inline">({ps.dynamic_folders} dynamic)</span>
+          {#if ps.dynamic_folders > 0 || ps.catalog_folders > 0}
+            <span class="hint inline">({[
+              ps.catalog_folders > 0 ? `${ps.catalog_folders} from catalogs` : "",
+              ps.dynamic_folders > 0 ? `${ps.dynamic_folders} dynamic` : "",
+            ].filter(Boolean).join(", ")})</span>
           {/if}
         </dd>
         {#if ps.dynamic_hosts + ps.dynamic_vms + ps.dynamic_lxc + ps.dynamic_servers > 0}

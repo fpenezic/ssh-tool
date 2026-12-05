@@ -7193,21 +7193,25 @@ func (a *App) AppVersion() AppVersionInfo {
 // per-connection override, so a folder-level "VNC on" counts all its
 // children.
 type ProfileStats struct {
-	Connections    int `json:"connections"`
-	VncEnabled     int `json:"vnc_enabled"`
-	Folders        int `json:"folders"`
-	DynamicFolders int `json:"dynamic_folders"`
-	Forwards       int `json:"forwards"`
-	Bookmarks      int `json:"bookmarks"`
-	Credentials    int `json:"credentials"`
-	DynamicHosts   int `json:"dynamic_hosts"`
-	DynamicVMs     int `json:"dynamic_vms"`
-	DynamicLXC     int `json:"dynamic_lxc"`
-	DynamicServers int `json:"dynamic_servers"`
+	Connections int `json:"connections"`
+	VncEnabled  int `json:"vnc_enabled"`
+	Folders     int `json:"folders"`
+	// Of those, the ones a shared catalog owns (catalog_id set; a
+	// catalog's root folder counts as a folder).
+	CatalogConnections int `json:"catalog_connections"`
+	CatalogFolders     int `json:"catalog_folders"`
+	DynamicFolders     int `json:"dynamic_folders"`
+	Forwards           int `json:"forwards"`
+	Bookmarks          int `json:"bookmarks"`
+	Credentials        int `json:"credentials"`
+	DynamicHosts       int `json:"dynamic_hosts"`
+	DynamicVMs         int `json:"dynamic_vms"`
+	DynamicLXC         int `json:"dynamic_lxc"`
+	DynamicServers     int `json:"dynamic_servers"`
 }
 
-// ProfileStats counts connections (total + resolved VNC-enabled),
-// folders (total + dynamic), configured port forwards + their proxy
+// ProfileStats counts connections (total + resolved VNC-enabled + from a
+// catalog), folders (total + dynamic + from a catalog), configured port forwards + their proxy
 // bookmarks, credentials, and cached dynamic-inventory entries
 // bucketed by kind (hosts / VMs / LXC / cloud servers).
 func (a *App) ProfileStats() (*ProfileStats, error) {
@@ -7225,6 +7229,14 @@ func (a *App) ProfileStats() (*ProfileStats, error) {
 	for _, c := range conns {
 		if resolver.ResolveWith(c, folders).VncEnabled {
 			out.VncEnabled++
+		}
+		if c.CatalogID != nil && *c.CatalogID != "" {
+			out.CatalogConnections++
+		}
+	}
+	for _, f := range folders {
+		if f.CatalogID != nil && *f.CatalogID != "" {
+			out.CatalogFolders++
 		}
 	}
 	fwds, err := a.db.ListAllPortForwards()

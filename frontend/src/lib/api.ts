@@ -3201,6 +3201,8 @@ export interface ProfileStats {
   connections: number;
   vnc_enabled: number;
   folders: number;
+  catalog_connections: number;
+  catalog_folders: number;
   dynamic_folders: number;
   forwards: number;
   bookmarks: number;
