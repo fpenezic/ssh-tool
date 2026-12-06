@@ -3425,6 +3425,73 @@ export const StorageMode = {
 };
 
 /**
+ * TerminalSession is a named persistent session of a connection. The shell
+ * itself lives on the server; this is only its entry in the tree.
+ */
+export class TerminalSession {
+    /**
+     * Creates a new TerminalSession instance.
+     * @param {Partial<TerminalSession>} [$$source = {}] - The source object to create the TerminalSession.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("connection_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["connection_id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("sort_order" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["sort_order"] = 0;
+        }
+        if (!("created_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["created_at"] = 0;
+        }
+        if (!("updated_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["updated_at"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TerminalSession instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {TerminalSession}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TerminalSession(/** @type {Partial<TerminalSession>} */($$parsedSource));
+    }
+}
+
+/**
  * UsageRef is a reverse-lookup hit: something that references the
  * given credential - a folder or connection (auth_ref, OTP, jump
  * chain), a dynamic folder's provider config, a network (VPN)

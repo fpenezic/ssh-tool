@@ -33,6 +33,7 @@ export {
     Snippet,
     SnippetInput,
     StorageMode,
+    TerminalSession,
     UsageRef,
     Workspace
 } from "./models.js";

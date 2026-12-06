@@ -612,6 +612,22 @@ var migrations = []struct {
 		// it. Older apps mirror around the extra column.
 		`ALTER TABLE dynamic_entry_prefs ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;`,
 	},
+	{
+		35,
+		// Named persistent terminal sessions, drawn as rows under their
+		// connection. A user's own list: synced with the profile so every
+		// machine reaches the same session on the server, never published
+		// to a catalog (the server session belongs to one remote login).
+		`CREATE TABLE terminal_sessions (
+		    id            TEXT PRIMARY KEY,
+		    connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+		    name          TEXT NOT NULL,
+		    sort_order    INTEGER NOT NULL DEFAULT 0,
+		    created_at    INTEGER NOT NULL,
+		    updated_at    INTEGER NOT NULL,
+		    UNIQUE (connection_id, name)
+		);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

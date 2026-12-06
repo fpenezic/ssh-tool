@@ -334,6 +334,26 @@ func (d *DB) ContentFingerprint() string {
 		}
 		b.WriteByte(';')
 	}
+	// terminal_sessions: signed by content (a rename and a reorder can fall
+	// in one second), and only when there are rows, so that upgrading to the
+	// schema that added the table does not by itself look like an edit.
+	if rows, err := d.conn.Query(
+		`SELECT id, connection_id, name, sort_order FROM terminal_sessions ORDER BY id`); err == nil {
+		h := sha256.New()
+		n := 0
+		for rows.Next() {
+			var id, conn, name string
+			var order int64
+			if rows.Scan(&id, &conn, &name, &order) == nil {
+				fmt.Fprintf(h, "%q %q %q %d\n", id, conn, name, order)
+				n++
+			}
+		}
+		rows.Close()
+		if n > 0 {
+			fmt.Fprintf(&b, "terminal_sessions=%d/%x;", n, h.Sum(nil)[:8])
+		}
+	}
 	// dynamic_folders config signature: the stable, user-set columns only
 	// (provider, config_json, refresh_seconds), ordered by folder_id - NOT
 	// last_pulled_at / last_error, which are refresh bookkeeping. The row

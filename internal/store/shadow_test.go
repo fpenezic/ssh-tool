@@ -62,6 +62,11 @@ func shadowFixture(t *testing.T) (*catalogFixture, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{f.connID, f.localConn.ID} {
+		if _, err := f.db.CreateTerminalSession(id, "build"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return f, own.ID, ws.ID
 }
 
@@ -79,6 +84,8 @@ func TestShadowSnapshotMovesCatalogRowsOut(t *testing.T) {
 		`SELECT COUNT(*) FROM catalog_shadow_connections`:                               1,
 		`SELECT COUNT(*) FROM catalog_shadow_port_forwards`:                             2,
 		`SELECT COUNT(*) FROM catalog_shadow_workspaces`:                                1,
+		`SELECT COUNT(*) FROM catalog_shadow_terminal_sessions`:                         1,
+		`SELECT COUNT(*) FROM terminal_sessions`:                                        1,
 		`SELECT COUNT(*) FROM connections WHERE id = '` + f.localConn.ID + `'`:          1,
 		`SELECT COUNT(*) FROM catalog_writer`:                                           0,
 		`SELECT COUNT(*) FROM catalog_shadow_port_forwards WHERE id = '` + ownFwd + `'`: 1,
@@ -130,6 +137,9 @@ func TestMirrorTakesTrustedShadowBack(t *testing.T) {
 	ws, _ := dst.GetWorkspace(wsID)
 	if ws == nil || !strings.Contains(ws.LayoutJSON, f.connID) {
 		t.Fatalf("workspace not restored to its full layout: %+v", ws)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM terminal_sessions`); n != 2 {
+		t.Fatalf("terminal sessions after pull: %d", n)
 	}
 	if n := countWhere(t, dst, `SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'catalog_shadow_%'`); n != 0 {
 		t.Errorf("shadow tables leaked into the live store: %d", n)

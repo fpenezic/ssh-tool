@@ -84,6 +84,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		"pinned_dynamic_entries",
 		"dynamic_entry_prefs",
 		"snippets",
+		"terminal_sessions",
 		"workspaces",
 		"known_hosts",
 		"app_settings",
@@ -121,6 +122,16 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 		info.Legacy = true
 		info.KeptCatalog = legacy.hasCatalogData(tx)
+	}
+
+	// A snapshot from an app without named terminal sessions says nothing
+	// about them. Set this machine's aside: clearing their table, or the
+	// connections they hang from, would drop them.
+	keepSessions := !tableExists(src, "terminal_sessions")
+	if keepSessions {
+		if _, err := tx.Exec(`CREATE TEMP TABLE keep_terminal_sessions AS SELECT * FROM terminal_sessions`); err != nil {
+			return info, fmt.Errorf("mirror: keep terminal sessions: %w", err)
+		}
 	}
 
 	// Delete children first.
@@ -175,6 +186,18 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	} else if err := unshadowFrom(tx, src); err != nil {
 		return info, fmt.Errorf("mirror: %w", err)
+	}
+	if keepSessions {
+		// Back onto the connections that survived the pull.
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO terminal_sessions SELECT * FROM keep_terminal_sessions
+			 WHERE connection_id IN (SELECT id FROM connections)`,
+			`DROP TABLE keep_terminal_sessions`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return info, fmt.Errorf("mirror: restore terminal sessions: %w", err)
+			}
+		}
 	}
 	// A snapshot from a version before schema 28 marks sensitive
 	// connections in the old column, which nothing reads any more.

@@ -2072,6 +2072,15 @@ export const api = {
     G.SuggestNetbirdDeviceName() as unknown as Promise<string>,
   suggestTailscaleHostname: () =>
     G.SuggestTailscaleHostname() as unknown as Promise<string>,
+  terminalSessionsList: (connectionId: string) =>
+    G.TerminalSessionsList(connectionId) as unknown as Promise<TerminalSession[]>,
+  terminalSessionCreate: (connectionId: string, name: string) =>
+    nn(G.TerminalSessionCreate(connectionId, name)) as Promise<TerminalSession>,
+  terminalSessionRename: (id: string, name: string) =>
+    nn(G.TerminalSessionRename(id, name)) as Promise<TerminalSession>,
+  terminalSessionDelete: (id: string) => G.TerminalSessionDelete(id),
+  terminalSessionsReorder: (connectionId: string, ids: string[]) =>
+    G.TerminalSessionsReorder(connectionId, ids),
   snippetsList: (connectionId: string) =>
     G.SnippetsList(connectionId) as unknown as Promise<Snippet[]>,
   snippetCreate: (input: SnippetInput) =>
@@ -2905,6 +2914,16 @@ export interface SnippetInput {
   name: string;
   body: string;
   tags: string[];
+}
+
+/** A named persistent session: a tree row under its connection. */
+export interface TerminalSession {
+  id: string;
+  connection_id: string;
+  name: string;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
 }
 
 export interface TcpdumpProbeResult {

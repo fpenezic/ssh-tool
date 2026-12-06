@@ -180,6 +180,9 @@ func (m *legacyCatalogMirror) clear(tx *sql.Tx, t string) (bool, error) {
 		// an older app's push says nothing about them.
 		q = `DELETE FROM snippets WHERE connection_id IS NULL
 			OR connection_id NOT IN (SELECT id FROM connections WHERE catalog_id IS NOT NULL)`
+	case t == "terminal_sessions":
+		q = `DELETE FROM terminal_sessions
+			WHERE connection_id NOT IN (SELECT id FROM connections WHERE catalog_id IS NOT NULL)`
 	case t == "credential_refs" || t == "credential_folders":
 		// Credentials made for catalog external references never reach an
 		// older app (shadowed), so its snapshot says nothing about them.

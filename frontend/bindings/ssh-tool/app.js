@@ -2753,6 +2753,8 @@ export function GetConnectionHasVncPassword(connectionID) {
 }
 
 /**
+ * GetInstallState reports where the binary lives. Called once by the
+ * frontend on startup.
  * @returns {$CancellablePromise<$models.InstallState>}
  */
 export function GetInstallState() {
@@ -3009,9 +3011,15 @@ export function InfisicalTestLogin(id) {
 }
 
 /**
- * InstallToUserPrefix copies the running exe into the per-user program
- * directory and creates a Start Menu shortcut. No admin, and the exe
- * stays user-owned so in-app updates keep working.
+ * InstallToUserPrefix copies the running binary into ~/.local/bin and
+ * writes the desktop entry and icons, the same layout
+ * build/linux/install-user.sh produces.
+ * 
+ * Everything lands under $HOME, so this never needs root, and because
+ * the user owns the result the in-app updater keeps working - which is
+ * the whole reason to prefer this over a distro package.
+ * 
+ * Returns the path the binary was installed to.
  * @returns {$CancellablePromise<string>}
  */
 export function InstallToUserPrefix() {
@@ -4465,8 +4473,8 @@ export function ProbeDynamicEntries(req) {
 }
 
 /**
- * ProfileStats counts connections (total + resolved VNC-enabled),
- * folders (total + dynamic), configured port forwards + their proxy
+ * ProfileStats counts connections (total + resolved VNC-enabled + from a
+ * catalog), folders (total + dynamic + from a catalog), configured port forwards + their proxy
  * bookmarks, credentials, and cached dynamic-inventory entries
  * bucketed by kind (hosts / VMs / LXC / cloud servers).
  * @returns {$CancellablePromise<$models.ProfileStats | null>}
@@ -4645,6 +4653,11 @@ export function RegisterURLScheme() {
 
 /**
  * RelaunchFromInstall restarts the app from the freshly installed copy.
+ * 
+ * Separate from AppRelaunch because the path differs: the running
+ * process came from ~/Downloads, and restarting that would leave the
+ * window bound to a binary with no desktop entry, which is the problem
+ * the install just solved. Called after the user accepts the restart.
  * @param {string} path
  * @returns {$CancellablePromise<void>}
  */
@@ -5902,6 +5915,55 @@ export function TcpdumpStop(dumpID) {
 }
 
 /**
+ * @param {string} connectionID
+ * @param {string} name
+ * @returns {$CancellablePromise<store$0.TerminalSession | null>}
+ */
+export function TerminalSessionCreate(connectionID, name) {
+    return $Call.ByID(3073691947, connectionID, name).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType316($result);
+    }));
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function TerminalSessionDelete(id) {
+    return $Call.ByID(1195102056, id);
+}
+
+/**
+ * @param {string} id
+ * @param {string} name
+ * @returns {$CancellablePromise<store$0.TerminalSession | null>}
+ */
+export function TerminalSessionRename(id, name) {
+    return $Call.ByID(2053180337, id, name).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType316($result);
+    }));
+}
+
+/**
+ * @param {string} connectionID
+ * @returns {$CancellablePromise<store$0.TerminalSession[]>}
+ */
+export function TerminalSessionsList(connectionID) {
+    return $Call.ByID(98548544, connectionID).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType317($result);
+    }));
+}
+
+/**
+ * @param {string} connectionID
+ * @param {string[]} ids
+ * @returns {$CancellablePromise<void>}
+ */
+export function TerminalSessionsReorder(connectionID, ids) {
+    return $Call.ByID(2877407379, connectionID, ids);
+}
+
+/**
  * TunnelStart brings a tunnel-only connection's tunnel up. It returns once
  * the start is queued; progress and failure arrive through tunnels_changed
  * and TunnelsList, since a connect can wait on a host-key or login prompt for
@@ -5944,7 +6006,7 @@ export function TunnelsAutostart() {
  */
 export function TunnelsList() {
     return $Call.ByID(1051561308).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType316($result);
+        return $$createType319($result);
     }));
 }
 
@@ -5974,15 +6036,17 @@ export function URLSchemeStatus() {
 }
 
 /**
- * UninstallUserPrefix removes the Start Menu shortcut and the copy in
- * %LOCALAPPDATA%\Programs\ssh-tool.
+ * UninstallUserPrefix removes what InstallToUserPrefix put in place:
+ * the desktop entry, the icons, and the copy in ~/.local/bin.
  * 
- * It does NOT touch the database, the vault or any other user data.
+ * It does NOT touch the database, the vault or any other user data -
+ * this removes the desktop integration, not the app's contents. The
+ * wording in Settings says so, because "uninstall" invites the other
+ * reading.
  * 
- * Unlike Unix, Windows refuses to delete a running exe. When that is the
- * file being removed, the shortcut still goes and the exe is renamed
- * aside as .old so the directory is not left looking installed - the
- * next install cleans it up, and a stale .old is harmless.
+ * Deleting the binary while it is the one running is fine on Unix: the
+ * process holds its inode and keeps working until it exits. The user is
+ * told the app is still running from where it was.
  * 
  * Returns false when there was nothing to remove.
  * @returns {$CancellablePromise<boolean>}
@@ -6044,7 +6108,7 @@ export function VaultLock(forgetSidecar) {
  */
 export function VaultStatus() {
     return $Call.ByID(704376449).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType317($result);
+        return $$createType320($result);
     }));
 }
 
@@ -6088,7 +6152,7 @@ export function VncLastError(sessionID) {
  */
 export function VncOpenConnection(connectionID) {
     return $Call.ByID(40425702, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType319($result);
+        return $$createType322($result);
     }));
 }
 
@@ -6103,7 +6167,7 @@ export function VncOpenConnection(connectionID) {
  */
 export function VncOpenPinnedProxmox(connectionID) {
     return $Call.ByID(3943515215, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType319($result);
+        return $$createType322($result);
     }));
 }
 
@@ -6118,7 +6182,7 @@ export function VncOpenPinnedProxmox(connectionID) {
  */
 export function VncOpenProxmox(folderID, entryID) {
     return $Call.ByID(2470244949, folderID, entryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType319($result);
+        return $$createType322($result);
     }));
 }
 
@@ -6130,7 +6194,7 @@ export function VncOpenProxmox(folderID, entryID) {
  */
 export function VncSessionList() {
     return $Call.ByID(1649682954).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType320($result);
+        return $$createType323($result);
     }));
 }
 
@@ -6161,7 +6225,7 @@ export function WgBindPhysicalSet(on) {
  */
 export function WindowAcceptTabDrag() {
     return $Call.ByID(1574582034).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType322($result);
+        return $$createType325($result);
     }));
 }
 
@@ -6174,7 +6238,7 @@ export function WindowAcceptTabDrag() {
  */
 export function WindowAcceptTabDragAs(target) {
     return $Call.ByID(1854180398, target).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType322($result);
+        return $$createType325($result);
     }));
 }
 
@@ -6213,7 +6277,7 @@ export function WindowCancelTabDragStatus(dragID) {
  */
 export function WindowChromeGet() {
     return $Call.ByID(2153054477).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType323($result);
+        return $$createType326($result);
     }));
 }
 
@@ -6286,7 +6350,7 @@ export function WindowDetachTabAt(tabID, screenX, screenY, sessions, layout) {
  */
 export function WindowListTargets(callerName) {
     return $Call.ByID(2387681781, callerName).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType325($result);
+        return $$createType328($result);
     }));
 }
 
@@ -6396,7 +6460,7 @@ export function WindowTabDragFailed(dragID) {
  */
 export function WorkspaceCreate(name, layoutJSON) {
     return $Call.ByID(2050853866, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType327($result);
+        return $$createType330($result);
     }));
 }
 
@@ -6426,7 +6490,7 @@ export function WorkspaceTouchLastOpened(id) {
  */
 export function WorkspaceUpdate(id, name, layoutJSON) {
     return $Call.ByID(1777295735, id, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType327($result);
+        return $$createType330($result);
     }));
 }
 
@@ -6437,7 +6501,7 @@ export function WorkspaceUpdate(id, name, layoutJSON) {
  */
 export function WorkspacesList() {
     return $Call.ByID(3941184719).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType328($result);
+        return $$createType331($result);
     }));
 }
 
@@ -6757,17 +6821,20 @@ const $$createType311 = $models.TcpdumpProbeResult.createFrom;
 const $$createType312 = $Create.Nullable($$createType311);
 const $$createType313 = $models.TcpdumpSnapshotResult.createFrom;
 const $$createType314 = $Create.Nullable($$createType313);
-const $$createType315 = $models.TunnelInfo.createFrom;
-const $$createType316 = $Create.Array($$createType315);
-const $$createType317 = creds$0.Status.createFrom;
-const $$createType318 = $models.VncSession.createFrom;
-const $$createType319 = $Create.Nullable($$createType318);
-const $$createType320 = $Create.Array($$createType318);
-const $$createType321 = $models.TabDragPayload.createFrom;
+const $$createType315 = store$0.TerminalSession.createFrom;
+const $$createType316 = $Create.Nullable($$createType315);
+const $$createType317 = $Create.Array($$createType315);
+const $$createType318 = $models.TunnelInfo.createFrom;
+const $$createType319 = $Create.Array($$createType318);
+const $$createType320 = creds$0.Status.createFrom;
+const $$createType321 = $models.VncSession.createFrom;
 const $$createType322 = $Create.Nullable($$createType321);
-const $$createType323 = $models.WindowChrome.createFrom;
-const $$createType324 = $models.WindowTarget.createFrom;
-const $$createType325 = $Create.Array($$createType324);
-const $$createType326 = store$0.Workspace.createFrom;
-const $$createType327 = $Create.Nullable($$createType326);
-const $$createType328 = $Create.Array($$createType326);
+const $$createType323 = $Create.Array($$createType321);
+const $$createType324 = $models.TabDragPayload.createFrom;
+const $$createType325 = $Create.Nullable($$createType324);
+const $$createType326 = $models.WindowChrome.createFrom;
+const $$createType327 = $models.WindowTarget.createFrom;
+const $$createType328 = $Create.Array($$createType327);
+const $$createType329 = store$0.Workspace.createFrom;
+const $$createType330 = $Create.Nullable($$createType329);
+const $$createType331 = $Create.Array($$createType329);
