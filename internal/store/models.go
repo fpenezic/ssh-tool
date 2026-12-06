@@ -128,6 +128,15 @@ type InheritableSettings struct {
 	// swallowed by the outgoing shell instead of the new one. nil means
 	// inherit from folder ancestry.
 	InitialCommandLineDelayMs *uint32 `json:"initial_command_line_delay_ms,omitempty"`
+	// BecomeUser switches the shell to another user right after login
+	// (sudo -iu or su -), typing the password from the vault on the
+	// prompt. "" stops an inherited one. BecomeMethod is "sudo" (the
+	// default) or "su". BecomeAuthRef names the credential whose password
+	// answers the prompt; nil = the connection's own password (what sudo
+	// asks for), su needs the target user's password and so a credential.
+	BecomeUser    *string `json:"become_user,omitempty"`
+	BecomeMethod  *string `json:"become_method,omitempty"`
+	BecomeAuthRef *string `json:"become_auth_ref,omitempty"`
 	// AutoReconnect: when true, sessions that drop without a user
 	// Disconnect trigger an exponential-backoff reconnect loop (capped).
 	// nil means "inherit from folder ancestry"; false means "explicitly
@@ -390,9 +399,22 @@ type ResolvedSettings struct {
 	// InitialCommandLineDelayMs is the pause between lines of a multi-line
 	// InitialCommand; 0 sends them back to back.
 	InitialCommandLineDelayMs uint32 `json:"initial_command_line_delay_ms"`
-	AutoReconnect             bool   `json:"auto_reconnect"`
-	Verbose                   bool   `json:"verbose"`
-	ProbeLiveness             bool   `json:"probe_liveness"`
+	// BecomeUser / BecomeMethod / BecomeAuthRef: see InheritableSettings.
+	// BecomeUser "" = no switch; BecomeMethod is "sudo" or "su".
+	BecomeUser    string  `json:"become_user"`
+	BecomeMethod  string  `json:"become_method"`
+	BecomeAuthRef *string `json:"become_auth_ref"`
+	// BecomePassword is filled by the app at connect time from
+	// BecomeAuthRef or the connection's own password; nil = none known,
+	// the user answers the prompt. Never serialised.
+	BecomePassword *string `json:"-"`
+	// TmuxSession, when set, runs the shell inside this tmux session on
+	// the server (attach or create). Set per connect for a named session
+	// row, never stored. The caller validates the name.
+	TmuxSession   string `json:"-"`
+	AutoReconnect bool   `json:"auto_reconnect"`
+	Verbose       bool   `json:"verbose"`
+	ProbeLiveness bool   `json:"probe_liveness"`
 	// VncPort is the resolved RFB port for the VNC console action,
 	// defaulting to 5900 when unset anywhere in the chain. VncUseTunnel
 	// says whether to reach it through the connection's SSH session.

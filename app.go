@@ -439,6 +439,9 @@ type sessionMetaEntry struct {
 	// tunnel: a shell-less session owned by the tunnel manager. It has no
 	// tab, so the tab-recovery paths (SshActiveSessions) skip it.
 	tunnel bool
+	// tmux: the server-side tmux session this tab is attached to (a named
+	// session row), "" for a plain shell. A reconnect attaches to it again.
+	tmux string
 }
 
 // wailsSink emits session events as Wails events. Implements
@@ -1364,6 +1367,7 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	// inherited tunnel_only must not turn this into a shell-less session
 	// behind a tab (the tunnel manager only runs saved connections).
 	settings.TunnelOnly = false
+	a.prepareBecome(&settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
 		err = a.withMTUAdvice(err, &settings)
@@ -1386,11 +1390,14 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	// into a folder + entry.
 	dynAutoReconnect := settings.AutoReconnect
 	sess.SetOnClose(func(sessionID string) {
-		userInit := false
+		userInit, exited := false, false
 		if s, ok := a.pool.Get(sessionID); ok {
 			userInit = s.WasUserInitiated()
+			// The shell exited on its own (exit, detach, refused password):
+			// no reconnect, see Session.NoReconnect.
+			exited = s.NoReconnect()
 		}
-		if dynAutoReconnect && !userInit {
+		if dynAutoReconnect && !userInit && !exited {
 			running := a.forwards.List(sessionID)
 			if len(running) > 0 {
 				ids := make([]string, 0, len(running))
@@ -1428,8 +1435,8 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 		// with N ghost ids that fan-out could never reach.
 		a.evictFromBroadcastGroups(sessionID)
 		EventsEmit("session_state:"+sessionID, sshlayer.SessionState{State: "disconnected"})
-		if dynAutoReconnect && !userInit {
-			a.spawnReconnect(sessionID, connectionID)
+		if dynAutoReconnect && !userInit && !exited {
+			a.spawnReconnect(sessionID, connectionID, "")
 		}
 	})
 	audit(sess.ID, &settings)
@@ -3463,7 +3470,7 @@ func (a *App) SshCancelConnect(key string) bool {
 }
 
 func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUsername, overridePassword string) (*SshConnectResult, error) {
-	return a.sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false)
+	return a.sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false, "")
 }
 
 // sshConnectWith is the saved-connection connect. tunnel opens the session
@@ -3471,7 +3478,7 @@ func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUse
 // wants a terminal, including one opened on a tunnel-only connection.
 // background marks a connect nobody started by hand (a tunnel's retry): a VPN
 // login it needs is held once one did not finish (app_loginhold.go).
-func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool) (*SshConnectResult, error) {
+func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool, tmux string) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
@@ -3596,6 +3603,10 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	deregister := a.registerConnectCancel(cancelKey, cancel)
 	defer deregister()
 	defer cancel()
+	if !tunnel {
+		settings.TmuxSession = tmux
+		a.prepareBecome(settings, connectionID)
+	}
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
 		err = a.withMTUAdvice(err, settings)
@@ -3628,6 +3639,7 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		name:         conn.Name,
 		hostname:     settings.Hostname,
 		tunnel:       tunnel,
+		tmux:         settings.TmuxSession,
 	}
 	a.metaMu.Unlock()
 	a.pool.Add(sess)
@@ -3643,9 +3655,14 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	connID := connectionID
 	autoReconnect := settings.AutoReconnect
 	sess.SetOnClose(func(id string) {
-		userInit := false
+		userInit, exited := false, false
 		if s, ok := a.pool.Get(id); ok {
 			userInit = s.WasUserInitiated()
+			// The shell exited on its own (exit, Ctrl+D, a tmux detach, a
+			// refused Become password): no reconnect. Reconnecting would take
+			// a tmux session back from the machine that took it over, or type
+			// a refused password again. See Session.NoReconnect.
+			exited = s.NoReconnect()
 		}
 		// Before tearing the forwards down, remember which ones were
 		// running so a reconnect can restore ALL of them (not just the
@@ -3653,7 +3670,7 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		// will actually reconnect - a user-initiated disconnect keeps none.
 		// A tunnel always reconnects (until it is stopped), whatever
 		// auto_reconnect says.
-		if (autoReconnect || tunnel) && !userInit {
+		if (autoReconnect || tunnel) && !userInit && !exited {
 			running := a.forwards.List(id)
 			if len(running) > 0 {
 				ids := make([]string, 0, len(running))
@@ -3689,8 +3706,8 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 
 		if tunnel {
 			a.tunnelSessionClosed(connID, id, userInit)
-		} else if autoReconnect && !userInit {
-			a.spawnReconnect(id, connID)
+		} else if autoReconnect && !userInit && !exited {
+			a.spawnReconnect(id, connID, tmux)
 		}
 	})
 
@@ -6768,13 +6785,13 @@ type ReconnectFailed struct {
 // goroutine. Emits session_reconnect_attempt/success/failed events
 // keyed on the OLD session id so the frontend can route them to the
 // right pane and then swap in the new session id when we succeed.
-func (a *App) spawnReconnect(oldSessionID, connectionID string) {
+func (a *App) spawnReconnect(oldSessionID, connectionID, tmux string) {
 	cancel := make(chan struct{})
 	a.reconnectMu.Lock()
 	a.reconnects[oldSessionID] = cancel
 	a.reconnectMu.Unlock()
 
-	go a.runReconnect(oldSessionID, connectionID, cancel)
+	go a.runReconnect(oldSessionID, connectionID, tmux, cancel)
 }
 
 // resolveAnyConnection resolves either a saved-connection id or the synthetic
@@ -6837,7 +6854,7 @@ func (a *App) resolveAnyConnection(connectionID string) (*store.ResolvedSettings
 // manual Reconnect button and the auto-retry loop failed on every dynamic
 // host while pinned connections worked). The entry row still knows its
 // folder, which is the only other thing the dynamic connect path needs.
-func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
+func (a *App) reconnectConnect(connID, tmux string) (*SshConnectResult, error) {
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
 		if !ok {
@@ -6847,7 +6864,7 @@ func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
 	}
 	entryID, isDyn := strings.CutPrefix(connID, "dyn:")
 	if !isDyn {
-		return a.SshConnect(connID)
+		return a.sshConnectWith(connID, "", "", "", false, false, tmux)
 	}
 	entry, err := a.db.GetDynamicEntry(entryID)
 	if err != nil {
@@ -6866,7 +6883,7 @@ func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
 // button and by pane splitting, both of which used to call SshConnect
 // directly - so both silently did nothing on dynamic-inventory hosts.
 func (a *App) SshReopen(connectionID string) (*SshConnectResult, error) {
-	return a.reconnectConnect(connectionID)
+	return a.reconnectConnect(connectionID, "")
 }
 
 // Auto-reconnect limits (Settings -> Connection). The delay doubles from
@@ -6891,7 +6908,7 @@ func reconnectDelays(attempts, maxDelay int) []int64 {
 	return out
 }
 
-func (a *App) runReconnect(oldID, connID string, cancel <-chan struct{}) {
+func (a *App) runReconnect(oldID, connID, tmux string, cancel <-chan struct{}) {
 	maxAttempts := a.intSetting("reconnect_max_attempts", reconnectAttemptsDefault, 1, 50)
 	maxDelay := a.intSetting("reconnect_max_delay_seconds", reconnectMaxDelayDefault, 1, 300)
 	defer func() {
@@ -6920,7 +6937,7 @@ func (a *App) runReconnect(oldID, connID string, cancel <-chan struct{}) {
 
 		// Try connecting. The connect registers a new session in the
 		// pool with a fresh id; the frontend swaps the id on success.
-		res, err := a.reconnectConnect(connID)
+		res, err := a.reconnectConnect(connID, tmux)
 		if err == nil {
 			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)
 			EventsEmit(successEvent, ReconnectSuccess{NewSessionID: res.SessionID, NetworkVia: res.NetworkVia})
@@ -7906,7 +7923,13 @@ func (a *App) connectionRevealPassword(connectionID string) (string, error) {
 	if s.AuthRef == nil || *s.AuthRef == "" {
 		return "", fmt.Errorf("this connection has no credential set - nothing to copy")
 	}
-	c, err := a.db.GetCredential(*s.AuthRef)
+	return a.credentialPassword(*s.AuthRef)
+}
+
+// credentialPassword returns the password of a password-kind credential,
+// from the vault or its external backend (KeePass / Bitwarden / Infisical).
+func (a *App) credentialPassword(credentialID string) (string, error) {
+	c, err := a.db.GetCredential(credentialID)
 	if err != nil {
 		return "", err
 	}
@@ -7938,7 +7961,7 @@ func (a *App) connectionRevealPassword(connectionID string) (string, error) {
 		}
 		return secret, nil
 	}
-	return a.credSvc.RevealSecret(*s.AuthRef)
+	return a.credSvc.RevealSecret(credentialID)
 }
 
 // ConnectionCopyInfo bundles the bits the UI needs for quick-copy

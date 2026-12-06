@@ -52,6 +52,7 @@
     { id: "kafka", label: "Kafka settings", hint: "including the Kafka login" },
     { id: "vnc", label: "VNC settings" },
     { id: "startup", label: "Initial command and environment variables", hint: "connections that rely on it may not work for others" },
+    { id: "become", label: "Become user", hint: "the user sudo / su switches to after login; the password it needs goes as a placeholder each colleague fills" },
     { id: "terminal", label: "Terminal and behaviour", hint: "colour tag, terminal type, keepalive, auto-reconnect, verbose, liveness probe" },
     { id: "shared_creds", label: "Vaultwarden / Bitwarden items and opkssh, as placeholders", hint: "each colleague with access to the same item uses it; untick for private items (or untick one credential under Placeholders). Credentials from your own vault and network (VPN) profiles are never sent: colleagues set their own under My settings" },
   ];

@@ -1941,6 +1941,33 @@ export class InheritableSettings {
         }
         if (/** @type {any} */(false)) {
             /**
+             * BecomeUser switches the shell to another user right after login
+             * (sudo -iu or su -), typing the password from the vault on the
+             * prompt. "" stops an inherited one. BecomeMethod is "sudo" (the
+             * default) or "su". BecomeAuthRef names the credential whose password
+             * answers the prompt; nil = the connection's own password (what sudo
+             * asks for), su needs the target user's password and so a credential.
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_user"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_method"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_auth_ref"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * AutoReconnect: when true, sessions that drop without a user
              * Disconnect trigger an exponential-backoff reconnect loop (capped).
              * nil means "inherit from folder ancestry"; false means "explicitly
@@ -2311,7 +2338,7 @@ export class InheritableSettings {
     static createFrom($$source = {}) {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType0;
-        const $$createField45_0 = $$createType10;
+        const $$createField48_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ssh_options" in $$parsedSource) {
             $$parsedSource["ssh_options"] = $$createField5_0($$parsedSource["ssh_options"]);
@@ -2320,7 +2347,7 @@ export class InheritableSettings {
             $$parsedSource["env_vars"] = $$createField6_0($$parsedSource["env_vars"]);
         }
         if ("db_targets" in $$parsedSource) {
-            $$parsedSource["db_targets"] = $$createField45_0($$parsedSource["db_targets"]);
+            $$parsedSource["db_targets"] = $$createField48_0($$parsedSource["db_targets"]);
         }
         return new InheritableSettings(/** @type {Partial<InheritableSettings>} */($$parsedSource));
     }
@@ -2972,6 +2999,29 @@ export class ResolvedSettings {
              */
             this["initial_command_line_delay_ms"] = 0;
         }
+        if (!("become_user" in $$source)) {
+            /**
+             * BecomeUser / BecomeMethod / BecomeAuthRef: see InheritableSettings.
+             * BecomeUser "" = no switch; BecomeMethod is "sudo" or "su".
+             * @member
+             * @type {string}
+             */
+            this["become_user"] = "";
+        }
+        if (!("become_method" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["become_method"] = "";
+        }
+        if (!("become_auth_ref" in $$source)) {
+            /**
+             * @member
+             * @type {string | null}
+             */
+            this["become_auth_ref"] = null;
+        }
         if (!("auto_reconnect" in $$source)) {
             /**
              * @member
@@ -3242,7 +3292,7 @@ export class ResolvedSettings {
         const $$createField5_0 = $$createType12;
         const $$createField6_0 = $$createType0;
         const $$createField7_0 = $$createType0;
-        const $$createField43_0 = $$createType10;
+        const $$createField46_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_host" in $$parsedSource) {
             $$parsedSource["jump_host"] = $$createField5_0($$parsedSource["jump_host"]);
@@ -3254,7 +3304,7 @@ export class ResolvedSettings {
             $$parsedSource["env_vars"] = $$createField7_0($$parsedSource["env_vars"]);
         }
         if ("db_targets" in $$parsedSource) {
-            $$parsedSource["db_targets"] = $$createField43_0($$parsedSource["db_targets"]);
+            $$parsedSource["db_targets"] = $$createField46_0($$parsedSource["db_targets"]);
         }
         return new ResolvedSettings(/** @type {Partial<ResolvedSettings>} */($$parsedSource));
     }

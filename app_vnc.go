@@ -302,6 +302,8 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 		// The resolved flag is about the connection's default action; the
 		// VNC bridge keeps opening its session the way it always has.
 		settings.TunnelOnly = false
+		// The bridge's shell is never shown: no Become prompt, no tmux.
+		settings.BecomeUser, settings.TmuxSession = "", ""
 		open = func(ctx context.Context) (sshlayer.VncUpstream, error) {
 			// A reconnect of a console opened before the host was disabled.
 			if err := a.connectionRefusal(connID); err != nil {

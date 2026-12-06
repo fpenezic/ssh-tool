@@ -95,7 +95,9 @@ func (t *translator) conn(uuid string) string {
 // sends it, and one that arrives anyway is not applied.
 var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled"}
 
-var credFields = []string{"auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref"}
+// become_auth_ref goes as a slot like the others: each reader binds the
+// password their own sudo / su asks for, never the publisher's credential.
+var credFields = []string{"auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref"}
 
 // translate turns a catalog settings object into InheritableSettings with
 // local ids. Keys this build does not know are dropped here (they stay in

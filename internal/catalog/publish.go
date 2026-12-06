@@ -109,6 +109,7 @@ var PublishCategories = []struct {
 		"kafka_tls_skip_verify", "kafka_sasl", "kafka_credential_ref"}},
 	{"vnc", []string{"vnc_enabled", "vnc_port", "vnc_use_tunnel", "vnc_default"}},
 	{"startup", []string{"initial_command", "initial_command_line_delay_ms", "env_vars"}},
+	{"become", []string{"become_user", "become_method", "become_auth_ref"}},
 	{"terminal", []string{"color_tag", "terminal_type", "keepalive_interval", "auto_reconnect", "verbose", "probe_liveness"}},
 }
 
@@ -1581,6 +1582,8 @@ func fieldLabel(f string) string {
 		return "Database login"
 	case f == "kafka_credential_ref":
 		return "Kafka login"
+	case f == "become_auth_ref":
+		return "Become password"
 	}
 	return f
 }

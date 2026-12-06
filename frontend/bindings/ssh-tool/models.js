@@ -10784,6 +10784,102 @@ export class TcpdumpStartInput {
 }
 
 /**
+ * TerminalSessionState is one row's state for the tree.
+ */
+export class TerminalSessionState {
+    /**
+     * Creates a new TerminalSessionState instance.
+     * @param {Partial<TerminalSessionState>} [$$source = {}] - The source object to create the TerminalSessionState.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("state" in $$source)) {
+            /**
+             * State: "here" (a tab in this app is attached), "attached" (open
+             * somewhere else), "running" (on the server, nobody attached),
+             * "absent" (not on the server).
+             * @member
+             * @type {string}
+             */
+            this["state"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Activity is the session's last activity on the server, unix seconds.
+             * @member
+             * @type {number | undefined}
+             */
+            this["activity"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TerminalSessionState instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {TerminalSessionState}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TerminalSessionState(/** @type {Partial<TerminalSessionState>} */($$parsedSource));
+    }
+}
+
+/**
+ * TerminalSessionsStatusResult: States per row, Extra = names (without the
+ * connection prefix) of sessions on the server that have no row.
+ */
+export class TerminalSessionsStatusResult {
+    /**
+     * Creates a new TerminalSessionsStatusResult instance.
+     * @param {Partial<TerminalSessionsStatusResult>} [$$source = {}] - The source object to create the TerminalSessionsStatusResult.
+     */
+    constructor($$source = {}) {
+        if (!("states" in $$source)) {
+            /**
+             * @member
+             * @type {TerminalSessionState[]}
+             */
+            this["states"] = [];
+        }
+        if (!("extra" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["extra"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TerminalSessionsStatusResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {TerminalSessionsStatusResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType83;
+        const $$createField1_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("states" in $$parsedSource) {
+            $$parsedSource["states"] = $$createField0_0($$parsedSource["states"]);
+        }
+        if ("extra" in $$parsedSource) {
+            $$parsedSource["extra"] = $$createField1_0($$parsedSource["extra"]);
+        }
+        return new TerminalSessionsStatusResult(/** @type {Partial<TerminalSessionsStatusResult>} */($$parsedSource));
+    }
+}
+
+/**
  * TotpCode is the current one-time code of a credential's external item.
  */
 export class TotpCode {
@@ -11078,7 +11174,7 @@ export class TunnelInfo {
      * @returns {TunnelInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField11_0 = $$createType83;
+        const $$createField11_0 = $$createType85;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("forwards" in $$parsedSource) {
             $$parsedSource["forwards"] = $$createField11_0($$parsedSource["forwards"]);
@@ -11421,5 +11517,7 @@ const $$createType78 = $Create.Map($Create.Any, $Create.Any);
 const $$createType79 = $Create.Array($Create.Any);
 const $$createType80 = ssh$0.ParsedPacket.createFrom;
 const $$createType81 = $Create.Array($$createType80);
-const $$createType82 = TunnelForwardInfo.createFrom;
+const $$createType82 = TerminalSessionState.createFrom;
 const $$createType83 = $Create.Array($$createType82);
+const $$createType84 = TunnelForwardInfo.createFrom;
+const $$createType85 = $Create.Array($$createType84);

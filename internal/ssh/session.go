@@ -324,6 +324,35 @@ type Session struct {
 	// `ssh -N` case). No shell channel, so stdin and channel stay nil and
 	// the session lives as long as the target client does.
 	tunnelOnly bool
+
+	// wrapped: the shell channel runs a named tmux session or a Become
+	// switch (remotecmd.go) instead of the login shell. Such a session
+	// ends on purpose when its process does (detach, exit, a refused
+	// password), and must not be reconnected then: a reconnect would take
+	// a tmux session back from the machine that just took it over, or type
+	// a refused password again.
+	wrapped bool
+	watcher *shellWatcher
+	// noReconnect and endReason are set by the wait goroutine (under mu)
+	// before onClose runs.
+	noReconnect bool
+	endReason   string
+}
+
+// NoReconnect reports whether the session ended in a way auto-reconnect
+// must leave alone (see wrapped). Valid once onClose has been called.
+func (s *Session) NoReconnect() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.noReconnect
+}
+
+func (s *Session) setEndReason(r string) {
+	s.mu.Lock()
+	if s.endReason == "" {
+		s.endReason = r
+	}
+	s.mu.Unlock()
 }
 
 // TunnelOnly reports whether this session was opened without a shell.
@@ -903,7 +932,19 @@ func Connect(
 		return nil, fmt.Errorf("stderr pipe: %w", err)
 	}
 
-	if err := sess.Shell(); err != nil {
+	shellCmd, err := ShellCommand(settings.TmuxSession, settings.BecomeUser, settings.BecomeMethod)
+	if err != nil {
+		_ = sess.Close()
+		cleanup(clients)
+		return nil, err
+	}
+	if shellCmd == "" {
+		err = sess.Shell()
+	} else {
+		debug("shell channel runs a wrapped command (tmux %q, become %q via %s)", settings.TmuxSession, settings.BecomeUser, settings.BecomeMethod)
+		err = sess.Start(shellCmd)
+	}
+	if err != nil {
 		_ = sess.Close()
 		cleanup(clients)
 		return nil, fmt.Errorf("start shell: %w", err)
@@ -923,41 +964,26 @@ func Connect(
 	// TARGET hop's PTY only (this is the one interactive shell), with a trailing
 	// newline so it executes; it lands in the user's own scrollback like anything
 	// they'd type. Empty = nothing sent.
+	sendInitial := func() {}
 	if cmd := strings.TrimSpace(settings.InitialCommand); cmd != "" {
-		// One line at a time: the field is a textarea, so a multi-line snippet
-		// arrives with newlines in it and each line has to be submitted
-		// separately. LF is kept here (a remote Unix PTY maps CR to NL anyway,
-		// and this path has always used it). initcmd.Send owns the splitting
-		// and the optional pause; the local PTY path uses the same helper.
-		write := func(b []byte) error {
-			_, err := stdin.Write(b)
-			return err
-		}
-		delay := time.Duration(settings.InitialCommandLineDelayMs) * time.Millisecond
-		if delay <= 0 {
-			// No pause: stay on the connect goroutine exactly as before, so
-			// the lines are already in the shell's stdin buffer by the time
-			// this function returns.
-			initcmd.Send(context.Background(), cmd, 0, "\n", write)
-		} else {
-			// With a pause we must not block the connect: the terminal would
-			// sit unusable for delay*(lines-1) before the user sees anything.
-			// s.closed ends the sequence if the session dies mid-way.
-			go func() {
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				go func() {
-					select {
-					case <-s.closed:
-						cancel()
-					case <-ctx.Done():
-					}
-				}()
-				initcmd.Send(ctx, cmd, delay, "\n", write)
-			}()
-		}
+		sendInitial = func() { sendInitialCommand(s, stdin, cmd, settings.InitialCommandLineDelayMs) }
 	}
-
+	if shellCmd != "" {
+		s.wrapped = true
+		if settings.BecomeUser != "" {
+			// The initial command waits for the watcher: a line typed before
+			// the password prompt is answered would be read by sudo / su as
+			// the password. onReady runs once, on a timer goroutine.
+			s.watcher = newShellWatcher(true, settings.BecomeMethod, settings.BecomePassword,
+				func(b []byte) error { _, err := stdin.Write(b); return err },
+				func() { go sendInitial() }, s.setEndReason)
+		} else {
+			s.watcher = newShellWatcher(false, "", nil, nil, nil, nil)
+			sendInitial()
+		}
+	} else {
+		sendInitial()
+	}
 	// Output pump. We ALWAYS allocate a PTY (RequestPty above), and a PTY
 	// merges the remote's stdout + stderr onto the single channel master -
 	// the SSH extended-data (stderr) stream carries nothing for a shell
@@ -970,7 +996,11 @@ func Connect(
 	// stderr in the background and log if it ever delivers bytes, so if some
 	// server somehow splits streams under a PTY we find out instead of
 	// silently dropping output.
-	go pumpOutput(s, stdout, sink)
+	var out io.Reader = stdout
+	if s.watcher != nil {
+		out = io.TeeReader(stdout, s.watcher)
+	}
+	go pumpOutput(s, out, sink)
 	go drainUnexpectedStderr(s.ID, stderr)
 
 	// Wait + emit final state
@@ -989,6 +1019,26 @@ func Connect(
 			clean = cleanExit(code, time.Since(shellStart))
 		} else {
 			reason = fmt.Sprintf("session ended: %v", err)
+		}
+		// The shell (or tmux client, or sudo) exited with a status: the
+		// user left it (exit, Ctrl+D, a detach, a refused password), so
+		// auto-reconnect leaves it alone. A lost connection, or a process
+		// killed by a signal (a reboot, a kill), still reconnects.
+		xe, exited := err.(*ssh.ExitError)
+		s.mu.Lock()
+		s.noReconnect = err == nil || (exited && xe.Signal() == "")
+		s.mu.Unlock()
+		if s.wrapped {
+			s.mu.Lock()
+			if s.watcher != nil && s.watcher.Detached() {
+				s.endReason = "detached: the session was opened from another place"
+			}
+			if s.endReason != "" {
+				reason = s.endReason
+				// Keep the tab open on the reason, also with "close on clean exit".
+				clean = false
+			}
+			s.mu.Unlock()
 		}
 		s.closedOnce.Do(func() {
 			close(s.closed)
@@ -1046,6 +1096,42 @@ func drainUnexpectedStderr(sessionID string, r io.Reader) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// sendInitialCommand types the connection's initial command into the shell.
+func sendInitialCommand(s *Session, stdin io.Writer, cmd string, delayMs uint32) {
+	// One line at a time: the field is a textarea, so a multi-line snippet
+	// arrives with newlines in it and each line has to be submitted
+	// separately. LF is kept here (a remote Unix PTY maps CR to NL anyway,
+	// and this path has always used it). initcmd.Send owns the splitting
+	// and the optional pause; the local PTY path uses the same helper.
+	write := func(b []byte) error {
+		_, err := stdin.Write(b)
+		return err
+	}
+	delay := time.Duration(delayMs) * time.Millisecond
+	if delay <= 0 {
+		// No pause: stay on the connect goroutine exactly as before, so
+		// the lines are already in the shell's stdin buffer by the time
+		// this function returns.
+		initcmd.Send(context.Background(), cmd, 0, "\n", write)
+	} else {
+		// With a pause we must not block the connect: the terminal would
+		// sit unusable for delay*(lines-1) before the user sees anything.
+		// s.closed ends the sequence if the session dies mid-way.
+		go func() {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				select {
+				case <-s.closed:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			initcmd.Send(ctx, cmd, delay, "\n", write)
+		}()
 	}
 }
 

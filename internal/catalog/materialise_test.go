@@ -48,6 +48,7 @@ func TestTranslateReferences(t *testing.T) {
 	})
 	raw := `{
 		"auth_ref": "cred-bound", "otp_ref": "cred-free", "kafka_credential_ref": "", "db_credential_ref": "cred-deadtgt",
+		"become_user": "app", "become_auth_ref": "cred-bound",
 		"network_profile_id": "net-bound", "tunnel_autostart": true, "broadcast_group_id": "g", "port": 2222,
 		"db_targets": [{"id": "t1", "name": "prod", "credential_ref": "cred-bound"}, {"id": "t2", "name": "x", "credential_ref": "unknown-slot"}],
 		"jump_host": {"kind": "chain", "chain": {"jump_slot": "jump-free", "name": "x",
@@ -71,6 +72,8 @@ func TestTranslateReferences(t *testing.T) {
 	check("kafka_credential_ref (explicit none)", s.KafkaCredentialRef, "")
 	check("db_credential_ref (target deleted)", s.DbCredentialRef, unbound("cred-deadtgt"))
 	check("network_profile_id", s.NetworkProfileID, "my-vpn")
+	check("become_user", s.BecomeUser, "app")
+	check("become_auth_ref (bound)", s.BecomeAuthRef, "my-cred")
 	if s.TunnelAutostart != nil {
 		t.Error("tunnel_autostart from the catalog was kept: it may only start things once enabled locally")
 	}

@@ -154,6 +154,8 @@ export {
     TcpdumpRouteQuery,
     TcpdumpSnapshotResult,
     TcpdumpStartInput,
+    TerminalSessionState,
+    TerminalSessionsStatusResult,
     TotpCode,
     TunnelForwardInfo,
     TunnelInfo,

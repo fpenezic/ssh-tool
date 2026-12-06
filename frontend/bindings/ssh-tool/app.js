@@ -5350,6 +5350,19 @@ export function SshConnectDynamicWithOverride(folderID, entryID, overrideCredent
 }
 
 /**
+ * SshConnectTerminalSession opens a tab on a named session row: the
+ * connection's shell inside its tmux session on the server, attached or
+ * created.
+ * @param {string} terminalSessionID
+ * @returns {$CancellablePromise<$models.SshConnectResult | null>}
+ */
+export function SshConnectTerminalSession(terminalSessionID) {
+    return $Call.ByID(1548068571, terminalSessionID).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType289($result);
+    }));
+}
+
+/**
  * SshConnectWithOverride is identical to SshConnect except it forces
  * the credential used for the target hop to overrideCredentialID for
  * this one attempt. The connection's persisted auth_ref is NOT
@@ -5934,6 +5947,18 @@ export function TerminalSessionDelete(id) {
 }
 
 /**
+ * TerminalSessionEnd kills a named session on the server (its shell and
+ * everything running in it). The row stays. A tab attached to it here ends
+ * on its own, without a reconnect. Connects for the call when no session to
+ * the connection is open.
+ * @param {string} terminalSessionID
+ * @returns {$CancellablePromise<void>}
+ */
+export function TerminalSessionEnd(terminalSessionID) {
+    return $Call.ByID(53171496, terminalSessionID);
+}
+
+/**
  * @param {string} id
  * @param {string} name
  * @returns {$CancellablePromise<store$0.TerminalSession | null>}
@@ -5961,6 +5986,22 @@ export function TerminalSessionsList(connectionID) {
  */
 export function TerminalSessionsReorder(connectionID, ids) {
     return $Call.ByID(2877407379, connectionID, ids);
+}
+
+/**
+ * TerminalSessionsStatus asks the server which of the connection's named
+ * sessions exist. It reuses a session this app already has open to the
+ * connection and never connects for it; with none open it returns
+ * (nil, nil) and the tree shows the rows as unknown. Other sessions on our
+ * tmux socket that belong to this connection come back as Extra, for "Add
+ * to tree".
+ * @param {string} connectionID
+ * @returns {$CancellablePromise<$models.TerminalSessionsStatusResult | null>}
+ */
+export function TerminalSessionsStatus(connectionID) {
+    return $Call.ByID(2391429818, connectionID).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType319($result);
+    }));
 }
 
 /**
@@ -6006,7 +6047,7 @@ export function TunnelsAutostart() {
  */
 export function TunnelsList() {
     return $Call.ByID(1051561308).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType319($result);
+        return $$createType321($result);
     }));
 }
 
@@ -6108,7 +6149,7 @@ export function VaultLock(forgetSidecar) {
  */
 export function VaultStatus() {
     return $Call.ByID(704376449).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType320($result);
+        return $$createType322($result);
     }));
 }
 
@@ -6152,7 +6193,7 @@ export function VncLastError(sessionID) {
  */
 export function VncOpenConnection(connectionID) {
     return $Call.ByID(40425702, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType322($result);
+        return $$createType324($result);
     }));
 }
 
@@ -6167,7 +6208,7 @@ export function VncOpenConnection(connectionID) {
  */
 export function VncOpenPinnedProxmox(connectionID) {
     return $Call.ByID(3943515215, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType322($result);
+        return $$createType324($result);
     }));
 }
 
@@ -6182,7 +6223,7 @@ export function VncOpenPinnedProxmox(connectionID) {
  */
 export function VncOpenProxmox(folderID, entryID) {
     return $Call.ByID(2470244949, folderID, entryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType322($result);
+        return $$createType324($result);
     }));
 }
 
@@ -6194,7 +6235,7 @@ export function VncOpenProxmox(folderID, entryID) {
  */
 export function VncSessionList() {
     return $Call.ByID(1649682954).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType323($result);
+        return $$createType325($result);
     }));
 }
 
@@ -6225,7 +6266,7 @@ export function WgBindPhysicalSet(on) {
  */
 export function WindowAcceptTabDrag() {
     return $Call.ByID(1574582034).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType325($result);
+        return $$createType327($result);
     }));
 }
 
@@ -6238,7 +6279,7 @@ export function WindowAcceptTabDrag() {
  */
 export function WindowAcceptTabDragAs(target) {
     return $Call.ByID(1854180398, target).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType325($result);
+        return $$createType327($result);
     }));
 }
 
@@ -6277,7 +6318,7 @@ export function WindowCancelTabDragStatus(dragID) {
  */
 export function WindowChromeGet() {
     return $Call.ByID(2153054477).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType326($result);
+        return $$createType328($result);
     }));
 }
 
@@ -6350,7 +6391,7 @@ export function WindowDetachTabAt(tabID, screenX, screenY, sessions, layout) {
  */
 export function WindowListTargets(callerName) {
     return $Call.ByID(2387681781, callerName).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType328($result);
+        return $$createType330($result);
     }));
 }
 
@@ -6460,7 +6501,7 @@ export function WindowTabDragFailed(dragID) {
  */
 export function WorkspaceCreate(name, layoutJSON) {
     return $Call.ByID(2050853866, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType330($result);
+        return $$createType332($result);
     }));
 }
 
@@ -6490,7 +6531,7 @@ export function WorkspaceTouchLastOpened(id) {
  */
 export function WorkspaceUpdate(id, name, layoutJSON) {
     return $Call.ByID(1777295735, id, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType330($result);
+        return $$createType332($result);
     }));
 }
 
@@ -6501,7 +6542,7 @@ export function WorkspaceUpdate(id, name, layoutJSON) {
  */
 export function WorkspacesList() {
     return $Call.ByID(3941184719).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType331($result);
+        return $$createType333($result);
     }));
 }
 
@@ -6824,17 +6865,19 @@ const $$createType314 = $Create.Nullable($$createType313);
 const $$createType315 = store$0.TerminalSession.createFrom;
 const $$createType316 = $Create.Nullable($$createType315);
 const $$createType317 = $Create.Array($$createType315);
-const $$createType318 = $models.TunnelInfo.createFrom;
-const $$createType319 = $Create.Array($$createType318);
-const $$createType320 = creds$0.Status.createFrom;
-const $$createType321 = $models.VncSession.createFrom;
-const $$createType322 = $Create.Nullable($$createType321);
-const $$createType323 = $Create.Array($$createType321);
-const $$createType324 = $models.TabDragPayload.createFrom;
-const $$createType325 = $Create.Nullable($$createType324);
-const $$createType326 = $models.WindowChrome.createFrom;
-const $$createType327 = $models.WindowTarget.createFrom;
-const $$createType328 = $Create.Array($$createType327);
-const $$createType329 = store$0.Workspace.createFrom;
-const $$createType330 = $Create.Nullable($$createType329);
-const $$createType331 = $Create.Array($$createType329);
+const $$createType318 = $models.TerminalSessionsStatusResult.createFrom;
+const $$createType319 = $Create.Nullable($$createType318);
+const $$createType320 = $models.TunnelInfo.createFrom;
+const $$createType321 = $Create.Array($$createType320);
+const $$createType322 = creds$0.Status.createFrom;
+const $$createType323 = $models.VncSession.createFrom;
+const $$createType324 = $Create.Nullable($$createType323);
+const $$createType325 = $Create.Array($$createType323);
+const $$createType326 = $models.TabDragPayload.createFrom;
+const $$createType327 = $Create.Nullable($$createType326);
+const $$createType328 = $models.WindowChrome.createFrom;
+const $$createType329 = $models.WindowTarget.createFrom;
+const $$createType330 = $Create.Array($$createType329);
+const $$createType331 = store$0.Workspace.createFrom;
+const $$createType332 = $Create.Nullable($$createType331);
+const $$createType333 = $Create.Array($$createType331);
