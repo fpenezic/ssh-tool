@@ -437,6 +437,7 @@ dialog back. The x button stops the transfer (after asking) and closes.
   cmd on Windows; default app on macOS / Linux) running
   `ssh user@host` with the resolved port and jump chain. SSH
   client must be on PATH (Windows 10+ ships OpenSSH).
+- **New persistent session...** (single only) - adds a named session that lives on the server under this connection and opens it. See [Persistent sessions](#persistent-sessions).
 - **Open VNC console** (single only) - opens a noVNC remote-desktop
   tab. See [VNC console](#vnc-console).
 - **Mark / Remove favourite**
@@ -606,6 +607,7 @@ tab) are saved by their own Create / Save, not by the connection's Save.
   on its way out instead of the one that just started. A few hundred
   milliseconds is normally enough. With a delay set, the terminal is
   usable immediately and the remaining lines land as they are sent.
+- **Become user**, **Method**, **Become password** - switch to another user right after login (`sudo -iu` or `su -`), with the password typed from the vault. Inherited like the other fields; Method **Off** stops a folder's. See [Become user](#become-user).
 - **Open in the background** - the session connects but its tab stays
   out of the tab bar.
 
@@ -1294,10 +1296,35 @@ If a remote shell exits cleanly (`Ctrl+D`, `exit`, `logout`), the tab closes aft
 
 ### Auto-reconnect
 
-Connections with auto-reconnect on retry with exponential backoff
-after a non-user-initiated drop. UI shows "reconnecting..." hint with
-attempt number. Cancel via the Reconnect button on the pane toolbar
-or by closing the tab.
+Connections with auto-reconnect on retry with exponential backoff when the connection is lost or the shell is killed (a reboot, a kill). A shell you leave yourself (`exit`, `Ctrl+D`), a persistent session opened somewhere else, or a refused Become password is not retried. The pane shows "reconnecting..." with the attempt number. Cancel via the Reconnect button on the pane toolbar or by closing the tab.
+
+<a id="persistent-sessions"></a>
+### Persistent sessions
+
+A persistent session is a shell that keeps running on the server when the connection drops, the laptop sleeps or the app closes, and that you open again later where you left it: a build, a log tail, a long-running tool. Each one is a row under its connection in the tree, with a name you choose (`build`, `logs`, `claude`). It runs inside tmux on the server, so tmux must be installed there.
+
+- **Add one** with right-click on the connection > **New persistent session...**. It opens at once. Names use letters, digits, `-` and `_`.
+- **Open** with a double-click or Enter. If this window already shows it, its tab comes to the front. The tab is titled `<connection> - <session>`.
+- **The dot** on the row says where it stands: green, open in this app; hollow yellow, open somewhere else (opening it here takes it over, the other place shows "detached"); grey, running on the server with nobody attached (the tooltip says when it was last active); hollow grey, not running (opening it starts it again). No dot: nothing is connected to that host, so the app does not know.
+- **Closing the tab** only detaches: the session keeps running. **End session** in the row's menu stops it and everything in it. **Remove from tree** drops the row and leaves the session alone. **Rename** renames it on the server too.
+- **Sessions on the server without a row** (started from another machine, or a row removed earlier) show dimmed as *on server* under a connection that lists sessions; right-click to **Add to tree** or **End session**.
+- **Synced.** The rows travel with profile sync, so every machine reaches the same sessions. They are never published to a catalog: a session belongs to one login on the server.
+- **Reconnect, workspaces and restarts** go back into the same session. The initial command runs only when a session starts, never when you attach to one that is already running.
+- **It feels like a normal terminal.** The sessions use a tmux of their own (`tmux -L ssh-tool`, so your own tmux and its settings are untouched) with no status line, no mouse capture and no alternate screen: the wheel, selection and the terminal's scrollback work as usual. One difference: when a program prints a large burst at once, tmux draws only the final screen, so those lines are in the session's own history (`tmux -L ssh-tool attach`, then copy mode) but not in the tab's scrollback.
+- On a host without tmux the row opens a plain shell and says so in the first line.
+- With [Become user](#become-user) set, the session runs as that user. Changing the Become user later means the rows reach that user's sessions; the old ones keep running under the previous user.
+
+<a id="become-user"></a>
+### Become user
+
+Set **Become user** in a connection's or folder's **Terminal** tab to work as another user right after login, for example a service account you reach with `sudo -iu app`. The app starts `sudo -iu <user>` (or `su - <user>` with Method **su**) instead of your login shell and answers the password prompt from the vault:
+
+- **sudo** asks for your own password: by default the connection's password is used, or pick a credential under **Become password**.
+- **su** asks for the target user's password: pick a credential holding it, or leave **Ask me** and type it in the terminal.
+- With no password known, the prompt is yours to answer. A password sudo or su refuses is not tried again: the switch is cancelled and the tab says why.
+- The initial command runs only after the switch, as the new user.
+- `exit` in the target user's shell closes the tab (there is no shell of your own behind it).
+- Works with or without [persistent sessions](#persistent-sessions). Published to a catalog under **Become user** in the publish dialog, with the password as a placeholder each colleague fills.
 
 ### Counter
 

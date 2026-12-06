@@ -25,6 +25,7 @@ build of your own (see below).
   detach / redock and broadcast input across windows.
 - **Workspaces** - named tab bundles you switch between with one
   click; tabs carry group chips.
+- **Persistent sessions** - named shells under a connection that keep running on the server (tmux, set up to feel like a plain terminal) and reopen where you left them, synced between your machines; plus **Become user** (sudo / su with the password from the vault).
 - **Dynamic inventory** - auto-populated folders from Proxmox VE,
   Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and
   Ansible static inventory, with tag/label filters, hide-stopped,

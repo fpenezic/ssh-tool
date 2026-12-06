@@ -185,6 +185,11 @@
       "body": "Multi-tab terminal with horizontal/vertical splits, paste guard, themes, search. Broadcast input to multiple named groups in parallel - one session can broadcast to several groups at once."
     },
     {
+      "icon": "split",
+      "title": "Persistent sessions and Become user",
+      "body": "Named sessions under a connection keep running on the server when you disconnect, and reopen exactly where you left them, from any of your synced machines. Switch to a service user after login with sudo or su; the password comes from the vault."
+    },
+    {
       "icon": "windows",
       "title": "Detach and redock windows",
       "body": "Tear off panes to separate windows, then snap them back. Tray icon, minimise-to-tray, close-to-tray; the tray menu starts and stops VPN profiles and tunnels, opens favorite and recent connections and locks the vault."

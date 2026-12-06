@@ -83,6 +83,8 @@ A tree of connections with folder-level inherited settings, an encrypted credent
 - **Workspaces** - named tab bundles you can switch between with
   one click; tabs carry optional group chips that round-trip
   through save/restore.
+- **Persistent sessions** - named sessions as rows under a connection that keep running on the server (tmux on a socket of its own, no status line, the terminal's own scrollback) when the connection drops or the app closes, and reopen where you left them; the row shows whether a session is open here, open elsewhere (opening takes it over), running or gone. Synced between your machines, never published to a catalog.
+- **Become user** - switch to another user right after login with `sudo -iu` or `su -`, the password typed from the vault; a refused password is never retried.
 
 ### Dynamic inventory
 

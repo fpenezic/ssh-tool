@@ -7,6 +7,26 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+Persistent sessions that keep running on the server between connects, and Become user to work as another user right after login.
+
+### Persistent sessions
+
+- **Named sessions under a connection.** Right-click a connection > **New persistent session...** and give it a name (`build`, `logs`, `claude`). It is a row in the tree that opens a shell which keeps running on the server when the connection drops, the laptop sleeps or the app closes; open it again and you are back where you left it. It runs in tmux on the server, on a socket of its own so your own tmux is untouched, set up to behave like a plain terminal (no status line, wheel and scrollback as usual).
+- **Where it stands at a glance.** The row shows whether the session is open here, open on another machine (opening it here takes it over), running with nobody attached, or not running. Sessions found on the server without a row can be added to the tree.
+- **End session** stops it on the server; closing the tab only detaches. **Rename** renames it on the server too.
+- **Synced, not published.** Rows travel with profile sync so every machine reaches the same sessions; they are never published to a catalog.
+- Reconnect, workspaces and restarts go back into the same session, and the initial command runs only when a session starts, never into one you attach to.
+
+### Become user
+
+- **Switch user after login.** A connection or folder can set a **Become user** (Terminal tab): the app runs `sudo -iu` or `su -` instead of your shell and types the password from the vault (your connection's password for sudo, or a chosen credential). A refused password is not retried. The initial command runs as the new user. Works with or without persistent sessions, and goes to a catalog as its own publish category with the password as a placeholder.
+
+### Fixes
+
+- **Auto-reconnect no longer reopens a shell you left.** With auto-reconnect on, `exit` or Ctrl+D used to open a new shell a second later. Now only a lost connection or a killed shell (a reboot) is retried.
+
 ## [1.5.1] - Disabled connections look disabled everywhere
 
 Disabled connections are now greyed out wherever they are listed, and connections at the top level of the tree can be disabled from their menu.
