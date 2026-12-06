@@ -2,7 +2,7 @@
 
 The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`,
 WAL mode, foreign keys on). Schema is versioned in `schema_meta.value`
-and migrated in order on every startup. Current head: **v34**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+and migrated in order on every startup. Current head: **v35**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -115,6 +115,9 @@ Short command strings the user fires into an active terminal via
 Ctrl+Shift+P. Global by default (`connection_id NULL`); per-connection
 snippets attach by setting `connection_id` and cascade-delete with
 the parent conn.
+
+### `terminal_sessions` (v35)
+Named persistent sessions, drawn as rows under their connection: `id`, `connection_id` (cascade-delete with the connection), `name` (unique per connection, `[A-Za-z0-9_-]{1,40}`, part of the tmux session name `<connection id first 8>-<name>` on the server), `sort_order`, `created_at`, `updated_at`. Synced with the profile; rows on catalog connections are shadowed out of snapshots like snippets; never published to a catalog. A snapshot from an app without the table leaves this machine's rows in place (the mirror sets them aside and puts them back).
 
 ### `workspaces` (v10)
 Named bundles of "these tabs in this layout". `layout_json` is an
@@ -344,6 +347,9 @@ Vault keys for various features:
 | 30 | catalog_publish_pending (publish recorded before the request) |
 | 31 | images.sha256 (catalog icon images by address) |
 | 32 | catalog_publish_pending.extra_json (layer and bindings of an unfinished publish) |
+| 33 | dynamic_entry_prefs (remembered username / credential per inventory host) |
+| 34 | dynamic_entry_prefs.disabled (an inventory host the user disabled) |
+| 35 | terminal_sessions (named persistent sessions under a connection) |
 
 Migration runner: `runMigrations` in `internal/store/migrations.go`.
 Each migration applies inside a transaction; failure rolls back and
