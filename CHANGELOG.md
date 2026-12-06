@@ -7,6 +7,15 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [1.5.1] - Disabled connections look disabled everywhere
+
+Disabled connections are now greyed out wherever they are listed, and connections at the top level of the tree can be disabled from their menu.
+
+### Fixes
+- **Connections at the top level of the tree can be disabled from the right-click menu**: connections that are not in any folder had no **Disable** / **Enable** in their menu (only the Disabled field in the editor) and did not look disabled in the tree. Both now work like everywhere else.
+- **Everything that leads to a disabled connection looks disabled**: its database and bookmark rows in the tree, Quick access, Recent on the Home screen (its Connect button reads Disabled) and the search palette (Ctrl+K), where a disabled connection, inventory host, bookmark or stopped forward shows "disabled". The tooltip says where to enable it. A forward that is already running stays normal so you can still stop it.
+- **Opening a disabled host from the search palette shows one message**: it used to show why it was refused and then a second "Connect failed" error. Now only the reason shows, or one line naming them when several marked hosts are disabled.
+
 ## [1.5.0] - Disable connections, save prompted passwords
 
 Park a connection, folder or inventory host without deleting it, and keep the password you typed at a login prompt. Reconnect to a host that is still down no longer breaks the tab.
