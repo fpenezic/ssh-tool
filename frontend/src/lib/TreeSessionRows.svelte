@@ -107,6 +107,8 @@
     tabindex="0"
     aria-selected={treeSessions.selectedRow(connId)?.id === r.id}
     data-kind="session"
+    data-session-id={r.id}
+    onfocus={() => { if (treeSessions.selectedRow(connId)?.id !== r.id) void select(r); }}
     title={`${r.name}\n${offHint ?? `${hint(st.state, st.activity)}\nDouble-click to open`}`}
     onclick={() => onClick(r)}
     oncontextmenu={(e) => openMenu(e, r)}

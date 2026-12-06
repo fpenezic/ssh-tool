@@ -38,6 +38,10 @@ type MirrorInfo struct {
 	// remote now lacks it, and pushing once puts it back for this user's
 	// other up-to-date machines.
 	KeptCatalog bool
+	// KeptSessions: the snapshot's terminal sessions did not count
+	// (sessionsAuthoritative) and this machine's rows were kept; the remote
+	// lacks them, so the next push should carry them.
+	KeptSessions bool
 }
 
 // MirrorFromWith is MirrorFrom with the shadow-trust rule of the pull (see
@@ -170,6 +174,11 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 
 	// Copy each table from the source.
 	for _, t := range order {
+		if keepSessions && t == "terminal_sessions" {
+			// Not imported at all: a row the snapshot carries in an old
+			// state would win over this machine's (a rename undone).
+			continue
+		}
 		var hook rowHook
 		if legacy != nil {
 			if legacy.keepsTable(t) {
@@ -185,10 +194,13 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		if err := legacy.finish(tx); err != nil {
 			return info, fmt.Errorf("mirror: %w", err)
 		}
-	} else if err := unshadowFrom(tx, src); err != nil {
+	} else if err := unshadowFrom(tx, src, keepSessions); err != nil {
 		return info, fmt.Errorf("mirror: %w", err)
 	}
 	if keepSessions {
+		var kept int
+		_ = tx.QueryRow(`SELECT COUNT(*) FROM keep_terminal_sessions`).Scan(&kept)
+		info.KeptSessions = kept > 0
 		// Back onto the connections that survived the pull.
 		for _, q := range []string{
 			`INSERT OR IGNORE INTO terminal_sessions SELECT * FROM keep_terminal_sessions

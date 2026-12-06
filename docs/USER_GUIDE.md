@@ -1312,7 +1312,7 @@ A persistent session is a shell that keeps running on the server when the connec
 - **Reconnect, workspaces and restarts** go back into the same session. The initial command runs only when a session starts, never when you attach to one that is already running.
 - **It feels like a normal terminal.** The sessions use a tmux of their own (`tmux -L ssh-tool`, so your own tmux and its settings are untouched) with no status line, no mouse capture and no alternate screen: the wheel, selection and the terminal's scrollback work as usual. One difference: when a program prints a large burst at once, tmux draws only the final screen, so those lines are in the session's own history (`tmux -L ssh-tool attach`, then copy mode) but not in the tab's scrollback.
 - On a host without tmux the row opens a plain shell and says so in the first line.
-- With [Become user](#become-user) set, the session runs as that user. Changing the Become user later means the rows reach that user's sessions; the old ones keep running under the previous user.
+- With [Become user](#become-user) set, the session runs as that user. Changing the Become user later keeps the rows, but they now reach that user's sessions: a row whose session ran under the previous user shows as not running (opening it starts a new one), while the old session keeps running under the previous user.
 
 <a id="become-user"></a>
 ### Become user
@@ -1321,10 +1321,12 @@ Set **Become user** in a connection's or folder's **Terminal** tab to work as an
 
 - **sudo** asks for your own password: by default the connection's password is used, or pick a credential under **Become password**.
 - **su** asks for the target user's password: pick a credential holding it, or leave **Ask me** and type it in the terminal.
-- With no password known, the prompt is yours to answer. A password sudo or su refuses is not tried again: the switch is cancelled and the tab says why.
+- With no password known, the prompt is yours to answer, and a wrong one you type is asked again as usual. A saved password that sudo or su refuses is not tried again: the switch is cancelled and the tab says why.
+- **End session** and **Rename** of a persistent session run the same switch out of sight; with su and **Ask me** they stop at once and say that a password must be chosen under **Become password**.
 - The initial command runs only after the switch, as the new user.
 - `exit` in the target user's shell closes the tab (there is no shell of your own behind it).
-- Works with or without [persistent sessions](#persistent-sessions). Published to a catalog under **Become user** in the publish dialog, with the password as a placeholder each colleague fills.
+- Works with or without [persistent sessions](#persistent-sessions). Published to a catalog under **Become user** in the publish dialog. A shared item (Vaultwarden / Bitwarden) goes as a placeholder each colleague fills; a password from your own vault is never sent, so colleagues set their own **Become password** under My settings.
+- **Password** offers **(inherit)**, the connection's own password (**Ask me** for su), or a credential. Choosing the connection's own password on a connection stops a credential a folder names.
 
 ### Counter
 

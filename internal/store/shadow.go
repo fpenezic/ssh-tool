@@ -247,9 +247,12 @@ func SnapshotIsTrusted(path string, trust ShadowTrust) (bool, error) {
 // unshadowFrom moves src's shadow rows into the live tables (inside the
 // mirror's writer transaction) and restores the workspace layouts whose
 // copy still equals the stripped form.
-func unshadowFrom(tx *sql.Tx, src *sql.DB) error {
+func unshadowFrom(tx *sql.Tx, src *sql.DB, skipSessions bool) error {
 	for i := len(shadowTables) - 1; i >= 0; i-- { // parents first
 		t := shadowTables[i]
+		if skipSessions && t.table == "terminal_sessions" {
+			continue
+		}
 		if err := copyRows(tx, src, shadowPrefix+t.table, t.table, nil); err != nil {
 			return fmt.Errorf("unshadow %s: %w", t.table, err)
 		}

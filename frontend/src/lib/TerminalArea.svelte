@@ -244,18 +244,21 @@
     // (PID) on disconnect. Order follows tree-walk so reopen recreates
     // panes left-to-right roughly matching the original.
     const reopenIds: string[] = [];
+    const reopenTs: string[] = [];
     for (const sid of sessionsToKill) {
       const sess = sessions.tabs.find((s) => s.sessionId === sid);
       // Quick connects are left out: they are deliberately not saved, and
       // reopen dials by saved connection id.
       if (sess && sess.kind !== "local" && sess.kind !== "kafka" && sess.kind !== "db" && sess.connectionId && !isQuickId(sess.connectionId)) {
         reopenIds.push(sess.connectionId);
+        reopenTs.push(sess.terminalSessionId ?? "");
       }
     }
     if (reopenIds.length > 0) {
       closedTabs.push({
         title: tab.title,
         connectionIds: reopenIds,
+        terminalSessionIds: reopenTs,
         groupName: tab.groupName,
         groupColor: tab.groupColor,
         closedAt: Date.now(),

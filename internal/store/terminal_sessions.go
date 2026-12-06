@@ -202,3 +202,19 @@ func sessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
 	}
 	return mark != "" && mark == shadow
 }
+
+// snapshotWouldDropSessions: this machine has session rows and the snapshot
+// at path does not carry the table authoritatively, so staging it as is
+// would lose them.
+func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, error) {
+	var n int
+	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM terminal_sessions`).Scan(&n); err != nil || n == 0 {
+		return false, nil
+	}
+	src, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	return !sessionsAuthoritative(src, trust), nil
+}

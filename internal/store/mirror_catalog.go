@@ -335,10 +335,16 @@ func (d *DB) PrepareStagedStore(path string, trust ShadowTrust) (string, func(),
 	if err != nil {
 		return "", nil, err
 	}
-	if trusted {
+	// This machine's named sessions survive a snapshot that does not carry
+	// them authoritatively only through the merge (the live pull's rules).
+	keepSessions, err := d.snapshotWouldDropSessions(path, trust)
+	if err != nil {
+		return "", nil, err
+	}
+	if trusted && !keepSessions {
 		return path, nil, nil
 	}
-	if !d.HasCatalogData() {
+	if !keepSessions && !d.HasCatalogData() {
 		probe, err := sql.Open("sqlite", path+"?mode=ro")
 		if err != nil {
 			return "", nil, err
@@ -377,6 +383,6 @@ func (d *DB) PrepareStagedStore(path string, trust ShadowTrust) (string, func(),
 		cleanup()
 		return "", nil, cerr
 	}
-	log.Printf("restore: staged a merged store so this machine's catalog data survives the restart")
+	log.Printf("restore: staged a merged store so this machine's catalog data and sessions survive the restart")
 	return merged, cleanup, nil
 }

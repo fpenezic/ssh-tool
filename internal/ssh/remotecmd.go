@@ -201,6 +201,9 @@ type shellWatcher struct {
 	// runs once when it is.
 	fresh   bool
 	onFresh func()
+	// onManual, when set, runs once when a prompt comes with no password to
+	// type (a hidden PTY has nobody to answer it).
+	onManual func()
 }
 
 func newShellWatcher(become bool, method string, password *string, write func([]byte) error, onReady func(), onFail func(string)) *shellWatcher {
@@ -223,6 +226,13 @@ func (w *shellWatcher) Detached() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.detached
+}
+
+// Ready reports whether the Become switch was confirmed (becomeOkMark).
+func (w *shellWatcher) Ready() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ready
 }
 
 // Fresh reports whether the tmux session was created by this connect.
@@ -273,6 +283,9 @@ func (w *shellWatcher) observe(p []byte) {
 				_ = w.write([]byte(*w.password + "\n"))
 			} else {
 				w.state = becomeManual
+				if w.onManual != nil {
+					go w.onManual()
+				}
 			}
 		}
 	case becomeTyped, becomeManual:
@@ -429,6 +442,12 @@ func runTmux(client *ssh.Client, args, becomeUser, becomeMethod string, password
 	w := newShellWatcher(true, becomeMethod, password,
 		func(b []byte) error { _, err := stdin.Write(b); return err }, nil,
 		func(r string) { failMu.Lock(); failed = r; failMu.Unlock() })
+	w.onManual = func() {
+		failMu.Lock()
+		failed = becomeMethod + " asks for a password and none is set: choose one under Become password"
+		failMu.Unlock()
+		_ = sess.Close()
+	}
 	sess.Stdout = &teeWriter{a: &out, b: w}
 	cmd := becomeWrap("sh -c "+shellQuote(inner), becomeUser, becomeMethod)
 	done := make(chan error, 1)

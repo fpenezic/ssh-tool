@@ -118,11 +118,33 @@
   function encodeBecomeMethod(s: InheritableSettings | undefined | null): string {
     return s?.become_user === "" ? "off" : (s?.become_method ?? "");
   }
+  // The password list: "" inherits, BECOME_OWN is an explicit "" (the
+  // connection's own password for sudo, typed by hand for su), even under a
+  // folder that names a credential.
+  const BECOME_OWN = "__own__";
+  function encodeBecomeAuth(s: InheritableSettings | undefined | null): string {
+    return s?.become_auth_ref === "" ? BECOME_OWN : (s?.become_auth_ref ?? "");
+  }
   function saveBecome(out: InheritableSettings, f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }) {
     const off = f.becomeMethod === "off";
     out.become_user = off ? "" : (f.becomeUser.trim() || undefined);
     out.become_method = off ? undefined : (f.becomeMethod || undefined);
-    out.become_auth_ref = off ? undefined : (f.becomeAuthRef || undefined);
+    out.become_auth_ref = off ? undefined : f.becomeAuthRef === BECOME_OWN ? "" : (f.becomeAuthRef || undefined);
+  }
+  // What the folders above pass down, field by field: the nearest value,
+  // an explicit "" included (a folder that turned Become off).
+  function becomeInherited(folderId: string | null): { user?: string; method?: string; auth?: string; from?: string } {
+    const out: { user?: string; method?: string; auth?: string; from?: string } = {};
+    let cur = tree.folderById(folderId);
+    let guard = 0;
+    while (cur && guard++ < 10000) {
+      const s = cur.settings ?? {};
+      if (out.user === undefined && s.become_user !== undefined) { out.user = s.become_user; out.from = cur.name; }
+      if (out.method === undefined && s.become_method !== undefined) out.method = s.become_method;
+      if (out.auth === undefined && s.become_auth_ref !== undefined) out.auth = s.become_auth_ref;
+      cur = tree.folderById(cur.parent_id ?? null);
+    }
+    return out;
   }
 
   const multiCount = $derived(selection.multiCount());
@@ -882,7 +904,7 @@
         initialCommand: fsrc.settings.initial_command ?? "",
         becomeUser: fsrc.settings.become_user ?? "",
         becomeMethod: encodeBecomeMethod(fsrc.settings),
-        becomeAuthRef: fsrc.settings.become_auth_ref ?? "",
+        becomeAuthRef: encodeBecomeAuth(fsrc.settings),
         initialCommandDelay:
           fsrc.settings.initial_command_line_delay_ms !== undefined
             ? String(fsrc.settings.initial_command_line_delay_ms)
@@ -932,7 +954,7 @@
       editingFolder.initialCommand !== (s.initial_command ?? "") ||
       editingFolder.becomeUser !== (s.become_user ?? "") ||
       editingFolder.becomeMethod !== encodeBecomeMethod(s) ||
-      editingFolder.becomeAuthRef !== (s.become_auth_ref ?? "") ||
+      editingFolder.becomeAuthRef !== encodeBecomeAuth(s) ||
       numText(editingFolder.initialCommandDelay) !==
         (s.initial_command_line_delay_ms !== undefined
           ? String(s.initial_command_line_delay_ms)
@@ -1614,7 +1636,7 @@
         initialCommand: src.overrides?.initial_command ?? "",
         becomeUser: src.overrides?.become_user ?? "",
         becomeMethod: encodeBecomeMethod(src.overrides),
-        becomeAuthRef: src.overrides?.become_auth_ref ?? "",
+        becomeAuthRef: encodeBecomeAuth(src.overrides),
         initialCommandDelay:
           src.overrides?.initial_command_line_delay_ms !== undefined
             ? String(src.overrides.initial_command_line_delay_ms)
@@ -1678,7 +1700,7 @@
       editing.initialCommand !== (o.initial_command ?? "") ||
       editing.becomeUser !== (o.become_user ?? "") ||
       editing.becomeMethod !== encodeBecomeMethod(o) ||
-      editing.becomeAuthRef !== (o.become_auth_ref ?? "") ||
+      editing.becomeAuthRef !== encodeBecomeAuth(o) ||
       numText(editing.initialCommandDelay) !==
         (o.initial_command_line_delay_ms !== undefined
           ? String(o.initial_command_line_delay_ms)
@@ -2637,7 +2659,7 @@
         />
         <span class="field-note">Blank = inherit, 0 = no pause. Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
-      {@render becomeFields(editingFolder, null)}
+      {@render becomeFields(editingFolder, folder?.parent_id ?? null)}
       {#if savedHint}
         <div class="span-2 save-row"><span class="saved-pill">✓ {savedHint}</span></div>
       {/if}
@@ -3324,7 +3346,7 @@
         />
         <span class="field-note">{isLocal ? "0 = no pause." : "Blank = inherit folder, 0 = no pause."} Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
-      {#if !isLocal}{@render becomeFields(editing, conn.id)}{/if}
+      {#if !isLocal}{@render becomeFields(editing, conn.folder_id ?? null)}{/if}
       <label class="span-2 inline-check" title="Connect as usual, but leave the tab out of the tab bar. For background helpers - a keepalive loop, a tail, a watcher - where the point is that it runs, not that you watch it.">
         <input type="checkbox" bind:checked={editing.openHidden} />
         <span class="inline-check-text">
@@ -3657,34 +3679,39 @@
     onClose={() => (slotCreate = null)} />
 {/if}
 
-{#snippet becomeFields(f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }, connId: string | null)}
-  {@const inh = connId ? tree.inheritedFieldForConnection(connId, "become_user") : null}
+{#snippet becomeFields(f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }, parentId: string | null)}
+  {@const inh = becomeInherited(parentId)}
+  {@const off = f.becomeMethod === "off" || (!f.becomeUser && f.becomeMethod === "" && inh.user === "")}
+  {@const method = f.becomeMethod && f.becomeMethod !== "off" ? f.becomeMethod : (inh.method || "sudo")}
   {@const passwords = credList.filter((c) => c.kind === "password")}
+  {@const ownLabel = method === "su" ? "Ask me (su needs the target user's password)" : "The connection's password"}
+  {@const inhAuth = inh.auth === undefined ? null : inh.auth === "" ? ownLabel : (credentials.byId(inh.auth)?.name ?? "a credential")}
   <label>Become user
     <input type="text" bind:value={f.becomeUser} disabled={f.becomeMethod === "off"} placeholder="(inherit) e.g. app" autocapitalize="off" spellcheck="false" />
-    {#if inh?.from && inh.value && !f.becomeUser && f.becomeMethod !== "off"}
-      <span class="inh-hint">inherited from <strong>{inh.from.name}</strong>: {String(inh.value)}</span>
+    {#if inh.from !== undefined && !f.becomeUser && f.becomeMethod !== "off"}
+      <span class="inh-hint">inherited from <strong>{inh.from}</strong>: {inh.user === "" ? "Off" : inh.user}</span>
     {:else}
       <span class="field-note">Switches to this user after login, also in persistent sessions. Blank = inherit.</span>
     {/if}
   </label>
   <label>Method
     <select bind:value={f.becomeMethod}>
-      <option value="">(inherit, sudo)</option>
+      <option value="">(inherit, {inh.method || "sudo"})</option>
       <option value="sudo">sudo -iu</option>
       <option value="su">su -</option>
       <option value="off">Off - do not switch</option>
     </select>
   </label>
   <label class="span-2">Become password
-    <select bind:value={f.becomeAuthRef} disabled={f.becomeMethod === "off"}>
-      <option value="">{f.becomeMethod === "su" ? "Ask me (su needs the target user's password)" : "The connection's password"}</option>
+    <select bind:value={f.becomeAuthRef} disabled={off}>
+      <option value="">(inherit{inhAuth ? `: ${inhAuth}` : `, ${ownLabel.toLowerCase()}`})</option>
+      <option value={BECOME_OWN}>{ownLabel}</option>
       {#each passwords as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-      {#if f.becomeAuthRef && !passwords.some((c) => c.id === f.becomeAuthRef)}
+      {#if f.becomeAuthRef && f.becomeAuthRef !== BECOME_OWN && !passwords.some((c) => c.id === f.becomeAuthRef)}
         <option value={f.becomeAuthRef}>(not available on this machine)</option>
       {/if}
     </select>
-    <span class="field-note">Typed from the vault when sudo / su asks. A refused password is not retried.</span>
+    <span class="field-note">Typed from the vault when sudo / su asks. A saved password that is refused is not retried.</span>
   </label>
 {/snippet}
 

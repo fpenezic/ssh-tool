@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   connectOne: vi.fn(async () => true),
   connectSessionOnly: vi.fn(async () => "sid"),
   reveal: vi.fn(() => true),
+  setTab: vi.fn(),
   status: vi.fn(),
 }));
 
@@ -13,7 +14,12 @@ vi.mock("./api", () => ({ api: { terminalSessionsStatus: h.status, terminalSessi
 vi.mock("./stores.svelte", () => ({
   sessions: { get tabs() { return h.tabs; } },
   selection: { get current() { return h.current; } },
-  paneTabs: { revealSession: h.reveal },
+  paneTabs: {
+    revealSession: h.reveal,
+    findTabForSession: (sid: string) => (h.tabs.some((t) => t.sessionId === sid) ? { tabId: "t1", hidden: false } : null),
+    setHidden: vi.fn(),
+  },
+  view: { setTab: h.setTab },
   tree: { connectionById: () => undefined, dynamicFolders: {}, dynamicEntries: {} },
 }));
 vi.mock("./connectionActions.svelte", () => ({
@@ -66,6 +72,7 @@ describe("treeSessions", () => {
     h.tabs.push({ sessionId: "s1", connectionId: "c1", status: "connected", terminalSessionId: "r1", name: "web - build", hostname: "h" });
     await treeSessions.open(row);
     expect(h.reveal).toHaveBeenCalledWith("s1");
+    expect(h.setTab).toHaveBeenCalledWith("terminal");
     expect(h.connectOne).not.toHaveBeenCalled();
     h.tabs[0].status = "disconnected";
     await treeSessions.open(row);

@@ -188,6 +188,13 @@ class ConnectionActionsStore {
     // The tree may not know (an inventory session restored before its
     // folder was loaded): the backend resolves it the way sshReopen will.
     await api.connectionCheckEnabled(sess.connectionId);
+    // A persistent session whose row was removed meanwhile: check before the
+    // teardown, and go on as a plain shell rather than failing every time.
+    let tsId = sess.terminalSessionId;
+    if (tsId && !(await terminalSessionRow(sess.connectionId, tsId))) {
+      toast.info(`${sess.name}: the persistent session was removed from the tree, reconnecting as a plain shell`);
+      tsId = undefined;
+    }
     // Tear down first so the new session doesn't share quirks with the
     // dying one (forwards / SFTP cache live on Session). The tab itself
     // stays until the new session is up: when the host is still down the
@@ -200,8 +207,8 @@ class ConnectionActionsStore {
     sessions.setStatus(oldId, "connecting", "reconnecting");
     let r: Awaited<ReturnType<typeof api.sshReopen>>;
     try {
-      r = sess.terminalSessionId
-        ? await api.sshConnectTerminalSession(sess.terminalSessionId)
+      r = tsId
+        ? await api.sshConnectTerminalSession(tsId)
         : await api.sshReopen(sess.connectionId);
     } catch (e) {
       sessions.setStatus(oldId, "disconnected", `reconnect failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
@@ -211,9 +218,9 @@ class ConnectionActionsStore {
     sessions.add({
       sessionId: r.session_id,
       connectionId: sess.connectionId,
-      name: sess.name,
+      name: tsId || !sess.terminalSessionId ? sess.name : (tree.connectionById(sess.connectionId)?.name ?? sess.name),
       hostname: sess.hostname,
-      terminalSessionId: sess.terminalSessionId,
+      terminalSessionId: tsId,
       status: "connected",
     });
     paneTabs.swapSessionId(oldId, r.session_id);

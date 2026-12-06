@@ -489,7 +489,7 @@
     if (e.key === "F2") {
       const conns = selection.selectedConnectionIds();
       const folders = selection.selectedFolderIds();
-      const sessionRow = conns.length === 1 ? treeSessions.selectedRow(conns[0]) : null;
+      const sessionRow = conns.length === 1 ? treeSessions.targetRow(conns[0]) : null;
       if (sessionRow) {
         e.preventDefault();
         void treeSessions.rename(sessionRow);
@@ -517,7 +517,7 @@
         e.preventDefault();
         return;
       }
-      const sessionRow = conns.length === 1 ? treeSessions.selectedRow(conns[0]) : null;
+      const sessionRow = conns.length === 1 ? treeSessions.targetRow(conns[0]) : null;
       if (sessionRow) {
         e.preventDefault();
         void treeSessions.remove(sessionRow);

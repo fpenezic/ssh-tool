@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -44,6 +45,20 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 	if err1 != nil || err2 != nil {
 		return row, nil
 	}
+	settings, err := a.becomeSettings(row.ConnectionID)
+	if err == nil {
+		err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
+			return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
+		})
+	}
+	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
+		// The tabs stay on the session they are attached to: it kept its
+		// old name, and a reconnect must find it (not another one that
+		// may already carry the new name).
+		return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
+	}
+	// Renamed on the server (or not running there): open tabs reconnect
+	// under the new name.
 	a.metaMu.Lock()
 	for sid, m := range a.sessionMeta {
 		if m.connectionID == row.ConnectionID && m.tmux == from {
@@ -52,16 +67,6 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 		}
 	}
 	a.metaMu.Unlock()
-	settings, err := a.becomeSettings(row.ConnectionID)
-	if err != nil {
-		return row, nil
-	}
-	err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
-		return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
-	})
-	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
-		return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
-	}
 	return row, nil
 }
 
@@ -87,7 +92,8 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	case settings.BecomeAuthRef != nil:
 		p, err := a.credentialPassword(*settings.BecomeAuthRef)
 		if err != nil {
-			log.Printf("become: credential for %s: %v", connKey, err)
+			// No detail: the error can name the credential's store.
+			log.Printf("become: the chosen credential gave no password (connection %s)", connKey)
 		}
 		pw = p
 	case settings.BecomeMethod == "su":
@@ -114,6 +120,9 @@ func (a *App) becomeSettings(connectionID string) (*store.ResolvedSettings, erro
 			settings.PasswordOverride = &p
 		}
 	}
+	// A tunnel-only connection's flag is about its own default action; a
+	// tmux command on its host still switches users the same way.
+	settings.TunnelOnly = false
 	a.prepareBecome(settings, connectionID)
 	return settings, nil
 }
@@ -271,11 +280,26 @@ func (a *App) terminalSessionRow(connectionID, tmux string) *store.TerminalSessi
 
 // openSessionOf returns a live session of this app to the connection, any
 // kind (a tunnel session's client works too), or nil.
+//
+// Only a session to the connection's current endpoint and login counts: a
+// session opened before the host or user was edited stays connected to
+// the old one, and a tmux command there would act on someone else's
+// session of the same name.
 func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
+	want := ""
+	if s, err := resolver.ResolveConnection(a.db, connectionID); err == nil {
+		// The same username fill as the connect path.
+		if s.Username == nil && s.AuthRef != nil {
+			if cred, e := a.db.GetCredential(*s.AuthRef); e == nil && cred.DefaultUsername != nil {
+				s.Username = cred.DefaultUsername
+			}
+		}
+		want = sessionEndpoint(s)
+	}
 	a.metaMu.Lock()
 	var ids []string
 	for id, m := range a.sessionMeta {
-		if m.connectionID == connectionID {
+		if m.connectionID == connectionID && m.endpoint != "" && m.endpoint == want {
 			ids = append(ids, id)
 		}
 	}
@@ -286,6 +310,22 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 		}
 	}
 	return nil
+}
+
+// sessionEndpoint is the login a session was opened with: user, host, port,
+// jump chain and Become user.
+func sessionEndpoint(s *store.ResolvedSettings) string {
+	user := ""
+	if s.Username != nil {
+		user = *s.Username
+	}
+	jump := ""
+	if s.JumpHost != nil {
+		if b, err := json.Marshal(s.JumpHost); err == nil {
+			jump = string(b)
+		}
+	}
+	return fmt.Sprintf("%s@%s:%d|%s|%s", user, s.Hostname, s.Port, jump, s.BecomeUser)
 }
 
 func (a *App) attachedTmuxNames() map[string]bool {

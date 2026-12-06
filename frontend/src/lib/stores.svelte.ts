@@ -2257,6 +2257,9 @@ export const paneTabs = new PaneTreeStore();
 export interface ClosedTabEntry {
   title: string;
   connectionIds: string[];
+  // Per connectionIds entry: the persistent session the pane showed, so a
+  // reopen attaches to it again ("" / missing = a plain shell).
+  terminalSessionIds?: string[];
   groupName?: string;
   groupColor?: string;
   closedAt: number;

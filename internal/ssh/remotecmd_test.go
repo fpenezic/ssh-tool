@@ -303,7 +303,22 @@ func TestTmuxLab(t *testing.T) {
 			t.Fatal(err)
 		}
 		if become == "" {
-			go func() { time.Sleep(time.Second); send() }()
+			// Wait for the far side: a plain shell or tmux is up once it has
+			// drawn something (an attach redraws; a new session marks fresh).
+			go func() {
+				deadline := time.Now().Add(10 * time.Second)
+				for time.Now().Before(deadline) {
+					r.mu.Lock()
+					n := r.out.Len()
+					r.mu.Unlock()
+					if n > 0 {
+						time.Sleep(300 * time.Millisecond)
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				send()
+			}()
 		}
 		go func() { r.done <- s.Wait() }()
 		return r
@@ -334,13 +349,13 @@ func TestTmuxLab(t *testing.T) {
 	}
 
 	t.Run("sudo", func(t *testing.T) {
-		r := start(dial(), "", "app", "sudo", &pw, "id -un; echo LAB-OK")
-		waitFor(r, "LAB-OK\r\n")
-		waitFor(r, "app\r\n")
+		r := start(dial(), "", "app", "sudo", &pw, "id -un; echo LAB-$((40+2))")
+		waitFor(r, "app\r\nLAB-42\r\n") // id's output, then the echo's
+
 	})
 	t.Run("su_tmux", func(t *testing.T) {
-		r := start(dial(), name+"-su", "app", "su", &apw, "id -un; echo LAB-OK")
-		waitFor(r, "LAB-OK")
+		r := start(dial(), name+"-su", "app", "su", &apw, "id -un; echo LAB-$((40+2))")
+		waitFor(r, "LAB-42")
 		r.mu.Lock()
 		alt := strings.Contains(r.out.String(), "\x1b[?1049h")
 		r.mu.Unlock()
@@ -352,6 +367,10 @@ func TestTmuxLab(t *testing.T) {
 		if err != ErrBecomeNeedsPassword {
 			t.Errorf("su listing: %v %v", list, err)
 		}
+		t0 := time.Now()
+		if err := KillTmuxSession(c, name+"-su", "app", "su", nil); err == nil || !strings.Contains(err.Error(), "none is set") || time.Since(t0) > 10*time.Second {
+			t.Fatalf("su without a password must stop at once with a reason: %v after %s", err, time.Since(t0))
+		}
 		if err := KillTmuxSession(c, name+"-su", "app", "su", &apw); err != nil {
 			t.Fatalf("kill as app: %v", err)
 		}
@@ -362,8 +381,8 @@ func TestTmuxLab(t *testing.T) {
 		}
 	})
 	t.Run("sudo_tmux", func(t *testing.T) {
-		r := start(dial(), name+"-sudo", "app", "sudo", &pw, "id -un; echo LAB-OK")
-		waitFor(r, "LAB-OK")
+		r := start(dial(), name+"-sudo", "app", "sudo", &pw, "id -un; echo LAB-$((40+2))")
+		waitFor(r, "LAB-42")
 		c := dial()
 		if _, err := ListTmuxSessions(c, "app", "sudo"); err != ErrBecomeNeedsPassword {
 			t.Errorf("sudo -n listing with a password-asking sudo: %v", err)
@@ -405,21 +424,21 @@ func TestTmuxLab(t *testing.T) {
 	})
 	t.Run("tmux_fresh_mark", func(t *testing.T) {
 		n := name + "-fresh"
-		a := start(dial(), n, "", "", nil, "echo ONE")
-		waitFor(a, "ONE\r\n")
+		a := start(dial(), n, "", "", nil, "echo ONE-$((1+1))")
+		waitFor(a, "ONE-2\r\n")
 		if !a.w.Fresh() {
 			t.Fatal("a new session was not marked fresh")
 		}
 		b := start(dial(), n, "", "", nil, "echo TWO")
-		waitFor(b, "ONE") // attached: history, no mark
+		waitFor(b, "ONE-2") // attached: history, no mark
 		if b.w.Fresh() {
 			t.Fatal("an attached session was marked fresh")
 		}
 		_ = KillTmuxSession(dial(), n, "", "", nil)
 	})
 	t.Run("tmux_takeover", func(t *testing.T) {
-		a := start(dial(), name, "", "", nil, "echo FIRST-CLIENT")
-		waitFor(a, "FIRST-CLIENT\r\n")
+		a := start(dial(), name, "", "", nil, "echo FIRST-$((6*7))")
+		waitFor(a, "FIRST-42\r\n")
 		list, err := ListTmuxSessions(dial(), "", "")
 		if err != nil {
 			t.Fatal(err)
@@ -432,7 +451,7 @@ func TestTmuxLab(t *testing.T) {
 			t.Fatalf("%s not listed as attached: %+v", name, list)
 		}
 		b := start(dial(), name, "", "", nil, "echo SECOND-CLIENT")
-		waitFor(b, "FIRST-CLIENT") // history is there
+		waitFor(b, "FIRST-42") // history is there
 		select {
 		case err := <-a.done:
 			if err != nil {

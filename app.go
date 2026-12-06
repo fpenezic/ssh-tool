@@ -442,6 +442,10 @@ type sessionMetaEntry struct {
 	// tmux: the server-side tmux session this tab is attached to (a named
 	// session row), "" for a plain shell. A reconnect attaches to it again.
 	tmux string
+	// endpoint: the login the session was opened with (sessionEndpoint),
+	// so tmux commands reuse it only while the connection still points
+	// there.
+	endpoint string
 }
 
 // wailsSink emits session events as Wails events. Implements
@@ -1436,7 +1440,7 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 		a.evictFromBroadcastGroups(sessionID)
 		EventsEmit("session_state:"+sessionID, sshlayer.SessionState{State: "disconnected"})
 		if dynAutoReconnect && !userInit && !exited {
-			a.spawnReconnect(sessionID, connectionID, "")
+			a.spawnReconnect(sessionID, connectionID, "", "")
 		}
 	})
 	audit(sess.ID, &settings)
@@ -3323,8 +3327,13 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 
 	// New clean baseline - the live store now equals the snapshot. Write the
 	// generation for the active transport (per-transport counter), after the
-	// restore has repopulated the settings table.
-	a.recordSyncPushedFingerprint()
+	// restore has repopulated the settings table. Not when this machine's
+	// named sessions were kept over a snapshot that did not carry them: the
+	// store then differs from the remote, and leaving it dirty lets the next
+	// auto-sync push them back.
+	if !mirrorInfo.KeptSessions {
+		a.recordSyncPushedFingerprint()
+	}
 	_ = a.setSyncGeneration(meta.Generation)
 	a.syncNotifiedGen = 0
 	// The remote lacks the catalog data this machine kept: push it back
@@ -3640,6 +3649,7 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		hostname:     settings.Hostname,
 		tunnel:       tunnel,
 		tmux:         settings.TmuxSession,
+		endpoint:     sessionEndpoint(settings),
 	}
 	a.metaMu.Unlock()
 	a.pool.Add(sess)
@@ -3715,7 +3725,11 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		if tunnel {
 			a.tunnelSessionClosed(connID, id, userInit)
 		} else if autoReconnect && !userInit && !exited {
-			a.spawnReconnect(id, connID, curTmux)
+			rowID := ""
+			if r := a.terminalSessionRow(connID, curTmux); r != nil {
+				rowID = r.ID
+			}
+			a.spawnReconnect(id, connID, curTmux, rowID)
 		}
 	})
 
@@ -6810,13 +6824,16 @@ type ReconnectFailed struct {
 // goroutine. Emits session_reconnect_attempt/success/failed events
 // keyed on the OLD session id so the frontend can route them to the
 // right pane and then swap in the new session id when we succeed.
-func (a *App) spawnReconnect(oldSessionID, connectionID, tmux string) {
+// rowID, when set, is the named session row the tab is attached to: each
+// attempt resolves its current name (a Rename during the backoff), and a
+// removed row ends the retries instead of starting a new session.
+func (a *App) spawnReconnect(oldSessionID, connectionID, tmux, rowID string) {
 	cancel := make(chan struct{})
 	a.reconnectMu.Lock()
 	a.reconnects[oldSessionID] = cancel
 	a.reconnectMu.Unlock()
 
-	go a.runReconnect(oldSessionID, connectionID, tmux, cancel)
+	go a.runReconnect(oldSessionID, connectionID, tmux, rowID, cancel)
 }
 
 // resolveAnyConnection resolves either a saved-connection id or the synthetic
@@ -6933,7 +6950,7 @@ func reconnectDelays(attempts, maxDelay int) []int64 {
 	return out
 }
 
-func (a *App) runReconnect(oldID, connID, tmux string, cancel <-chan struct{}) {
+func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan struct{}) {
 	maxAttempts := a.intSetting("reconnect_max_attempts", reconnectAttemptsDefault, 1, 50)
 	maxDelay := a.intSetting("reconnect_max_delay_seconds", reconnectMaxDelayDefault, 1, 300)
 	defer func() {
@@ -6962,6 +6979,16 @@ func (a *App) runReconnect(oldID, connID, tmux string, cancel <-chan struct{}) {
 
 		// Try connecting. The connect registers a new session in the
 		// pool with a fresh id; the frontend swaps the id on success.
+		if rowID != "" {
+			row, rerr := a.db.GetTerminalSession(rowID)
+			if rerr != nil {
+				EventsEmit(failedEvent, ReconnectFailed{Reason: "the persistent session was removed from the tree"})
+				return
+			}
+			if n, nerr := sshlayer.TmuxSessionName(row.ConnectionID, row.Name); nerr == nil {
+				tmux = n
+			}
+		}
 		res, err := a.reconnectConnect(connID, tmux)
 		if err == nil {
 			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)
