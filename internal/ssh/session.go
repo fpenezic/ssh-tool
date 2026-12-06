@@ -970,17 +970,33 @@ func Connect(
 	}
 	if shellCmd != "" {
 		s.wrapped = true
+		named := settings.TmuxSession != ""
+		var w *shellWatcher
 		if settings.BecomeUser != "" {
 			// The initial command waits for the watcher: a line typed before
 			// the password prompt is answered would be read by sudo / su as
-			// the password. onReady runs once, on a timer goroutine.
-			s.watcher = newShellWatcher(true, settings.BecomeMethod, settings.BecomePassword,
+			// the password. onReady runs once, on a timer goroutine. In a
+			// named session only when the session was created now: attaching
+			// must not type into whatever runs there.
+			w = newShellWatcher(true, settings.BecomeMethod, settings.BecomePassword,
 				func(b []byte) error { _, err := stdin.Write(b); return err },
-				func() { go sendInitial() }, s.setEndReason)
+				nil, s.setEndReason)
+			w.onReady = func() {
+				if !named || w.Fresh() {
+					go sendInitial()
+				}
+			}
 		} else {
-			s.watcher = newShellWatcher(false, "", nil, nil, nil, nil)
-			sendInitial()
+			w = newShellWatcher(false, "", nil, nil, nil, nil)
+			if named {
+				// Sent once the mark says the session starts now; tmux reads
+				// the lines once it runs, they wait in the terminal till then.
+				w.onFresh = sendInitial
+			} else {
+				sendInitial()
+			}
 		}
+		s.watcher = w
 	} else {
 		sendInitial()
 	}

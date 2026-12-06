@@ -44,6 +44,7 @@ export async function reconstructTabFromPayload(p: { tab_id: string; sessions: s
         connectionId: s.connection_id,
         name: s.name,
         hostname: s.hostname,
+        terminalSessionId: s.terminal_session_id,
         status: "connected",
       });
     }

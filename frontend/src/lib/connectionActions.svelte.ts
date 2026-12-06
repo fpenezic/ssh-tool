@@ -4,6 +4,7 @@
 // modal to render; the modals close themselves through these same flags.
 
 import { api, type Connection, type InheritableSettings } from "./api";
+import { treeSessions, terminalSessionRow } from "./treeSessions.svelte";
 import { splitHostInput, hostOverrides } from "./hostInput";
 import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode } from "./stores.svelte";
 import { catalogBindGate } from "./catalogBindGate.svelte";
@@ -199,7 +200,9 @@ class ConnectionActionsStore {
     sessions.setStatus(oldId, "connecting", "reconnecting");
     let r: Awaited<ReturnType<typeof api.sshReopen>>;
     try {
-      r = await api.sshReopen(sess.connectionId);
+      r = sess.terminalSessionId
+        ? await api.sshConnectTerminalSession(sess.terminalSessionId)
+        : await api.sshReopen(sess.connectionId);
     } catch (e) {
       sessions.setStatus(oldId, "disconnected", `reconnect failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
       throw e;
@@ -210,6 +213,7 @@ class ConnectionActionsStore {
       connectionId: sess.connectionId,
       name: sess.name,
       hostname: sess.hostname,
+      terminalSessionId: sess.terminalSessionId,
       status: "connected",
     });
     paneTabs.swapSessionId(oldId, r.session_id);
@@ -636,7 +640,9 @@ class ConnectionActionsStore {
     if (tab) paneTabs.setHidden(tab.tabId, true);
   }
 
-  async connectOne(id: string, opts?: { overrideCredentialId?: string }): Promise<boolean> {
+  // terminalSessionId opens a named persistent session of the connection:
+  // same flow, its own tab title.
+  async connectOne(id: string, opts?: { overrideCredentialId?: string; terminalSessionId?: string }): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (this.refuseDisabled(id)) return false;
@@ -647,9 +653,17 @@ class ConnectionActionsStore {
     if (c.protocol === "web") return this.openWeb(c.id);
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     const override = opts?.overrideCredentialId ?? "";
-    const attempt = async () => override
-      ? api.sshConnectWithOverride(c.id, override)
-      : api.sshConnect(c.id);
+    const row = opts?.terminalSessionId ? await terminalSessionRow(c.id, opts.terminalSessionId) : null;
+    if (opts?.terminalSessionId && !row) {
+      toast.err("That session no longer exists.");
+      return false;
+    }
+    const attempt = async () => row
+      ? api.sshConnectTerminalSession(row.id)
+      : override
+        ? api.sshConnectWithOverride(c.id, override)
+        : api.sshConnect(c.id);
+    const title = row ? `${c.name} - ${row.name}` : c.name;
     // In the store, so the detail pane's Connect button and the tree row
     // show the attempt and its stage whichever gesture started it.
     const untrack = this.trackConnect(c.id);
@@ -674,13 +688,16 @@ class ConnectionActionsStore {
       sessions.add({
         sessionId: r.session_id,
         connectionId: c.id,
-        name: c.name,
+        name: title,
         hostname: c.hostname,
+        terminalSessionId: row?.id,
         status: "connected",
       });
-      paneTabs.addTab(r.session_id, c.name);
-      this.applyOpenHidden(c, r.session_id);
-      if (!c.open_hidden) view.setTab("terminal");
+      paneTabs.addTab(r.session_id, title);
+      // A session the user asked for by name is shown, whatever the
+      // connection's own "open hidden" says.
+      if (!row) this.applyOpenHidden(c, r.session_id);
+      if (row || !c.open_hidden) view.setTab("terminal");
       this.clearConnectError(c.id);
       return true;
     } catch (e) {
@@ -699,7 +716,7 @@ class ConnectionActionsStore {
   // open_hidden is deliberately not applied: the pane layout being restored is
   // the explicit instruction about where this session goes, and it outranks
   // the connection's default placement.
-  async connectSessionOnly(id: string): Promise<string | null> {
+  async connectSessionOnly(id: string, terminalSessionId?: string): Promise<string | null> {
     const c = tree.connectionById(id);
     if (!c) return null;
     if (this.refuseDisabled(id)) return null;
@@ -717,8 +734,12 @@ class ConnectionActionsStore {
         this.clearConnectError(c.id);
         return r.session_id;
       }
+      const row = terminalSessionId ? await terminalSessionRow(c.id, terminalSessionId) : null;
+      if (terminalSessionId && !row) {
+        toast.info(`${c.name}: the saved session no longer exists, opened a plain shell`);
+      }
       // Same take-over offer and single transient retry as connectOne.
-      const attempt = () => api.sshConnect(c.id);
+      const attempt = () => (row ? api.sshConnectTerminalSession(row.id) : api.sshConnect(c.id));
       const res = await withTakeover(attempt);
       if (!res.ok && res.cancelled) return null;
       let r;
@@ -733,8 +754,9 @@ class ConnectionActionsStore {
       sessions.add({
         sessionId: r.session_id,
         connectionId: c.id,
-        name: c.name,
+        name: row ? `${c.name} - ${row.name}` : c.name,
         hostname: c.hostname,
+        terminalSessionId: row?.id,
         status: "connected",
       });
       this.clearConnectError(c.id);
@@ -793,6 +815,9 @@ class ConnectionActionsStore {
     const id = ids[0];
     const c = tree.connectionById(id);
     const items: MenuItem[] = [];
+    if (c && c.protocol !== "local" && c.protocol !== "web" && !tree.isConnectionDisabled(id) && !tunnels.isTunnel(id)) {
+      items.push({ label: "New persistent session…", iconComponent: IconTerminal, onSelect: () => void treeSessions.create(id) });
+    }
     if (c?.overrides?.vnc_enabled) items.push({ label: "Open VNC console", iconComponent: IconMonitor, onSelect: () => this.openVncConnection(id) });
     return [...items, ...this.openMenuItems(id)];
   }

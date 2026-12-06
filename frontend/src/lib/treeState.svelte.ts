@@ -103,3 +103,5 @@ export const expandedCredentials = new ExpandedSet(CRED_KEY);
 export const collapsedBookmarks = new ExpandedSet("tree_collapsed_bookmarks");
 // Connections whose database rows are folded away, the same way.
 export const collapsedDbs = new ExpandedSet("tree_collapsed_dbs");
+// And the persistent session rows.
+export const collapsedSessions = new ExpandedSet("tree_collapsed_sessions");

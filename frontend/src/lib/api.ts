@@ -62,6 +62,11 @@ export interface InheritableSettings {
   // Bitwarden / KeePass credential whose item TOTP answers the server's
   // verification-code question; "" stops an inherited one.
   otp_ref?: string;
+  // Switch user after login (sudo -iu / su -); "" stops an inherited one.
+  become_user?: string;
+  become_method?: string;
+  // Credential whose password answers the prompt; unset = the connection's own.
+  become_auth_ref?: string;
   jump_host?: JumpHostOverride;
   ssh_options?: Record<string, string>;
   env_vars?: Record<string, string>;
@@ -2072,6 +2077,14 @@ export const api = {
     G.SuggestNetbirdDeviceName() as unknown as Promise<string>,
   suggestTailscaleHostname: () =>
     G.SuggestTailscaleHostname() as unknown as Promise<string>,
+  sshConnectTerminalSession: (terminalSessionId: string) =>
+    nn(G.SshConnectTerminalSession(terminalSessionId)).then(recordVia),
+  // null: nothing open to the connection (or Become needs a password).
+  terminalSessionsStatus: (connectionId: string) =>
+    G.TerminalSessionsStatus(connectionId) as unknown as Promise<TerminalSessionsStatus | null>,
+  terminalSessionEnd: (id: string) => G.TerminalSessionEnd(id),
+  terminalSessionEndByName: (connectionId: string, name: string) =>
+    G.TerminalSessionEndByName(connectionId, name),
   terminalSessionsList: (connectionId: string) =>
     G.TerminalSessionsList(connectionId) as unknown as Promise<TerminalSession[]>,
   terminalSessionCreate: (connectionId: string, name: string) =>
@@ -2239,7 +2252,7 @@ export const api = {
     }>,
   sshActiveSessions: () =>
     G.SshActiveSessions() as unknown as Promise<
-      { session_id: string; connection_id: string; name: string; hostname: string }[]
+      { session_id: string; connection_id: string; name: string; hostname: string; terminal_session_id?: string }[]
     >,
   sshActiveSessionCount: () => G.SshActiveSessionCount() as unknown as Promise<number>,
   confirmQuit: () => G.ConfirmQuit(),
@@ -2924,6 +2937,14 @@ export interface TerminalSession {
   sort_order: number;
   created_at: number;
   updated_at: number;
+}
+
+export type TerminalSessionStateName = "here" | "attached" | "running" | "absent";
+
+export interface TerminalSessionsStatus {
+  states: { id: string; state: TerminalSessionStateName; activity?: number }[];
+  /** Sessions on the server that have no row (names without the prefix). */
+  extra: string[];
 }
 
 export interface TcpdumpProbeResult {

@@ -14,7 +14,7 @@
   import { writeClipboard, readClipboard } from "./clipboard";
   import PasswordInput from "./PasswordInput.svelte";
   import { effectiveAuthRef, isKeyAuthKind, isSelectableSSHCred } from "./authWarning";
-  import { api, dbEngineInfo, type ResolvedSettings, type JumpHostOverride } from "./api";
+  import { api, dbEngineInfo, type ResolvedSettings, type JumpHostOverride, type InheritableSettings } from "./api";
   import { showPrompt } from "./promptModal.svelte.ts";
   import JumpChainEditor from "./JumpChainEditor.svelte";
   import { emptyHopMessage, firstEmptyHop, isEmptyHop } from "./jumpChain";
@@ -111,6 +111,18 @@
   }
   function decodeAuthRef(v: string): string | undefined {
     return v === AUTH_NONE ? "" : (v || undefined);
+  }
+
+  // Become: the Method list also carries "off", which saves an empty user
+  // to stop one inherited from a folder.
+  function encodeBecomeMethod(s: InheritableSettings | undefined | null): string {
+    return s?.become_user === "" ? "off" : (s?.become_method ?? "");
+  }
+  function saveBecome(out: InheritableSettings, f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }) {
+    const off = f.becomeMethod === "off";
+    out.become_user = off ? "" : (f.becomeUser.trim() || undefined);
+    out.become_method = off ? undefined : (f.becomeMethod || undefined);
+    out.become_auth_ref = off ? undefined : (f.becomeAuthRef || undefined);
   }
 
   const multiCount = $derived(selection.multiCount());
@@ -733,6 +745,9 @@
     networkProfile: string;
     initialCommand: string;
     initialCommandDelay: string;
+    becomeUser: string;
+    becomeMethod: string;
+    becomeAuthRef: string;
     tunnelOnly: string;
     tunnelAutostart: string;
     vncDefault: string;
@@ -865,6 +880,9 @@
           : "",
         networkProfile: encodeNetProfile(fsrc.settings.network_profile_id),
         initialCommand: fsrc.settings.initial_command ?? "",
+        becomeUser: fsrc.settings.become_user ?? "",
+        becomeMethod: encodeBecomeMethod(fsrc.settings),
+        becomeAuthRef: fsrc.settings.become_auth_ref ?? "",
         initialCommandDelay:
           fsrc.settings.initial_command_line_delay_ms !== undefined
             ? String(fsrc.settings.initial_command_line_delay_ms)
@@ -912,6 +930,9 @@
       numText(editingFolder.keepalive) !== (s.keepalive_interval !== undefined ? String(s.keepalive_interval) : "") ||
       editingFolder.networkProfile !== encodeNetProfile(s.network_profile_id) ||
       editingFolder.initialCommand !== (s.initial_command ?? "") ||
+      editingFolder.becomeUser !== (s.become_user ?? "") ||
+      editingFolder.becomeMethod !== encodeBecomeMethod(s) ||
+      editingFolder.becomeAuthRef !== (s.become_auth_ref ?? "") ||
       numText(editingFolder.initialCommandDelay) !==
         (s.initial_command_line_delay_ms !== undefined
           ? String(s.initial_command_line_delay_ms)
@@ -968,6 +989,7 @@
     }
     settings.network_profile_id = decodeNetProfile(editingFolder.networkProfile);
     settings.initial_command = editingFolder.initialCommand.trim() || undefined;
+    saveBecome(settings, editingFolder);
     settings.initial_command_line_delay_ms = parseDelayMs(editingFolder.initialCommandDelay);
     let ok = false;
     try {
@@ -1164,6 +1186,9 @@
     networkProfile: string;
     initialCommand: string;
     initialCommandDelay: string;
+    becomeUser: string;
+    becomeMethod: string;
+    becomeAuthRef: string;
     tunnelOnly: string;
     tunnelAutostart: string;
     kafka: KafkaDraft;
@@ -1587,6 +1612,9 @@
         vncDefault: encodeBool(src.overrides?.vnc_default),
         networkProfile: encodeNetProfile(src.overrides?.network_profile_id),
         initialCommand: src.overrides?.initial_command ?? "",
+        becomeUser: src.overrides?.become_user ?? "",
+        becomeMethod: encodeBecomeMethod(src.overrides),
+        becomeAuthRef: src.overrides?.become_auth_ref ?? "",
         initialCommandDelay:
           src.overrides?.initial_command_line_delay_ms !== undefined
             ? String(src.overrides.initial_command_line_delay_ms)
@@ -1648,6 +1676,9 @@
       !dbDraftSame(editing.db, o) ||
       editing.networkProfile !== encodeNetProfile(o.network_profile_id) ||
       editing.initialCommand !== (o.initial_command ?? "") ||
+      editing.becomeUser !== (o.become_user ?? "") ||
+      editing.becomeMethod !== encodeBecomeMethod(o) ||
+      editing.becomeAuthRef !== (o.become_auth_ref ?? "") ||
       numText(editing.initialCommandDelay) !==
         (o.initial_command_line_delay_ms !== undefined
           ? String(o.initial_command_line_delay_ms)
@@ -1740,6 +1771,7 @@
     applyDbDraft(overrides, editing.db, dbFolderTargets(conn?.folder_id).map((t) => t.id));
     overrides.network_profile_id = decodeNetProfile(editing.networkProfile);
     overrides.initial_command = editing.initialCommand.trim() || undefined;
+    saveBecome(overrides, editing);
     overrides.initial_command_line_delay_ms = parseDelayMs(editing.initialCommandDelay);
     if (recordMode && catRec?.form) {
       return saveRecord("connections", conn.id, { ...catRec.form, name: editing.name, hostname: editing.hostname, notes: editing.notes, tags: editing.tags, settings: overrides, doc_md: recordDoc });
@@ -2605,6 +2637,7 @@
         />
         <span class="field-note">Blank = inherit, 0 = no pause. Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
+      {@render becomeFields(editingFolder, null)}
       {#if savedHint}
         <div class="span-2 save-row"><span class="saved-pill">✓ {savedHint}</span></div>
       {/if}
@@ -3291,6 +3324,7 @@
         />
         <span class="field-note">{isLocal ? "0 = no pause." : "Blank = inherit folder, 0 = no pause."} Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
+      {#if !isLocal}{@render becomeFields(editing, conn.id)}{/if}
       <label class="span-2 inline-check" title="Connect as usual, but leave the tab out of the tab bar. For background helpers - a keepalive loop, a tail, a watcher - where the point is that it runs, not that you watch it.">
         <input type="checkbox" bind:checked={editing.openHidden} />
         <span class="inline-check-text">
@@ -3622,6 +3656,37 @@
     onCreated={(id) => void bindSlotFromEditor(t.catalogId, t.uuid, id)}
     onClose={() => (slotCreate = null)} />
 {/if}
+
+{#snippet becomeFields(f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }, connId: string | null)}
+  {@const inh = connId ? tree.inheritedFieldForConnection(connId, "become_user") : null}
+  {@const passwords = credList.filter((c) => c.kind === "password")}
+  <label>Become user
+    <input type="text" bind:value={f.becomeUser} disabled={f.becomeMethod === "off"} placeholder="(inherit) e.g. app" autocapitalize="off" spellcheck="false" />
+    {#if inh?.from && inh.value && !f.becomeUser && f.becomeMethod !== "off"}
+      <span class="inh-hint">inherited from <strong>{inh.from.name}</strong>: {String(inh.value)}</span>
+    {:else}
+      <span class="field-note">Switches to this user after login, also in persistent sessions. Blank = inherit.</span>
+    {/if}
+  </label>
+  <label>Method
+    <select bind:value={f.becomeMethod}>
+      <option value="">(inherit, sudo)</option>
+      <option value="sudo">sudo -iu</option>
+      <option value="su">su -</option>
+      <option value="off">Off - do not switch</option>
+    </select>
+  </label>
+  <label class="span-2">Become password
+    <select bind:value={f.becomeAuthRef} disabled={f.becomeMethod === "off"}>
+      <option value="">{f.becomeMethod === "su" ? "Ask me (su needs the target user's password)" : "The connection's password"}</option>
+      {#each passwords as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+      {#if f.becomeAuthRef && !passwords.some((c) => c.id === f.becomeAuthRef)}
+        <option value={f.becomeAuthRef}>(not available on this machine)</option>
+      {/if}
+    </select>
+    <span class="field-note">Typed from the vault when sudo / su asks. A refused password is not retried.</span>
+  </label>
+{/snippet}
 
 <style>
   /* Shared catalogs. */

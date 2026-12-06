@@ -140,7 +140,9 @@ export function specForSession(sessionId: string): SessionSpec | null {
     };
   }
   if (sess.connectionId) {
-    return { kind: "ssh", connectionId: sess.connectionId };
+    return sess.terminalSessionId
+      ? { kind: "ssh", connectionId: sess.connectionId, terminalSessionId: sess.terminalSessionId }
+      : { kind: "ssh", connectionId: sess.connectionId };
   }
   return null;
 }
@@ -154,7 +156,7 @@ export async function connectSpec(spec: SessionSpec): Promise<string | null> {
   const kind = spec.kind ?? (spec.connectionId ? "ssh" : undefined);
 
   if (kind === "ssh" && spec.connectionId) {
-    return connectionActions.connectSessionOnly(spec.connectionId);
+    return connectionActions.connectSessionOnly(spec.connectionId, spec.terminalSessionId);
   }
 
   if (kind === "kafka" && spec.connectionId) {

@@ -7,6 +7,7 @@
   import { collapsedBookmarks } from "./treeState.svelte";
   import { selection, tree, view } from "./stores.svelte";
   import { dbTabs } from "./dbState.svelte";
+  import { treeSessions } from "./treeSessions.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
   import { IconBookmark, IconExternalLink, IconX } from "./iconMap";
 
@@ -46,6 +47,7 @@
   async function select(b: TreeBookmark): Promise<boolean> {
     if (!(await selection.selectConnection(b.spec.connection_id))) return false;
     treeBookmarks.selected = { key: b.key, connId: b.spec.connection_id };
+    treeSessions.selected = null;
     dbTabs.treeSelected = null;
     // The editor shows the connection's forwards, where the bookmark lives.
     return view.forceEditorTab("forwards");

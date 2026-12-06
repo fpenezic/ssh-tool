@@ -1,0 +1,181 @@
+<script lang="ts">
+  // Named persistent sessions under their connection. Behaves like a
+  // connection row: click selects, double-click or Enter opens, right-click
+  // for the menu. Sessions found on the server without a row follow, dimmed.
+  import { untrack } from "svelte";
+  import { treeSessions, type SessionRowState } from "./treeSessions.svelte";
+  import { collapsedSessions } from "./treeState.svelte";
+  import { treeBookmarks } from "./treeBookmarks.svelte";
+  import { dbTabs } from "./dbState.svelte";
+  import { selection, sessions, tree, view } from "./stores.svelte";
+  import { contextMenu } from "./contextMenu.svelte.ts";
+  import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus } from "./iconMap";
+  import type { TerminalSession } from "./api";
+
+  let { connId, depth }: { connId: string; depth: number } = $props();
+  const all = $derived(treeSessions.of(connId));
+  const folded = $derived(collapsedSessions.isExpanded(connId));
+  const rows = $derived(folded ? [] : all);
+  const extra = $derived(folded || all.length === 0 ? [] : treeSessions.extraOf(connId));
+  const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
+
+  // Ask the server again when a session of this connection comes, goes or
+  // changes state. Only for connections that list sessions.
+  const live = $derived(
+    sessions.tabs.filter((t) => t.connectionId === connId).map((t) => `${t.sessionId}:${t.status}`).join(),
+  );
+  $effect(() => {
+    void live;
+    const listed = all.length > 0;
+    untrack(() => { if (listed) treeSessions.scheduleStatus(connId); });
+  });
+
+  function ago(sec?: number): string {
+    if (!sec) return "";
+    const s = Math.max(0, Math.floor(Date.now() / 1000) - sec);
+    if (s < 90) return "active just now";
+    if (s < 5400) return `last active ${Math.round(s / 60)} min ago`;
+    if (s < 129600) return `last active ${Math.round(s / 3600)} h ago`;
+    return `last active ${Math.round(s / 86400)} days ago`;
+  }
+  function hint(state: SessionRowState, activity?: number): string {
+    switch (state) {
+      case "here": return "Open in this app";
+      case "attached": return "Open in another place - opening it here takes it over";
+      case "running": return `Running on the server${activity ? `, ${ago(activity)}` : ""}`;
+      case "absent": return "Not running - opening it starts it";
+      default: return "Connect to see whether it is running";
+    }
+  }
+
+  // Double-click by timing, like connection rows: native dblclick does not
+  // fire reliably on touch WebViews.
+  let lastId = "";
+  let lastAt = 0;
+  async function select(r: TerminalSession): Promise<boolean> {
+    if (!(await selection.selectConnection(connId))) return false;
+    if (!(await view.forceEditorTab(null))) return false;
+    treeBookmarks.selected = null;
+    dbTabs.treeSelected = null;
+    treeSessions.selected = { id: r.id, connId };
+    return true;
+  }
+  async function onClick(r: TerminalSession) {
+    const now = Date.now();
+    if (!(await select(r))) {
+      lastId = "";
+      return;
+    }
+    if (r.id === lastId && now - lastAt < 400) {
+      lastId = "";
+      void treeSessions.open(r);
+    } else {
+      lastId = r.id;
+      lastAt = now;
+    }
+  }
+  async function openMenu(e: MouseEvent, r: TerminalSession) {
+    // Before the await, so the browser's own menu does not come up on Stay.
+    e.preventDefault();
+    if (!(await select(r))) return;
+    contextMenu.show(e, [
+      ...(offHint ? [] : [{ label: "Open", iconComponent: IconPlay, onSelect: () => void treeSessions.open(r) }]),
+      { label: "Rename…", iconComponent: IconPencil, onSelect: () => void treeSessions.rename(r) },
+      ...(offHint ? [] : [{ label: "End session…", iconComponent: IconStop, onSelect: () => void treeSessions.end(connId, r.name, r.id) }]),
+      { label: "Remove from tree…", iconComponent: IconX, onSelect: () => void treeSessions.remove(r) },
+      { label: "Refresh status", iconComponent: IconRefresh, onSelect: () => void treeSessions.refreshStatus(connId) },
+    ]);
+  }
+  function extraMenu(e: MouseEvent, name: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    contextMenu.show(e, [
+      { label: "Add to tree", iconComponent: IconPlus, onSelect: () => void treeSessions.adopt(connId, name) },
+      { label: "End session…", iconComponent: IconStop, onSelect: () => void treeSessions.end(connId, name) },
+    ]);
+  }
+</script>
+
+{#each rows as r (r.id)}
+  {@const st = treeSessions.stateOf(r)}
+  <div
+    class="row {st.state}"
+    class:selected={treeSessions.selectedRow(connId)?.id === r.id}
+    class:disabled={!!offHint}
+    style="--depth: {depth};"
+    role="treeitem"
+    tabindex="0"
+    aria-selected={treeSessions.selectedRow(connId)?.id === r.id}
+    data-kind="session"
+    title={`${r.name}\n${offHint ?? `${hint(st.state, st.activity)}\nDouble-click to open`}`}
+    onclick={() => onClick(r)}
+    oncontextmenu={(e) => openMenu(e, r)}
+    onkeydown={(e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void treeSessions.open(r);
+      }
+    }}
+  >
+    <span class="chev"></span>
+    <span class="icon"><IconTerminal size={12} /></span>
+    <span class="name">{r.name}</span>
+    <span class="dot" aria-label={hint(st.state)}></span>
+  </div>
+{/each}
+{#each extra as name (name)}
+  <div
+    class="row extra"
+    style="--depth: {depth};"
+    role="treeitem"
+    tabindex="0"
+    aria-selected="false"
+    data-kind="session-extra"
+    title={`${name}\nRunning on the server, not in the tree. Right-click to add it.`}
+    onclick={(e) => extraMenu(e, name)}
+    oncontextmenu={(e) => extraMenu(e, name)}
+    onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); void treeSessions.adopt(connId, name); } }}
+  >
+    <span class="chev"></span>
+    <span class="icon"><IconTerminal size={12} /></span>
+    <span class="name">{name}</span>
+    <span class="note">on server</span>
+  </div>
+{/each}
+
+<style>
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    width: 100%;
+    padding: var(--row-pad-y) 0.4rem var(--row-pad-y) calc(0.4rem + var(--depth, 0) * 1rem);
+    cursor: pointer;
+    border-radius: var(--r-sm);
+  }
+  .row:hover { background: var(--surface0); }
+  .row.selected { background: var(--surface1); }
+  .row:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+  /* Same look as a disabled connection row (TreeNode). */
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .name { font-style: italic; }
+  .row.extra { opacity: 0.6; }
+  .chev { width: 1rem; flex-shrink: 0; }
+  .icon { width: 1.2rem; display: inline-flex; justify-content: center; flex-shrink: 0; color: var(--blue); }
+  .name {
+    flex: 1; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--subtext1); font-size: 0.92em;
+  }
+  .row.here .name { font-weight: 600; color: var(--green); }
+  .row.here .icon { color: var(--green); }
+  .dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; flex-shrink: 0; margin-right: 0.2rem; }
+  .row.here .dot { background: var(--green); }
+  .row.attached .dot { border: 1.5px solid var(--yellow); }
+  .row.running .dot { background: var(--subtext1); }
+  .row.absent .dot { border: 1.5px solid var(--overlay0); }
+  .note { color: var(--overlay1); font-size: var(--fs-xs); flex-shrink: 0; }
+  @media (pointer: coarse) {
+    .row { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .chev { width: 1.8rem; }
+  }
+</style>

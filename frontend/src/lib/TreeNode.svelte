@@ -32,6 +32,9 @@
   import { catalogVisibility } from "./catalogVisibility.svelte";
   import TreeBookmarkRows from "./TreeBookmarkRows.svelte";
   import TreeDbRows from "./TreeDbRows.svelte";
+  import TreeSessionRows from "./TreeSessionRows.svelte";
+  import TreeSessionToggle from "./TreeSessionToggle.svelte";
+  import { treeSessions } from "./treeSessions.svelte";
   import TreeBookmarkToggle from "./TreeBookmarkToggle.svelte";
   import TreeDbToggle from "./TreeDbToggle.svelte";
   import { dbTabs, dbTreeSelectedUnder } from "./dbState.svelte";
@@ -275,6 +278,7 @@
       return;
     }
     treeBookmarks.selected = null;
+    treeSessions.selected = null;
     dbTabs.treeSelected = null;
     if (connId === lastClickId && now - lastClickAt < 400) {
       lastClickId = "";
@@ -1357,7 +1361,7 @@
         {@const connOff = tree.isConnectionDisabled(conn.id)}
         <div
           class="row conn {indicatorClass('connection', conn.id)}"
-          class:selected={selConn && !treeBookmarks.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
+          class:selected={selConn && !treeBookmarks.selectedUnder(conn.id) && !treeSessions.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
           class:anchor={isAnchor && selConn}
           class:connecting={isConn}
           class:live={isLive}
@@ -1467,6 +1471,7 @@
           {#if routedMark(conn)}
             <span class="jump-mark routed" title={routedMark(conn)}><IconRouted size={11} /></span>
           {/if}
+          <TreeSessionToggle connId={conn.id} />
           <TreeDbToggle connId={conn.id} />
           <TreeBookmarkToggle connId={conn.id} />
           {#if certBadge(conn.id)}
@@ -1486,6 +1491,7 @@
             <span class="host">{conn.hostname}</span>
           {/if}
         </div>
+        <TreeSessionRows connId={conn.id} depth={depth + 2} />
         <TreeDbRows connId={conn.id} depth={depth + 2} />
         <TreeBookmarkRows connId={conn.id} depth={depth + 2} />
       {/each}
