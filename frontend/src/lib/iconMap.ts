@@ -164,7 +164,9 @@ import PictureInPicture from "@lucide/svelte/icons/picture-in-picture";
 import Bookmark from "@lucide/svelte/icons/bookmark";
 import Ban from "@lucide/svelte/icons/ban";
 import Power from "@lucide/svelte/icons/power";
+import Heart from "@lucide/svelte/icons/heart";
 export {
+  Heart as IconHeart,
   Bookmark as IconBookmark,
   Ban as IconDisable,
   Power as IconEnable,

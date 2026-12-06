@@ -36,7 +36,7 @@
   import { MCP_SYSTEM_PROMPT_HINT } from "./mcpSystemPrompt";
   import { copyText, writeClipboard } from "./clipboard";
   import { tooltipGroup } from "./tooltip.svelte";
-  import { IconCopy, IconPlay, IconStop, IconPause, IconGlobe, IconArrowUp, IconArrowDown, IconRefresh } from "./iconMap";
+  import { IconCopy, IconPlay, IconStop, IconPause, IconGlobe, IconArrowUp, IconArrowDown, IconRefresh, IconExternalLink, IconHeart } from "./iconMap";
   import { localShellPrefs } from "./localShellPrefs.svelte.ts";
   import { recordingsModal } from "./recording.svelte";
   import { syncState } from "./syncState.svelte";
@@ -253,6 +253,18 @@
   }
 
   let versionInfo = $state<{ name: string; version: string; commit: string; schema_version: number } | null>(null);
+  // About links, all opened in the system browser.
+  const aboutLinks = $derived<{ label: string; url: string; title?: string }[]>([
+    { label: "User guide", url: "https://github.com/fpenezic/ssh-tool/wiki" },
+    { label: "Release notes", url: /^v\d+\.\d+\.\d+(-rc\d+)?$/.test(versionInfo?.version ?? "")
+      ? `https://github.com/fpenezic/ssh-tool/releases/tag/${versionInfo?.version}`
+      : "https://github.com/fpenezic/ssh-tool/releases" },
+    { label: "Website", url: "https://sshtool.app" },
+    { label: "GitHub", url: "https://github.com/fpenezic/ssh-tool" },
+    { label: "VPN plugins", url: "https://github.com/fpenezic/ssh-tool-plugins/releases", title: "NetBird, Tailscale, OpenConnect, OpenVPN and Check Point helpers, for a manual install (opens in your browser)" },
+    { label: "Report an issue", url: "https://github.com/fpenezic/ssh-tool/issues" },
+    { label: "Report a security issue", url: "https://github.com/fpenezic/ssh-tool/security/advisories/new", title: "Reported privately to the maintainer, not as a public issue (opens in your browser)" },
+  ]);
   // Profile statistics for the About section. profileStats() counts
   // straight from the DB (incl. resolved VNC, configured forwards +
   // bookmarks, cached dynamic entries by kind); active tunnels and
@@ -8252,22 +8264,20 @@
         <button onclick={copyDiagnostics} title="Version, platform and component versions as text for a bug report - no hosts or profile data">
           <IconCopy size={13} /> Copy diagnostics
         </button>
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool")}>GitHub</button>
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/issues")}>Report an issue</button>
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/sponsors/fpenezic")} title="Support ssh-tool through GitHub Sponsors">Sponsor</button>
+        <button class="sponsor-btn" onclick={() => api.openURL("https://github.com/sponsors/fpenezic")} title="Support ssh-tool through GitHub Sponsors (opens in your browser)">
+          <IconHeart size={13} /> Sponsor
+        </button>
         <span class="hint inline">Apache 2.0</span>
       </div>
-      <!-- Where to read more. Release notes open this version's release
-           when it is a tagged build (vX.Y.Z or a release candidate),
-           else the list. -->
-      <div class="about-actions">
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/wiki")}>User guide</button>
-        <button class="link-btn" onclick={() => api.openURL(/^v\d+\.\d+\.\d+(-rc\d+)?$/.test(versionInfo?.version ?? "")
-          ? `https://github.com/fpenezic/ssh-tool/releases/tag/${versionInfo?.version}`
-          : "https://github.com/fpenezic/ssh-tool/releases")}>Release notes</button>
-        <button class="link-btn" onclick={() => api.openURL("https://sshtool.app")}>Website</button>
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool-plugins/releases")} title="NetBird, Tailscale, OpenConnect, OpenVPN and Check Point helpers, for a manual install">VPN plugins</button>
-        <button class="link-btn" onclick={() => api.openURL("https://github.com/fpenezic/ssh-tool/security/advisories/new")} title="Reported privately to the maintainer, not as a public issue">Report a security issue</button>
+      <!-- Links open in the system browser, hence the external-link icon.
+           Release notes open this version's release when it is a tagged
+           build (vX.Y.Z or a release candidate), else the list. -->
+      <div class="about-links">
+        {#each aboutLinks as l (l.label)}
+          <button class="link-btn" onclick={() => api.openURL(l.url)} title={l.title ?? `${l.url} (opens in your browser)`}>
+            {l.label}<IconExternalLink size={11} />
+          </button>
+        {/each}
       </div>
     {:else}
       <p class="hint">Loading…</p>
@@ -8825,6 +8835,7 @@
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 0.4rem 1rem;
+    align-items: baseline;
     margin: 0.5rem 0 0.8rem;
     font-size: var(--fs-sm);
   }
@@ -8860,13 +8871,19 @@
   .about-components { margin: 0 0 0.8rem; font-size: var(--fs-sm); }
   .about-components summary { cursor: pointer; color: var(--subtext0); }
   .about-actions { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
-  .about-actions > button:first-child { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .about-actions > button { display: inline-flex; align-items: center; gap: 0.35rem; }
+  /* Sponsor: a plain button with an outlined pink heart, as on GitHub. */
+  button.sponsor-btn :global(svg) { color: var(--pink); }
+  /* Hints inside a stats row keep the row's size, so rows line up. */
+  .about-list .hint.inline { font-size: inherit; line-height: inherit; color: var(--subtext0); }
+  .about-links { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin-bottom: 0.8rem; }
+  .about-links .link-btn { display: inline-flex; align-items: center; gap: 0.2rem; }
+  .about-links .link-btn :global(svg) { opacity: 0.6; }
   .about-list dt {
     color: var(--subtext0);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     font-size: var(--fs-xs);
-    align-self: baseline;
   }
   .about-list dd {
     margin: 0;

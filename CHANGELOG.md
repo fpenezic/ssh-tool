@@ -14,7 +14,7 @@ while Wails v3 was a prerelease upstream.
 - **Disable a connection, folder or inventory host instead of deleting it**: **Disable** in the right-click menu (or the **Disabled** field next to Sensitive in the editors) parks a host you do not use now but want to keep. It is greyed out in the tree and cannot be opened by hand, as a tunnel, from a workspace or in a fleet run, the reachability probe leaves it alone, and the LLM (MCP) does not see it at all, so only you can enable it again. A session already open stays open, a disabled bastion still works as a jump host for others, and on a folder it covers everything inside (**No** on a connection opts it out). An inventory host keeps it across refreshes; a catalog publish never sends it. Thanks to @Baksuzlija for the feature (#65).
 
 ### Settings
-- **About shows how much of the profile comes from catalogs**: Profile statistics counts the connections and folders a shared catalog brings next to the totals, and the About links include **Sponsor** (GitHub Sponsors).
+- **About shows how much of the profile comes from catalogs**: Profile statistics counts the connections and folders a shared catalog brings next to the totals, and About has a **Sponsor** button (GitHub Sponsors); the links below it are marked as opening in your browser.
 
 ### Fixes
 - **The tab closes after `logout` even when the last command failed**: Ctrl+D or `logout` hands back the last command's exit status, so a failed command right before it kept the tab open as if the session had broken. A shell that ran for 10 seconds or more now closes its tab on any exit status; a quicker failure (a forced command, a broken profile) still stays open with its reason.
