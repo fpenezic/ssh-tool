@@ -41,6 +41,7 @@ var shadowTables = []struct{ table, where string }{
 	// Snippets attached to a catalog connection: an older app mirrors
 	// with foreign keys on and would fail on the dangling reference.
 	{"snippets", `connection_id IN (SELECT id FROM connections WHERE catalog_id IS NOT NULL)`},
+	{"terminal_sessions", `connection_id IN (SELECT id FROM connections WHERE catalog_id IS NOT NULL)`},
 	{"port_forwards", `remote_uuid IS NOT NULL OR connection_id IN (SELECT id FROM connections WHERE catalog_id IS NOT NULL)`},
 	{"connections", `catalog_id IS NOT NULL`},
 	{"folders", `catalog_id IS NOT NULL`},
@@ -304,7 +305,7 @@ func unshadowOnOpen(db *sql.DB) error {
 func dropShadowTables(x interface {
 	Exec(string, ...any) (sql.Result, error)
 }) error {
-	for _, t := range []string{"snippets", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta"} {
+	for _, t := range []string{"snippets", "terminal_sessions", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta"} {
 		if _, err := x.Exec(`DROP TABLE IF EXISTS ` + shadowPrefix + t); err != nil {
 			return err
 		}

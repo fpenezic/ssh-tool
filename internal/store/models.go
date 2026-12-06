@@ -546,3 +546,14 @@ type CredentialSecretHistoryEntry struct {
 
 func now() int64        { return time.Now().Unix() }
 func ptr[T any](v T) *T { return &v }
+
+// TerminalSession is a named persistent session of a connection. The shell
+// itself lives on the server; this is only its entry in the tree.
+type TerminalSession struct {
+	ID           string `json:"id"`
+	ConnectionID string `json:"connection_id"`
+	Name         string `json:"name"`
+	SortOrder    int64  `json:"sort_order"`
+	CreatedAt    int64  `json:"created_at"`
+	UpdatedAt    int64  `json:"updated_at"`
+}
