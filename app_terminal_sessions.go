@@ -1,6 +1,19 @@
 package main
 
-import "ssh-tool/internal/store"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	gossh "golang.org/x/crypto/ssh"
+
+	"ssh-tool/internal/resolver"
+	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
+)
 
 // Named persistent terminal sessions: the tree rows under a connection.
 // These calls manage the rows only, nothing runs on the server.
@@ -23,4 +36,229 @@ func (a *App) TerminalSessionDelete(id string) error {
 
 func (a *App) TerminalSessionsReorder(connectionID string, ids []string) error {
 	return a.db.ReorderTerminalSessions(connectionID, ids)
+}
+
+// prepareBecome fills settings.BecomePassword for a Become switch: the
+// chosen credential's password, else for sudo the connection's own login
+// password (what sudo asks for). su asks for the target user's password, so
+// without a chosen credential the user answers the prompt. Nothing found is
+// not an error: the prompt is then the user's to answer in the terminal.
+func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
+	if settings.BecomeUser == "" || settings.TunnelOnly {
+		return
+	}
+	var pw string
+	switch {
+	case settings.BecomeAuthRef != nil:
+		p, err := a.credentialPassword(*settings.BecomeAuthRef)
+		if err != nil {
+			log.Printf("become: credential for %s: %v", connKey, err)
+		}
+		pw = p
+	case settings.BecomeMethod == "su":
+	case settings.PasswordOverride != nil:
+		pw = *settings.PasswordOverride
+	case settings.AuthRef != nil:
+		pw, _ = a.credentialPassword(*settings.AuthRef)
+	}
+	if pw != "" {
+		settings.BecomePassword = &pw
+	}
+}
+
+// SshConnectTerminalSession opens a tab on a named session row: the
+// connection's shell inside its tmux session on the server, attached or
+// created.
+func (a *App) SshConnectTerminalSession(terminalSessionID string) (*SshConnectResult, error) {
+	row, err := a.db.GetTerminalSession(terminalSessionID)
+	if err != nil {
+		return nil, err
+	}
+	name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	if err != nil {
+		return nil, err
+	}
+	return a.sshConnectWith(row.ConnectionID, "", "", "", false, false, name)
+}
+
+// TerminalSessionState is one row's state for the tree.
+type TerminalSessionState struct {
+	ID string `json:"id"`
+	// State: "here" (a tab in this app is attached), "attached" (open
+	// somewhere else), "running" (on the server, nobody attached),
+	// "absent" (not on the server).
+	State string `json:"state"`
+	// Activity is the session's last activity on the server, unix seconds.
+	Activity int64 `json:"activity,omitempty"`
+}
+
+// TerminalSessionsStatus asks the server which of the connection's named
+// sessions exist. It reuses a session this app already has open to the
+// connection and never connects for it; with none open it returns
+// (nil, nil) and the tree shows the rows as unknown. Other sessions on our
+// tmux socket that belong to this connection come back as Extra, for "Add
+// to tree".
+func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStatusResult, error) {
+	sess := a.openSessionOf(connectionID)
+	if sess == nil {
+		return nil, nil
+	}
+	client := sess.TargetClient()
+	if client == nil {
+		return nil, nil
+	}
+	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	listed, err := sshlayer.ListTmuxSessions(client, settings.BecomeUser, settings.BecomeMethod)
+	if errors.Is(err, sshlayer.ErrBecomeNeedsPassword) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.db.ListTerminalSessions(connectionID)
+	if err != nil {
+		return nil, err
+	}
+	here := a.attachedTmuxNames()
+	onServer := map[string]sshlayer.TmuxInfo{}
+	for _, t := range listed {
+		onServer[t.Name] = t
+	}
+	out := &TerminalSessionsStatusResult{States: []TerminalSessionState{}, Extra: []string{}}
+	known := map[string]bool{}
+	for _, r := range rows {
+		name, err := sshlayer.TmuxSessionName(r.ConnectionID, r.Name)
+		if err != nil {
+			continue
+		}
+		known[name] = true
+		st := TerminalSessionState{ID: r.ID, State: "absent"}
+		if t, ok := onServer[name]; ok {
+			st.Activity = t.Activity
+			st.State = "running"
+			if here[name] {
+				st.State = "here"
+			} else if t.Attached {
+				st.State = "attached"
+			}
+		}
+		out.States = append(out.States, st)
+	}
+	prefix, _ := sshlayer.TmuxSessionName(connectionID, "x")
+	prefix = strings.TrimSuffix(prefix, "x")
+	for _, t := range listed {
+		if !known[t.Name] && strings.HasPrefix(t.Name, prefix) {
+			out.Extra = append(out.Extra, strings.TrimPrefix(t.Name, prefix))
+		}
+	}
+	return out, nil
+}
+
+// TerminalSessionsStatusResult: States per row, Extra = names (without the
+// connection prefix) of sessions on the server that have no row.
+type TerminalSessionsStatusResult struct {
+	States []TerminalSessionState `json:"states"`
+	Extra  []string               `json:"extra"`
+}
+
+// TerminalSessionEnd kills a named session on the server (its shell and
+// everything running in it). The row stays. A tab attached to it here ends
+// on its own, without a reconnect. Connects for the call when no session to
+// the connection is open.
+func (a *App) TerminalSessionEnd(terminalSessionID string) error {
+	row, err := a.db.GetTerminalSession(terminalSessionID)
+	if err != nil {
+		return err
+	}
+	name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	if err != nil {
+		return err
+	}
+	settings, err := resolver.ResolveConnection(a.db, row.ConnectionID)
+	if err != nil {
+		return err
+	}
+	a.prepareBecome(settings, row.ConnectionID)
+	err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
+		return sshlayer.KillTmuxSession(c, name, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
+	})
+	if err == nil {
+		a.recordAudit("terminal_session.end", row.ConnectionID, map[string]string{"name": row.Name})
+	}
+	return err
+}
+
+// openSessionOf returns a live session of this app to the connection, any
+// kind (a tunnel session's client works too), or nil.
+func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
+	a.metaMu.Lock()
+	var ids []string
+	for id, m := range a.sessionMeta {
+		if m.connectionID == connectionID {
+			ids = append(ids, id)
+		}
+	}
+	a.metaMu.Unlock()
+	for _, id := range ids {
+		if s, ok := a.pool.Get(id); ok && s.TargetClient() != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+func (a *App) attachedTmuxNames() map[string]bool {
+	a.metaMu.Lock()
+	defer a.metaMu.Unlock()
+	out := map[string]bool{}
+	for _, m := range a.sessionMeta {
+		if m.tmux != "" {
+			out[m.tmux] = true
+		}
+	}
+	return out
+}
+
+// withTargetClient runs fn on an SSH client to the connection's host: one
+// this app already has, else a short shell-less connect closed afterwards.
+func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error) error {
+	if s := a.openSessionOf(connectionID); s != nil {
+		if c := s.TargetClient(); c != nil {
+			return fn(c)
+		}
+	}
+	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		return err
+	}
+	if err := disabledRefusal(settings); err != nil {
+		return err
+	}
+	settings.TunnelOnly = true
+	if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
+		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
+			settings.PasswordOverride = &p
+		}
+	}
+	if settings.Username == nil && settings.AuthRef != nil {
+		if cred, e := a.db.GetCredential(*settings.AuthRef); e == nil && cred != nil && cred.DefaultUsername != nil {
+			settings.Username = cred.DefaultUsername
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sshChanNullSink{},
+		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
+	if err != nil {
+		return err
+	}
+	defer sess.Disconnect()
+	c := sess.TargetClient()
+	if c == nil {
+		return fmt.Errorf("no live ssh client")
+	}
+	return fn(c)
 }

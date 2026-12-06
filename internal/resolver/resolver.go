@@ -110,6 +110,9 @@ func mergeSettings(base, over store.InheritableSettings) store.InheritableSettin
 		InitialCommand:    firstNonNil(over.InitialCommand, base.InitialCommand),
 		InitialCommandLineDelayMs: firstNonNilU32(
 			over.InitialCommandLineDelayMs, base.InitialCommandLineDelayMs),
+		BecomeUser:         firstNonNil(over.BecomeUser, base.BecomeUser),
+		BecomeMethod:       firstNonNil(over.BecomeMethod, base.BecomeMethod),
+		BecomeAuthRef:      firstNonNil(over.BecomeAuthRef, base.BecomeAuthRef),
 		AutoReconnect:      firstNonNilBool(over.AutoReconnect, base.AutoReconnect),
 		Verbose:            firstNonNilBool(over.Verbose, base.Verbose),
 		ProbeLiveness:      firstNonNilBool(over.ProbeLiveness, base.ProbeLiveness),
@@ -254,6 +257,18 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 	if s.InitialCommandLineDelayMs != nil {
 		initialCmdDelay = *s.InitialCommandLineDelayMs
 	}
+	becomeUser, becomeMethod := "", ""
+	var becomeAuth *string
+	if s.BecomeUser != nil && strings.TrimSpace(*s.BecomeUser) != "" {
+		becomeUser = strings.TrimSpace(*s.BecomeUser)
+		becomeMethod = "sudo"
+		if s.BecomeMethod != nil && *s.BecomeMethod == "su" {
+			becomeMethod = "su"
+		}
+		if s.BecomeAuthRef != nil && *s.BecomeAuthRef != "" {
+			becomeAuth = s.BecomeAuthRef
+		}
+	}
 	vncPort := uint16(5900)
 	if s.VncPort != nil && *s.VncPort != 0 {
 		vncPort = *s.VncPort
@@ -318,6 +333,9 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 		TerminalType:              term,
 		InitialCommand:            initialCmd,
 		InitialCommandLineDelayMs: initialCmdDelay,
+		BecomeUser:                becomeUser,
+		BecomeMethod:              becomeMethod,
+		BecomeAuthRef:             becomeAuth,
 		AutoReconnect:             s.AutoReconnect != nil && *s.AutoReconnect,
 		Verbose:                   s.Verbose != nil && *s.Verbose,
 		// Default true: probe unless a folder explicitly opted out. The global

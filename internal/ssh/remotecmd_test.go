@@ -1,0 +1,394 @@
+package ssh
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func TestShellCommand(t *testing.T) {
+	if c, err := ShellCommand("", "", ""); c != "" || err != nil {
+		t.Fatalf("plain: %q %v", c, err)
+	}
+	c, err := ShellCommand("abcd1234-build", "", "")
+	if err != nil || !strings.HasPrefix(c, "exec sh -c '") || !strings.Contains(c, "new-session -A -D -s abcd1234-build") {
+		t.Fatalf("tmux: %q %v", c, err)
+	}
+	c, _ = ShellCommand("", "app", "sudo")
+	if c != `exec sudo -p '[sudo] password for %p (ssh-tool): ' -iu app` {
+		t.Fatalf("sudo: %q", c)
+	}
+	c, _ = ShellCommand("", "app", "su")
+	if c != "LC_ALL=C exec su - app" {
+		t.Fatalf("su: %q", c)
+	}
+	c, _ = ShellCommand("x-y", "app", "su")
+	if !strings.HasPrefix(c, "LC_ALL=C exec su - app -c 'sh -c '") {
+		t.Fatalf("su + tmux: %q", c)
+	}
+	for _, bad := range [][3]string{{"a b", "", ""}, {"a;b", "", ""}, {"a.b", "", ""}, {"", "-u", "sudo"}, {"", "a b", "sudo"}, {"", "$(id)", "su"}, {"", "a'b", "sudo"}} {
+		if _, err := ShellCommand(bad[0], bad[1], bad[2]); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	for _, ok := range []string{"app", "svc-app.1", "user@example.com", `EXAMPLE\user`, "machine$"} {
+		if err := ValidBecomeUser(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+}
+
+func TestTmuxSessionName(t *testing.T) {
+	n, err := TmuxSessionName("0f1e2d3c-aaaa-bbbb", "build")
+	if err != nil || n != "0f1e2d3c-build" {
+		t.Fatalf("%q %v", n, err)
+	}
+	if _, err := TmuxSessionName("0f1e2d3c", "a.b"); err == nil {
+		t.Fatal("dotted name accepted")
+	}
+}
+
+func TestParseTmuxLs(t *testing.T) {
+	got := parseTmuxLs("a-x 1 1700000000\nb-y 0 1700000001\n\ngarbage\n")
+	if len(got) != 2 || !got[0].Attached || got[1].Attached || got[1].Activity != 1700000001 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+type fakeShell struct {
+	mu     sync.Mutex
+	in     bytes.Buffer
+	ready  chan struct{}
+	failed chan string
+}
+
+func newFakeShell() *fakeShell {
+	return &fakeShell{ready: make(chan struct{}, 1), failed: make(chan string, 1)}
+}
+
+func (f *fakeShell) watcher(method string, pw *string) *shellWatcher {
+	return newShellWatcher(true, method, pw,
+		func(b []byte) error { f.mu.Lock(); f.in.Write(b); f.mu.Unlock(); return nil },
+		func() { f.ready <- struct{}{} },
+		func(r string) { f.failed <- r })
+}
+
+func (f *fakeShell) typed() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.in.String()
+}
+
+func shortTimers(t *testing.T) {
+	s, g, a := becomeSettle, becomeGiveUp, becomeAfterUp
+	becomeSettle, becomeGiveUp, becomeAfterUp = 50*time.Millisecond, 300*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { becomeSettle, becomeGiveUp, becomeAfterUp = s, g, a })
+}
+
+func waitReady(t *testing.T, f *fakeShell) {
+	t.Helper()
+	select {
+	case <-f.ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial command never released")
+	}
+}
+
+func TestWatcherTypesSudoPassword(t *testing.T) {
+	shortTimers(t)
+	f := newFakeShell()
+	pw := "s3cret"
+	w := f.watcher("sudo", &pw)
+	w.Write([]byte("We trust you have received the usual lecture...\r\n"))
+	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
+	if f.typed() != "s3cret\n" {
+		t.Fatalf("typed %q", f.typed())
+	}
+	select {
+	case <-f.ready:
+		t.Fatal("released before the shell answered")
+	case <-time.After(100 * time.Millisecond):
+	}
+	w.Write([]byte("\r\napp@host:~$ "))
+	waitReady(t, f)
+}
+
+func TestWatcherStopsOnWrongPassword(t *testing.T) {
+	shortTimers(t)
+	f := newFakeShell()
+	pw := "wrong"
+	w := f.watcher("sudo", &pw)
+	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
+	w.Write([]byte("\r\nSorry, try again.\r\n[sudo] password for tester (ssh-tool): "))
+	if f.typed() != "wrong\n\x03" {
+		t.Fatalf("typed %q: the password must go once, then Ctrl-C", f.typed())
+	}
+	select {
+	case r := <-f.failed:
+		if !strings.Contains(r, "refused") {
+			t.Fatalf("reason %q", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no failure reported")
+	}
+}
+
+func TestWatcherSuAndManual(t *testing.T) {
+	shortTimers(t)
+	f := newFakeShell()
+	pw := "app123"
+	w := f.watcher("su", &pw)
+	w.Write([]byte("Password: "))
+	w.Write([]byte("\r\n"))
+	w.Write([]byte("app@host:~$ "))
+	waitReady(t, f)
+	if f.typed() != "app123\n" {
+		t.Fatalf("su typed %q", f.typed())
+	}
+
+	// No password known: nothing typed, the lines wait for the user's answer.
+	m := newFakeShell()
+	w = m.watcher("sudo", nil)
+	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
+	time.Sleep(400 * time.Millisecond) // past the give-up timer
+	select {
+	case <-m.ready:
+		t.Fatal("released while the prompt waits for the user")
+	default:
+	}
+	w.Write([]byte("\r\napp@host:~$ "))
+	waitReady(t, m)
+	if m.typed() != "" {
+		t.Fatalf("typed %q", m.typed())
+	}
+}
+
+func TestWatcherNoPrompt(t *testing.T) {
+	shortTimers(t)
+	f := newFakeShell()
+	pw := "x"
+	w := f.watcher("sudo", &pw)
+	w.Write([]byte("app@host:~$ ")) // NOPASSWD: straight to the shell
+	waitReady(t, f)
+	if f.typed() != "" {
+		t.Fatalf("typed %q", f.typed())
+	}
+	g := newFakeShell()
+	g.watcher("sudo", &pw) // no output at all
+	waitReady(t, g)
+}
+
+func TestWatcherDetach(t *testing.T) {
+	w := newShellWatcher(false, "", nil, nil, nil, nil)
+	w.Write([]byte("\x1b[?1049l[detached (from sess"))
+	w.Write([]byte("ion abcd-build)]\r\n"))
+	if !w.Detached() {
+		t.Fatal("detach not seen across two chunks")
+	}
+}
+
+// Against a real sshd with tmux, sudo and a suid su. Users tester/s3cret
+// (sudoer, asked for its password) and app/app123:
+//
+//	printf '%s\n' 'FROM alpine:3.20' \
+//	  'RUN apk add --no-cache openssh tmux sudo bash shadow util-linux-login && ssh-keygen -A \' \
+//	  ' && adduser -D -s /bin/bash tester && echo tester:s3cret | chpasswd \' \
+//	  ' && adduser -D -s /bin/bash app && echo app:app123 | chpasswd \' \
+//	  ' && echo "tester ALL=(ALL) ALL" > /etc/sudoers.d/tester \' \
+//	  ' && sed -i "s/^#\?PasswordAuthentication.*/PasswordAuthentication yes/" /etc/ssh/sshd_config' \
+//	  'CMD ["/usr/sbin/sshd","-D","-e"]' | docker build -t ssh-tool-tmuxlab -
+//	docker run -d --rm --name tmuxlab -p 127.0.0.1:2298:22 ssh-tool-tmuxlab
+//	SSHTEST_TMUXLAB=127.0.0.1:2298 go test ./internal/ssh/ -run TestTmuxLab
+func TestTmuxLab(t *testing.T) {
+	addr := os.Getenv("SSHTEST_TMUXLAB")
+	if addr == "" {
+		t.Skip("SSHTEST_TMUXLAB not set")
+	}
+	dial := func() *ssh.Client {
+		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{User: "tester",
+			Auth: []ssh.AuthMethod{ssh.Password("s3cret")}, HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	type run struct {
+		out    *bytes.Buffer
+		mu     *sync.Mutex
+		done   chan error
+		w      *shellWatcher
+		failed chan string
+	}
+	start := func(c *ssh.Client, tmux, become, method string, pw *string, line string) run {
+		s, err := c.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = s.RequestPty("xterm-256color", 24, 80, ssh.TerminalModes{ssh.ECHO: 1})
+		in, _ := s.StdinPipe()
+		r := run{out: &bytes.Buffer{}, mu: &sync.Mutex{}, done: make(chan error, 1), failed: make(chan string, 1)}
+		send := func() { in.Write([]byte(line + "\n")) }
+		r.w = newShellWatcher(become != "", method, pw,
+			func(b []byte) error { _, err := in.Write(b); return err },
+			func() { go send() }, func(x string) { r.failed <- x })
+		pr, pw2 := ioPipe()
+		s.Stdout = pw2
+		go func() {
+			buf := make([]byte, 4096)
+			for {
+				n, err := pr.Read(buf)
+				if n > 0 {
+					r.w.Write(buf[:n])
+					r.mu.Lock()
+					r.out.Write(buf[:n])
+					r.mu.Unlock()
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		cmd, err := ShellCommand(tmux, become, method)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd == "" {
+			err = s.Shell()
+		} else {
+			err = s.Start(cmd)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if become == "" {
+			go func() { time.Sleep(time.Second); send() }()
+		}
+		go func() { r.done <- s.Wait() }()
+		return r
+	}
+	waitFor := func(r run, want string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			r.mu.Lock()
+			ok := strings.Contains(r.out.String(), want)
+			r.mu.Unlock()
+			if ok {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		t.Fatalf("no %q in %q", want, r.out.String())
+	}
+	pw := "s3cret"
+	apw := "app123"
+	bad := "nope"
+	name := "labtest-" + strings.ReplaceAll(t.Name(), "/", "")
+
+	t.Run("sudo", func(t *testing.T) {
+		r := start(dial(), "", "app", "sudo", &pw, "id -un; echo LAB-OK")
+		waitFor(r, "LAB-OK\r\n")
+		waitFor(r, "app\r\n")
+	})
+	t.Run("su_tmux", func(t *testing.T) {
+		r := start(dial(), name+"-su", "app", "su", &apw, "id -un; echo LAB-OK")
+		waitFor(r, "LAB-OK")
+		if strings.Contains(r.out.String(), "\x1b[?1049h") {
+			t.Error("tmux switched to the alternate screen")
+		}
+		c := dial()
+		list, err := ListTmuxSessions(c, "app", "su")
+		if err != ErrBecomeNeedsPassword {
+			t.Errorf("su listing: %v %v", list, err)
+		}
+		if err := KillTmuxSession(c, name+"-su", "app", "su", &apw); err != nil {
+			t.Fatalf("kill as app: %v", err)
+		}
+		select {
+		case <-r.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the attached client did not end after kill")
+		}
+	})
+	t.Run("sudo_tmux", func(t *testing.T) {
+		r := start(dial(), name+"-sudo", "app", "sudo", &pw, "id -un; echo LAB-OK")
+		waitFor(r, "LAB-OK")
+		c := dial()
+		if _, err := ListTmuxSessions(c, "app", "sudo"); err != ErrBecomeNeedsPassword {
+			t.Errorf("sudo -n listing with a password-asking sudo: %v", err)
+		}
+		if err := KillTmuxSession(c, name+"-sudo", "app", "sudo", &pw); err != nil {
+			t.Fatalf("kill via sudo: %v", err)
+		}
+		select {
+		case <-r.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the attached client did not end after kill")
+		}
+		bad := "nope"
+		if err := KillTmuxSession(c, name+"-sudo", "app", "sudo", &bad); err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Fatalf("kill with a wrong password: %v", err)
+		}
+	})
+	t.Run("sudo_wrong_password", func(t *testing.T) {
+		r := start(dial(), "", "app", "sudo", &bad, "echo NEVER")
+		select {
+		case f := <-r.failed:
+			if !strings.Contains(f, "refused") {
+				t.Fatal(f)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatal("no failure")
+		}
+		select {
+		case <-r.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("sudo did not exit after Ctrl-C")
+		}
+		if strings.Contains(r.out.String(), "NEVER") {
+			t.Fatal("initial command sent after a refused password")
+		}
+	})
+	t.Run("tmux_takeover", func(t *testing.T) {
+		a := start(dial(), name, "", "", nil, "echo FIRST-CLIENT")
+		waitFor(a, "FIRST-CLIENT\r\n")
+		list, err := ListTmuxSessions(dial(), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, s := range list {
+			found = found || (s.Name == name && s.Attached)
+		}
+		if !found {
+			t.Fatalf("%s not listed as attached: %+v", name, list)
+		}
+		b := start(dial(), name, "", "", nil, "echo SECOND-CLIENT")
+		waitFor(b, "FIRST-CLIENT") // history is there
+		select {
+		case err := <-a.done:
+			if err != nil {
+				t.Fatalf("first client exit: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("first client not detached")
+		}
+		if !a.w.Detached() {
+			t.Fatal("detach line not seen")
+		}
+		if err := KillTmuxSession(dial(), name, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func ioPipe() (*io.PipeReader, *io.PipeWriter) { return io.Pipe() }

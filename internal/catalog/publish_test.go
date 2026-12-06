@@ -1015,3 +1015,61 @@ func TestPublishCatalogLevelSlots(t *testing.T) {
 		t.Fatalf("catalog-level slot in scope: %+v", s)
 	}
 }
+
+// The Become password is a credential reference like the login: a credential
+// from the publisher's own vault must never reach the catalog as its local
+// id, and a shared (Bitwarden) one goes as a slot.
+func TestPublishBecomeCredential(t *testing.T) {
+	e := newSyncEnv(t)
+	x := publishFixture(t, e.db)
+	f, _ := e.db.CreateFolder(store.NewFolder{Name: "Apps", ParentID: &x.root})
+	for _, c := range []struct{ name, cred string }{{"own", x.credA}, {"shared", x.credBW}} {
+		if _, err := e.db.CreateConnection(store.NewConnection{Name: c.name, Hostname: c.name + ".example.com", FolderID: &f.ID,
+			Overrides: store.InheritableSettings{BecomeUser: ptr("app"), BecomeAuthRef: ptr(c.cred)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := BuildPublish(e.db, PublishOptions{CatalogID: e.cat.ID, RootID: x.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bw := slotByKey(plan, "cred:"+x.credBW)
+	if bw == nil {
+		t.Fatal("no slot for the shared credential")
+	}
+	seen := 0
+	for _, c := range plan.Request.Connections {
+		var m map[string]any
+		_ = json.Unmarshal(c.Settings, &m)
+		raw := string(c.Settings)
+		if strings.Contains(raw, x.credA) || strings.Contains(raw, x.credBW) {
+			t.Errorf("%s: a local credential id was sent: %s", c.Name, raw)
+		}
+		switch c.Name {
+		case "own":
+			seen++
+			if m["become_user"] != "app" || m["become_auth_ref"] != "" {
+				t.Errorf("own: %s", raw)
+			}
+		case "shared":
+			seen++
+			if m["become_auth_ref"] != bw.UUID {
+				t.Errorf("shared: become_auth_ref %v, want slot %s", m["become_auth_ref"], bw.UUID)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("connections in the request: %d", seen)
+	}
+
+	// Unticked: nothing of Become is sent.
+	plan, err = BuildPublish(e.db, PublishOptions{CatalogID: e.cat.ID, RootID: x.root, Unsent: map[string]bool{"become": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range plan.Request.Connections {
+		if strings.Contains(string(c.Settings), "become_") {
+			t.Errorf("%s: become sent while unticked: %s", c.Name, c.Settings)
+		}
+	}
+}
