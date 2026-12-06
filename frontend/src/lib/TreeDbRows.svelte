@@ -12,6 +12,7 @@
   import { toast } from "./toast.svelte.ts";
   import { IconStar } from "./iconMap";
   import { treeBookmarks } from "./treeBookmarks.svelte";
+  import { treeSessions } from "./treeSessions.svelte";
   import { collapsedDbs } from "./treeState.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
   import { IconDb, IconTrash } from "./iconMap";
@@ -50,6 +51,7 @@
     if (!(await selection.selectConnection(connId))) return false;
     if (!(await view.forceEditorTab("db"))) return false;
     treeBookmarks.selected = null;
+    treeSessions.selected = null;
     dbTabs.treeSelected = { connId, id: r.id };
     return true;
   }

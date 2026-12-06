@@ -1483,6 +1483,9 @@ export interface SessionTab {
   // and connectionId the connection it was opened from.
   // "db": a Database tab, sessionId the backend database handle.
   kind?: "ssh" | "local" | "vnc" | "kafka" | "db";
+  // The named persistent session row this ssh tab is attached to; a
+  // reconnect or restore goes back into the same one.
+  terminalSessionId?: string;
   status: "connecting" | "connected" | "disconnected" | "error" | "reconnecting";
   statusHint?: string;
   // While status === "reconnecting", the most recent retry attempt and

@@ -5079,6 +5079,10 @@ type ActiveSessionInfo struct {
 	ConnectionID string `json:"connection_id"`
 	Name         string `json:"name"`
 	Hostname     string `json:"hostname"`
+	// TerminalSessionID: the named session row this tab is attached to, so a
+	// rebuilt tab reconnects into the same tmux session. "" = plain shell.
+	TerminalSessionID string `json:"terminal_session_id,omitempty"`
+	tmux              string
 }
 
 // SshActiveSessions returns metadata for every session still in the pool.
@@ -5445,6 +5449,18 @@ func (a *App) SshActiveSessionCount() int {
 }
 
 func (a *App) SshActiveSessions() []ActiveSessionInfo {
+	out := a.activeSessions()
+	// Outside metaMu: it reads the database.
+	for i := range out {
+		if row := a.terminalSessionRow(out[i].ConnectionID, out[i].tmux); row != nil {
+			out[i].TerminalSessionID = row.ID
+			out[i].Name += " - " + row.Name // the title the tab was opened with
+		}
+	}
+	return out
+}
+
+func (a *App) activeSessions() []ActiveSessionInfo {
 	out := []ActiveSessionInfo{}
 	a.metaMu.Lock()
 	defer a.metaMu.Unlock()
@@ -5462,6 +5478,7 @@ func (a *App) SshActiveSessions() []ActiveSessionInfo {
 			info.ConnectionID = meta.connectionID
 			info.Name = meta.name
 			info.Hostname = meta.hostname
+			info.tmux = meta.tmux
 		}
 		out = append(out, info)
 	}

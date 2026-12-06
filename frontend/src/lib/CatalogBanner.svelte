@@ -35,6 +35,7 @@
     auto_reconnect: "Auto reconnect", verbose: "Verbose", vnc_port: "VNC port",
     vnc_enabled: "VNC", vnc_use_tunnel: "VNC through SSH", vnc_default: "VNC by default",
     db_enabled: "Database", db_engine: "Database engine", db_credential_ref: "Database login", db_tls: "Database TLS",
+    become_user: "Become user", become_method: "Become method", become_auth_ref: "Become password",
     kafka_enabled: "Kafka", kafka_credential_ref: "Kafka login", kafka_sasl: "Kafka login method",
     env_vars: "Environment variables", initial_command_line_delay_ms: "Initial command delay", probe_liveness: "Liveness probe",
     "rec:notes": "Notes", "rec:tags": "Tags", "rec:icon": "Icon",

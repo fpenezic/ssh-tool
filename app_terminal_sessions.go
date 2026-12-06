@@ -26,8 +26,43 @@ func (a *App) TerminalSessionCreate(connectionID, name string) (*store.TerminalS
 	return a.db.CreateTerminalSession(connectionID, name)
 }
 
+// TerminalSessionRename renames the row and, when the session runs on the
+// server, the tmux session too (connecting briefly if nothing is open), so
+// the row keeps reaching it. Open tabs reconnect under the new name. A
+// failure on the server leaves the row renamed and says so.
 func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, error) {
-	return a.db.RenameTerminalSession(id, name)
+	old, err := a.db.GetTerminalSession(id)
+	if err != nil {
+		return nil, err
+	}
+	row, err := a.db.RenameTerminalSession(id, name)
+	if err != nil || row.Name == old.Name {
+		return row, err
+	}
+	from, err1 := sshlayer.TmuxSessionName(old.ConnectionID, old.Name)
+	to, err2 := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	if err1 != nil || err2 != nil {
+		return row, nil
+	}
+	a.metaMu.Lock()
+	for sid, m := range a.sessionMeta {
+		if m.connectionID == row.ConnectionID && m.tmux == from {
+			m.tmux = to
+			a.sessionMeta[sid] = m
+		}
+	}
+	a.metaMu.Unlock()
+	settings, err := a.becomeSettings(row.ConnectionID)
+	if err != nil {
+		return row, nil
+	}
+	err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
+		return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
+	})
+	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
+		return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
+	}
+	return row, nil
 }
 
 func (a *App) TerminalSessionDelete(id string) error {
@@ -64,6 +99,23 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	if pw != "" {
 		settings.BecomePassword = &pw
 	}
+}
+
+// becomeSettings resolves the connection with its Become password filled the
+// way a connect fills it, including the password saved on the connection
+// itself (PasswordVaultKey), which the resolver does not see.
+func (a *App) becomeSettings(connectionID string) (*store.ResolvedSettings, error) {
+	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
+		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
+			settings.PasswordOverride = &p
+		}
+	}
+	a.prepareBecome(settings, connectionID)
+	return settings, nil
 }
 
 // SshConnectTerminalSession opens a tab on a named session row: the
@@ -173,22 +225,48 @@ func (a *App) TerminalSessionEnd(terminalSessionID string) error {
 	if err != nil {
 		return err
 	}
-	name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	return a.endTerminalSession(row.ConnectionID, row.Name)
+}
+
+// TerminalSessionEndByName is TerminalSessionEnd for a session found on the
+// server that has no row (TerminalSessionsStatus extra).
+func (a *App) TerminalSessionEndByName(connectionID, name string) error {
+	return a.endTerminalSession(connectionID, name)
+}
+
+func (a *App) endTerminalSession(connectionID, rowName string) error {
+	name, err := sshlayer.TmuxSessionName(connectionID, rowName)
 	if err != nil {
 		return err
 	}
-	settings, err := resolver.ResolveConnection(a.db, row.ConnectionID)
+	settings, err := a.becomeSettings(connectionID)
 	if err != nil {
 		return err
 	}
-	a.prepareBecome(settings, row.ConnectionID)
-	err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
+	err = a.withTargetClient(connectionID, func(c *gossh.Client) error {
 		return sshlayer.KillTmuxSession(c, name, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
 	})
 	if err == nil {
-		a.recordAudit("terminal_session.end", row.ConnectionID, map[string]string{"name": row.Name})
+		a.recordAudit("terminal_session.end", connectionID, map[string]string{"name": rowName})
 	}
 	return err
+}
+
+// terminalSessionRow finds the row behind a tab's tmux session name.
+func (a *App) terminalSessionRow(connectionID, tmux string) *store.TerminalSession {
+	if tmux == "" {
+		return nil
+	}
+	rows, err := a.db.ListTerminalSessions(connectionID)
+	if err != nil {
+		return nil
+	}
+	for _, r := range rows {
+		if n, err := sshlayer.TmuxSessionName(r.ConnectionID, r.Name); err == nil && n == tmux {
+			return &r
+		}
+	}
+	return nil
 }
 
 // openSessionOf returns a live session of this app to the connection, any

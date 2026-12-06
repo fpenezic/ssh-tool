@@ -5,6 +5,9 @@
   import TreeNode from "./TreeNode.svelte";
   import TreeBookmarkRows from "./TreeBookmarkRows.svelte";
   import TreeDbRows from "./TreeDbRows.svelte";
+  import TreeSessionRows from "./TreeSessionRows.svelte";
+  import TreeSessionToggle from "./TreeSessionToggle.svelte";
+  import { treeSessions } from "./treeSessions.svelte";
   import TreeBookmarkToggle from "./TreeBookmarkToggle.svelte";
   import TreeDbToggle from "./TreeDbToggle.svelte";
   import { dbTabs, dbTreeSelectedUnder } from "./dbState.svelte";
@@ -47,6 +50,7 @@
   $effect(() => {
     if (selection.current.kind !== "none") return;
     treeBookmarks.selected = null;
+    treeSessions.selected = null;
     dbTabs.treeSelected = null;
     view.editorTabForce = null;
   });
@@ -200,6 +204,7 @@
       return;
     }
     treeBookmarks.selected = null;
+    treeSessions.selected = null;
     dbTabs.treeSelected = null;
     if (connId === lastClickId && now - lastClickAt < 400) {
       lastClickId = "";
@@ -215,6 +220,7 @@
   $effect(() => {
     void tree.version;
     void treeBookmarks.refresh();
+    void treeSessions.refresh();
   });
 
   const roots = $derived.by(() => {
@@ -483,7 +489,11 @@
     if (e.key === "F2") {
       const conns = selection.selectedConnectionIds();
       const folders = selection.selectedFolderIds();
-      if (conns.length === 1) {
+      const sessionRow = conns.length === 1 ? treeSessions.selectedRow(conns[0]) : null;
+      if (sessionRow) {
+        e.preventDefault();
+        void treeSessions.rename(sessionRow);
+      } else if (conns.length === 1) {
         e.preventDefault();
         renameState.begin("connection", conns[0]);
       } else if (folders.length === 1) {
@@ -505,6 +515,12 @@
       }
       if (conns.length === 1 && treeBookmarks.selectedUnder(conns[0])) {
         e.preventDefault();
+        return;
+      }
+      const sessionRow = conns.length === 1 ? treeSessions.selectedRow(conns[0]) : null;
+      if (sessionRow) {
+        e.preventDefault();
+        void treeSessions.remove(sessionRow);
         return;
       }
       if (conns.length > 0) {
@@ -694,7 +710,7 @@
         {@const probe = isLive ? null : probeState.stateOf(conn.id)}
         <div
           class="row conn {indicatorClass(conn.id)}"
-          class:selected={sel && !treeBookmarks.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
+          class:selected={sel && !treeBookmarks.selectedUnder(conn.id) && !treeSessions.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
           class:connecting={isConn}
           class:live={isLive}
           class:disabled={tree.isConnectionDisabled(conn.id)}
@@ -755,6 +771,7 @@
             {@const tun = tunnels.byConnection(conn.id)!}
             <span class="tun-badge tun-{tun.state}" class:tun-degraded={tun.degraded} title="Tunnel: {tun.state}{tun.degraded ? " - a forward is not listening" : ""}{tun.error ? ` - ${tun.error}` : ""}"><IconTunnel size={11} /></span>
           {/if}
+          <TreeSessionToggle connId={conn.id} />
           <TreeDbToggle connId={conn.id} />
           <TreeBookmarkToggle connId={conn.id} />
           {#if isConn}
@@ -763,6 +780,7 @@
             <span class="conn-err" title={connectErr ?? ""}><IconX size={12} /></span>
           {/if}
         </div>
+        <TreeSessionRows connId={conn.id} depth={1} />
         <TreeDbRows connId={conn.id} depth={1} />
         <TreeBookmarkRows connId={conn.id} depth={1} />
       {/each}

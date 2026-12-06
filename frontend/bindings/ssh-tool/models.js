@@ -265,6 +265,15 @@ export class ActiveSessionInfo {
              */
             this["hostname"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * TerminalSessionID: the named session row this tab is attached to, so a
+             * rebuilt tab reconnects into the same tmux session. "" = plain shell.
+             * @member
+             * @type {string | undefined}
+             */
+            this["terminal_session_id"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

@@ -5959,6 +5959,21 @@ export function TerminalSessionEnd(terminalSessionID) {
 }
 
 /**
+ * TerminalSessionEndByName is TerminalSessionEnd for a session found on the
+ * server that has no row (TerminalSessionsStatus extra).
+ * @param {string} connectionID
+ * @param {string} name
+ * @returns {$CancellablePromise<void>}
+ */
+export function TerminalSessionEndByName(connectionID, name) {
+    return $Call.ByID(2800539110, connectionID, name);
+}
+
+/**
+ * TerminalSessionRename renames the row and, when the session runs on the
+ * server, the tmux session too (connecting briefly if nothing is open), so
+ * the row keeps reaching it. Open tabs reconnect under the new name. A
+ * failure on the server leaves the row renamed and says so.
  * @param {string} id
  * @param {string} name
  * @returns {$CancellablePromise<store$0.TerminalSession | null>}

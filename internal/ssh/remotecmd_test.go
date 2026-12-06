@@ -184,6 +184,25 @@ func TestWatcherNoPrompt(t *testing.T) {
 	waitReady(t, g)
 }
 
+func TestWatcherFresh(t *testing.T) {
+	got := make(chan struct{}, 1)
+	w := newShellWatcher(false, "", nil, nil, nil, nil)
+	w.onFresh = func() { got <- struct{}{} }
+	w.Write([]byte("\x1b]7701;ssh-tool-ne"))
+	w.Write([]byte("w-session\x07\x1b[H\x1b[2J"))
+	select {
+	case <-got:
+	case <-time.After(time.Second):
+		t.Fatal("mark not seen across two chunks")
+	}
+	if !w.Fresh() {
+		t.Fatal("Fresh false")
+	}
+	if !strings.Contains(tmuxAttachScript("ab-x"), `printf '\033]7701;ssh-tool-new-session\007'`) {
+		t.Fatal("script does not print the mark the watcher looks for")
+	}
+}
+
 func TestWatcherDetach(t *testing.T) {
 	w := newShellWatcher(false, "", nil, nil, nil, nil)
 	w.Write([]byte("\x1b[?1049l[detached (from sess"))
@@ -358,6 +377,20 @@ func TestTmuxLab(t *testing.T) {
 			t.Fatal("initial command sent after a refused password")
 		}
 	})
+	t.Run("tmux_fresh_mark", func(t *testing.T) {
+		n := name + "-fresh"
+		a := start(dial(), n, "", "", nil, "echo ONE")
+		waitFor(a, "ONE\r\n")
+		if !a.w.Fresh() {
+			t.Fatal("a new session was not marked fresh")
+		}
+		b := start(dial(), n, "", "", nil, "echo TWO")
+		waitFor(b, "ONE") // attached: history, no mark
+		if b.w.Fresh() {
+			t.Fatal("an attached session was marked fresh")
+		}
+		_ = KillTmuxSession(dial(), n, "", "", nil)
+	})
 	t.Run("tmux_takeover", func(t *testing.T) {
 		a := start(dial(), name, "", "", nil, "echo FIRST-CLIENT")
 		waitFor(a, "FIRST-CLIENT\r\n")
@@ -385,7 +418,14 @@ func TestTmuxLab(t *testing.T) {
 		if !a.w.Detached() {
 			t.Fatal("detach line not seen")
 		}
-		if err := KillTmuxSession(dial(), name, "", "", nil); err != nil {
+		renamed := name + "-r"
+		if err := RenameTmuxSession(dial(), name, renamed, "", "", nil); err != nil {
+			t.Fatalf("rename: %v", err)
+		}
+		if err := RenameTmuxSession(dial(), name, renamed, "", "", nil); err != ErrNoTmuxSession {
+			t.Fatalf("rename of a gone session: %v", err)
+		}
+		if err := KillTmuxSession(dial(), renamed, "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	})

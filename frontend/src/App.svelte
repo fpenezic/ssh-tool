@@ -378,6 +378,7 @@
               connectionId: s.connection_id,
               name: s.name,
               hostname: s.hostname,
+              terminalSessionId: s.terminal_session_id,
               status: "connected",
             });
           }
@@ -1335,6 +1336,7 @@
           connectionId: s.connection_id,
           name: s.name,
           hostname: s.hostname,
+          terminalSessionId: s.terminal_session_id,
           status: "connected",
         });
         paneTabs.addTab(s.session_id, s.name);

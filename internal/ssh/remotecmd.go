@@ -82,13 +82,27 @@ func checkTmuxName(name string) error {
 // and its output reaches xterm's scrollback. -D detaches any other client:
 // a second machine takes the session over. Without tmux on the host the
 // user gets a login shell and one line saying why.
+//
+// Before that it prints newSessionMark when the session does not exist yet
+// (and before the plain-shell fallback): the initial command is typed only
+// into a session that starts now, never into one being attached, where a
+// program may be running.
 func tmuxAttachScript(name string) string {
 	t := "tmux -L " + TmuxSocket + ` start-server \; set -g status off \; set -g mouse off \; ` +
 		`set -ga terminal-overrides ` + shellQuote(",xterm*:smcup@:rmcup@") +
 		` \; new-session -A -D -s ` + name
-	return "if command -v tmux >/dev/null 2>&1; then exec " + t +
-		`; else printf 'ssh-tool: tmux is not installed on this host, plain shell instead\r\n'; exec "${SHELL:-/bin/sh}" -l; fi`
+	mark := `printf '` + newSessionMarkPrintf + `'`
+	return "if command -v tmux >/dev/null 2>&1; then " +
+		"tmux -L " + TmuxSocket + " has-session -t " + shellQuote("="+name) + " 2>/dev/null || " + mark + "; exec " + t +
+		`; else ` + mark + `; printf 'ssh-tool: tmux is not installed on this host, plain shell instead\r\n'; exec "${SHELL:-/bin/sh}" -l; fi`
 }
+
+// newSessionMark is an OSC sequence no terminal acts on (xterm.js drops an
+// unknown OSC), so it is invisible in the tab.
+const (
+	newSessionMark       = "\x1b]7701;ssh-tool-new-session\x07"
+	newSessionMarkPrintf = `\033]7701;ssh-tool-new-session\007`
+)
 
 // becomeWrap runs inner (a command line, or "" for the target user's login
 // shell) as user. sudo gets our prompt (sudoPromptMark) so the watcher can
@@ -172,6 +186,10 @@ type shellWatcher struct {
 	settle   *time.Timer
 	ready    bool
 	detached bool
+	// fresh: newSessionMark was seen (a tmux session started now). onFresh
+	// runs once when it is.
+	fresh   bool
+	onFresh func()
 }
 
 func newShellWatcher(become bool, method string, password *string, write func([]byte) error, onReady func(), onFail func(string)) *shellWatcher {
@@ -200,6 +218,13 @@ func (w *shellWatcher) Detached() bool {
 	return w.detached
 }
 
+// Fresh reports whether the tmux session was created by this connect.
+func (w *shellWatcher) Fresh() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fresh
+}
+
 func (w *shellWatcher) observe(p []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -209,6 +234,12 @@ func (w *shellWatcher) observe(p []byte) {
 	}
 	if !w.detached && bytes.Contains(w.tail, []byte(detachMark)) {
 		w.detached = true
+	}
+	if !w.fresh && bytes.Contains(w.tail, []byte(newSessionMark)) {
+		w.fresh = true
+		if w.onFresh != nil {
+			go w.onFresh()
+		}
 	}
 	switch w.state {
 	case becomeWaiting:
@@ -354,14 +385,39 @@ func parseTmuxLs(s string) []TmuxInfo {
 	return list
 }
 
-// KillTmuxSession ends a named session. With Become it runs in a PTY with
-// the same watcher as the shell, because su reads the password from a
-// terminal only.
+// KillTmuxSession ends a named session.
 func KillTmuxSession(client *ssh.Client, name, becomeUser, becomeMethod string, password *string) error {
 	if err := checkTmuxName(name); err != nil {
 		return err
 	}
-	inner := "tmux -L " + TmuxSocket + " kill-session -t " + shellQuote("="+name)
+	return runTmux(client, "kill-session -t "+shellQuote("="+name), becomeUser, becomeMethod, password)
+}
+
+// ErrNoTmuxSession: the session to act on is not on the server.
+var ErrNoTmuxSession = errors.New("the session is not running on the server")
+
+// RenameTmuxSession renames a session on the server, so the renamed row
+// still reaches it. ErrNoTmuxSession when it is not running.
+func RenameTmuxSession(client *ssh.Client, from, to, becomeUser, becomeMethod string, password *string) error {
+	if err := checkTmuxName(from); err != nil {
+		return err
+	}
+	if err := checkTmuxName(to); err != nil {
+		return err
+	}
+	err := runTmux(client, "rename-session -t "+shellQuote("="+from)+" "+to, becomeUser, becomeMethod, password)
+	if err != nil && (strings.Contains(err.Error(), "can't find session") || strings.Contains(err.Error(), "no server running")) {
+		return ErrNoTmuxSession
+	}
+	return err
+}
+
+// runTmux runs one tmux command on our socket. With Become it runs in a PTY
+// with the same watcher as the shell, because su reads the password from a
+// terminal only.
+func runTmux(client *ssh.Client, args, becomeUser, becomeMethod string, password *string) error {
+	inner := "tmux -L " + TmuxSocket + " " + args
+	verb := strings.Fields(args)[0]
 	if becomeUser == "" {
 		sess, err := client.NewSession()
 		if err != nil {
@@ -369,7 +425,7 @@ func KillTmuxSession(client *ssh.Client, name, becomeUser, becomeMethod string, 
 		}
 		defer sess.Close()
 		if out, err := sess.CombinedOutput(inner); err != nil {
-			return fmt.Errorf("tmux kill-session: %v %s", err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("tmux %s: %v %s", verb, err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
@@ -401,7 +457,7 @@ func KillTmuxSession(client *ssh.Client, name, becomeUser, becomeMethod string, 
 	select {
 	case err = <-done:
 	case <-time.After(60 * time.Second):
-		return fmt.Errorf("ending the session timed out (waiting for a password?)")
+		return fmt.Errorf("tmux %s timed out (waiting for a password?)", verb)
 	}
 	failMu.Lock()
 	f := failed
@@ -410,7 +466,7 @@ func KillTmuxSession(client *ssh.Client, name, becomeUser, becomeMethod string, 
 		return errors.New(f)
 	}
 	if err != nil {
-		return fmt.Errorf("tmux kill-session: %v %s", err, lastLine(out.String()))
+		return fmt.Errorf("tmux %s: %v %s", verb, err, lastLine(out.String()))
 	}
 	return nil
 }
