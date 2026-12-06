@@ -22,6 +22,9 @@
     dbTabs.watchAlive();
   });
   const rows = $derived(collapsedDbs.isExpanded(connId) ? [] : dbTreeRows(tree.connectionById(connId)));
+  // Under a disabled connection the rows look disabled too; opening one
+  // is refused like the connection itself, so the tooltip says why.
+  const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
   // Databases with a tab open: green only while connected (the server
   // answers; DbPane sets the tab's status from the backend's checks), red
   // once it does not, plain while connecting. A tab in another window has
@@ -95,12 +98,13 @@
     class:selected={isSelected(r)}
     class:live={openIds.has(r.id)}
     class:down={!openIds.has(r.id) && downIds.has(r.id)}
+    class:disabled={!!offHint}
     style="--depth: {depth};"
     role="treeitem"
     tabindex="0"
     aria-selected={isSelected(r)}
     data-kind="database"
-    title={`${r.label}${r.detail ? ` (${r.detail})` : ""}${openIds.has(r.id) ? " - open" : downIds.has(r.id) ? (downWhy.get(r.id) ? " - open, the server does not answer" : " - open, with an error (see its tab)") : ""}\nDouble-click to open the database`}
+    title={`${r.label}${r.detail ? ` (${r.detail})` : ""}${openIds.has(r.id) ? " - open" : downIds.has(r.id) ? (downWhy.get(r.id) ? " - open, the server does not answer" : " - open, with an error (see its tab)") : ""}${offHint ? `\n${offHint}` : "\nDouble-click to open the database"}`}
     onclick={() => onClick(r)}
     oncontextmenu={(e) => openMenu(e, r)}
     onkeydown={(e) => {
@@ -135,6 +139,9 @@
   .row.down .name { font-weight: 600; color: var(--red); }
   .row.down .icon { color: var(--red); }
   .row:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+  /* Same look as a disabled connection row (TreeNode). */
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .name { font-style: italic; }
   .chev { width: 1rem; flex-shrink: 0; }
   .icon { width: 1.2rem; display: inline-flex; justify-content: center; flex-shrink: 0; color: var(--teal); }
   .name {

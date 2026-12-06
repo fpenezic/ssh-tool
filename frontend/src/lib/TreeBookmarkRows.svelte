@@ -5,13 +5,16 @@
   // first, when it is not up), right-click for the menu.
   import { treeBookmarks, openBookmark, type TreeBookmark } from "./treeBookmarks.svelte";
   import { collapsedBookmarks } from "./treeState.svelte";
-  import { selection, view } from "./stores.svelte";
+  import { selection, tree, view } from "./stores.svelte";
   import { dbTabs } from "./dbState.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
   import { IconBookmark, IconExternalLink, IconX } from "./iconMap";
 
   let { connId, depth }: { connId: string; depth: number } = $props();
   const rows = $derived(collapsedBookmarks.isExpanded(connId) ? [] : treeBookmarks.of(connId));
+  // Under a disabled connection the rows look disabled too; opening one
+  // needs the connection, which is refused, so the tooltip says why.
+  const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
 
   // Host (and port) of the URL for the dim right-hand column; a {port}
   // placeholder stays as typed.
@@ -63,12 +66,13 @@
   <div
     class="row bm"
     class:selected={treeBookmarks.isSelected(b)}
+    class:disabled={!!offHint}
     style="--depth: {depth};"
     role="treeitem"
     tabindex="0"
     aria-selected={treeBookmarks.isSelected(b)}
     data-kind="bookmark"
-    title={`${b.bm.url}\nDouble-click to open${b.spec.description ? ` (via ${b.spec.description})` : ""}`}
+    title={`${b.bm.url}\n${offHint ?? `Double-click to open${b.spec.description ? ` (via ${b.spec.description})` : ""}`}`}
     onclick={() => onClick(b)}
     oncontextmenu={(e) => openMenu(e, b)}
     onkeydown={(e) => {
@@ -98,6 +102,9 @@
   .row:hover { background: var(--surface0); }
   .row.selected { background: var(--surface1); }
   .row:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+  /* Same look as a disabled connection row (TreeNode). */
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .name { font-style: italic; }
   .chev { width: 1rem; flex-shrink: 0; }
   .icon { width: 1.2rem; display: inline-flex; justify-content: center; flex-shrink: 0; color: var(--mauve); }
   .name {

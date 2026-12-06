@@ -15,7 +15,7 @@
   import { setMultiDragImage } from "./dragImage";
   import QuickAccess from "./QuickAccess.svelte";
   import { IconFolderPlus, IconPlus, IconRotateCw, IconHost, IconTunnel, IconLoading, IconX, IconGlobe, IconExpandAll, IconCollapseAll,
-    IconRefresh, IconPlay, IconExternalLink, IconStar, IconMoveToFolder, IconDownload, IconTrash, IconTerminal, IconHome } from "./iconMap";
+    IconRefresh, IconPlay, IconExternalLink, IconStar, IconMoveToFolder, IconDownload, IconTrash, IconTerminal, IconHome, IconDisable, IconEnable } from "./iconMap";
   import { expandedConnections } from "./treeState.svelte";
   import { probeState } from "./probeState.svelte";
   import TagFilter from "./TagFilter.svelte";
@@ -79,9 +79,10 @@
     const ids = selection.selectedConnectionIds();
     const allFav = ids.every((id) => tree.connectionById(id)?.favorite);
     const allTunnels = ids.every((id) => tunnels.isTunnel(id));
+    const allOff = ids.every((id) => tree.isConnectionDisabled(id));
     contextMenu.show(e, [
       ...connectionActions.tunnelMenuItems(ids),
-      ...(allTunnels ? [] : [{
+      ...(allTunnels || allOff ? [] : [{
         label: ids.length > 1 ? `Connect all (${ids.length})` : "Connect",
         iconComponent: IconPlay,
         onSelect: () => connectionActions.connectMany(ids),
@@ -92,6 +93,14 @@
         onSelect: () => connectionActions.launchExternal(ids[0]),
       }] : []),
       ...connectionActions.serviceMenuItems(ids),
+      // Same entry as TreeNode's menu: root connections have their own.
+      {
+        label: allOff
+          ? (ids.length > 1 ? `Enable ${ids.length} connections` : "Enable")
+          : (ids.length > 1 ? `Disable ${ids.length} connections` : "Disable"),
+        iconComponent: allOff ? IconEnable : IconDisable,
+        onSelect: () => connectionActions.setDisabled(ids, !allOff),
+      },
       {
         label: allFav
           ? (ids.length > 1 ? "Remove from favourites" : "Remove favourite")
@@ -688,6 +697,8 @@
           class:selected={sel && !treeBookmarks.selectedUnder(conn.id) && !dbTreeSelectedUnder(conn.id)}
           class:connecting={isConn}
           class:live={isLive}
+          class:disabled={tree.isConnectionDisabled(conn.id)}
+          title={tree.isConnectionDisabled(conn.id) ? "Disabled - right-click to enable" : undefined}
           role="treeitem"
           tabindex="0"
           aria-selected={sel}
@@ -852,6 +863,9 @@
   .icon { width: 1.2rem; text-align: center; font-size: var(--fs-sm); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.connecting { opacity: 0.7; cursor: wait; }
+  /* Same look as a disabled row in TreeNode. */
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .name { font-style: italic; }
   .row.conn.live .name { font-weight: 600; color: var(--green); }
   .row.conn.live .chev { color: var(--green); }
   .chev.dot { font-size: var(--fs-xs); }

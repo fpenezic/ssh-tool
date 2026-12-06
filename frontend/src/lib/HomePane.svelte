@@ -318,7 +318,8 @@
         {@const live = liveIds.has(c.id)}
         {@const probe = live ? null : probeState.stateOf(c.id)}
         {@const stage = connectionActions.connectStage[c.id]}
-        <div class="row">
+        {@const offHint = tree.sessionDisabledHint(c.id, c.name)}
+        <div class="row" class:disabled={!!offHint}>
           <span class="ico" title={live ? "Connected" : probe === "up" ? "Reachable" : probe === "down" ? "Unreachable" : ""}>
             <Icon imageId={c.icon_image_id} iconName={c.icon_name} iconColor={c.icon_color} size={16}>
               {#if c.protocol === "web"}<IconGlobe size={16} />{:else if c.protocol === "local"}<IconTerminal size={16} />{:else}<IconHost size={16} />{/if}
@@ -327,13 +328,13 @@
               <span class="badge" class:live class:up={probe === "up"} class:down={probe === "down"}></span>
             {/if}
           </span>
-          <button class="name" onclick={() => selection.selectConnection(c.id)} ondblclick={() => connect(c)} title="Click to edit, double-click to connect">
+          <button class="name" onclick={() => selection.selectConnection(c.id)} ondblclick={() => connect(c)} title={offHint ?? "Click to edit, double-click to connect"}>
             <span class="nm">{c.name}</span>
             <span class="sub">{where(c)}</span>
           </button>
           <span class="ago">{ago(tree.lastUsed(c))}</span>
-          <button class="btn small" onclick={() => connect(c)} disabled={stage !== undefined} title={stage || ""}>
-            {stage === undefined ? "Connect" : stage === "Queued" ? "Queued" : "Connecting..."}
+          <button class="btn small" onclick={() => connect(c)} disabled={stage !== undefined || !!offHint} title={offHint ?? stage ?? ""}>
+            {offHint ? "Disabled" : stage === undefined ? "Connect" : stage === "Queued" ? "Queued" : "Connecting..."}
           </button>
         </div>
       {/each}
@@ -519,6 +520,9 @@
     color: var(--overlay1);
   }
   .row:last-child { border-bottom: 0; }
+  /* A disabled recent: greyed out like in the tree, Connect off. */
+  .row.disabled .ico, .row.disabled .name { opacity: 0.45; }
+  .row.disabled .nm { font-style: italic; }
   .ico { position: relative; display: inline-flex; flex-shrink: 0; color: var(--overlay1); }
   /* Liveness on the icon's corner: a row with no probe (a local shell, a
      folder that opts out, probing off) just shows its icon. */

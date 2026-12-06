@@ -544,6 +544,13 @@
     }
     if (r.entry.kind === "dynamic_entry") {
       const e = r.entry;
+      // Refused by the backend too; said here as the hint, like a
+      // disabled connection, instead of a "Connect failed" error.
+      if (tree.isDynamicEntryDisabled(e.folderId, e.entryId)) {
+        onClose();
+        toast.info(tree.dynamicDisabledHint(e.name, e.folderId), 5000);
+        return;
+      }
       onClose();
       queueMicrotask(async () => {
         if (e.status === "stopped") {
@@ -632,8 +639,18 @@
   // rather than one per host, which on a bad subnet would bury the screen.
   async function connectMany(set: Mark[]) {
     const failed: string[] = [];
+    // Disabled hosts are not dialled and are not failures: one gets the
+    // tree's hint (where to enable it), several one line naming them.
+    const off: { name: string; hint: string }[] = [];
     let opened = false;
     for (const m of set) {
+      const hint = m.kind === "connection"
+        ? tree.sessionDisabledHint(m.id, m.name)
+        : tree.isDynamicEntryDisabled(m.folderId, m.entryId) ? tree.dynamicDisabledHint(m.name, m.folderId) : null;
+      if (hint) {
+        off.push({ name: m.name, hint });
+        continue;
+      }
       if (m.kind === "connection") {
         const ok = await connectionActions.connectDefault(m.id);
         if (!ok) {
@@ -676,6 +693,8 @@
     // hands the keyboard to the active pane, and doing that on every
     // iteration would move focus around while the rest are still dialling.
     if (opened) view.setTab("terminal");
+    if (off.length === 1) toast.info(off[0].hint, 5000);
+    else if (off.length > 1) toast.info(`Skipped ${off.length} disabled: ${off.map((o) => o.name).join(", ")}`, 6000);
     if (failed.length === 1) {
       toast.err(`Connect failed: ${failed[0]}`);
     } else if (failed.length > 1) {
@@ -802,6 +821,19 @@
     }
     return 0;
   }
+
+  // A disabled host (on its own or through its folder) is listed, greyed
+  // out and marked, so a search still finds it; choosing it is refused
+  // with the reason, like a double-click in the tree. A bookmark follows
+  // its connection, and so does a forward that is not running.
+  function entryOff(e: Entry): boolean {
+    if (e.kind === "connection") return tree.isConnectionDisabled(e.conn.id);
+    if (e.kind === "dynamic_entry") return tree.isDynamicEntryDisabled(e.folderId, e.entryId);
+    if (e.kind === "bookmark") return tree.isConnectionDisabled(e.spec.connection_id);
+    // A running forward stays usable: Enter stops it.
+    if (e.kind === "forward") return !e.running && tree.isConnectionDisabled(e.spec.connection_id);
+    return false;
+  }
 </script>
 
 <div
@@ -864,6 +896,7 @@
         {@const connected = sessCount > 0}
         {@const markId = markableId(r)}
         {@const marked = markId !== null && markedSet.has(markId)}
+        {@const off = entryOff(r.entry)}
         <!-- Keys are handled once, by the modal's onkeydown, on the row at
              activeIdx (focusing a row sets it). A row-level Enter handler
              as well made one Enter connect twice: the focused row and, as
@@ -873,6 +906,7 @@
           class="row"
           class:active={i === activeIdx}
           class:marked
+          class:off
           data-idx={i}
           role="button"
           tabindex="0"
@@ -954,7 +988,9 @@
               {/if}
             {/if}
           </div>
-          {#if marked}
+          {#if off && !marked}
+            <span class="hint">disabled</span>
+          {:else if marked}
             <span class="hint marked-hint">marked</span>
           {:else if markId !== null && marks.length > 0}
             <span class="hint">^↵ mark</span>
@@ -1057,6 +1093,9 @@
     box-shadow: inset 2px 0 0 var(--mauve);
   }
   .row.marked .label { color: var(--mauve); }
+  /* Same look as a disabled row in the tree. */
+  .row.off .icon, .row.off .meta { opacity: 0.45; }
+  .row.off .label { font-style: italic; }
   .marked-hint { color: var(--mauve); }
   .icon {
     width: 1.4rem;

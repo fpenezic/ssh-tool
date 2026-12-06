@@ -70,6 +70,12 @@
   function isSelected(c: Connection): boolean {
     return selection.current.kind === "connection" && selection.current.id === c.id;
   }
+  // A disabled favourite or recent stays listed, greyed out like in the
+  // tree; the tooltip says where to enable it.
+  function offTitle(c: Connection): string {
+    const hint = tree.sessionDisabledHint(c.id, c.name);
+    return hint ? `${c.hostname ? c.hostname + "\n" : ""}${hint}` : c.hostname;
+  }
 </script>
 
 {#if favs.length > 0 || recent.length > 0}
@@ -90,8 +96,9 @@
             class="row"
             class:selected={isSelected(c)}
             class:connecting={connectingId === c.id}
+            class:disabled={tree.isConnectionDisabled(c.id)}
             onclick={() => onRowClick(c)}
-            title={c.hostname}
+            title={offTitle(c)}
           >
             <span class="ico"><IconStar size={12} fill="var(--yellow)" /></span>
             <span class="nm">{c.name}</span>
@@ -109,8 +116,9 @@
           class="row"
           class:selected={isSelected(c)}
           class:connecting={connectingId === c.id}
+          class:disabled={tree.isConnectionDisabled(c.id)}
           onclick={() => onRowClick(c)}
-          title={c.hostname}
+          title={offTitle(c)}
         >
           <span class="ico"><IconHistory size={12} /></span>
           <span class="nm">{c.name}</span>
@@ -174,6 +182,8 @@
   .row:hover { background: var(--surface0); }
   .row.selected { background: var(--surface1); }
   .row.connecting { opacity: 0.7; cursor: wait; }
+  .row.disabled { opacity: 0.45; }
+  .row.disabled .nm { font-style: italic; }
   .ico { width: 1.1rem; text-align: center; font-size: var(--fs-sm); color: var(--overlay0); }
   .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .host { color: var(--overlay0); font-size: var(--fs-xs); }
