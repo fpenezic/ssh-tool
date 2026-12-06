@@ -29,8 +29,8 @@ func (a *App) TerminalSessionCreate(connectionID, name string) (*store.TerminalS
 
 // TerminalSessionRename renames the row and, when the session runs on the
 // server, the tmux session too (connecting briefly if nothing is open), so
-// the row keeps reaching it. Open tabs reconnect under the new name. A
-// failure on the server leaves the row renamed and says so.
+// the row keeps reaching it. Open tabs reconnect under the new name. When
+// the server refuses (the name is taken there), the row keeps its old name.
 func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, error) {
 	old, err := a.db.GetTerminalSession(id)
 	if err != nil {
@@ -52,10 +52,13 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 		})
 	}
 	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
-		// The tabs stay on the session they are attached to: it kept its
-		// old name, and a reconnect must find it (not another one that
-		// may already carry the new name).
-		return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
+		// The row goes back to the name the running session still has: a
+		// row and its server session never disagree, so a reconnect (also
+		// one in its backoff, which resolves the row) finds the session.
+		if _, rerr := a.db.RenameTerminalSession(id, old.Name); rerr != nil {
+			return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
+		}
+		return old, fmt.Errorf("not renamed: the running session could not be renamed on the server (%v)", err)
 	}
 	// Renamed on the server (or not running there): open tabs reconnect
 	// under the new name.

@@ -3331,7 +3331,12 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	// named sessions were kept over a snapshot that did not carry them: the
 	// store then differs from the remote, and leaving it dirty lets the next
 	// auto-sync push them back.
-	if !mirrorInfo.KeptSessions {
+	if mirrorInfo.KeptSessions {
+		// A stamp no fingerprint equals: auto-sync pushes even when the
+		// store happens to match the previous baseline. Not "" (that
+		// reads as never synced).
+		writeSyncStamp("repush:kept-terminal-sessions")
+	} else {
 		a.recordSyncPushedFingerprint()
 	}
 	_ = a.setSyncGeneration(meta.Generation)

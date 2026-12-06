@@ -208,7 +208,10 @@ func sessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
 // would lose them.
 func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, error) {
 	var n int
-	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM terminal_sessions`).Scan(&n); err != nil || n == 0 {
+	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM terminal_sessions`).Scan(&n); err != nil {
+		return false, fmt.Errorf("count terminal sessions: %w", err)
+	}
+	if n == 0 {
 		return false, nil
 	}
 	src, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
