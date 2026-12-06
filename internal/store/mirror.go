@@ -125,9 +125,10 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	}
 
 	// A snapshot from an app without named terminal sessions says nothing
-	// about them. Set this machine's aside: clearing their table, or the
-	// connections they hang from, would drop them.
-	keepSessions := !tableExists(src, "terminal_sessions")
+	// about them, even when it carries the table (sessionsAuthoritative).
+	// Set this machine's aside: clearing their table, or the connections
+	// they hang from, would drop them.
+	keepSessions := !sessionsAuthoritative(src, trust)
 	if keepSessions {
 		if _, err := tx.Exec(`CREATE TEMP TABLE keep_terminal_sessions AS SELECT * FROM terminal_sessions`); err != nil {
 			return info, fmt.Errorf("mirror: keep terminal sessions: %w", err)

@@ -653,21 +653,22 @@ class ConnectionActionsStore {
     if (c.protocol === "web") return this.openWeb(c.id);
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     const override = opts?.overrideCredentialId ?? "";
-    const row = opts?.terminalSessionId ? await terminalSessionRow(c.id, opts.terminalSessionId) : null;
-    if (opts?.terminalSessionId && !row) {
-      toast.err("That session no longer exists.");
-      return false;
-    }
-    const attempt = async () => row
-      ? api.sshConnectTerminalSession(row.id)
-      : override
-        ? api.sshConnectWithOverride(c.id, override)
-        : api.sshConnect(c.id);
-    const title = row ? `${c.name} - ${row.name}` : c.name;
     // In the store, so the detail pane's Connect button and the tree row
     // show the attempt and its stage whichever gesture started it.
     const untrack = this.trackConnect(c.id);
     try {
+      // Inside the try: a failed lookup is a connect failure like any other.
+      const row = opts?.terminalSessionId ? await terminalSessionRow(c.id, opts.terminalSessionId) : null;
+      if (opts?.terminalSessionId && !row) {
+        toast.err("That session no longer exists.");
+        return false;
+      }
+      const attempt = async () => row
+        ? api.sshConnectTerminalSession(row.id)
+        : override
+          ? api.sshConnectWithOverride(c.id, override)
+          : api.sshConnect(c.id);
+      const title = row ? `${c.name} - ${row.name}` : c.name;
       // A synced WG profile up on another machine offers a take-over
       // (withTakeover); a transient failure gets one silent retry.
       const res = await withTakeover(attempt);

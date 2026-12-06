@@ -3656,6 +3656,14 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	autoReconnect := settings.AutoReconnect
 	sess.SetOnClose(func(id string) {
 		userInit, exited := false, false
+		// The tmux name as it is now: a Rename while the tab was open moved
+		// it (TerminalSessionRename updates the meta).
+		curTmux := tmux
+		a.metaMu.Lock()
+		if m, ok := a.sessionMeta[id]; ok {
+			curTmux = m.tmux
+		}
+		a.metaMu.Unlock()
 		if s, ok := a.pool.Get(id); ok {
 			userInit = s.WasUserInitiated()
 			// The shell exited on its own (exit, Ctrl+D, a tmux detach, a
@@ -3707,7 +3715,7 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 		if tunnel {
 			a.tunnelSessionClosed(connID, id, userInit)
 		} else if autoReconnect && !userInit && !exited {
-			a.spawnReconnect(id, connID, tmux)
+			a.spawnReconnect(id, connID, curTmux)
 		}
 	})
 
