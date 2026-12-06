@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,5 +141,68 @@ func TestMirrorTerminalSessions(t *testing.T) {
 		if got := sessionNames(t, dst, ""); got != "build" {
 			t.Fatalf("after an older snapshot: %q", got)
 		}
+	}
+}
+
+// An app from before the table can still carry it: after restoring a newer
+// snapshot whole, its pulls empty it through the connection cascade, and it
+// pushes the empty table with its own shadow nonce. That must not wipe this
+// machine's rows; a push from an app that knows the table must still count.
+func TestMirrorIgnoresSessionsFromAnOlderApp(t *testing.T) {
+	f, _, _ := shadowFixture(t) // two session rows, one on a catalog connection
+	dst, err := Open(filepath.Join(t.TempDir(), "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+
+	snap := vacuumCopy(t, f.db)
+	if err := ShadowSnapshot(snap, "n-new"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.MirrorFromWith(snap, ShadowTrust{FromSync: true, Nonce: "n-new"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM terminal_sessions`); n != 2 {
+		t.Fatalf("a current push did not bring its sessions: %d", n)
+	}
+
+	// The older app's push: same file shape, table emptied, our mark left
+	// stale, its own nonce in the shadow meta.
+	old := vacuumCopy(t, f.db)
+	if err := ShadowSnapshot(old, "n-restored"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DELETE FROM terminal_sessions`, `DELETE FROM catalog_shadow_terminal_sessions`, `UPDATE catalog_shadow_meta SET nonce = 'n-older'`} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+	if _, err := dst.MirrorFromWith(old, ShadowTrust{FromSync: true, Nonce: "n-older"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM terminal_sessions`); n != 2 {
+		t.Fatalf("an older app's empty table wiped this machine's sessions: %d left", n)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'catalog_shadow_sessions_meta'`); n != 0 {
+		t.Fatal("the snapshot mark leaked into the live store")
+	}
+}
+
+func TestTerminalSessionsSignatureError(t *testing.T) {
+	db, conn := sessionFixture(t)
+	if _, err := db.CreateTerminalSession(conn, "build"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`ALTER TABLE terminal_sessions RENAME TO ts_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if got := terminalSessionsSignature(db.conn); got != "terminal_sessions=error;" {
+		t.Fatalf("a failed read gave %q", got)
 	}
 }

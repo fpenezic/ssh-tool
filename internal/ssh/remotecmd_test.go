@@ -21,15 +21,17 @@ func TestShellCommand(t *testing.T) {
 		t.Fatalf("tmux: %q %v", c, err)
 	}
 	c, _ = ShellCommand("", "app", "sudo")
-	if c != `exec sudo -p '[sudo] password for %p (ssh-tool): ' -iu app` {
+	if !strings.HasPrefix(c, `exec sudo -p '[sudo] password for %p (ssh-tool): ' -iu app sh -c '`) ||
+		!strings.Contains(c, becomeOkMarkPrintf) || !strings.Contains(c, `exec "${SHELL:-/bin/sh}" -l`) {
 		t.Fatalf("sudo: %q", c)
 	}
 	c, _ = ShellCommand("", "app", "su")
-	if c != "LC_ALL=C exec su - app" {
+	// env, not an assignment prefix: csh login shells cannot parse that.
+	if !strings.HasPrefix(c, "exec env LC_ALL=C su - app -c ") || !strings.Contains(c, becomeOkMarkPrintf) {
 		t.Fatalf("su: %q", c)
 	}
 	c, _ = ShellCommand("x-y", "app", "su")
-	if !strings.HasPrefix(c, "LC_ALL=C exec su - app -c 'sh -c '") {
+	if !strings.HasPrefix(c, "exec env LC_ALL=C su - app -c ") || !strings.Contains(c, "new-session -A -D -s x-y") {
 		t.Fatalf("su + tmux: %q", c)
 	}
 	for _, bad := range [][3]string{{"a b", "", ""}, {"a;b", "", ""}, {"a.b", "", ""}, {"", "-u", "sudo"}, {"", "a b", "sudo"}, {"", "$(id)", "su"}, {"", "a'b", "sudo"}} {
@@ -86,9 +88,9 @@ func (f *fakeShell) typed() string {
 }
 
 func shortTimers(t *testing.T) {
-	s, g, a := becomeSettle, becomeGiveUp, becomeAfterUp
-	becomeSettle, becomeGiveUp, becomeAfterUp = 50*time.Millisecond, 300*time.Millisecond, 20*time.Millisecond
-	t.Cleanup(func() { becomeSettle, becomeGiveUp, becomeAfterUp = s, g, a })
+	a := becomeAfterUp
+	becomeAfterUp = 20 * time.Millisecond
+	t.Cleanup(func() { becomeAfterUp = a })
 }
 
 func waitReady(t *testing.T, f *fakeShell) {
@@ -100,22 +102,31 @@ func waitReady(t *testing.T, f *fakeShell) {
 	}
 }
 
+func notReady(t *testing.T, f *fakeShell) {
+	t.Helper()
+	select {
+	case <-f.ready:
+		t.Fatal("released before the switch was confirmed")
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+const ok = becomeOkMark
+
 func TestWatcherTypesSudoPassword(t *testing.T) {
 	shortTimers(t)
 	f := newFakeShell()
 	pw := "s3cret"
 	w := f.watcher("sudo", &pw)
 	w.Write([]byte("We trust you have received the usual lecture...\r\n"))
+	notReady(t, f) // silence after a lecture proves nothing (slow PAM)
 	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
 	if f.typed() != "s3cret\n" {
 		t.Fatalf("typed %q", f.typed())
 	}
-	select {
-	case <-f.ready:
-		t.Fatal("released before the shell answered")
-	case <-time.After(100 * time.Millisecond):
-	}
-	w.Write([]byte("\r\napp@host:~$ "))
+	w.Write([]byte("\r\n"))
+	notReady(t, f)
+	w.Write([]byte(ok + "app@host:~$ "))
 	waitReady(t, f)
 }
 
@@ -125,7 +136,9 @@ func TestWatcherStopsOnWrongPassword(t *testing.T) {
 	pw := "wrong"
 	w := f.watcher("sudo", &pw)
 	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
-	w.Write([]byte("\r\nSorry, try again.\r\n[sudo] password for tester (ssh-tool): "))
+	// The failure split across two writes must still be seen.
+	w.Write([]byte("\r\nSorry,"))
+	w.Write([]byte(" try again.\r\n[sudo] password for tester (ssh-tool): "))
 	if f.typed() != "wrong\n\x03" {
 		t.Fatalf("typed %q: the password must go once, then Ctrl-C", f.typed())
 	}
@@ -137,6 +150,7 @@ func TestWatcherStopsOnWrongPassword(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no failure reported")
 	}
+	notReady(t, f)
 }
 
 func TestWatcherSuAndManual(t *testing.T) {
@@ -145,8 +159,7 @@ func TestWatcherSuAndManual(t *testing.T) {
 	pw := "app123"
 	w := f.watcher("su", &pw)
 	w.Write([]byte("Password: "))
-	w.Write([]byte("\r\n"))
-	w.Write([]byte("app@host:~$ "))
+	w.Write([]byte("\r\n" + ok + "app@host:~$ "))
 	waitReady(t, f)
 	if f.typed() != "app123\n" {
 		t.Fatalf("su typed %q", f.typed())
@@ -156,13 +169,8 @@ func TestWatcherSuAndManual(t *testing.T) {
 	m := newFakeShell()
 	w = m.watcher("sudo", nil)
 	w.Write([]byte("[sudo] password for tester (ssh-tool): "))
-	time.Sleep(400 * time.Millisecond) // past the give-up timer
-	select {
-	case <-m.ready:
-		t.Fatal("released while the prompt waits for the user")
-	default:
-	}
-	w.Write([]byte("\r\napp@host:~$ "))
+	notReady(t, m)
+	w.Write([]byte("\r\n" + ok))
 	waitReady(t, m)
 	if m.typed() != "" {
 		t.Fatalf("typed %q", m.typed())
@@ -174,14 +182,22 @@ func TestWatcherNoPrompt(t *testing.T) {
 	f := newFakeShell()
 	pw := "x"
 	w := f.watcher("sudo", &pw)
-	w.Write([]byte("app@host:~$ ")) // NOPASSWD: straight to the shell
+	w.Write([]byte(ok + "app@host:~$ ")) // NOPASSWD: straight to the shell
 	waitReady(t, f)
 	if f.typed() != "" {
 		t.Fatalf("typed %q", f.typed())
 	}
 	g := newFakeShell()
-	g.watcher("sudo", &pw) // no output at all
-	waitReady(t, g)
+	g.watcher("sudo", &pw) // no output at all: nothing is sent
+	notReady(t, g)
+}
+
+func TestWatcherMarkAfterLongChunk(t *testing.T) {
+	w := newShellWatcher(false, "", nil, nil, nil, nil)
+	w.Write([]byte(newSessionMark + strings.Repeat("x", 600)))
+	if !w.Fresh() {
+		t.Fatal("a mark followed by a long banner in the same chunk was lost")
+	}
 }
 
 func TestWatcherFresh(t *testing.T) {
@@ -312,6 +328,10 @@ func TestTmuxLab(t *testing.T) {
 	apw := "app123"
 	bad := "nope"
 	name := "labtest-" + strings.ReplaceAll(t.Name(), "/", "")
+	// Leftovers of a run cut short would make rename / create collide.
+	for _, n := range []string{name, name + "-r", name + "-fresh", name + "-su", name + "-sudo"} {
+		_ = KillTmuxSession(dial(), n, "", "", nil)
+	}
 
 	t.Run("sudo", func(t *testing.T) {
 		r := start(dial(), "", "app", "sudo", &pw, "id -un; echo LAB-OK")
@@ -321,7 +341,10 @@ func TestTmuxLab(t *testing.T) {
 	t.Run("su_tmux", func(t *testing.T) {
 		r := start(dial(), name+"-su", "app", "su", &apw, "id -un; echo LAB-OK")
 		waitFor(r, "LAB-OK")
-		if strings.Contains(r.out.String(), "\x1b[?1049h") {
+		r.mu.Lock()
+		alt := strings.Contains(r.out.String(), "\x1b[?1049h")
+		r.mu.Unlock()
+		if alt {
 			t.Error("tmux switched to the alternate screen")
 		}
 		c := dial()
@@ -373,7 +396,10 @@ func TestTmuxLab(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("sudo did not exit after Ctrl-C")
 		}
-		if strings.Contains(r.out.String(), "NEVER") {
+		r.mu.Lock()
+		never := strings.Contains(r.out.String(), "NEVER")
+		r.mu.Unlock()
+		if never {
 			t.Fatal("initial command sent after a refused password")
 		}
 	})

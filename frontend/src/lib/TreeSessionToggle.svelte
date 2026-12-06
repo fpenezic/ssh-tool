@@ -18,6 +18,7 @@
     onclick={(e) => { e.stopPropagation(); collapsedSessions.toggle(connId); }}
     ondblclick={(e) => e.stopPropagation()}
     onmousedown={(e) => e.stopPropagation()}
+    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
   ><IconTerminal size={10} />{n}</button>
 {/if}
 

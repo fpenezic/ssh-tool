@@ -1,9 +1,11 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -136,4 +138,67 @@ func (d *DB) ReorderTerminalSessions(connectionID string, ids []string) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// terminalSessionsSignature signs the rows by content for ContentFingerprint
+// ("" for an empty table, so the upgrade that adds it is not an edit). A
+// failed read gives a distinct "error" value, as dynamicPrefsSignature does.
+func terminalSessionsSignature(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) string {
+	rows, err := q.Query(`SELECT id, connection_id, name, sort_order FROM terminal_sessions ORDER BY id`)
+	if err != nil {
+		log.Printf("store: fingerprint terminal_sessions: %v", err)
+		return "terminal_sessions=error;"
+	}
+	defer rows.Close()
+	h := sha256.New()
+	n := 0
+	for rows.Next() {
+		var id, conn, name string
+		var order int64
+		if err := rows.Scan(&id, &conn, &name, &order); err != nil {
+			log.Printf("store: fingerprint terminal_sessions: %v", err)
+			return "terminal_sessions=error;"
+		}
+		fmt.Fprintf(h, "%q %q %q %d\n", id, conn, name, order)
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("store: fingerprint terminal_sessions: %v", err)
+		return "terminal_sessions=error;"
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("terminal_sessions=%d/%x;", n, h.Sum(nil)[:8])
+}
+
+// sessionsMetaTable marks a snapshot written by an app that knows terminal
+// sessions, with the snapshot's shadow nonce (ShadowSnapshot).
+const sessionsMetaTable = shadowPrefix + "sessions_meta"
+
+// sessionsAuthoritative reports whether src's terminal_sessions table says
+// what the pushing machine has. An app from before the table ignores it:
+// after it restored a newer snapshot whole, its own pulls empty the table
+// (the rows cascade with their connections) and its next push carries the
+// table empty. So the table counts only when the snapshot carries our mark
+// with this snapshot's nonce; a plain store copy (no shadow at all, a test
+// or a hand-made file) counts as it is.
+func sessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
+	if !tableExists(src, "terminal_sessions") {
+		return false
+	}
+	mark := ""
+	if tableExists(src, sessionsMetaTable) {
+		_ = src.QueryRow(`SELECT nonce FROM ` + sessionsMetaTable + ` LIMIT 1`).Scan(&mark)
+	}
+	if trust.FromSync {
+		return mark != "" && mark == trust.Nonce
+	}
+	shadow := shadowNonceOf(src)
+	if shadow == "" && mark == "" {
+		return true
+	}
+	return mark != "" && mark == shadow
 }

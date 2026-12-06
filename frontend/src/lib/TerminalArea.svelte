@@ -993,14 +993,17 @@
       // as well as a live one.
       if (!sess.connectionId) return;
       const r = await api.sshReopen(sess.connectionId);
+      // A duplicate of a persistent session is a plain shell on the host,
+      // so it does not take the session's title.
+      const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
       sessions.add({
         sessionId: r.session_id,
         connectionId: sess.connectionId,
-        name: sess.name,
+        name,
         hostname: sess.hostname,
         status: "connected",
       });
-      paneTabs.addTab(r.session_id, sess.name);
+      paneTabs.addTab(r.session_id, name);
     } catch (e) {
       console.error("duplicate tab failed", e);
       toast.err(`Duplicate failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);

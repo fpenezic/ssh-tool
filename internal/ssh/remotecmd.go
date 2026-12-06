@@ -111,38 +111,43 @@ const (
 func becomeWrap(inner, user, method string) string {
 	u := shellQuote(user)
 	if method == "su" {
-		if inner == "" {
-			return "LC_ALL=C exec su - " + u
-		}
-		return "LC_ALL=C exec su - " + u + " -c " + shellQuote(inner)
+		// env, not "LC_ALL=C su": csh cannot parse the assignment prefix.
+		return "exec env LC_ALL=C su - " + u + " -c " + shellQuote(inner)
 	}
 	p := shellQuote("[sudo] password for %p " + sudoPromptMark + " ")
-	if inner == "" {
-		return "exec sudo -p " + p + " -iu " + u
-	}
 	return "exec sudo -p " + p + " -iu " + u + " " + inner
+}
+
+// becomeInner is what runs as the target user: the success mark, then the
+// tmux script or a login shell.
+func becomeInner(tmuxScript string) string {
+	run := `exec "${SHELL:-/bin/sh}" -l`
+	if tmuxScript != "" {
+		run = tmuxScript
+	}
+	return "sh -c " + shellQuote(`printf '`+becomeOkMarkPrintf+`'; `+run)
 }
 
 // ShellCommand is what the shell channel runs: "" means the plain login
 // shell (sess.Shell), anything else goes to sess.Start.
 func ShellCommand(tmux, becomeUser, becomeMethod string) (string, error) {
-	inner := ""
+	script := ""
 	if tmux != "" {
 		if err := checkTmuxName(tmux); err != nil {
 			return "", err
 		}
-		inner = "sh -c " + shellQuote(tmuxAttachScript(tmux))
+		script = tmuxAttachScript(tmux)
 	}
 	if becomeUser == "" {
-		if inner == "" {
+		if script == "" {
 			return "", nil
 		}
-		return "exec " + inner, nil
+		return "exec sh -c " + shellQuote(script), nil
 	}
 	if err := ValidBecomeUser(becomeUser); err != nil {
 		return "", err
 	}
-	return becomeWrap(inner, becomeUser, becomeMethod), nil
+	return becomeWrap(becomeInner(script), becomeUser, becomeMethod), nil
 }
 
 // ---- prompt / detach watcher ----
@@ -151,7 +156,7 @@ const (
 	becomeWaiting = iota // no prompt seen yet
 	becomeTyped          // we typed the password
 	becomeManual         // prompt seen, no password known: the user types it
-	becomeDone           // shell is up (or no prompt came)
+	becomeDone           // the switch succeeded (becomeOkMark seen)
 	becomeFailed         // wrong password, Ctrl-C sent
 )
 
@@ -160,18 +165,25 @@ var becomeFailures = []string{"Sorry, try again", "incorrect password", "Authent
 
 const detachMark = "[detached (from session "
 
-// becomeSettle: with no prompt this long after the last output, the switch
-// needed no password (NOPASSWD, a cached sudo ticket) and the shell is up.
-// becomeGiveUp: no output at all for this long, release the held lines
-// anyway rather than never sending them.
-var (
-	becomeSettle  = time.Second
-	becomeGiveUp  = 10 * time.Second
-	becomeAfterUp = 400 * time.Millisecond
+// becomeOkMark is printed by the command that runs once sudo / su let us
+// in (becomeWrap), as an OSC no terminal shows. It is the only proof of
+// success: silence is not (a slow PAM can ask for the password seconds
+// after a lecture), and the initial command must never reach a prompt.
+const (
+	becomeOkMark       = "\x1b]7702;ssh-tool-become-ok\x07"
+	becomeOkMarkPrintf = `\033]7702;ssh-tool-become-ok\007`
 )
 
+// becomeAfterUp: a moment for the new shell to print its prompt before the
+// held initial command is typed.
+var becomeAfterUp = 300 * time.Millisecond
+
+// markTail is how much output is kept between chunks to find a mark split
+// across two of them.
+const markTail = 256
+
 // shellWatcher sees every chunk of shell output before it is shown.
-// become=false only watches for the tmux detach line.
+// become=false only watches for the tmux detach line and the fresh mark.
 type shellWatcher struct {
 	mu       sync.Mutex
 	become   bool
@@ -183,7 +195,6 @@ type shellWatcher struct {
 
 	state    int
 	tail     []byte
-	settle   *time.Timer
 	ready    bool
 	detached bool
 	// fresh: newSessionMark was seen (a tmux session started now). onFresh
@@ -195,11 +206,7 @@ type shellWatcher struct {
 func newShellWatcher(become bool, method string, password *string, write func([]byte) error, onReady func(), onFail func(string)) *shellWatcher {
 	w := &shellWatcher{become: become, method: method, password: password,
 		write: write, onReady: onReady, onFail: onFail}
-	if become {
-		w.mu.Lock()
-		w.armSettle(becomeGiveUp)
-		w.mu.Unlock()
-	} else {
+	if !become {
 		w.state = becomeDone
 	}
 	return w
@@ -228,36 +235,49 @@ func (w *shellWatcher) Fresh() bool {
 func (w *shellWatcher) observe(p []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.tail = append(w.tail, p...)
-	if len(w.tail) > 512 {
-		w.tail = append(w.tail[:0], w.tail[len(w.tail)-512:]...)
-	}
-	if !w.detached && bytes.Contains(w.tail, []byte(detachMark)) {
+	// Search the kept tail plus the whole new chunk, then keep only enough
+	// for a mark that the next chunk completes.
+	buf := append(w.tail, p...)
+	defer func() {
+		if len(buf) > markTail {
+			buf = buf[len(buf)-markTail:]
+		}
+		w.tail = append(w.tail[:0], buf...)
+	}()
+	if !w.detached && bytes.Contains(buf, []byte(detachMark)) {
 		w.detached = true
 	}
-	if !w.fresh && bytes.Contains(w.tail, []byte(newSessionMark)) {
+	if !w.fresh && bytes.Contains(buf, []byte(newSessionMark)) {
 		w.fresh = true
 		if w.onFresh != nil {
 			go w.onFresh()
 		}
 	}
 	switch w.state {
+	case becomeWaiting, becomeTyped, becomeManual:
+		if bytes.Contains(buf, []byte(becomeOkMark)) {
+			w.state = becomeDone
+			w.ready = true
+			if cb := w.onReady; cb != nil {
+				time.AfterFunc(becomeAfterUp, cb)
+			}
+			return
+		}
+	}
+	switch w.state {
 	case becomeWaiting:
-		if w.promptAtEnd() {
-			w.tail = w.tail[:0]
+		if w.promptAtEnd(buf) {
+			buf = buf[:0]
 			if w.password != nil {
 				w.state = becomeTyped
 				_ = w.write([]byte(*w.password + "\n"))
 			} else {
 				w.state = becomeManual
 			}
-			w.stopSettle()
-			return
 		}
-		w.armSettle(becomeSettle)
 	case becomeTyped, becomeManual:
 		for _, f := range becomeFailures {
-			if bytes.Contains(w.tail, []byte(f)) {
+			if bytes.Contains(buf, []byte(f)) {
 				if w.state == becomeTyped {
 					// Our password is wrong: retrying it would only count
 					// more failures against the account.
@@ -269,62 +289,19 @@ func (w *shellWatcher) observe(p []byte) {
 					return
 				}
 				// The user typed it wrong; sudo asks again by itself.
-				w.tail = w.tail[:0]
+				buf = buf[:0]
 				return
 			}
-		}
-		if w.promptAtEnd() {
-			// A second prompt after a manual answer: still the user's turn.
-			w.tail = w.tail[:0]
-			return
-		}
-		if len(bytes.TrimSpace(w.tail)) > 0 {
-			w.state = becomeDone
-			w.armSettle(becomeAfterUp)
 		}
 	}
 }
 
-func (w *shellWatcher) promptAtEnd() bool {
-	end := strings.TrimRight(string(w.tail), " \t")
+func (w *shellWatcher) promptAtEnd(buf []byte) bool {
+	end := strings.TrimRight(string(buf), " \t")
 	if w.method == "su" {
 		return strings.HasSuffix(end, "assword:")
 	}
 	return strings.HasSuffix(end, sudoPromptMark)
-}
-
-// armSettle (re)starts the timer that releases the held initial command.
-// Caller holds mu.
-func (w *shellWatcher) armSettle(d time.Duration) {
-	if w.ready {
-		return
-	}
-	if w.settle != nil {
-		w.settle.Stop()
-	}
-	w.settle = time.AfterFunc(d, w.fireReady)
-}
-
-func (w *shellWatcher) stopSettle() {
-	if w.settle != nil {
-		w.settle.Stop()
-		w.settle = nil
-	}
-}
-
-func (w *shellWatcher) fireReady() {
-	w.mu.Lock()
-	if w.ready || w.state == becomeTyped || w.state == becomeManual || w.state == becomeFailed {
-		w.mu.Unlock()
-		return
-	}
-	w.ready = true
-	w.state = becomeDone
-	cb := w.onReady
-	w.mu.Unlock()
-	if cb != nil {
-		cb()
-	}
 }
 
 // ---- one-off commands for the tree rows ----
@@ -362,7 +339,7 @@ func ListTmuxSessions(client *ssh.Client, becomeUser, becomeMethod string) ([]Tm
 	defer sess.Close()
 	var out, errb bytes.Buffer
 	sess.Stdout, sess.Stderr = &out, &errb
-	if err := sess.Run(cmd); err != nil {
+	if err := runBounded(sess, cmd); err != nil {
 		if becomeUser != "" && strings.Contains(errb.String(), "password") {
 			return nil, ErrBecomeNeedsPassword
 		}
@@ -424,8 +401,10 @@ func runTmux(client *ssh.Client, args, becomeUser, becomeMethod string, password
 			return err
 		}
 		defer sess.Close()
-		if out, err := sess.CombinedOutput(inner); err != nil {
-			return fmt.Errorf("tmux %s: %v %s", verb, err, strings.TrimSpace(string(out)))
+		var out, errb bytes.Buffer
+		sess.Stdout, sess.Stderr = &out, &errb
+		if err := runBounded(sess, inner); err != nil {
+			return fmt.Errorf("tmux %s: %v %s", verb, err, strings.TrimSpace(errb.String()+" "+out.String()))
 		}
 		return nil
 	}
@@ -469,6 +448,23 @@ func runTmux(client *ssh.Client, args, becomeUser, becomeMethod string, password
 		return fmt.Errorf("tmux %s: %v %s", verb, err, lastLine(out.String()))
 	}
 	return nil
+}
+
+// tmuxCommandTimeout bounds a one-off tmux command: a server that never
+// answers must not hold an IPC call (and the tree's status) forever.
+var tmuxCommandTimeout = 30 * time.Second
+
+// runBounded runs cmd on sess, closing the session after tmuxCommandTimeout.
+func runBounded(sess *ssh.Session, cmd string) error {
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(cmd) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(tmuxCommandTimeout):
+		_ = sess.Close()
+		return fmt.Errorf("no answer from the server within %s", tmuxCommandTimeout)
+	}
 }
 
 type teeWriter struct {

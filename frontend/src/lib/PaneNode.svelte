@@ -115,7 +115,8 @@
         connectionId: existingSession.connectionId,
         // A split beside a Kafka / Database tab is a terminal on the host:
         // not "name (Kafka)".
-        name: existingSession.kind === "kafka" || existingSession.kind === "db"
+        // Nor beside a persistent session: the split is a plain shell.
+        name: existingSession.kind === "kafka" || existingSession.kind === "db" || existingSession.terminalSessionId
           ? (tree.connectionById(existingSession.connectionId)?.name ?? existingSession.name)
           : existingSession.name,
         hostname: existingSession.hostname,
