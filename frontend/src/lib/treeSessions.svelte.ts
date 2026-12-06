@@ -4,7 +4,7 @@
 // user acted on a row) - never polled.
 
 import { api, type TerminalSession, type TerminalSessionsStatus, type TerminalSessionStateName } from "./api";
-import { selection, sessions, paneTabs, tree } from "./stores.svelte";
+import { selection, sessions, paneTabs, tree, view } from "./stores.svelte";
 import { collapsedSessions } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
@@ -26,6 +26,9 @@ class TreeSessions {
   /** Row last clicked; drawn as selected while its connection is. */
   selected = $state<{ id: string; connId: string } | null>(null);
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  // Per connection, the last status request started: an older answer that
+  // arrives later must not overwrite a newer one.
+  private seq = new Map<string, number>();
 
   async refresh() {
     let all: TerminalSession[] = [];
@@ -61,6 +64,18 @@ class TreeSessions {
       && selection.current.kind === "connection" && selection.current.id === connId;
   }
 
+  /** The row Delete / F2 act on: the focused session row; with focus on
+   *  another tree row, none (that row's own action applies); otherwise the
+   *  clicked one. */
+  targetRow(connId: string): TerminalSession | null {
+    const el = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]');
+    if (el) {
+      if (el.dataset.kind !== "session") return null;
+      return this.of(connId).find((r) => r.id === el.dataset.sessionId) ?? null;
+    }
+    return this.selectedRow(connId);
+  }
+
   selectedRow(connId: string): TerminalSession | null {
     if (!this.selectedUnder(connId)) return null;
     return this.of(connId).find((r) => r.id === this.selected?.id) ?? null;
@@ -74,19 +89,30 @@ class TreeSessions {
   }
 
   async refreshStatus(connId: string) {
+    const n = (this.seq.get(connId) ?? 0) + 1;
+    this.seq.set(connId, n);
     let res: TerminalSessionsStatus | null = null;
     try {
       res = await api.terminalSessionsStatus(connId);
     } catch (e) {
       console.warn("tree sessions status:", e);
     }
+    if (this.seq.get(connId) !== n) return;
     this.status = new Map(this.status).set(connId, res);
   }
 
   /** Open the row, or go to its tab when this window already has one. */
   async open(row: TerminalSession) {
     const tab = sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected");
-    if (tab && paneTabs.revealSession(tab.sessionId)) return;
+    if (tab) {
+      const holder = paneTabs.findTabForSession(tab.sessionId);
+      if (holder) {
+        if (holder.hidden) paneTabs.setHidden(holder.tabId, false);
+        paneTabs.revealSession(tab.sessionId);
+        view.setTab("terminal");
+        return;
+      }
+    }
     await connectionActions.connectOne(row.connection_id, { terminalSessionId: row.id });
     this.scheduleStatus(row.connection_id);
   }

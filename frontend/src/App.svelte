@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { terminalSessionRow } from "./lib/treeSessions.svelte";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
   import { networkProfiles } from "./lib/networkProfiles.svelte";
   import { workspaces } from "./lib/workspaces.svelte";
@@ -288,14 +289,19 @@
     }
     collect(root);
     const reopenIds: string[] = [];
+    const reopenTs: string[] = [];
     for (const sid of sessionIds) {
       const s = sessions.tabs.find((x) => x.sessionId === sid);
-      if (s && s.kind !== "local" && s.kind !== "kafka" && s.kind !== "db" && s.connectionId) reopenIds.push(s.connectionId);
+      if (s && s.kind !== "local" && s.kind !== "kafka" && s.kind !== "db" && s.connectionId) {
+        reopenIds.push(s.connectionId);
+        reopenTs.push(s.terminalSessionId ?? "");
+      }
     }
     if (reopenIds.length > 0) {
       closedTabs.push({
         title: tab.title,
         connectionIds: reopenIds,
+        terminalSessionIds: reopenTs,
         groupName: tab.groupName,
         groupColor: tab.groupColor,
         closedAt: Date.now(),
@@ -316,24 +322,30 @@
     const entry = closedTabs.pop();
     if (!entry) return;
     let firstSession: string | null = null;
-    for (const connId of entry.connectionIds) {
+    for (const [i, connId] of entry.connectionIds.entries()) {
       const c = tree.connectionById(connId);
       if (!c) continue;
       try {
-        const r = await api.sshConnect(connId);
+        // A persistent session goes back into itself; one removed meanwhile
+        // reopens as a plain shell.
+        const tsId = entry.terminalSessionIds?.[i] ?? "";
+        const row = tsId ? await terminalSessionRow(connId, tsId) : null;
+        const r = row ? await api.sshConnectTerminalSession(row.id) : await api.sshConnect(connId);
+        const name = row ? `${c.name} - ${row.name}` : c.name;
         sessions.add({
           sessionId: r.session_id,
           connectionId: connId,
-          name: c.name,
+          name,
           hostname: c.hostname,
+          terminalSessionId: row?.id,
           status: "connected",
         });
         if (!firstSession) {
           firstSession = r.session_id;
-          const t = paneTabs.addTab(r.session_id, entry.title || c.name);
+          const t = paneTabs.addTab(r.session_id, tsId && !row ? c.name : (entry.title || name));
           if (entry.groupName) paneTabs.setGroup(t.tabId, entry.groupName, entry.groupColor);
         } else {
-          paneTabs.addTab(r.session_id, c.name);
+          paneTabs.addTab(r.session_id, name);
         }
       } catch (e) {
         console.error("reopen connect failed", connId, e);

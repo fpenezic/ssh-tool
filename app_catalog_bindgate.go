@@ -97,6 +97,11 @@ func (p slotPurpose) roleOf(key string) string {
 		if p.kafka {
 			return "cred"
 		}
+	case "become_auth_ref":
+		// The terminal's switch user: a terminal connect, or everything.
+		if p.all || (!p.db && !p.kafka) {
+			return "cred"
+		}
 	}
 	return ""
 }

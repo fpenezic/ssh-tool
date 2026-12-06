@@ -206,3 +206,35 @@ func TestTerminalSessionsSignatureError(t *testing.T) {
 		t.Fatalf("a failed read gave %q", got)
 	}
 }
+
+// A restart-time restore stages the snapshot file as it is when this
+// machine holds no catalog data; local sessions the snapshot does not carry
+// must survive it too, through the same merge the live pull uses.
+func TestStagedRestoreKeepsSessions(t *testing.T) {
+	db, conn := sessionFixture(t)
+	if _, err := db.CreateTerminalSession(conn, "build"); err != nil {
+		t.Fatal(err)
+	}
+	snap := vacuumCopy(t, db)
+	raw, err := sql.Open("sqlite", snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`DROP TABLE terminal_sessions`); err != nil { // an older app's file
+		t.Fatal(err)
+	}
+	raw.Close()
+	staged, cleanup, err := db.PrepareStagedStore(snap, ShadowTrust{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+	if staged == snap {
+		t.Fatal("staged the older file as it is: the sessions would be gone after the restart")
+	}
+	if n := rawCount(t, staged, `SELECT COUNT(*) FROM terminal_sessions`); n != 1 {
+		t.Fatalf("staged store has %d sessions", n)
+	}
+}

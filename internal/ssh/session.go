@@ -981,10 +981,17 @@ func Connect(
 			w = newShellWatcher(true, settings.BecomeMethod, settings.BecomePassword,
 				func(b []byte) error { _, err := stdin.Write(b); return err },
 				nil, s.setEndReason)
-			w.onReady = func() {
-				if !named || w.Fresh() {
-					go sendInitial()
+			// Both marks, in either order: the switch worked, and (named)
+			// the session starts now. Checked when either arrives, sent once.
+			var once sync.Once
+			try := func() {
+				if w.Ready() && (!named || w.Fresh()) {
+					once.Do(func() { go sendInitial() })
 				}
+			}
+			w.onReady = try
+			if named {
+				w.onFresh = try
 			}
 		} else {
 			w = newShellWatcher(false, "", nil, nil, nil, nil)

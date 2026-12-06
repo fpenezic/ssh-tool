@@ -122,7 +122,7 @@ type CatalogMatchUndoResult struct {
 // every other field only fills what the catalog leaves unset.
 var matchPersonal = map[string]bool{
 	"username": true, "auth_ref": true, "otp_ref": true, "network_profile_id": true,
-	"jump_host": true, "kafka_credential_ref": true, "db_credential_ref": true,
+	"jump_host": true, "kafka_credential_ref": true, "db_credential_ref": true, "become_auth_ref": true,
 	"broadcast_group_id": true, "tunnel_autostart": true, "disabled": true,
 }
 
@@ -132,12 +132,12 @@ var matchSkip = map[string]bool{"port": true}
 // slot type per reference field.
 var matchSlotType = map[string]string{
 	"auth_ref": "cred", "otp_ref": "cred", "kafka_credential_ref": "cred", "db_credential_ref": "cred",
-	"network_profile_id": "net",
+	"become_auth_ref": "cred", "network_profile_id": "net",
 }
 
 var matchFieldLabel = map[string]string{
 	"username": "User", "auth_ref": "Credential", "otp_ref": "One-time code", "network_profile_id": "Network",
-	"jump_host": "Jump host", "kafka_credential_ref": "Kafka login", "db_credential_ref": "Database login",
+	"jump_host": "Jump host", "kafka_credential_ref": "Kafka login", "db_credential_ref": "Database login", "become_auth_ref": "Become password",
 	"broadcast_group_id": "Broadcast group", "tunnel_autostart": "Start tunnels on launch", "disabled": "Disabled",
 	"ssh_options": "SSH options", "env_vars": "Environment", "initial_command": "Initial command",
 	"db_targets": "Databases",
@@ -892,7 +892,7 @@ func (a *App) matchValue(k string, v json.RawMessage, repoint map[string]string)
 	var s string
 	if json.Unmarshal(v, &s) == nil {
 		switch k {
-		case "auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "cred":
+		case "auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref", "cred":
 			if c, err := a.db.GetCredential(s); err == nil {
 				return c.Name
 			}
