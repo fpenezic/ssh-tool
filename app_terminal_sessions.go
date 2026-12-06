@@ -51,6 +51,10 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 			return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
 		})
 	}
+	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) && settings != nil && a.tmuxRenamed(row.ConnectionID, settings, from, to) {
+		// The rename went through and only its answer was lost.
+		err = nil
+	}
 	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
 		// The row goes back to the name the running session still has: a
 		// row and its server session never disagree, so a reconnect (also
@@ -108,6 +112,27 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	if pw != "" {
 		settings.BecomePassword = &pw
 	}
+}
+
+// tmuxRenamed asks the server whether from is gone and to is there: a
+// rename whose answer was lost (a timeout, a dropped channel) is then known
+// to have happened. False when the server cannot be asked.
+func (a *App) tmuxRenamed(connectionID string, settings *store.ResolvedSettings, from, to string) bool {
+	seen := false
+	_ = a.withTargetClient(connectionID, func(c *gossh.Client) error {
+		list, err := sshlayer.ListTmuxSessions(c, settings.BecomeUser, settings.BecomeMethod)
+		if err != nil {
+			return err
+		}
+		hasFrom, hasTo := false, false
+		for _, t := range list {
+			hasFrom = hasFrom || t.Name == from
+			hasTo = hasTo || t.Name == to
+		}
+		seen = hasTo && !hasFrom
+		return nil
+	})
+	return seen
 }
 
 // becomeSettings resolves the connection with its Become password filled the
