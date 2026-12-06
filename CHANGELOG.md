@@ -7,7 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.5.0] - Disable connections, save prompted passwords
+
+Park a connection, folder or inventory host without deleting it, and keep the password you typed at a login prompt. Reconnect to a host that is still down no longer breaks the tab.
 
 ### Connections
 - **Save the password you typed at the login prompt**: when a host asks for a password and has none stored, the prompt offers **Save password for <name>**. It is kept in the vault only after the login works, as the connection's own password (no credential is created) or, for an inventory host, with what is remembered for it (**Forget** on its detail pane). Never offered for a verification code.
