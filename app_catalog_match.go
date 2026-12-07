@@ -897,7 +897,9 @@ func (a *App) matchValue(k string, v json.RawMessage, repoint map[string]string)
 		switch k {
 		case "auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref", "cred":
 			if s == "" && k == "become_auth_ref" {
-				return "the connection's password"
+				// The method is not known here: sudo uses the connection's
+				// password, su asks in the terminal.
+				return "no credential (sudo: the connection's password; su: asked)"
 			}
 			if c, err := a.db.GetCredential(s); err == nil {
 				return c.Name

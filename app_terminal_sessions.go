@@ -182,7 +182,7 @@ func (a *App) SshConnectTerminalSession(terminalSessionID string) (*SshConnectRe
 	if err != nil {
 		return nil, err
 	}
-	return a.sshConnectWith(row.ConnectionID, "", "", "", false, false, name)
+	return a.sshConnectWith(context.Background(), row.ConnectionID, "", "", "", false, false, name)
 }
 
 // TerminalSessionState is one row's state for the tree.
