@@ -7016,7 +7016,20 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			if n, nerr := sshlayer.TmuxSessionName(row.ConnectionID, row.Name); nerr == nil {
 				tmux = n
 			}
+			// Bounded and cancellable while it holds the lock: a login that
+			// stalls must not keep a Rename of the row waiting forever.
+			done := make(chan struct{})
+			go func() {
+				select {
+				case <-cancel:
+					a.SshCancelConnect(connID)
+				case <-time.After(2 * time.Minute):
+					a.SshCancelConnect(connID)
+				case <-done:
+				}
+			}()
 			res, err = a.reconnectConnect(connID, tmux)
+			close(done)
 			mu.Unlock()
 		} else {
 			res, err = a.reconnectConnect(connID, tmux)
