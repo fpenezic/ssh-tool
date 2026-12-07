@@ -489,6 +489,10 @@
     if (e.key === "F2") {
       const conns = selection.selectedConnectionIds();
       const folders = selection.selectedFolderIds();
+      if (treeSessions.focusOnExtra()) {
+        e.preventDefault();
+        return;
+      }
       const sessionRow = conns.length === 1 ? treeSessions.targetRow(conns[0]) : null;
       if (sessionRow) {
         e.preventDefault();
@@ -514,6 +518,10 @@
         return;
       }
       if (conns.length === 1 && treeBookmarks.selectedUnder(conns[0])) {
+        e.preventDefault();
+        return;
+      }
+      if (treeSessions.focusOnExtra()) {
         e.preventDefault();
         return;
       }

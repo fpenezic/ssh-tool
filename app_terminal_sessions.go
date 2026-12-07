@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	gossh "golang.org/x/crypto/ssh"
@@ -32,6 +33,11 @@ func (a *App) TerminalSessionCreate(connectionID, name string) (*store.TerminalS
 // the row keeps reaching it. Open tabs reconnect under the new name. When
 // the server refuses (the name is taken there), the row keeps its old name.
 func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, error) {
+	// Against a reconnect of the same row (runReconnect): it must not
+	// attach between the row's new name and the server's.
+	mu := terminalSessionLock(id)
+	mu.Lock()
+	defer mu.Unlock()
 	old, err := a.db.GetTerminalSession(id)
 	if err != nil {
 		return nil, err
@@ -112,6 +118,15 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	if pw != "" {
 		settings.BecomePassword = &pw
 	}
+}
+
+// terminalSessionLocks serialises a row's rename with the reconnect of a
+// tab attached to it, one mutex per row id.
+var terminalSessionLocks sync.Map
+
+func terminalSessionLock(rowID string) *sync.Mutex {
+	m, _ := terminalSessionLocks.LoadOrStore(rowID, &sync.Mutex{})
+	return m.(*sync.Mutex)
 }
 
 // tmuxRenamed asks the server whether from is gone and to is there: a
@@ -341,7 +356,8 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 }
 
 // sessionEndpoint is the login a session was opened with: user, host, port,
-// jump chain and Become user.
+// jump chain, network profile (another route to the same name) and Become
+// user.
 func sessionEndpoint(s *store.ResolvedSettings) string {
 	user := ""
 	if s.Username != nil {
@@ -353,7 +369,11 @@ func sessionEndpoint(s *store.ResolvedSettings) string {
 			jump = string(b)
 		}
 	}
-	return fmt.Sprintf("%s@%s:%d|%s|%s", user, s.Hostname, s.Port, jump, s.BecomeUser)
+	net := ""
+	if s.NetworkProfileID != nil {
+		net = *s.NetworkProfileID
+	}
+	return fmt.Sprintf("%s@%s:%d|%s|%s|%s", user, s.Hostname, s.Port, jump, net, s.BecomeUser)
 }
 
 func (a *App) attachedTmuxNames() map[string]bool {

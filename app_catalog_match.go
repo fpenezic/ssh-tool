@@ -626,7 +626,10 @@ func (m *matchCtx) plan(pairs [][2]string, a *App) *matchOps {
 				if !g.IsNil() && reflect.DeepEqual(f.Interface(), g.Interface()) {
 					continue
 				}
-				if typ := matchSlotType[k]; typ != "" && !g.IsNil() {
+				// An explicit "" (no credential, or the connection's own
+				// password for Become) is a choice, not a credential to bind:
+				// it stays in the local layer.
+				if typ := matchSlotType[k]; typ != "" && !g.IsNil() && *f.Interface().(*string) != "" {
 					if e, ok := store.ParseCatalogRef(*g.Interface().(*string), ""); ok && e.Unbound && e.CatalogID == m.cat.ID {
 						if s, ok := m.slots[e.UUID]; ok && s.Type == typ {
 							slotWants = append(slotWants, want{typ, *f.Interface().(*string), c.ID, e.UUID, k})
