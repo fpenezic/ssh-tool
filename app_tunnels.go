@@ -14,6 +14,7 @@ package main
 // tunnelSessionClosed instead of the terminal reconnect loop.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -463,7 +464,7 @@ func (a *App) tunnelConnectLoop(connectionID string, e *tunnelEntry, oldSessionI
 		// Only the first try of a start by hand has the user at the screen;
 		// an automatic start (patient) and every retry are background: their
 		// VPN login is held once one did not finish.
-		res, err := a.sshConnectWith(connectionID, "", "", "", true, patient || try > 0 || waitFirst, "")
+		res, err := a.sshConnectWith(context.Background(), connectionID, "", "", "", true, patient || try > 0 || waitFirst, "")
 
 		a.tunnelsMu.Lock()
 		if !a.tunnelCurrent(connectionID, e) {

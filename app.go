@@ -3492,7 +3492,7 @@ func (a *App) SshCancelConnect(key string) bool {
 }
 
 func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUsername, overridePassword string) (*SshConnectResult, error) {
-	return a.sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false, "")
+	return a.sshConnectWith(context.Background(), connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false, "")
 }
 
 // sshConnectWith is the saved-connection connect. tunnel opens the session
@@ -3500,7 +3500,9 @@ func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUse
 // wants a terminal, including one opened on a tunnel-only connection.
 // background marks a connect nobody started by hand (a tunnel's retry): a VPN
 // login it needs is held once one did not finish (app_loginhold.go).
-func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool, tmux string) (*SshConnectResult, error) {
+// parent bounds the connect from outside (a reconnect attempt's own
+// deadline and cancel); context.Background() for everything else.
+func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool, tmux string) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
@@ -3611,7 +3613,7 @@ func (a *App) sshConnectWith(connectionID, overrideCredentialID, overrideUsernam
 	// Cancelable connect context so SshCancelConnect(connectionID) can abort
 	// a hang on opkssh OIDC login (closed browser / bad config). Keyed on
 	// connectionID. Deregistered when this connect returns.
-	base := context.Background()
+	base := parent
 	if background {
 		base = withBackgroundStart(base)
 	}
@@ -6910,6 +6912,12 @@ func (a *App) resolveAnyConnection(connectionID string) (*store.ResolvedSettings
 // host while pinned connections worked). The entry row still knows its
 // folder, which is the only other thing the dynamic connect path needs.
 func (a *App) reconnectConnect(connID, tmux string) (*SshConnectResult, error) {
+	return a.reconnectConnectCtx(context.Background(), connID, tmux)
+}
+
+// reconnectConnectCtx is reconnectConnect with a parent context for the
+// saved-connection path (the one named sessions use).
+func (a *App) reconnectConnectCtx(parent context.Context, connID, tmux string) (*SshConnectResult, error) {
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
 		if !ok {
@@ -6919,7 +6927,7 @@ func (a *App) reconnectConnect(connID, tmux string) (*SshConnectResult, error) {
 	}
 	entryID, isDyn := strings.CutPrefix(connID, "dyn:")
 	if !isDyn {
-		return a.sshConnectWith(connID, "", "", "", false, false, tmux)
+		return a.sshConnectWith(parent, connID, "", "", "", false, false, tmux)
 	}
 	entry, err := a.db.GetDynamicEntry(entryID)
 	if err != nil {
@@ -7017,28 +7025,21 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 				tmux = n
 			}
 			// Bounded and cancellable while it holds the lock: a login that
-			// stalls must not keep a Rename of the row waiting forever.
-			done := make(chan struct{})
+			// stalls must not keep a Rename of the row waiting forever. The
+			// attempt's own context: cancelling by connection id could hit
+			// another tab's connect on the same connection.
+			actx, acancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			stop := make(chan struct{})
 			go func() {
 				select {
 				case <-cancel:
-				case <-time.After(2 * time.Minute):
-				case <-done:
-					return
-				}
-				// Repeated until the attempt ends: a cancel sent before the
-				// connect registered its handle would otherwise be lost.
-				for {
-					a.SshCancelConnect(connID)
-					select {
-					case <-done:
-						return
-					case <-time.After(500 * time.Millisecond):
-					}
+					acancel()
+				case <-stop:
 				}
 			}()
-			res, err = a.reconnectConnect(connID, tmux)
-			close(done)
+			res, err = a.reconnectConnectCtx(actx, connID, tmux)
+			close(stop)
+			acancel()
 			mu.Unlock()
 		} else {
 			res, err = a.reconnectConnect(connID, tmux)
