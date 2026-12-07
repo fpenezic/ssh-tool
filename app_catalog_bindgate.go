@@ -63,6 +63,9 @@ type slotUse struct{ catalogID, uuid, role string }
 type slotPurpose struct {
 	db, kafka, all bool
 	dbTarget       string
+	// hop: a bastion visited as a jump host only carries traffic; its own
+	// Become (a terminal thing) is not needed.
+	hop bool
 }
 
 func parsePurpose(p string) slotPurpose {
@@ -98,8 +101,9 @@ func (p slotPurpose) roleOf(key string) string {
 			return "cred"
 		}
 	case "become_auth_ref":
-		// The terminal's switch user: a terminal connect, or everything.
-		if p.all || (!p.db && !p.kafka) {
+		// The terminal's switch user: a terminal connect, or everything;
+		// never a bastion that only forwards.
+		if !p.hop && (p.all || (!p.db && !p.kafka)) {
 			return "cred"
 		}
 	}
@@ -159,6 +163,10 @@ func (a *App) slotsNeededBy(conn store.Connection, folders []store.Folder, p slo
 	var visit func(c store.Connection, p slotPurpose, depth int)
 	visit = func(c store.Connection, p slotPurpose, depth int) {
 		eff := resolver.EffectiveOverrides(c, folders)
+		if eff.BecomeUser == nil || *eff.BecomeUser == "" {
+			// Become off: an inherited Become password is not used.
+			eff.BecomeAuthRef = nil
+		}
 		b, err := json.Marshal(eff)
 		if err != nil {
 			return
@@ -173,7 +181,7 @@ func (a *App) slotsNeededBy(conn store.Connection, folders []store.Folder, p slo
 			}
 			seen[id] = true
 			if bc, err := a.db.GetConnection(id); err == nil && bc != nil {
-				visit(*bc, slotPurpose{}, depth+1)
+				visit(*bc, slotPurpose{hop: true}, depth+1)
 			}
 		})
 	}

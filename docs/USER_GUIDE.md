@@ -1306,13 +1306,13 @@ A persistent session is a shell that keeps running on the server when the connec
 - **Add one** with right-click on the connection > **New persistent session...**. It opens at once. Names use letters, digits, `-` and `_`.
 - **Open** with a double-click or Enter. If this window already shows it, its tab comes to the front. The tab is titled `<connection> - <session>`.
 - **The dot** on the row says where it stands: green, open in this app; hollow yellow, open somewhere else (opening it here takes it over, the other place shows "detached"); grey, running on the server with nobody attached (the tooltip says when it was last active); hollow grey, not running (opening it starts it again). No dot: nothing is connected to that host, so the app does not know.
-- **Closing the tab** only detaches: the session keeps running. **End session** in the row's menu stops it and everything in it. **Remove from tree** drops the row and leaves the session alone. **Rename** renames it on the server too (if the server refuses, for example because a session there already has the new name, the row keeps its name).
+- **Closing the tab** only detaches: the session keeps running (on a host without tmux the row opens a plain shell, and closing that tab ends it). **End session** in the row's menu stops it and everything in it. **Remove from tree** drops the row and leaves the session alone. **Rename** renames it on the server too (if the server refuses, for example because a session there already has the new name, the row keeps its name).
 - **Sessions on the server without a row** (started from another machine, or a row removed earlier) show dimmed as *on server* under a connection that lists sessions; right-click to **Add to tree** or **End session**.
 - **Synced.** The rows travel with profile sync, so every machine reaches the same sessions. They are never published to a catalog: a session belongs to one login on the server.
 - **Reconnect, workspaces and restarts** go back into the same session. The initial command runs only when a session starts, never when you attach to one that is already running.
 - **It feels like a normal terminal.** The sessions use a tmux of their own (`tmux -L ssh-tool`, so your own tmux and its settings are untouched) with no status line, no mouse capture and no alternate screen: the wheel, selection and the terminal's scrollback work as usual. One difference: when a program prints a large burst at once, tmux draws only the final screen, so those lines are in the session's own history (`tmux -L ssh-tool attach`, then copy mode) but not in the tab's scrollback.
 - On a host without tmux the row opens a plain shell and says so in the first line.
-- With [Become user](#become-user) set, the session runs as that user. Changing the Become user later keeps the rows, but they now reach that user's sessions: a row whose session ran under the previous user shows as not running (opening it starts a new one), while the old session keeps running under the previous user.
+- With [Become user](#become-user) set, the session runs as that user. Changing the Become user later keeps the rows, but they now reach that user's sessions: a row whose session ran under the previous user shows as not running (or unknown, when the new user's sessions cannot be listed without a password) and opening it starts a new one, while the old session keeps running under the previous user. A tab already open stays attached to the old session until you close it.
 
 <a id="become-user"></a>
 ### Become user
@@ -1321,8 +1321,8 @@ Set **Become user** in a connection's or folder's **Terminal** tab to work as an
 
 - **sudo** asks for your own password: by default the connection's password is used, or pick a credential under **Become password**.
 - **su** asks for the target user's password: pick a credential holding it, or leave **Ask me** and type it in the terminal.
-- With no password known, the prompt is yours to answer, and a wrong one you type is asked again as usual. A saved password that sudo or su refuses is not tried again: the switch is cancelled and the tab says why.
-- **End session** and **Rename** of a persistent session run the same switch out of sight; with su and **Ask me** they stop at once and say that a password must be chosen under **Become password**.
+- With no password known, the prompt is yours to answer; whether a wrong one is asked again is up to sudo or su. A saved password that sudo or su refuses is not tried again: the switch is cancelled and the tab says why.
+- **End session** and **Rename** of a persistent session run the same switch out of sight: when sudo or su asks for a password and none is known, they stop at once and say that one must be chosen under **Become password** (a switch that asks for none just works).
 - The initial command runs only after the switch, as the new user.
 - `exit` in the target user's shell closes the tab (there is no shell of your own behind it).
 - Works with or without [persistent sessions](#persistent-sessions). Published to a catalog under **Become user** in the publish dialog. A shared item (Vaultwarden / Bitwarden) goes as a placeholder each colleague fills; a password from your own vault is never sent, so colleagues set their own **Become password** under My settings.

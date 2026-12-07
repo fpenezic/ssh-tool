@@ -120,6 +120,12 @@ func (a *App) recordSyncPushedFingerprint() {
 	writeSyncStamp(a.syncFingerprint())
 }
 
+// syncRepushPrefix marks a stamp that no fingerprint equals, written when a
+// pull kept local data the remote lacks (terminal sessions over an older
+// app's snapshot): the profile stays dirty until the next push, also across
+// the restart a staged restore needs.
+const syncRepushPrefix = "repush:"
+
 func writeSyncStamp(fp string) {
 	_ = os.WriteFile(syncStampPath(), []byte(fp), 0o600)
 }

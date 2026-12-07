@@ -67,6 +67,12 @@ class TreeSessions {
   /** The row Delete / F2 act on: the focused session row; with focus on
    *  another tree row, none (that row's own action applies); otherwise the
    *  clicked one. */
+  /** Focus is on a dimmed "on server" row: Delete / F2 do nothing there
+   *  (its menu has the actions), and must not fall back to the connection. */
+  focusOnExtra(): boolean {
+    return !!(document.activeElement as HTMLElement | null)?.closest('[data-kind="session-extra"]');
+  }
+
   targetRow(connId: string): TerminalSession | null {
     const el = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]');
     if (el) {

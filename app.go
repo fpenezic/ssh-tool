@@ -563,9 +563,11 @@ func (a *App) initialise() {
 
 	a.db = db
 	a.vault = vault
-	if appliedRestore {
+	if appliedRestore && !strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
 		// Mark the just-applied profile as the synced baseline so the
-		// auto-sync loop doesn't push it straight back out.
+		// auto-sync loop doesn't push it straight back out. Not when the
+		// pull that staged it kept this machine's sessions: that marker
+		// must survive the restart so they get pushed.
 		a.recordSyncPushedFingerprint()
 	}
 	a.credSvc = &creds.Service{DB: db, Vault: vault}
@@ -3335,7 +3337,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		// A stamp no fingerprint equals: auto-sync pushes even when the
 		// store happens to match the previous baseline. Not "" (that
 		// reads as never synced).
-		writeSyncStamp("repush:kept-terminal-sessions")
+		writeSyncStamp(syncRepushPrefix + "kept-terminal-sessions")
 	} else {
 		a.recordSyncPushedFingerprint()
 	}
@@ -6984,17 +6986,27 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 
 		// Try connecting. The connect registers a new session in the
 		// pool with a fresh id; the frontend swaps the id on success.
+		var res *SshConnectResult
+		var err error
 		if rowID != "" {
+			// Under the row's lock: a Rename in progress finishes first, so
+			// the name read here is the one the server has.
+			mu := terminalSessionLock(rowID)
+			mu.Lock()
 			row, rerr := a.db.GetTerminalSession(rowID)
 			if rerr != nil {
+				mu.Unlock()
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "the persistent session was removed from the tree"})
 				return
 			}
 			if n, nerr := sshlayer.TmuxSessionName(row.ConnectionID, row.Name); nerr == nil {
 				tmux = n
 			}
+			res, err = a.reconnectConnect(connID, tmux)
+			mu.Unlock()
+		} else {
+			res, err = a.reconnectConnect(connID, tmux)
 		}
-		res, err := a.reconnectConnect(connID, tmux)
 		if err == nil {
 			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)
 			EventsEmit(successEvent, ReconnectSuccess{NewSessionID: res.SessionID, NetworkVia: res.NetworkVia})
