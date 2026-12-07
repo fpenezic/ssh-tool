@@ -896,6 +896,9 @@ func (a *App) matchValue(k string, v json.RawMessage, repoint map[string]string)
 	if json.Unmarshal(v, &s) == nil {
 		switch k {
 		case "auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref", "cred":
+			if s == "" && k == "become_auth_ref" {
+				return "the connection's password"
+			}
 			if c, err := a.db.GetCredential(s); err == nil {
 				return c.Name
 			}
