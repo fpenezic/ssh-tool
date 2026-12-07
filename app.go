@@ -7022,10 +7022,19 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			go func() {
 				select {
 				case <-cancel:
-					a.SshCancelConnect(connID)
 				case <-time.After(2 * time.Minute):
-					a.SshCancelConnect(connID)
 				case <-done:
+					return
+				}
+				// Repeated until the attempt ends: a cancel sent before the
+				// connect registered its handle would otherwise be lost.
+				for {
+					a.SshCancelConnect(connID)
+					select {
+					case <-done:
+						return
+					case <-time.After(500 * time.Millisecond):
+					}
 				}
 			}()
 			res, err = a.reconnectConnect(connID, tmux)
