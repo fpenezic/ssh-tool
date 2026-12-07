@@ -2293,6 +2293,12 @@ func (a *App) BackupsRestore(in BackupRestoreInput) error {
 	// A local backup is this machine's own file: its catalog shadow is
 	// trusted as it is.
 	err := backup.RestoreWith(in.SrcPath, in.Passphrase, store.DefaultPath(), creds.DefaultPath(), a.stagePrepare(store.ShadowTrust{}))
+	if err == nil && strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
+		// A pending repush belongs to the profile being replaced; the
+		// restored backup takes the usual clean baseline at the next start
+		// instead of being uploaded over the remote.
+		a.recordSyncPushedFingerprint()
+	}
 	if err != nil {
 		a.recordAudit("backup.restore.failed", filepath.Base(in.SrcPath), map[string]string{"error": err.Error()})
 		return err
@@ -6993,6 +6999,14 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			// the name read here is the one the server has.
 			mu := terminalSessionLock(rowID)
 			mu.Lock()
+			select {
+			case <-cancel:
+				// Cancelled while a Rename held the lock.
+				mu.Unlock()
+				EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})
+				return
+			default:
+			}
 			row, rerr := a.db.GetTerminalSession(rowID)
 			if rerr != nil {
 				mu.Unlock()
