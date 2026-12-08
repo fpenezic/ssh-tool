@@ -29,7 +29,7 @@ func ShellRisks(command string) []string {
 	if IsDangerous(command) {
 		add("can destroy data or stop the host (ssh-tool treats it as catastrophic)")
 	}
-	if riskOverwrite.MatchString(command) {
+	if overwritesFile(command) {
 		add("overwrites a file (>)")
 	}
 	if riskPipeShell.MatchString(command) {
@@ -56,10 +56,27 @@ func ShellRisks(command string) []string {
 }
 
 var (
-	// A > that writes a file: not >>, not 2>&1 / >&2, not > /dev/null.
-	riskOverwrite = regexp.MustCompile(`(^|[^>&0-9])\d?>[ \t]*([^>&/ \t]|/[^d]|/d[^e]|/de[^v])`)
+	// A single > (not >>) and its target.
+	riskRedirect  = regexp.MustCompile(`(^|[^>&0-9])\d?>[ \t]*([^ \t;|]+)`)
 	riskPipeShell = regexp.MustCompile(`\|\s*(sudo\s+(-\S+\s+)*)?(env\s+)?(/usr)?(/bin/)?(ba|z|da|k|fi)?sh\b`)
 )
+
+// overwritesFile reports a > into a file: not >> (the target would start
+// with >), not a descriptor (>&2), not the harmless device files.
+func overwritesFile(command string) bool {
+	for _, m := range riskRedirect.FindAllStringSubmatch(command, -1) {
+		target := m[2]
+		if strings.HasPrefix(target, ">") || strings.HasPrefix(target, "&") {
+			continue
+		}
+		switch target {
+		case "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
+			continue
+		}
+		return true
+	}
+	return false
+}
 
 func shellRisk(lead string, args []string) string {
 	sub := ""
