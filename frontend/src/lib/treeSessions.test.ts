@@ -60,6 +60,14 @@ describe("treeSessions", () => {
     h.launchKey.mockResolvedValueOnce("tmux|app");
     await treeSessions.open(row);
     expect(h.connectOne).not.toHaveBeenCalled();
+    // The matching tab is found behind an older one; a failed lookup reuses none.
+    h.tabs.push({ sessionId: "s2", connectionId: "c1", status: "connected", terminalSessionId: "r1", name: "web - build", hostname: "h",
+      terminalSessionKey: "tmux|root" } as any);
+    await treeSessions.open(row);
+    expect(h.connectOne).not.toHaveBeenCalled();
+    h.launchKey.mockRejectedValueOnce(new Error("gone"));
+    await treeSessions.open(row);
+    expect(h.connectOne).toHaveBeenCalled();
   });
 
   it("opens a launcher in a new tab even when it is already open", async () => {
