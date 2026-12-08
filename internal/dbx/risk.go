@@ -39,20 +39,40 @@ func WriteRisks(engine, script string) []string {
 			continue
 		}
 		code := codeOnly(engine, st.Text)
-		if bodies, main, ok := cteParts(code); ok {
+		if w[0] != "WITH" {
+			add(sqlRisk(topLevelWords(engine, code)))
+			continue
+		}
+		// WITH: parsed where it is plain, otherwise (quoted names, SEARCH /
+		// CYCLE, a WITH nested in a body, anything unusual) a conservative
+		// scan of the whole statement. Over-flagging is the safe side.
+		bodies, main, ok := cteParts(code)
+		mw := topLevelWords(engine, main)
+		if !ok || len(mw) == 0 || !sqlVerb[mw[0]] {
+			if x := dmlWord(leadWords(engine, code, -1)); x != "" {
+				add("may change data (" + x + " in a WITH statement)")
+			}
+			continue
+		}
+		for _, b := range bodies {
 			// PostgreSQL runs a DELETE / UPDATE / INSERT / MERGE inside a
 			// CTE even when the statement it leads to only reads.
-			for _, b := range bodies {
-				if bw := leadWords(engine, b, 1); len(bw) == 1 {
-					switch bw[0] {
-					case "DELETE", "UPDATE", "INSERT", "MERGE":
-						add("changes data inside a WITH clause (" + bw[0] + ")")
-					}
-				}
+			bw := leadWords(engine, b, -1)
+			if len(bw) == 0 {
+				continue
 			}
-			code = main
+			x := ""
+			switch bw[0] {
+			case "DELETE", "UPDATE", "INSERT", "MERGE":
+				x = bw[0]
+			case "WITH":
+				x = dmlWord(bw)
+			}
+			if x != "" {
+				add("changes data inside a WITH clause (" + x + ")")
+			}
 		}
-		add(sqlRisk(topLevelWords(engine, code)))
+		add(sqlRisk(mw))
 	}
 	return out
 }
@@ -80,6 +100,27 @@ func topLevelWords(engine, code string) []string {
 		}
 	}
 	return leadWords(engine, b.String(), -1)
+}
+
+// sqlVerb: words a statement can start with after its CTEs.
+var sqlVerb = map[string]bool{"SELECT": true, "INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true, "VALUES": true, "TABLE": true}
+
+// dmlWord returns the first data-changing keyword in w, "" when none. FOR
+// [NO KEY] UPDATE locks rows and does not count. An identifier spelled like
+// a keyword can be flagged: this is the conservative fallback.
+func dmlWord(w []string) string {
+	for i, x := range w {
+		switch x {
+		case "DELETE", "INSERT", "MERGE", "TRUNCATE", "DROP":
+			return x
+		case "UPDATE":
+			if i > 0 && (w[i-1] == "FOR" || w[i-1] == "KEY") {
+				continue
+			}
+			return x
+		}
+	}
+	return ""
 }
 
 // cteParts splits WITH [RECURSIVE] name [(cols)] AS [[NOT] MATERIALIZED]
