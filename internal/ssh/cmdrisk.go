@@ -77,7 +77,11 @@ func overwritesFile(command string) bool {
 			j++ // >| overwrites despite noclobber
 		}
 		if j < len(command) && command[j] == '&' {
-			continue // >&2: a descriptor
+			// >&2 / >&- is a descriptor; >&file (bash) truncates the file.
+			if j+1 >= len(command) || (command[j+1] >= '0' && command[j+1] <= '9') || command[j+1] == '-' {
+				continue
+			}
+			j++
 		}
 		for j < len(command) && (command[j] == ' ' || command[j] == '\t') {
 			j++

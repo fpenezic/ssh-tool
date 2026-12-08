@@ -70,7 +70,9 @@ Never tell the user to "enable file access"; there is no such setting.
    to what ssh-tool itself spots in the command (sudo, deletes, overwrites,
    restarts...). Be accurate rather than reassuring: a description that hides a
    side effect will be visible next to that list. Without an explanation such
-   a call is refused; read-only commands and auto-run sessions need none.
+   a call is refused. Calls that run without a prompt need none: read-only
+   commands, and on an auto-run session everything except the catastrophic
+   commands that still prompt there (those need one too).
 4. Use `type_into_terminal` when the user should eyeball a command before it
    runs (a risky one-liner, something interactive) - it lands at their prompt
    unsent.
