@@ -9,7 +9,7 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-Persistent sessions that keep running on the server between connects, and Become user to work as another user right after login.
+Persistent sessions that keep running on the server between connects, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language.
 
 ### Persistent sessions
 
@@ -22,6 +22,10 @@ Persistent sessions that keep running on the server between connects, and Become
 ### Become user
 
 - **Switch user after login.** A connection or folder can set a **Become user** (Terminal tab): the app runs `sudo -iu` or `su -` instead of your shell and types the password from the vault (your connection's password for sudo, or a chosen credential). A refused password is not retried. The initial command runs as the new user. Works with or without persistent sessions, and goes to a catalog as its own publish category with the password as a placeholder.
+
+### LLM (MCP)
+
+- **Approval prompts explain the command.** When an LLM asks you to approve a command, text to type, database statements or a Kafka record, the prompt now shows the LLM's own plain-language explanation of what the whole thing does, what it changes and how to undo it (marked as unverified; a call without one is refused), and a list of what ssh-tool itself spots in the command: sudo, deletes, overwrites, piping into a shell, service restarts, package changes, DROP / TRUNCATE, DELETE or UPDATE without WHERE, Redis FLUSHALL and more.
 
 ### Fixes
 

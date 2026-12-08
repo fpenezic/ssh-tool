@@ -4,7 +4,7 @@
   // the choice is Type-into-terminal (inject the text at the prompt with NO
   // Enter, so the user reviews and submits) or Deny. A "file" request is
   // download_file wanting to write a remote file to the local disk.
-  import { IconBot, IconInfo } from "./iconMap";
+  import { IconBot, IconInfo, IconAlertTriangle } from "./iconMap";
   import type { McpDecision } from "./api";
   import { modalKeys } from "./modalKeys";
 
@@ -12,10 +12,14 @@
     sessionName: string;
     kind: "run" | "type" | "connect" | "file";
     command: string;
+    // The LLM's own account of the command (unverified) and what ssh-tool
+    // spotted in the command itself.
+    explanation?: string;
+    risks?: string[];
     queueLength?: number;
     onRespond: (decision: McpDecision) => void;
   }
-  let { sessionName, kind, command, queueLength = 0, onRespond }: Props = $props();
+  let { sessionName, kind, command, explanation, risks = [], queueLength = 0, onRespond }: Props = $props();
 
   const title = $derived(
     kind === "run" ? "run a command"
@@ -49,7 +53,21 @@
           : "type this into"}
         <strong>{sessionName}</strong>. Review it before allowing.
       </p>
+      {#if explanation}
+        <div class="expl">
+          <div class="expl-label">What the LLM says it does <span class="unverified">not verified - check it against the command</span></div>
+          <p class="expl-text">{explanation}</p>
+        </div>
+      {/if}
       <pre class="cmd">{command}</pre>
+      {#if risks.length > 0}
+        <div class="risks">
+          <div class="risks-label"><IconAlertTriangle size={13} /> ssh-tool sees in the command:</div>
+          <ul>
+            {#each risks as r (r)}<li>{r}</li>{/each}
+          </ul>
+        </div>
+      {/if}
     {/if}
 
     {#if kind === "file"}
@@ -131,6 +149,29 @@
     max-height: 30vh;
     overflow-y: auto;
   }
+  .expl {
+    border-left: 3px solid var(--blue);
+    background: color-mix(in srgb, var(--blue) 8%, transparent);
+    border-radius: var(--r-sm);
+    padding: 0.4rem 0.6rem;
+    margin: 0.6rem 0 0.4rem;
+  }
+  .expl-label { font-size: var(--fs-xs); color: var(--blue); font-weight: 600; }
+  .unverified { font-weight: 400; color: var(--overlay1); margin-left: 0.4rem; }
+  .expl-text {
+    margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    max-height: 22vh; overflow-y: auto;
+  }
+  .risks {
+    border-left: 3px solid var(--peach);
+    background: color-mix(in srgb, var(--peach) 8%, transparent);
+    border-radius: var(--r-sm);
+    padding: 0.35rem 0.6rem;
+    margin: 0.4rem 0;
+    font-size: var(--fs-sm);
+  }
+  .risks-label { color: var(--peach); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
+  .risks ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
   .queue-hint :global(svg) {
     vertical-align: -2px;
   }

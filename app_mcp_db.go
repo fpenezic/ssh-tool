@@ -53,23 +53,24 @@ type mcpDbTablesArgs struct {
 
 type mcpDbTableArgs struct {
 	mcpSession
-	Database  string `json:"database,omitempty" jsonschema:"the database (default: the one the connection opens)"`
-	Schema    string `json:"schema,omitempty" jsonschema:"the schema (PostgreSQL, default public; SQL Server, default dbo). Empty on MySQL, ClickHouse, Oracle and Db2 (their schemas are the databases), OpenSearch and Redis"`
-	Table     string `json:"table" jsonschema:"the table or view name"`
+	Database string `json:"database,omitempty" jsonschema:"the database (default: the one the connection opens)"`
+	Schema   string `json:"schema,omitempty" jsonschema:"the schema (PostgreSQL, default public; SQL Server, default dbo). Empty on MySQL, ClickHouse, Oracle and Db2 (their schemas are the databases), OpenSearch and Redis"`
+	Table    string `json:"table" jsonschema:"the table or view name"`
 }
 
 type mcpDbQueryArgs struct {
 	mcpSession
-	SQL       string `json:"sql" jsonschema:"one or more read statements (SELECT, WITH, SHOW, EXPLAIN, VALUES, TABLE, DESCRIBE), separated by semicolons. On OpenSearch / Elasticsearch: SQL, or Kibana console requests (a 'GET /index/_search' line, the JSON body on the lines after it; POST only to search endpoints). On Redis: one read command per line, redis-cli quoting (GET, HGETALL, SCAN, INFO, ...)"`
-	Database  string `json:"database,omitempty" jsonschema:"the database to run on (default: the one the connection opens)"`
-	MaxRows   int    `json:"max_rows,omitempty" jsonschema:"rows per statement (default 50, max 1000)"`
-	MaxBytes  int    `json:"max_bytes,omitempty" jsonschema:"output budget in bytes (default 65536, max 1048576)"`
+	SQL      string `json:"sql" jsonschema:"one or more read statements (SELECT, WITH, SHOW, EXPLAIN, VALUES, TABLE, DESCRIBE), separated by semicolons. On OpenSearch / Elasticsearch: SQL, or Kibana console requests (a 'GET /index/_search' line, the JSON body on the lines after it; POST only to search endpoints). On Redis: one read command per line, redis-cli quoting (GET, HGETALL, SCAN, INFO, ...)"`
+	Database string `json:"database,omitempty" jsonschema:"the database to run on (default: the one the connection opens)"`
+	MaxRows  int    `json:"max_rows,omitempty" jsonschema:"rows per statement (default 50, max 1000)"`
+	MaxBytes int    `json:"max_bytes,omitempty" jsonschema:"output budget in bytes (default 65536, max 1048576)"`
 }
 
 type mcpDbExecuteArgs struct {
 	mcpSession
-	SQL       string `json:"sql" jsonschema:"the statements to run, separated by semicolons; each commits on its own. On OpenSearch / Elasticsearch: Kibana console requests ('PUT /index' and its JSON body on the lines after it). On Redis: one command per line"`
-	Database  string `json:"database,omitempty" jsonschema:"the database to run on (default: the one the connection opens)"`
+	SQL         string `json:"sql" jsonschema:"the statements to run, separated by semicolons; each commits on its own. On OpenSearch / Elasticsearch: Kibana console requests ('PUT /index' and its JSON body on the lines after it). On Redis: one command per line"`
+	Database    string `json:"database,omitempty" jsonschema:"the database to run on (default: the one the connection opens)"`
+	Explanation string `json:"explanation,omitempty" jsonschema:"for the user, in plain language: what the whole statements do (each one), what it changes and how to undo it. Shown in the approval prompt; required whenever the call needs the user's approval"`
 }
 
 type mcpOpenDbArgs struct {
@@ -378,7 +379,11 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 	}
 	gate := "yolo"
 	if lvl != mcpGrantReadRunYolo {
-		if a.requestApproval(dh.info.ID, dh.info.Name+" (Database)", "run", command) != mcpDecisionRun {
+		if err := mcpNeedExplanation(in.Explanation); err != nil {
+			return "", err
+		}
+		note := approvalNote{Explanation: in.Explanation, Risks: dbx.WriteRisks(dh.info.Engine, in.SQL)}
+		if a.requestApproval(dh.info.ID, dh.info.Name+" (Database)", "run", command, note) != mcpDecisionRun {
 			a.mcpDbActivity(dh, in.SQL, "", errors.New("denied"), "denied")
 			return "", fmt.Errorf("statements denied by user")
 		}

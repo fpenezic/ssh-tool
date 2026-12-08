@@ -2934,6 +2934,8 @@ export interface McpApproval {
   sessionName: string;
   kind: "run" | "type" | "connect" | "file";
   command: string;
+  explanation?: string;
+  risks?: string[];
 }
 
 class McpApprovalStore {

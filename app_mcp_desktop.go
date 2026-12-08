@@ -311,33 +311,35 @@ func (s mcpSession) sid() string {
 
 type mcpReadArgs struct {
 	mcpSession
-	MaxBytes  int    `json:"max_bytes,omitempty" jsonschema:"max bytes of scrollback tail to return (default all, capped)"`
+	MaxBytes int `json:"max_bytes,omitempty" jsonschema:"max bytes of scrollback tail to return (default all, capped)"`
 }
 
 type mcpRunArgs struct {
 	mcpSession
-	Command   string `json:"command" jsonschema:"the shell command to run; read-only commands auto-run, state-changing ones ask the user to approve (unless the session is in auto-run/YOLO mode, where only catastrophic commands still prompt)"`
+	Command     string `json:"command" jsonschema:"the shell command to run; read-only commands auto-run, state-changing ones ask the user to approve (unless the session is in auto-run/YOLO mode, where only catastrophic commands still prompt)"`
+	Explanation string `json:"explanation,omitempty" jsonschema:"for the user, in plain language: what the whole command does (each step of a pipe or chain), what it changes and how to undo it. Shown in the approval prompt; required whenever the call needs the user's approval"`
 }
 
 type mcpTypeArgs struct {
 	mcpSession
-	Text      string `json:"text" jsonschema:"text to type into the live terminal; one line, no newline or control characters (they are refused); the user reviews and presses Enter"`
+	Text        string `json:"text" jsonschema:"text to type into the live terminal; one line, no newline or control characters (they are refused); the user reviews and presses Enter"`
+	Explanation string `json:"explanation,omitempty" jsonschema:"for the user, in plain language: what the whole command does (each step of a pipe or chain), what it changes and how to undo it. Shown in the approval prompt; required whenever the call needs the user's approval"`
 }
 
 type mcpListFilesArgs struct {
 	mcpSession
-	Path      string `json:"path,omitempty" jsonschema:"absolute remote directory to list; empty lists the login directory"`
+	Path string `json:"path,omitempty" jsonschema:"absolute remote directory to list; empty lists the login directory"`
 }
 
 type mcpReadFileArgs struct {
 	mcpSession
-	Path      string `json:"path" jsonschema:"absolute path of the remote file to read"`
-	MaxBytes  int    `json:"max_bytes,omitempty" jsonschema:"how many bytes to return (default 65536, hard cap 1048576); use download_file for anything larger"`
+	Path     string `json:"path" jsonschema:"absolute path of the remote file to read"`
+	MaxBytes int    `json:"max_bytes,omitempty" jsonschema:"how many bytes to return (default 65536, hard cap 1048576); use download_file for anything larger"`
 }
 
 type mcpDownloadFileArgs struct {
 	mcpSession
-	Path      string `json:"path" jsonschema:"absolute path of the remote file to fetch"`
+	Path string `json:"path" jsonschema:"absolute path of the remote file to fetch"`
 }
 
 type mcpListConnArgs struct {
@@ -813,7 +815,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 			"return its output. Read-only commands run immediately; anything that could " +
 			"change state prompts the user to approve first.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpRunArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpRun(in.sid(), in.Command)
+		out, err := a.mcpRun(in.sid(), in.Command, in.Explanation)
 		if err != nil {
 			return errResult(err), nil, nil
 		}
@@ -825,7 +827,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 		Description: "Type text into the user's live terminal for a shared (read-run) session, " +
 			"WITHOUT pressing Enter, so the user can review and submit it. Prompts the user to approve.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTypeArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpType(in.sid(), in.Text)
+		out, err := a.mcpType(in.sid(), in.Text, in.Explanation)
 		if err != nil {
 			return errResult(err), nil, nil
 		}

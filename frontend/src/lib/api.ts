@@ -3646,6 +3646,10 @@ export interface McpApprovalRequest {
   session_name: string;
   kind: "run" | "type" | "connect" | "file";
   command: string;
+  /** The LLM's own account of the command: shown as unverified. */
+  explanation?: string;
+  /** What ssh-tool itself spotted in the command. */
+  risks?: string[];
 }
 
 export interface PortCheckResult {
