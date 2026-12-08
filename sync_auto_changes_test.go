@@ -30,3 +30,10 @@ func TestFingerprintChangesNamesVaultKinds(t *testing.T) {
 		t.Errorf("vault kinds not named: %q", got)
 	}
 }
+
+func TestFingerprintChangesFormatLabel(t *testing.T) {
+	got := fingerprintChanges("folders=1;dynfcfg=f1:proxmox:300:{\"token\":\"secret\"}|;vault=1", "fp5|folders=1;vault=x")
+	if strings.Contains(got, "secret") || !strings.Contains(got, "legacy -> fp5") {
+		t.Errorf("legacy stamp label: %q", got)
+	}
+}

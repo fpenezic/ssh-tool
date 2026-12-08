@@ -4,7 +4,7 @@
 // modal to render; the modals close themselves through these same flags.
 
 import { api, type Connection, type InheritableSettings } from "./api";
-import { treeSessions, terminalSessionRow } from "./treeSessions.svelte";
+import { treeSessions, terminalSessionRow, rowLaunchKey } from "./treeSessions.svelte";
 import { splitHostInput, hostOverrides } from "./hostInput";
 import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode } from "./stores.svelte";
 import { catalogBindGate } from "./catalogBindGate.svelte";
@@ -705,6 +705,7 @@ class ConnectionActionsStore {
         name: title,
         hostname: c.hostname,
         terminalSessionId: row?.id,
+        terminalSessionKey: row ? rowLaunchKey(row) : undefined,
         status: "connected",
       });
       paneTabs.addTab(r.session_id, title);
@@ -771,6 +772,7 @@ class ConnectionActionsStore {
         name: row ? `${c.name} - ${row.name}` : c.name,
         hostname: c.hostname,
         terminalSessionId: row?.id,
+        terminalSessionKey: row ? rowLaunchKey(row) : undefined,
         status: "connected",
       });
       this.clearConnectError(c.id);

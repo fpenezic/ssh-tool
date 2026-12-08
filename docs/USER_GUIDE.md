@@ -557,7 +557,7 @@ The fields come in this order: what the connection is (name, host), how you log 
 **Terminal**
 
 - **Switch user** (**Become user**, **Method**, **Become password**) - switch to another user right after login (`sudo -iu` or `su -`), with the password typed from the vault. Inherited like the other fields; Method **Off** stops a folder's. See [Become user](#become-user).
-- **Initial command** - a command run in the shell right after connect, e.g. `cd /var/www`, `tmux new -A -s main`, or `source venv/bin/activate`. Set it on a folder to give every connection under it the same landing spot; a connection can override or (with an empty value) opt out. It runs on the target host only (not jump hosts) and shows in your scrollback like anything you'd type. Multi-line values are sent one line at a time.
+- **Initial command** - a command run in the shell right after connect, e.g. `cd /var/www`, `tmux new -A -s main`, or `source venv/bin/activate`. Set it on a folder to give every connection under it the same landing spot; a connection can set its own (left empty, it inherits the folder's). It runs on the target host only (not jump hosts) and shows in your scrollback like anything you'd type. Multi-line values are sent one line at a time.
 - **Delay between lines (ms)** - a pause between the lines of a multi-line initial command. Empty = inherit, 0 = no pause (what every connection did before this existed). Raise it when a line hands the terminal to a different shell - `sudo su - deploy` is the usual case: without a wait, the lines after it are read by the shell on its way out instead of the one that just started. A few hundred milliseconds is normally enough. With a delay set, the terminal is usable immediately and the remaining lines land as they are sent.
 - **Open in the background** - the session connects but its tab stays
   out of the tab bar.
@@ -1262,7 +1262,7 @@ A connection can have rows of its own under it in the tree, each with a name you
 - **Name** - for a persistent session letters, digits, `-` and `_` (up to 40); for a launcher any label up to 60 characters.
 - **Keep running on the server (tmux)** - off by default.
 - **Switch user** - **Become user**, **Method** and **Become password** for this row. Blank means the connection's setting; Method **Off** stays your login user even when the connection switches. See [Become user](#become-user).
-- **Start directory** - where the shell starts; blank is the home directory, `~` is the home of the user the row runs as. A directory that does not exist is reported in the first line and the shell starts anyway.
+- **Start directory** - where the shell starts; blank is the home directory, `~` is the home of the user the row runs as. A directory that does not exist is reported at the top of the tab (after the notice that tmux is missing, on a host without it) and the shell starts in the home directory.
 - **Command** - run when the row opens, in place of the connection's initial command; blank keeps the connection's. One command per line.
 
 On a persistent session the start directory and command apply when the session starts, not when you attach to one that is already running. A launcher has no status dot and no **End session**: closing its tab ends its shell. The tab of any row is titled `<connection> - <row>`. Rows travel with profile sync and are never published to a catalog.
@@ -3389,7 +3389,7 @@ A catalog lives on a **catalog server**, a separate self-hosted service that you
 
 Sync runs in the background on an interval and on **Sync now**. The catalog's root folder shows its state: signed out, a sync error, or how many placeholders still wait for you.
 
-**Where the catalog sits in your tree** is up to you: drag its root folder anywhere at the top level or into one of your own folders (or **Move to folder...** in its menu). Only the root moves; what is inside stays as the catalog has it. If you delete the folder you put it in, the catalog goes back to the top level.
+**Where the catalog sits in your tree** is up to you: drag its root folder anywhere at the top level or into one of your own folders, not an inventory (dynamic) folder (or **Move to folder...** in its menu). Only the root moves; what is inside stays as the catalog has it. If you delete the folder you put it in, the catalog goes back to the top level.
 
 **All seats taken**: a catalog licensed for a number of users can refuse you while every seat is in use. The app keeps you signed in, shows the catalog's message as the sync error on its root folder and tries again on the next sync, so it works again by itself once a seat is free. Adding a catalog with a code shows the same message instead of calling the code invalid. Signing in through the browser to a catalog whose seats are all taken shows that message too, and the sign-in does not complete.
 
