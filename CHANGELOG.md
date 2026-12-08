@@ -9,19 +9,27 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-Persistent sessions that keep running on the server between connects, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language.
+Persistent sessions that keep running on the server between connects, launchers with their own user, directory and command, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language.
 
 ### Persistent sessions
 
-- **Named sessions under a connection.** Right-click a connection > **New persistent session...** and give it a name (`build`, `logs`, `claude`). It is a row in the tree that opens a shell which keeps running on the server when the connection drops, the laptop sleeps or the app closes; open it again and you are back where you left it. It runs in tmux on the server, on a socket of its own so your own tmux is untouched, set up to behave like a plain terminal (no status line, wheel and scrollback as usual).
+- **Named sessions under a connection.** Right-click a connection > **New session...**, tick **Keep running on the server (tmux)** and give it a name (`build`, `logs`, `claude`). It is a row in the tree that opens a shell which keeps running on the server when the connection drops, the laptop sleeps or the app closes; open it again and you are back where you left it. It runs in tmux on the server, on a socket of its own so your own tmux is untouched, set up to behave like a plain terminal (no status line, wheel and scrollback as usual).
 - **Where it stands at a glance.** The row shows whether the session is open here, open on another machine (opening it here takes it over), running with nobody attached, or not running. Sessions found on the server without a row can be added to the tree.
 - **End session** stops it on the server; closing the tab only detaches. **Rename** renames it on the server too.
 - **Synced, not published.** Rows travel with profile sync so every machine reaches the same sessions; they are never published to a catalog.
 - Reconnect, workspaces and restarts go back into the same session, and the initial command runs only when a session starts, never into one you attach to.
 
+- **Launchers: more rows under a connection.** A row does not have to be a tmux session: left unticked it opens an ordinary shell with its own user, start directory and command, a new tab every time (`nginx logs` in `/var/log/nginx`, or two rows that log a tool in as two different users). **Edit...** in the row's menu changes any of it.
+
 ### Become user
 
 - **Switch user after login.** A connection or folder can set a **Become user** (Terminal tab): the app runs `sudo -iu` or `su -` instead of your shell and types the password from the vault (your connection's password for sudo, or a chosen credential). A refused password is not retried. The initial command runs as the new user. Works with or without persistent sessions, and goes to a catalog as its own publish category with the password as a placeholder.
+
+### Editor and tree
+
+- **The connection editor reads top to bottom**: name and host, then user, credential and password, then the options. **Disabled** and **Sensitive** are one-click **Inherit / On / Off** buttons that show what you inherit and from where, and on the **Terminal** tab **Switch user** is its own group above the initial command.
+- **Put a shared catalog where you want it.** Its root folder can be dragged anywhere at the top level or into one of your folders instead of always sitting first; deleting that folder brings it back to the top.
+
 
 ### LLM (MCP)
 
@@ -30,6 +38,9 @@ Persistent sessions that keep running on the server between connects, Become use
 ### Fixes
 
 - **Sync on Windows: no restart when a scanner holds the vault for a moment.** Replacing `vault.enc` (and the auto-unlock file) is tried again for a few seconds when Windows refuses it with "Access is denied", as happens while an antivirus or the search indexer has just opened the file; a sync pull used to fall back to "restart needed" for that.
+- **A pull no longer takes away your Vaultwarden / Bitwarden servers and KeePass databases.** Their registrations and master passwords belong to each machine, as the guide says, but a pull that had to finish with a restart replaced them with the other machine's (none, if it had none), and a pull from a machine without them could delete their master passwords. Both now stay as they are on this machine. A pull whose secrets cannot be written right now (Windows holding the vault file) fails and is tried again, instead of falling back to a restart that replaced the whole profile.
+- **Auto-sync no longer pushes on its own every hour.** The vault's part of the change check was the file's time, which moved each time a catalog sign-in renewed itself; it now looks at the synced secrets only, so a push means a real change. The log names the kinds of secrets that changed.
+- **Duplicate and split of a launcher open the launcher again**, with its user, directory and command; next to a persistent session they still open a plain shell.
 - **Auto-sync says why it pushes.** Each automatic push logs which parts of the profile changed since the last one (names, and row counts for tables; never content), so a profile that keeps pushing without an edit can be traced.
 - **Auto-reconnect no longer reopens a shell you left.** With auto-reconnect on, `exit` or Ctrl+D used to open a new shell a second later. Now only a lost connection or a killed shell (a reboot) is retried.
 

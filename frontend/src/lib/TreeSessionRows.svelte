@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Named persistent sessions under their connection. Behaves like a
+  // Session rows under their connection. Behaves like a
   // connection row: click selects, double-click or Enter opens, right-click
   // for the menu. Sessions found on the server without a row follow, dimmed.
   import { untrack } from "svelte";
@@ -9,24 +9,25 @@
   import { dbTabs } from "./dbState.svelte";
   import { selection, sessions, tree, view } from "./stores.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
-  import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus } from "./iconMap";
+  import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus, IconSettings } from "./iconMap";
   import type { TerminalSession } from "./api";
 
   let { connId, depth }: { connId: string; depth: number } = $props();
   const all = $derived(treeSessions.of(connId));
   const folded = $derived(collapsedSessions.isExpanded(connId));
   const rows = $derived(folded ? [] : all);
-  const extra = $derived(folded || all.length === 0 ? [] : treeSessions.extraOf(connId));
+  const persistent = $derived(all.some((r) => r.persistent));
+  const extra = $derived(folded || !persistent ? [] : treeSessions.extraOf(connId));
   const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
 
   // Ask the server again when a session of this connection comes, goes or
-  // changes state. Only for connections that list sessions.
+  // changes state. Only for connections that list persistent sessions.
   const live = $derived(
     sessions.tabs.filter((t) => t.connectionId === connId).map((t) => `${t.sessionId}:${t.status}`).join(),
   );
   $effect(() => {
     void live;
-    const listed = all.length > 0;
+    const listed = persistent;
     untrack(() => { if (listed) treeSessions.scheduleStatus(connId); });
   });
 
@@ -46,6 +47,21 @@
       case "absent": return "Not running - opening it starts it";
       default: return "Connect to see whether it is running";
     }
+  }
+
+  function launcherHint(r: TerminalSession): string {
+    return [
+      r.become_user ? `As ${r.become_user}` : r.become_user === "" ? "No user switch" : "",
+      r.start_dir ? `In ${r.start_dir}` : "",
+      r.command ? `Runs: ${r.command.split("\n").join("; ")}` : "",
+    ].filter(Boolean).join("\n");
+  }
+  function rowTitle(r: TerminalSession): string {
+    const what = r.persistent
+      ? hint(treeSessions.stateOf(r).state, treeSessions.stateOf(r).activity)
+      : launcherHint(r);
+    const open = r.persistent ? "Double-click to open" : "Double-click opens a new tab";
+    return [r.name, ...(offHint ? [offHint] : [what, open])].filter(Boolean).join("\n");
   }
 
   // Double-click by timing, like connection rows: native dblclick does not
@@ -80,10 +96,11 @@
     if (!(await select(r))) return;
     contextMenu.show(e, [
       ...(offHint ? [] : [{ label: "Open", iconComponent: IconPlay, onSelect: () => void treeSessions.open(r) }]),
+      { label: "Edit…", iconComponent: IconSettings, onSelect: () => treeSessions.edit(r) },
       { label: "Rename…", iconComponent: IconPencil, onSelect: () => void treeSessions.rename(r) },
-      ...(offHint ? [] : [{ label: "End session…", iconComponent: IconStop, onSelect: () => void treeSessions.end(connId, r.name, r.id) }]),
+      ...(offHint || !r.persistent ? [] : [{ label: "End session…", iconComponent: IconStop, onSelect: () => void treeSessions.end(connId, r.name, r.id) }]),
       { label: "Remove from tree…", iconComponent: IconX, onSelect: () => void treeSessions.remove(r) },
-      { label: "Refresh status", iconComponent: IconRefresh, onSelect: () => void treeSessions.refreshStatus(connId) },
+      ...(r.persistent ? [{ label: "Refresh status", iconComponent: IconRefresh, onSelect: () => void treeSessions.refreshStatus(connId) }] : []),
     ]);
   }
   function extraMenu(e: MouseEvent, name: string) {
@@ -99,7 +116,7 @@
 {#each rows as r (r.id)}
   {@const st = treeSessions.stateOf(r)}
   <div
-    class="row {st.state}"
+    class="row {r.persistent ? st.state : 'launcher'}"
     class:selected={treeSessions.selectedRow(connId)?.id === r.id}
     class:disabled={!!offHint}
     style="--depth: {depth};"
@@ -109,7 +126,7 @@
     data-kind="session"
     data-session-id={r.id}
     onfocus={() => { if (treeSessions.selectedRow(connId)?.id !== r.id) void select(r); }}
-    title={`${r.name}\n${offHint ?? `${hint(st.state, st.activity)}\nDouble-click to open`}`}
+    title={rowTitle(r)}
     onclick={() => onClick(r)}
     oncontextmenu={(e) => openMenu(e, r)}
     onkeydown={(e) => {
@@ -120,9 +137,9 @@
     }}
   >
     <span class="chev"></span>
-    <span class="icon"><IconTerminal size={12} /></span>
+    <span class="icon">{#if r.persistent}<IconTerminal size={12} />{:else}<IconPlay size={12} />{/if}</span>
     <span class="name">{r.name}</span>
-    <span class="dot" aria-label={hint(st.state)}></span>
+    {#if r.persistent}<span class="dot" aria-label={hint(st.state)}></span>{/if}
   </div>
 {/each}
 {#each extra as name (name)}

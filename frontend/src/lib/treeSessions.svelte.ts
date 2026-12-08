@@ -1,15 +1,17 @@
-// The named persistent sessions listed under their connection in the tree.
-// Rows come from one IPC; their state on the server is asked only when
+// The session rows listed under their connection in the tree: persistent
+// (tmux) ones and plain launchers. Rows come from one IPC; the state of the
+// persistent ones on the server is asked only when
 // something here changed (a session of that connection came or went, or the
 // user acted on a row) - never polled.
 
-import { api, type TerminalSession, type TerminalSessionsStatus, type TerminalSessionStateName } from "./api";
+import { api, type TerminalSession, type TerminalSessionInput, type TerminalSessionsStatus, type TerminalSessionStateName } from "./api";
 import { selection, sessions, paneTabs, tree, view } from "./stores.svelte";
 import { collapsedSessions } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { errMsg } from "./connectErrors";
+import { launcherModal } from "./launcherModal.svelte.ts";
 import { connectionActions } from "./connectionActions.svelte";
 
 export type SessionRowState = TerminalSessionStateName | "unknown";
@@ -18,6 +20,22 @@ export type SessionRowState = TerminalSessionStateName | "unknown";
 export async function terminalSessionRow(connId: string, id: string): Promise<TerminalSession | null> {
   const rows = (await api.terminalSessionsList(connId)) ?? [];
   return rows.find((r) => r.id === id) ?? null;
+}
+
+/** A second shell like `sess`, for Duplicate and split. A launcher opens
+ *  again with its own user, directory and command; a persistent session
+ *  gives a plain shell on the host (attaching the same tmux session twice
+ *  would take it over), titled with the connection's name. */
+export async function reopenLike(sess: { connectionId: string; name: string; terminalSessionId?: string }):
+  Promise<{ session_id: string; name: string; terminalSessionId?: string }> {
+  const row = sess.terminalSessionId ? await terminalSessionRow(sess.connectionId, sess.terminalSessionId) : null;
+  if (row && !row.persistent) {
+    const r = await api.sshConnectTerminalSession(row.id);
+    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id };
+  }
+  const r = await api.sshReopen(sess.connectionId);
+  const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
+  return { session_id: r.session_id, name };
 }
 
 class TreeSessions {
@@ -47,6 +65,11 @@ class TreeSessions {
 
   of(connId: string): TerminalSession[] {
     return this.byConn.get(connId) ?? [];
+  }
+
+  /** Only persistent rows have anything to ask the server about. */
+  hasPersistent(connId: string): boolean {
+    return this.of(connId).some((r) => r.persistent);
   }
 
   extraOf(connId: string): string[] {
@@ -107,9 +130,12 @@ class TreeSessions {
     this.status = new Map(this.status).set(connId, res);
   }
 
-  /** Open the row, or go to its tab when this window already has one. */
+  /** Open the row. A persistent one goes to its tab when this window
+   *  already has it; a launcher opens a new tab every time. */
   async open(row: TerminalSession) {
-    const tab = sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected");
+    const tab = row.persistent
+      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected")
+      : undefined;
     if (tab) {
       const holder = paneTabs.findTabForSession(tab.sessionId);
       if (holder) {
@@ -120,26 +146,31 @@ class TreeSessions {
       }
     }
     await connectionActions.connectOne(row.connection_id, { terminalSessionId: row.id });
-    this.scheduleStatus(row.connection_id);
+    if (row.persistent) this.scheduleStatus(row.connection_id);
   }
 
-  async create(connId: string) {
-    const name = (await showPrompt("Name of the new persistent session (letters, digits, - and _):"))?.trim();
-    if (!name) return;
-    let row: TerminalSession;
-    try {
-      row = await api.terminalSessionCreate(connId, name);
-    } catch (e) {
-      toast.err(errMsg(e));
-      return;
-    }
-    collapsedSessions.set(connId, false);
+  create(connId: string) {
+    launcherModal.create(connId);
+  }
+
+  edit(row: TerminalSession) {
+    launcherModal.edit(row);
+  }
+
+  /** The dialog's save. A new row is opened right away. Throws, so the
+   *  dialog can keep the input and show why. */
+  async save(connId: string, row: TerminalSession | null, input: TerminalSessionInput) {
+    const saved = row
+      ? await api.terminalSessionUpdate(row.id, input)
+      : await api.terminalSessionCreateWith(connId, input);
+    if (!row) collapsedSessions.set(connId, false);
     await this.refresh();
-    await this.open(row);
+    if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
+    if (!row) void this.open(saved);
   }
 
   async rename(row: TerminalSession) {
-    const name = (await showPrompt(`Rename session "${row.name}" (also on the server, when it runs there):`, row.name))?.trim();
+    const name = (await showPrompt(row.persistent ? `Rename session "${row.name}" (also on the server, when it runs there):` : `Rename "${row.name}":`, row.name))?.trim();
     if (!name || name === row.name) return;
     try {
       await api.terminalSessionRename(row.id, name);
@@ -155,7 +186,7 @@ class TreeSessions {
     const ok = await showConfirm({
       title: "Remove from tree",
       message: `Remove "${row.name}" from the tree?` +
-        (running ? " The session keeps running on the server." : " A session still running on the server is not ended."),
+        (!row.persistent ? "" : running ? " The session keeps running on the server." : " A session still running on the server is not ended."),
       okLabel: "Remove",
     });
     if (!ok) return;
