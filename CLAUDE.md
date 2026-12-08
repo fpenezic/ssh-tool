@@ -175,7 +175,7 @@ Tests + checks:
 go build ./...
 go test ./...                      # 34 packages carry tests
 cd frontend && npm run check       # svelte-check, 0 errors expected
-cd frontend && npm run test        # vitest, 54 files / 441 cases
+cd frontend && npm run test        # vitest, 54 files / 442 cases
 ```
 
 The Database tests that need a real server skip unless `DBTEST_PG` /
