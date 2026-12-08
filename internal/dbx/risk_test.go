@@ -17,6 +17,12 @@ func TestWriteRisks(t *testing.T) {
 		{EngineRedis, "FLUSHALL", "every key"},
 		{EngineRedis, "DEL session:1", "deletes keys"},
 		{EngineOpenSearch, "DELETE /logs-2026.01", "deletes an index"},
+		{EngineRedis, `"FLUSHALL"`, "every key"},
+		{EnginePostgres, "WITH x AS (SELECT 1) DELETE FROM t", "every row"},
+		{EnginePostgres, "WITH old AS (SELECT id FROM t WHERE d < now()) DELETE FROM t WHERE id IN (SELECT id FROM old)", "deletes rows (DELETE)"},
+		{EnginePostgres, "UPDATE t SET a = (SELECT 1 WHERE true)", "every row"},
+		{EnginePostgres, "WITH x AS (DELETE FROM t RETURNING *) SELECT 1", "inside a WITH clause (DELETE)"},
+		{EnginePostgres, "UPDATE t SET a = (SELECT 1 WHERE true) WHERE id = 1", "changes rows (UPDATE)"},
 		{EngineOpenSearch, "POST /logs/_delete_by_query\n{\"query\":{\"match_all\":{}}}", "_delete_by_query"},
 	}
 	for _, c := range cases {
@@ -25,7 +31,7 @@ func TestWriteRisks(t *testing.T) {
 			t.Errorf("%s %q: %q has no %q", c.engine, c.sql, got, c.want)
 		}
 	}
-	for _, c := range [][2]string{{EnginePostgres, "INSERT INTO t VALUES (1)"}, {EngineRedis, "SET a 1"}, {EnginePostgres, "SELECT 1"}} {
+	for _, c := range [][2]string{{EnginePostgres, "INSERT INTO t VALUES (1)"}, {EngineRedis, "SET a 1"}, {EnginePostgres, "SELECT 1"}, {EnginePostgres, "WITH x AS (SELECT 1) SELECT * FROM x"}} {
 		if got := WriteRisks(c[0], c[1]); len(got) != 0 {
 			t.Errorf("%s %q flagged: %v", c[0], c[1], got)
 		}

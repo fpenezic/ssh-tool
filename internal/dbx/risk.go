@@ -18,21 +18,76 @@ func WriteRisks(engine, script string) []string {
 		}
 	}
 	for _, st := range Split(engine, script) {
+		if engine == EngineRedis {
+			// Decoded the way the client sends it: a quoted "FLUSHALL" is
+			// the command, not a string to ignore.
+			if args, err := rdArgs(st.Text); err == nil && len(args) > 0 {
+				w := make([]string, len(args))
+				for i, a := range args {
+					w[i] = strings.ToUpper(a)
+				}
+				add(redisRisk(w))
+			}
+			continue
+		}
 		w := leadWords(engine, st.Text, -1)
 		if len(w) == 0 {
 			continue
 		}
-		switch engine {
-		case EngineRedis:
-			add(redisRisk(w))
-			continue
-		case EngineOpenSearch:
+		if engine == EngineOpenSearch {
 			add(osRisk(st.Text, w))
 			continue
 		}
-		add(sqlRisk(w))
+		add(sqlRisk(topLevelWords(engine, st.Text)))
+		if w[0] == "WITH" {
+			// PostgreSQL runs a DELETE / UPDATE / INSERT inside a CTE even
+			// when the statement it leads to only reads.
+			for _, x := range w[1:] {
+				if x == "DELETE" || x == "UPDATE" || x == "INSERT" || x == "MERGE" {
+					add("changes data inside a WITH clause (" + x + ")")
+					break
+				}
+			}
+		}
 	}
 	return out
+}
+
+// topLevelWords is a statement's words outside any brackets, upper-cased:
+// a subquery's WHERE does not filter the outer UPDATE, and the statement a
+// CTE (WITH ... AS (...)) leads to is the one that runs. Strings and
+// comments are blanked first (codeOnly).
+func topLevelWords(engine, stmt string) []string {
+	code := codeOnly(engine, stmt)
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(code); i++ {
+		switch c := code[i]; {
+		case c == '(':
+			depth++
+			b.WriteByte(' ')
+		case c == ')':
+			if depth > 0 {
+				depth--
+			}
+			b.WriteByte(' ')
+		case depth == 0:
+			b.WriteByte(c)
+		default:
+			b.WriteByte(' ')
+		}
+	}
+	w := leadWords(engine, b.String(), -1)
+	// WITH name AS (...) [, name AS (...)] <statement>: skip to the verb.
+	if len(w) > 0 && w[0] == "WITH" {
+		for i, x := range w {
+			switch x {
+			case "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "VALUES", "TABLE":
+				return w[i:]
+			}
+		}
+	}
+	return w
 }
 
 func has(words []string, w string) bool {
