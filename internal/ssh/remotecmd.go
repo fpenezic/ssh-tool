@@ -92,16 +92,21 @@ func checkTmuxName(name string) error {
 // -c; an attach keeps its own directory) and where the no-tmux fallback
 // shell starts.
 func tmuxAttachScript(name, startDir string) string {
-	dirArg := ""
+	// A start directory that does not exist: the session starts in the
+	// home directory instead, and a session created now says so (an
+	// attach keeps the directory the session already has).
+	pre, dirArg, notice := "", "", ""
 	if startDir != "" {
-		dirArg = " -c " + dirWord(startDir)
+		pre = "d=" + dirWord(startDir) + `; ok=1; [ -d "$d" ] || { ok=; d="$HOME"; }; `
+		dirArg = ` -c "$d"`
+		notice = `; [ -n "$ok" ] || printf 'ssh-tool: cannot open the start directory\r\n'`
 	}
 	t := "tmux -L " + TmuxSocket + ` start-server \; set -g status off \; set -g mouse off \; ` +
 		`set -ga terminal-overrides ` + shellQuote(",xterm*:smcup@:rmcup@") +
 		` \; new-session -A -D -s ` + name + dirArg
 	mark := `printf '` + newSessionMarkPrintf + `'`
-	return "if command -v tmux >/dev/null 2>&1; then " +
-		"tmux -L " + TmuxSocket + " has-session -t " + shellQuote("="+name) + " 2>/dev/null || " + mark + "; exec " + t +
+	return "if command -v tmux >/dev/null 2>&1; then " + pre +
+		"tmux -L " + TmuxSocket + " has-session -t " + shellQuote("="+name) + " 2>/dev/null || { " + mark + notice + "; }; exec " + t +
 		`; else ` + mark + `; printf 'ssh-tool: tmux is not installed on this host, plain shell instead\r\n'; ` + cdScript(startDir) + loginShell + `; fi`
 }
 

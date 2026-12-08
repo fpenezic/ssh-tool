@@ -406,8 +406,8 @@ func fingerprintChanges(stamped, now string) string {
 	if strings.HasPrefix(stamped, syncRepushPrefix) {
 		return "push requested (" + strings.TrimPrefix(stamped, syncRepushPrefix) + ")"
 	}
-	if strings.SplitN(stamped, "|", 2)[0] != strings.SplitN(now, "|", 2)[0] {
-		return "fingerprint format " + strings.SplitN(stamped, "|", 2)[0] + " -> " + strings.SplitN(now, "|", 2)[0]
+	if a, b := fpFormat(stamped), fpFormat(now); a != b {
+		return "fingerprint format " + a + " -> " + b
 	}
 	old := store.FingerprintSegments(syncFingerprintBody(stamped))
 	cur := store.FingerprintSegments(syncFingerprintBody(now))
@@ -430,6 +430,17 @@ func fingerprintChanges(stamped, now string) string {
 		return "nothing by segment (the stamp predates the segment names)"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// fpFormat is a fingerprint's format tag, "legacy" for a stamp from before
+// the tags: never the text before the first "|" as such, which in an
+// untagged stamp is profile content (inventory config).
+func fpFormat(fp string) string {
+	tag, _, ok := strings.Cut(fp, "|")
+	if !ok || len(tag) < 3 || !strings.HasPrefix(tag, "fp") || strings.Trim(tag[2:], "0123456789") != "" {
+		return "legacy"
+	}
+	return tag
 }
 
 // vaultKindsChanged names the kinds of vault account whose entries moved

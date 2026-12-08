@@ -52,7 +52,7 @@ func TestShellCommandStartDir(t *testing.T) {
 		t.Fatalf("plain + dir: %q", c)
 	}
 	c, _ = ShellCommand("ab-x", "", "", "/var/log/nginx")
-	if !strings.Contains(c, "new-session -A -D -s ab-x -c /var/log/nginx") {
+	if !strings.Contains(c, "d=/var/log/nginx;") || !strings.Contains(c, `new-session -A -D -s ab-x -c "$d"`) {
 		t.Fatalf("tmux + dir: %q", c)
 	}
 	c, _ = ShellCommand("", "app", "sudo", "/srv/app")

@@ -38,6 +38,12 @@ export async function reopenLike(sess: { connectionId: string; name: string; ter
   return { session_id: r.session_id, name };
 }
 
+/** What decides what a row's tab is: tmux or not, and the user it
+ *  switches to. A rename does not change it. */
+export function rowLaunchKey(row: TerminalSession): string {
+  return [row.persistent ? "tmux" : "plain", row.become_user ?? "\u0001", row.become_method ?? "", row.become_auth_ref ?? "\u0001"].join("|");
+}
+
 class TreeSessions {
   byConn = $state<Map<string, TerminalSession[]>>(new Map());
   status = $state<Map<string, TerminalSessionsStatus | null>>(new Map());
@@ -133,8 +139,13 @@ class TreeSessions {
   /** Open the row. A persistent one goes to its tab when this window
    *  already has it; a launcher opens a new tab every time. */
   async open(row: TerminalSession) {
+    // Not a tab opened before the row was edited (another user, tmux on or
+    // off): that one keeps running as it was, and this opens the row as it
+    // is now.
+    const key = rowLaunchKey(row);
     const tab = row.persistent
-      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected")
+      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected"
+        && (t.terminalSessionKey === undefined || t.terminalSessionKey === key))
       : undefined;
     if (tab) {
       const holder = paneTabs.findTabForSession(tab.sessionId);
