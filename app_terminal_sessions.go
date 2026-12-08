@@ -275,6 +275,33 @@ func applyLauncher(s *store.ResolvedSettings, row *store.TerminalSession) {
 	}
 }
 
+// launchKey names the session a row's tab reaches: tmux or a plain shell,
+// and the user it switches to after the row's own Become is laid over the
+// connection's (an inherited user included). The method and password of
+// the switch do not change which session that is; a rename does not either.
+func launchKey(row *store.TerminalSession, s *store.ResolvedSettings) string {
+	kind := "plain"
+	if row.Persistent {
+		kind = "tmux"
+	}
+	return kind + "|" + s.BecomeUser
+}
+
+// TerminalSessionLaunchKey is the launchKey a row would get if opened now,
+// for comparing with the one its open tab was connected with.
+func (a *App) TerminalSessionLaunchKey(id string) (string, error) {
+	row, err := a.db.GetTerminalSession(id)
+	if err != nil {
+		return "", err
+	}
+	s, err := resolver.ResolveConnection(a.db, row.ConnectionID)
+	if err != nil {
+		return "", err
+	}
+	applyLauncher(s, row)
+	return launchKey(row, s), nil
+}
+
 // SshConnectTerminalSession opens a tab from a row under the connection:
 // its tmux session (attached or created) for a persistent row, otherwise
 // an ordinary shell with the row's settings.

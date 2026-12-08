@@ -5982,6 +5982,16 @@ export function TerminalSessionEndByName(connectionID, name) {
 }
 
 /**
+ * TerminalSessionLaunchKey is the launchKey a row would get if opened now,
+ * for comparing with the one its open tab was connected with.
+ * @param {string} id
+ * @returns {$CancellablePromise<string>}
+ */
+export function TerminalSessionLaunchKey(id) {
+    return $Call.ByID(278874291, id);
+}
+
+/**
  * TerminalSessionRename renames the row and, when the session runs on the
  * server, the tmux session too (connecting briefly if nothing is open), so
  * the row keeps reaching it. Open tabs reconnect under the new name. When

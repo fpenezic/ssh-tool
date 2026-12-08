@@ -31,18 +31,11 @@ export async function reopenLike(sess: { connectionId: string; name: string; ter
   const row = sess.terminalSessionId ? await terminalSessionRow(sess.connectionId, sess.terminalSessionId) : null;
   if (row && !row.persistent) {
     const r = await api.sshConnectTerminalSession(row.id);
-    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id, terminalSessionKey: rowLaunchKey(row) };
+    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id, terminalSessionKey: r.launch_key || undefined };
   }
   const r = await api.sshReopen(sess.connectionId);
   const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
   return { session_id: r.session_id, name };
-}
-
-/** What decides which session a row's tab is: tmux or not, and the user
- *  it switches to. The method or password of the switch does not (the same
- *  user's tmux session), nor does a rename. */
-export function rowLaunchKey(row: TerminalSession): string {
-  return [row.persistent ? "tmux" : "plain", row.become_user ?? "\u0001"].join("|");
 }
 
 class TreeSessions {
@@ -140,14 +133,17 @@ class TreeSessions {
   /** Open the row. A persistent one goes to its tab when this window
    *  already has it; a launcher opens a new tab every time. */
   async open(row: TerminalSession) {
-    // Not a tab opened before the row was edited (another user, tmux on or
-    // off): that one keeps running as it was, and this opens the row as it
-    // is now.
-    const key = rowLaunchKey(row);
-    const tab = row.persistent
-      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected"
-        && (t.terminalSessionKey === undefined || t.terminalSessionKey === key))
+    // Not a tab that reached another session than the row would now (tmux
+    // turned on, another user, also one inherited from the connection): it
+    // keeps running as it was, and this opens the row as it is now. The
+    // backend names both (launch_key), so they compare like for like.
+    let tab = row.persistent
+      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected")
       : undefined;
+    if (tab?.terminalSessionKey) {
+      const key = await api.terminalSessionLaunchKey(row.id).catch(() => "");
+      if (key && key !== tab.terminalSessionKey) tab = undefined;
+    }
     if (tab) {
       const holder = paneTabs.findTabForSession(tab.sessionId);
       if (holder) {

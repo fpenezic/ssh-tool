@@ -4,7 +4,7 @@
 // modal to render; the modals close themselves through these same flags.
 
 import { api, type Connection, type InheritableSettings } from "./api";
-import { treeSessions, terminalSessionRow, rowLaunchKey } from "./treeSessions.svelte";
+import { treeSessions, terminalSessionRow } from "./treeSessions.svelte";
 import { splitHostInput, hostOverrides } from "./hostInput";
 import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode } from "./stores.svelte";
 import { catalogBindGate } from "./catalogBindGate.svelte";
@@ -191,8 +191,7 @@ class ConnectionActionsStore {
     // A session whose row was removed meanwhile: check before the
     // teardown, and go on as a plain shell rather than failing every time.
     let tsId = sess.terminalSessionId;
-    const tsRow = tsId ? await terminalSessionRow(sess.connectionId, tsId) : null;
-    if (tsId && !tsRow) {
+    if (tsId && !(await terminalSessionRow(sess.connectionId, tsId))) {
       toast.info(`${sess.name}: the session was removed from the tree, reconnecting as a plain shell`);
       tsId = undefined;
     }
@@ -222,8 +221,7 @@ class ConnectionActionsStore {
       name: tsId || !sess.terminalSessionId ? sess.name : (tree.connectionById(sess.connectionId)?.name ?? sess.name),
       hostname: sess.hostname,
       terminalSessionId: tsId,
-      // The row as this reconnect opened it (the backend reads it now).
-      terminalSessionKey: tsRow ? rowLaunchKey(tsRow) : undefined,
+      terminalSessionKey: r.launch_key || undefined,
       status: "connected",
     });
     paneTabs.swapSessionId(oldId, r.session_id);
@@ -708,7 +706,7 @@ class ConnectionActionsStore {
         name: title,
         hostname: c.hostname,
         terminalSessionId: row?.id,
-        terminalSessionKey: row ? rowLaunchKey(row) : undefined,
+        terminalSessionKey: r.launch_key || undefined,
         status: "connected",
       });
       paneTabs.addTab(r.session_id, title);
@@ -775,7 +773,7 @@ class ConnectionActionsStore {
         name: row ? `${c.name} - ${row.name}` : c.name,
         hostname: c.hostname,
         terminalSessionId: row?.id,
-        terminalSessionKey: row ? rowLaunchKey(row) : undefined,
+        terminalSessionKey: r.launch_key || undefined,
         status: "connected",
       });
       this.clearConnectError(c.id);
