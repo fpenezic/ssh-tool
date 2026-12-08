@@ -540,15 +540,10 @@ var FingerprintCountKeys = map[string]bool{
 }
 
 // FingerprintSegments splits a fingerprint body into its segments by the
-// known names, in their order: a segment ends only where ";" is followed by
-// a LATER name, so text inside a segment (inventory config JSON) can never
-// pass for an earlier one. The count segments come before dynfcfg, so its
-// content cannot fake them.
+// known names: the hash segments after dynfcfg (and vault) from the right,
+// the rest in order, where a segment ends only at ";" followed by a LATER
+// name. Inventory config text in dynfcfg can therefore fake none of them.
 func FingerprintSegments(body string) map[string]string {
-	idx := map[string]int{}
-	for i, k := range FingerprintKeys {
-		idx[k] = i
-	}
 	// keyAt: the name starting at p if it is one of the names after last.
 	keyAt := func(p, last int) (string, int) {
 		for i := last + 1; i < len(FingerprintKeys); i++ {
@@ -560,23 +555,36 @@ func FingerprintSegments(body string) map[string]string {
 		return "", -1
 	}
 	out := map[string]string{}
+	// The vault segment is appended last and its value never holds
+	// "vault=": cut it off at the last one, so config text before it that
+	// happens to contain "vault=" cannot end a segment.
+	if i := strings.LastIndex(body, "vault="); i >= 0 {
+		out["vault"] = body[i+len("vault="):]
+		body = body[:i]
+	}
+	// The segments after dynfcfg carry hashes only: take them from the
+	// right, and dynfcfg (inventory config text, which may contain
+	// ";dynprefs=" or any other name) is whatever is left after it.
+	for _, k := range []string{"catalog", "fwdcfg", "credfcfg", "dynprefs"} {
+		if i := strings.LastIndex(body, ";"+k+"="); i >= 0 {
+			out[k] = strings.TrimSuffix(body[i+len(k)+2:], ";")
+			body = body[:i+1]
+		}
+	}
 	key, ki := keyAt(0, -1)
 	if ki < 0 {
 		return out
 	}
 	start := len(key) + 1
 	for p := start; ; p++ {
-		if p >= len(body) {
+		if p >= len(body) || key == "dynfcfg" {
 			out[key] = strings.TrimSuffix(body[start:], ";")
 			return out
 		}
-		// The vault segment is appended without a ";" before it.
-		at := p
-		if body[p] == ';' {
-			at = p + 1
-		} else if !strings.HasPrefix(body[p:], "vault=") || idx["vault"] <= ki {
+		if body[p] != ';' {
 			continue
 		}
+		at := p + 1
 		if at >= len(body) {
 			continue
 		}

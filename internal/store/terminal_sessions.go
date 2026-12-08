@@ -217,7 +217,7 @@ func terminalSessionsSignature(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }) string {
 	rows, err := q.Query(`SELECT id, connection_id, name, sort_order, persistent,
-		IFNULL(become_user, '\x01'), IFNULL(become_method, ''), IFNULL(become_auth_ref, ''), start_dir, command
+		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, ''), start_dir, command
 		FROM terminal_sessions ORDER BY id`)
 	if err != nil {
 		log.Printf("store: fingerprint terminal_sessions: %v", err)
