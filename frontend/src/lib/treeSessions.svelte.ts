@@ -27,11 +27,11 @@ export async function terminalSessionRow(connId: string, id: string): Promise<Te
  *  gives a plain shell on the host (attaching the same tmux session twice
  *  would take it over), titled with the connection's name. */
 export async function reopenLike(sess: { connectionId: string; name: string; terminalSessionId?: string }):
-  Promise<{ session_id: string; name: string; terminalSessionId?: string }> {
+  Promise<{ session_id: string; name: string; terminalSessionId?: string; terminalSessionKey?: string }> {
   const row = sess.terminalSessionId ? await terminalSessionRow(sess.connectionId, sess.terminalSessionId) : null;
   if (row && !row.persistent) {
     const r = await api.sshConnectTerminalSession(row.id);
-    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id };
+    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id, terminalSessionKey: rowLaunchKey(row) };
   }
   const r = await api.sshReopen(sess.connectionId);
   const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;

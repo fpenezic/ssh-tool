@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { terminalSessionRow } from "./lib/treeSessions.svelte";
+  import { terminalSessionRow, rowLaunchKey } from "./lib/treeSessions.svelte";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
   import { networkProfiles } from "./lib/networkProfiles.svelte";
   import { workspaces } from "./lib/workspaces.svelte";
@@ -339,6 +339,7 @@
           name,
           hostname: c.hostname,
           terminalSessionId: row?.id,
+          terminalSessionKey: row ? rowLaunchKey(row) : undefined,
           status: "connected",
         });
         if (!firstSession) {
