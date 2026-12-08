@@ -62,6 +62,15 @@ Never tell the user to "enable file access"; there is no such setting.
    install a package, kill a process), just call `run` with it - the user gets
    an approval prompt and decides. Don't try to route mutations through
    read-only tricks to avoid the prompt; the prompt is the point.
+   Every call that asks for approval (`run`, `type_into_terminal`,
+   `db_execute`, `kafka_produce`) must carry `explanation`: in plain language
+   for someone who does not read shell or SQL fluently, what the whole command
+   does (each step of a pipe or chain), what it changes, and how to undo it.
+   The prompt shows it above the command, marked as yours and unverified, next
+   to what ssh-tool itself spots in the command (sudo, deletes, overwrites,
+   restarts...). Be accurate rather than reassuring: a description that hides a
+   side effect will be visible next to that list. Without an explanation such
+   a call is refused; read-only commands and auto-run sessions need none.
 4. Use `type_into_terminal` when the user should eyeball a command before it
    runs (a risky one-liner, something interactive) - it lands at their prompt
    unsent.

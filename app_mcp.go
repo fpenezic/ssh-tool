@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -426,12 +427,46 @@ type McpApprovalRequest struct {
 	SessionName string `json:"session_name"`
 	Kind        string `json:"kind"`    // "run" | "type"
 	Command     string `json:"command"` // exact text that will run / be typed
+	// Explanation is the LLM's own plain-language account of the command:
+	// shown as such, never trusted (the modal says it is not verified).
+	Explanation string `json:"explanation,omitempty"`
+	// Risks are found by ssh-tool in the command itself (ShellRisks,
+	// dbx.WriteRisks), independently of the explanation.
+	Risks []string `json:"risks,omitempty"`
+}
+
+// approvalNote is what a command approval carries besides the command.
+type approvalNote struct {
+	Explanation string
+	Risks       []string
+}
+
+// mcpExplanationMax caps the explanation the modal shows.
+const mcpExplanationMax = 2000
+
+// mcpNeedExplanation refuses a call that would prompt the user without the
+// LLM saying what it does. Only where a prompt follows: auto-run calls and
+// read-only commands need none, so a quick look costs no extra words.
+func mcpNeedExplanation(explanation string) error {
+	if strings.TrimSpace(explanation) == "" {
+		return errors.New("this call needs the user's approval: call it again with `explanation`, " +
+			"a plain-language account of what the whole command does, what it changes and how to undo it")
+	}
+	return nil
+}
+
+func clipExplanation(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > mcpExplanationMax {
+		return string(r[:mcpExplanationMax]) + "..."
+	}
+	return s
 }
 
 // requestApproval emits an approval request and blocks until the user responds,
 // the timeout fires, or the app shuts down (both default to deny). Mirrors the
 // host-key challenge flow (app.go makeHostKeyCallback).
-func (a *App) requestApproval(sessionID, sessionName, kind, command string) mcpDecision {
+func (a *App) requestApproval(sessionID, sessionName, kind, command string, note ...approvalNote) mcpDecision {
 	id := uuid.NewString()
 	ch := make(chan mcpDecision, 1)
 	a.mcp.approvalsMu.Lock()
@@ -443,13 +478,18 @@ func (a *App) requestApproval(sessionID, sessionName, kind, command string) mcpD
 		a.mcp.approvalsMu.Unlock()
 	}()
 
-	EventsEmit("mcp_approval_request", McpApprovalRequest{
+	req := McpApprovalRequest{
 		ApprovalID:  id,
 		SessionID:   sessionID,
 		SessionName: sessionName,
 		Kind:        kind,
 		Command:     command,
-	})
+	}
+	if len(note) > 0 {
+		req.Explanation = clipExplanation(note[0].Explanation)
+		req.Risks = note[0].Risks
+	}
+	EventsEmit("mcp_approval_request", req)
 
 	select {
 	case d := <-ch:
@@ -597,7 +637,7 @@ func (a *App) mcpReadOnlyExtra() []string {
 // mcpRun runs a command on the session's target client via a side channel,
 // gated by the allowlist / approval. Requires a read-run grant. Returns the
 // combined output.
-func (a *App) mcpRun(sessionID, command string) (string, error) {
+func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 	if err := mcpNeedSession(sessionID); err != nil {
 		return "", err
 	}
@@ -618,7 +658,11 @@ func (a *App) mcpRun(sessionID, command string) (string, error) {
 		if lvl == mcpGrantReadRunYolo && !sshlayer.IsDangerous(command) {
 			gate = "yolo"
 		} else {
-			switch a.requestApproval(sessionID, name, "run", command) {
+			if err := mcpNeedExplanation(explanation); err != nil {
+				return "", err
+			}
+			note := approvalNote{Explanation: explanation, Risks: sshlayer.ShellRisks(command)}
+			switch a.requestApproval(sessionID, name, "run", command, note) {
 			case mcpDecisionRun, mcpDecisionType:
 				gate = "approved"
 			default:
@@ -652,7 +696,7 @@ func (a *App) mcpRun(sessionID, command string) (string, error) {
 // mcpType asks the user to approve injecting text into the live PTY, then (on
 // approve) writes it WITHOUT a trailing newline so it sits at the prompt for
 // the user to review and press Enter. Requires a read-run grant.
-func (a *App) mcpType(sessionID, text string) (string, error) {
+func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 	if err := mcpNeedSession(sessionID); err != nil {
 		return "", err
 	}
@@ -678,7 +722,11 @@ func (a *App) mcpType(sessionID, text string) (string, error) {
 	if lvl == mcpGrantReadRunYolo {
 		gate = "yolo"
 	} else {
-		decision := a.requestApproval(sessionID, name, "type", text)
+		if err := mcpNeedExplanation(explanation); err != nil {
+			return "", err
+		}
+		note := approvalNote{Explanation: explanation, Risks: sshlayer.ShellRisks(text)}
+		decision := a.requestApproval(sessionID, name, "type", text, note)
 		if decision != mcpDecisionType && decision != mcpDecisionRun {
 			a.recordActivity(McpActivity{
 				SessionID: sessionID, Session: name, Kind: "type",

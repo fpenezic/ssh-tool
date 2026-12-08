@@ -2311,6 +2311,8 @@ Then, per session:
      either way. Use it deliberately; it is per-session and never a
      default.
 
+   **The approval prompt explains the command.** Every command, text to type, database statement or Kafka record the LLM asks you to approve comes with its own plain-language account of what the whole thing does, what it changes and how to undo it, shown above the command and marked as the LLM's and unverified (the LLM must write one, or the call is refused). Below the command ssh-tool lists what it spots in the command itself, independently of the LLM: running as another user, deleting or overwriting files, piping into a shell, stopping services, installing packages, changing the firewall, and for databases DROP / TRUNCATE, DELETE or UPDATE without WHERE, schema and permission changes, Redis FLUSHALL / DEL, OpenSearch deletes. Read the command when the two disagree: the list is a check, not a verdict.
+
    The button turns blue while shared (red for YOLO). The LLM only ever
    sees sessions you have shared.
 

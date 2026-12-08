@@ -5972,8 +5972,8 @@ export function TerminalSessionEndByName(connectionID, name) {
 /**
  * TerminalSessionRename renames the row and, when the session runs on the
  * server, the tmux session too (connecting briefly if nothing is open), so
- * the row keeps reaching it. Open tabs reconnect under the new name. A
- * failure on the server leaves the row renamed and says so.
+ * the row keeps reaching it. Open tabs reconnect under the new name. When
+ * the server refuses (the name is taken there), the row keeps its old name.
  * @param {string} id
  * @param {string} name
  * @returns {$CancellablePromise<store$0.TerminalSession | null>}

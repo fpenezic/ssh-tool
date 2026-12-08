@@ -917,6 +917,8 @@
       sessionName: data.session_name,
       kind: data.kind,
       command: data.command,
+      explanation: data.explanation || undefined,
+      risks: data.risks ?? [],
     });
   });
 
@@ -1807,6 +1809,8 @@
       sessionName={mcpApprovalStore.pending.sessionName}
       kind={mcpApprovalStore.pending.kind}
       command={mcpApprovalStore.pending.command}
+      explanation={mcpApprovalStore.pending.explanation}
+      risks={mcpApprovalStore.pending.risks ?? []}
       queueLength={Math.max(0, mcpApprovalStore.queue.length - 1)}
       onRespond={async (decision) => {
         const a = mcpApprovalStore.pending!;

@@ -56,7 +56,7 @@ type mcpKafkaTopicsArgs struct {
 
 type mcpKafkaTopicArgs struct {
 	mcpSession
-	Topic     string `json:"topic" jsonschema:"the topic name"`
+	Topic string `json:"topic" jsonschema:"the topic name"`
 }
 
 type mcpKafkaConsumeArgs struct {
@@ -74,16 +74,17 @@ type mcpKafkaConsumeArgs struct {
 
 type mcpKafkaGroupArgs struct {
 	mcpSession
-	Group     string `json:"group" jsonschema:"the consumer group name"`
+	Group string `json:"group" jsonschema:"the consumer group name"`
 }
 
 type mcpKafkaProduceArgs struct {
 	mcpSession
-	Topic     string            `json:"topic" jsonschema:"the topic to write to"`
-	Key       *string           `json:"key,omitempty" jsonschema:"record key (omit for a null key)"`
-	Value     *string           `json:"value,omitempty" jsonschema:"record value as text (omit for a null value, a tombstone)"`
-	Headers   map[string]string `json:"headers,omitempty" jsonschema:"record headers"`
-	Partition *int32            `json:"partition,omitempty" jsonschema:"target partition (default: chosen by key hash)"`
+	Topic       string            `json:"topic" jsonschema:"the topic to write to"`
+	Key         *string           `json:"key,omitempty" jsonschema:"record key (omit for a null key)"`
+	Value       *string           `json:"value,omitempty" jsonschema:"record value as text (omit for a null value, a tombstone)"`
+	Headers     map[string]string `json:"headers,omitempty" jsonschema:"record headers"`
+	Partition   *int32            `json:"partition,omitempty" jsonschema:"target partition (default: chosen by key hash)"`
+	Explanation string            `json:"explanation,omitempty" jsonschema:"for the user, in plain language: what the whole record is for and what consumers of the topic will do with it. Shown in the approval prompt; required whenever the call needs the user's approval"`
 }
 
 type mcpOpenKafkaArgs struct {
@@ -584,7 +585,14 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 	name := kc.info.Name + " (Kafka)"
 	gate := "yolo"
 	if lvl != mcpGrantReadRunYolo {
-		if a.requestApproval(kc.info.ID, name, "run", command) != mcpDecisionRun {
+		if err := mcpNeedExplanation(in.Explanation); err != nil {
+			return "", err
+		}
+		note := approvalNote{Explanation: in.Explanation}
+		if in.Value == nil {
+			note.Risks = []string{"a null value: on a compacted topic this deletes the key (tombstone)"}
+		}
+		if a.requestApproval(kc.info.ID, name, "run", command, note) != mcpDecisionRun {
 			a.mcpKafkaActivity(kc, command, "", errors.New("denied"), "denied")
 			return "", fmt.Errorf("produce denied by user")
 		}

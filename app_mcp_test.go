@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	sshlayer "ssh-tool/internal/ssh"
@@ -102,5 +103,18 @@ func TestApprovalForMatchesKind(t *testing.T) {
 		if got := approvalFor(c.kind, c.in); got != c.want {
 			t.Errorf("approvalFor(%s, %s) = %s, want %s", c.kind, c.in, got, c.want)
 		}
+	}
+}
+
+func TestMcpNeedExplanation(t *testing.T) {
+	if err := mcpNeedExplanation("  \n"); err == nil || !strings.Contains(err.Error(), "explanation") {
+		t.Fatalf("blank explanation accepted: %v", err)
+	}
+	if err := mcpNeedExplanation("Restarts nginx so the new config loads."); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("ž", mcpExplanationMax+10)
+	if got := clipExplanation(long); len([]rune(got)) != mcpExplanationMax+3 {
+		t.Fatalf("clipped to %d runes", len([]rune(got)))
 	}
 }
