@@ -38,10 +38,11 @@ export async function reopenLike(sess: { connectionId: string; name: string; ter
   return { session_id: r.session_id, name };
 }
 
-/** What decides what a row's tab is: tmux or not, and the user it
- *  switches to. A rename does not change it. */
+/** What decides which session a row's tab is: tmux or not, and the user
+ *  it switches to. The method or password of the switch does not (the same
+ *  user's tmux session), nor does a rename. */
 export function rowLaunchKey(row: TerminalSession): string {
-  return [row.persistent ? "tmux" : "plain", row.become_user ?? "\u0001", row.become_method ?? "", row.become_auth_ref ?? "\u0001"].join("|");
+  return [row.persistent ? "tmux" : "plain", row.become_user ?? "\u0001"].join("|");
 }
 
 class TreeSessions {
@@ -179,11 +180,17 @@ class TreeSessions {
     } finally {
       // Also after a refusal: an edit whose server rename failed kept its
       // other settings, and the tree must show the row as it is stored.
-      if (row) await this.refresh();
+      if (row) {
+        await this.refresh();
+        // The row may now switch to another user: its old state is not its.
+        if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
+      }
     }
-    if (!row) collapsedSessions.set(connId, false);
-    await this.refresh();
-    if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
+    if (!row) {
+      collapsedSessions.set(connId, false);
+      await this.refresh();
+      if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
+    }
     if (!row) void this.open(saved);
   }
 
