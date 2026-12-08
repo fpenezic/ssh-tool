@@ -191,7 +191,8 @@ class ConnectionActionsStore {
     // A session whose row was removed meanwhile: check before the
     // teardown, and go on as a plain shell rather than failing every time.
     let tsId = sess.terminalSessionId;
-    if (tsId && !(await terminalSessionRow(sess.connectionId, tsId))) {
+    const tsRow = tsId ? await terminalSessionRow(sess.connectionId, tsId) : null;
+    if (tsId && !tsRow) {
       toast.info(`${sess.name}: the session was removed from the tree, reconnecting as a plain shell`);
       tsId = undefined;
     }
@@ -221,6 +222,8 @@ class ConnectionActionsStore {
       name: tsId || !sess.terminalSessionId ? sess.name : (tree.connectionById(sess.connectionId)?.name ?? sess.name),
       hostname: sess.hostname,
       terminalSessionId: tsId,
+      // The row as this reconnect opened it (the backend reads it now).
+      terminalSessionKey: tsRow ? rowLaunchKey(tsRow) : undefined,
       status: "connected",
     });
     paneTabs.swapSessionId(oldId, r.session_id);
