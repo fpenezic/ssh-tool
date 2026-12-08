@@ -8,6 +8,7 @@
   import PaneNodeSelf from "./PaneNode.svelte";
   import { paneTabs, sessions, drag, tree, view, mcpShared, mcpBridge, type PaneNode } from "./stores.svelte";
   import { fleet, TLS_WARN_DAYS } from "./fleetStore.svelte";
+  import { reopenLike } from "./treeSessions.svelte";
   import { api, dbEngineInfo } from "./api";
   import { copyText, copySensitive } from "./clipboard";
   import {
@@ -109,17 +110,19 @@
         paneTabs.splitPane(tabId, node.id, direction, r.sessionId);
         return;
       }
-      const r = await api.sshReopen(existingSession.connectionId);
+      // A split beside a Kafka / Database tab is a terminal on the host:
+      // not "name (Kafka)". Beside a launcher it is the launcher again,
+      // beside a persistent session a plain shell (reopenLike).
+      const service = existingSession.kind === "kafka" || existingSession.kind === "db";
+      const r = service
+        ? { ...(await api.sshReopen(existingSession.connectionId)), name: tree.connectionById(existingSession.connectionId)?.name ?? existingSession.name, terminalSessionId: undefined }
+        : await reopenLike(existingSession);
       sessions.add({
         sessionId: r.session_id,
         connectionId: existingSession.connectionId,
-        // A split beside a Kafka / Database tab is a terminal on the host:
-        // not "name (Kafka)".
-        // Nor beside a persistent session: the split is a plain shell.
-        name: existingSession.kind === "kafka" || existingSession.kind === "db" || existingSession.terminalSessionId
-          ? (tree.connectionById(existingSession.connectionId)?.name ?? existingSession.name)
-          : existingSession.name,
+        name: r.name,
         hostname: existingSession.hostname,
+        terminalSessionId: r.terminalSessionId,
         status: "connected",
       });
       paneTabs.splitPane(tabId, node.id, direction, r.session_id);

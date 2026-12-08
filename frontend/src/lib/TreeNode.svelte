@@ -651,6 +651,7 @@
         } }] : []),
         ...(cat && folder.catalog_writable && !isMobile && folder.remote_uuid && folder.catalog_state !== "removed" ? catalogWriterItems(cat.id) : []),
         folderDisableItem([folder.id], true),
+        ...(!folder.remote_uuid ? [{ label: "Move to folder…", iconComponent: IconMoveToFolder, onSelect: () => connectionActions.openMoveTo([], [folder.id]) }] : []),
         ...(cat ? [{ label: "Placeholders…", iconComponent: IconKey, onSelect: () => catalogs.open(cat.id, "slots") },
           { label: "Catalog settings…", iconComponent: IconSettings, onSelect: () => catalogs.open(cat.id) }] : []),
       ]);
@@ -1092,7 +1093,7 @@
     data-id={folder.id}
     class:skeleton={folder.catalog_skeleton}
     class:disabled={tree.isFolderDisabled(folder.id)}
-    draggable={(!isCatalogRow || catalogMovable(folder, !!folder.catalog_writable)) && !renameState.editing("folder", folder.id)}
+    draggable={(!isCatalogRow || (!folder.remote_uuid && !isMobile) || catalogMovable(folder, !!folder.catalog_writable)) && !renameState.editing("folder", folder.id)}
     onmousedown={recordMods}
     onclick={(e) => onFolderRowClick(e)}
     ondblclick={toggle}

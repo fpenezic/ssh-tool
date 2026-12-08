@@ -4,6 +4,10 @@
   import { splitHostInput } from "./hostInput";
   import HomePane from "./HomePane.svelte";
   import { tree, credentials, selection, sessions, paneTabs, view, jumpChainHostnames } from "./stores.svelte";
+  import { becomeInheritedFrom, encodeBecomeAuth, encodeBecomeMethod, saveBecome, type BecomeInherited } from "./becomeForm";
+  import { decodeBool, encodeBool } from "./triState";
+  import BecomeFields from "./BecomeFields.svelte";
+  import TriState from "./TriState.svelte";
   import { untrack } from "svelte";
   import { registerUnsaved, confirmLeave } from "./unsaved.svelte.ts";
   import { flipTri } from "./triSwitch";
@@ -113,38 +117,15 @@
     return v === AUTH_NONE ? "" : (v || undefined);
   }
 
-  // Become: the Method list also carries "off", which saves an empty user
-  // to stop one inherited from a folder.
-  function encodeBecomeMethod(s: InheritableSettings | undefined | null): string {
-    return s?.become_user === "" ? "off" : (s?.become_method ?? "");
-  }
-  // The password list: "" inherits, BECOME_OWN is an explicit "" (the
-  // connection's own password for sudo, typed by hand for su), even under a
-  // folder that names a credential.
-  const BECOME_OWN = "__own__";
-  function encodeBecomeAuth(s: InheritableSettings | undefined | null): string {
-    return s?.become_auth_ref === "" ? BECOME_OWN : (s?.become_auth_ref ?? "");
-  }
-  function saveBecome(out: InheritableSettings, f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }) {
-    const off = f.becomeMethod === "off";
-    out.become_user = off ? "" : (f.becomeUser.trim() || undefined);
-    out.become_method = off ? undefined : (f.becomeMethod || undefined);
-    out.become_auth_ref = off ? undefined : f.becomeAuthRef === BECOME_OWN ? "" : (f.becomeAuthRef || undefined);
-  }
-  // What the folders above pass down, field by field: the nearest value,
-  // an explicit "" included (a folder that turned Become off).
-  function becomeInherited(folderId: string | null): { user?: string; method?: string; auth?: string; from?: string } {
-    const out: { user?: string; method?: string; auth?: string; from?: string } = {};
+  function becomeInherited(folderId: string | null): BecomeInherited {
+    const layers: { name: string; settings?: InheritableSettings }[] = [];
     let cur = tree.folderById(folderId);
     let guard = 0;
     while (cur && guard++ < 10000) {
-      const s = cur.settings ?? {};
-      if (out.user === undefined && s.become_user !== undefined) { out.user = s.become_user; out.from = cur.name; }
-      if (out.method === undefined && s.become_method !== undefined) out.method = s.become_method;
-      if (out.auth === undefined && s.become_auth_ref !== undefined) out.auth = s.become_auth_ref;
+      layers.push({ name: cur.name, settings: cur.settings });
       cur = tree.folderById(cur.parent_id ?? null);
     }
-    return out;
+    return becomeInheritedFrom(layers);
   }
 
   const multiCount = $derived(selection.multiCount());
@@ -786,16 +767,6 @@
     ...sshCredOptions(editingFolder?.authRef).filter((o) => !parseMarker(o.value)),
   ]);
 
-  function encodeBool(v: boolean | undefined): string {
-    if (v === true) return "on";
-    if (v === false) return "off";
-    return "";
-  }
-  function decodeBool(s: string): boolean | undefined {
-    if (s === "on") return true;
-    if (s === "off") return false;
-    return undefined;
-  }
 
 
   // network_profile_id tri-state for <select>: "" = inherit,
@@ -2452,36 +2423,6 @@
         {/if}
       {/if}
       <p class="section-label span-2">Inherited by the connections and subfolders in this folder unless they set their own value.</p>
-      <label title="What a double-click or Enter does on the connections in this folder.">
-        Double-click opens
-        <select value={folderOpenAs} onchange={(e) => setFolderOpenAs(e.currentTarget.value as OpenAs)}>
-          <option value="">(inherit: {openAsLabel(folderInhOpenAs.mode)}{folderInhOpenAs.from ? `, from ${folderInhOpenAs.from}` : ""})</option>
-          <option value="terminal">Terminal</option>
-          <option value="tunnel">Tunnel - no shell, only the forwards</option>
-          {#each openAsServices({ vnc: folderVncOn, kafka: folderKafkaOn, db: folderDbOn }, "folder") as o (o.value)}
-            <option value={o.value} disabled={!o.on}>{o.label}{o.on ? "" : ` (${o.off})`}</option>
-          {/each}
-        </select>
-      </label>
-      <label title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out.">
-        Sensitive
-        <select bind:value={editingFolder.sensitive}>
-          <option value="">(inherit: {inhSens.value ? "yes" : "no"}{inhSens.from ? `, from ${inhSens.from.name}` : ""})</option>
-          <option value="on">Yes - off limits to the LLM, writes and deletes confirmed</option>
-          <option value="off">No</option>
-        </select>
-      </label>
-      {#if !recordMode}
-        {@const inhOff = tree.inheritedFieldForFolder(folder.id, "disabled")}
-        <label title="Parked: not in use now, kept for later. Everything here is greyed out in the tree and cannot be opened, and the LLM (MCP) does not see it, until it is enabled again. One connection can opt out. Only on this profile: never sent to a catalog.">
-          Disabled
-          <select bind:value={editingFolder.disabled}>
-            <option value="">(inherit: {inhOff.value ? "yes" : "no"}{inhOff.from ? `, from ${inhOff.from.name}` : ""})</option>
-            <option value="on">Yes - greyed out, cannot be opened, hidden from the LLM</option>
-            <option value="off">No</option>
-          </select>
-        </label>
-      {/if}
       <div class="row">
         <label class="grow">Default username
           <input bind:value={editingFolder.username} placeholder="(not set)" />
@@ -2547,6 +2488,27 @@
           <span class="inh-hint">Answers the server's verification-code question from this item's TOTP, next to the credential above.</span>
         </label>
       {/if}
+      <p class="section-label span-2">Options</p>
+      <label title="What a double-click or Enter does on the connections in this folder.">
+        Double-click opens
+        <select value={folderOpenAs} onchange={(e) => setFolderOpenAs(e.currentTarget.value as OpenAs)}>
+          <option value="">(inherit: {openAsLabel(folderInhOpenAs.mode)}{folderInhOpenAs.from ? `, from ${folderInhOpenAs.from}` : ""})</option>
+          <option value="terminal">Terminal</option>
+          <option value="tunnel">Tunnel - no shell, only the forwards</option>
+          {#each openAsServices({ vnc: folderVncOn, kafka: folderKafkaOn, db: folderDbOn }, "folder") as o (o.value)}
+            <option value={o.value} disabled={!o.on}>{o.label}{o.on ? "" : ` (${o.off})`}</option>
+          {/each}
+        </select>
+      </label>
+      {#if !recordMode}
+        {@const inhOff = tree.inheritedFieldForFolder(folder.id, "disabled")}
+        <TriState label="Disabled" bind:value={editingFolder.disabled} inherited={!!inhOff.value} from={inhOff.from?.name}
+          title="Parked: not in use now, kept for later. Everything here is greyed out in the tree and cannot be opened, and the LLM (MCP) does not see it, until it is enabled again. One connection can opt out. Only on this profile: never sent to a catalog."
+          note="On: greyed out, cannot be opened, hidden from the LLM." />
+      {/if}
+      <TriState label="Sensitive" bind:value={editingFolder.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
+        title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out."
+        note="On: off limits to the LLM, writes and deletes confirmed." />
       <div class="span-2"><ColorPicker
         value={editingFolder.colorTag}
         onChange={(v) => { if (editingFolder) editingFolder = { ...editingFolder, colorTag: v }; }}
@@ -2637,6 +2599,9 @@
     {:else if folderTab === "terminal"}
     <div class="form">
       <p class="section-label span-2">Inherited by the connections and subfolders in this folder unless they set their own value.</p>
+      <p class="section-label span-2">Switch user</p>
+      <BecomeFields bind:f={editingFolder} inh={becomeInherited(folder?.parent_id ?? null)} note="Switches to this user after login, before the initial command. Blank = inherit." />
+      <p class="section-label span-2">Startup</p>
       <label class="span-2" title="A command run in the shell right after connect - e.g. cd /var/www, tmux new -A -s main, source venv/bin/activate. Inherited by connections; blank inherits the parent folder.">
         Initial command
         <textarea
@@ -2659,7 +2624,6 @@
         />
         <span class="field-note">Blank = inherit, 0 = no pause. Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
-      {@render becomeFields(editingFolder, folder?.parent_id ?? null)}
       {#if savedHint}
         <div class="span-2 save-row"><span class="saved-pill">✓ {savedHint}</span></div>
       {/if}
@@ -2905,39 +2869,6 @@
         {/if}
       {/if}
       <label title={isCatalogConn ? "The catalog's name for it" : "A label for this connection in the tree - any text you like."}>Name{#if connLocked} <span class="lock-mark"><IconLock size={10} /> catalog</span>{/if}<input bind:value={editing.name} placeholder="My server" readonly={connLocked} class:locked={connLocked} /></label>
-      {#if !isLocal && !isWeb}
-        <label title="What a double-click or Enter on this connection does. The other actions stay in the header and the right-click menu.">
-          Double-click opens
-          <select value={connOpenAs} onchange={(e) => setConnOpenAs(e.currentTarget.value as OpenAs)}>
-            <option value="">(inherit: {openAsLabel(connInhOpenAs.mode)}{connInhOpenAs.from ? `, from ${connInhOpenAs.from}` : ""})</option>
-            <option value="terminal">Terminal</option>
-            <option value="tunnel">Tunnel - no shell, only the forwards</option>
-            {#each openAsServices({ vnc: connVncOn, kafka: connKafkaOn, db: connDbOn }, "conn") as o (o.value)}
-              <option value={o.value} disabled={!o.on}>{o.label}{o.on ? "" : ` (${o.off})`}</option>
-            {/each}
-          </select>
-        </label>
-        {@const inhSens = tree.inheritedFieldForConnection(conn.id, "sensitive")}
-        <label title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete.">
-          Sensitive
-          <select bind:value={editing.sensitive}>
-            <option value="">(inherit: {inhSens.value ? "yes" : "no"}{inhSens.from ? `, from ${inhSens.from.name}` : ""})</option>
-            <option value="on">Yes - off limits to the LLM, writes and deletes confirmed</option>
-            <option value="off">No</option>
-          </select>
-        </label>
-      {/if}
-      {#if !recordMode}
-        {@const inhOff = tree.inheritedFieldForConnection(conn.id, "disabled")}
-        <label title="Parked: not in use now, kept for later. Greyed out in the tree, cannot be opened (by hand, as a tunnel or from a workspace) and the LLM (MCP) does not see it, until it is enabled again. Only on this profile: never sent to a catalog.">
-          Disabled
-          <select bind:value={editing.disabled}>
-            <option value="">(inherit: {inhOff.value ? "yes" : "no"}{inhOff.from ? `, from ${inhOff.from.name}` : ""})</option>
-            <option value="on">Yes - greyed out, cannot be opened, hidden from the LLM</option>
-            <option value="off">No</option>
-          </select>
-        </label>
-      {/if}
       {#if isLocal}
         <label class="span-2" title="Which local shell to launch. Auto picks a sensible default for this OS. The Initial command below runs inside it.">
           Shell
@@ -3099,6 +3030,32 @@
           <span class="pass-hint">Password saved - will be used for auth</span>
         {/if}
       </label>
+      {/if}
+      <p class="section-label span-2">Options</p>
+      {#if !isLocal && !isWeb}
+        <label title="What a double-click or Enter on this connection does. The other actions stay in the header and the right-click menu.">
+          Double-click opens
+          <select value={connOpenAs} onchange={(e) => setConnOpenAs(e.currentTarget.value as OpenAs)}>
+            <option value="">(inherit: {openAsLabel(connInhOpenAs.mode)}{connInhOpenAs.from ? `, from ${connInhOpenAs.from}` : ""})</option>
+            <option value="terminal">Terminal</option>
+            <option value="tunnel">Tunnel - no shell, only the forwards</option>
+            {#each openAsServices({ vnc: connVncOn, kafka: connKafkaOn, db: connDbOn }, "conn") as o (o.value)}
+              <option value={o.value} disabled={!o.on}>{o.label}{o.on ? "" : ` (${o.off})`}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if !recordMode}
+        {@const inhOff = tree.inheritedFieldForConnection(conn.id, "disabled")}
+        <TriState label="Disabled" bind:value={editing.disabled} inherited={!!inhOff.value} from={inhOff.from?.name}
+          title="Parked: not in use now, kept for later. Greyed out in the tree, cannot be opened (by hand, as a tunnel or from a workspace) and the LLM (MCP) does not see it, until it is enabled again. Only on this profile: never sent to a catalog."
+          note="On: greyed out, cannot be opened, hidden from the LLM." />
+      {/if}
+      {#if !isLocal && !isWeb}
+        {@const inhSens = tree.inheritedFieldForConnection(conn.id, "sensitive")}
+        <TriState label="Sensitive" bind:value={editing.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
+          title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete."
+          note="On: off limits to the LLM, writes and deletes confirmed." />
       {/if}
       <div class="span-2"><ColorPicker
         value={editing.colorTag}
@@ -3318,6 +3275,11 @@
     </div>
     {:else if edTab === "terminal"}
     <div class="form">
+      {#if !isLocal}
+        <p class="section-label span-2">Switch user</p>
+        <BecomeFields bind:f={editing} inh={becomeInherited(conn.folder_id ?? null)} note="Switches to this user after login, before the initial command. Blank = inherit." />
+        <p class="section-label span-2">Startup</p>
+      {/if}
       <label class="span-2" title="A command run in the shell right after connect - e.g. cd /var/www, tmux new -A -s main, source venv/bin/activate. Blank inherits the folder's value.">
         {isLocal ? "Command" : "Initial command"}
         <textarea
@@ -3346,7 +3308,6 @@
         />
         <span class="field-note">{isLocal ? "0 = no pause." : "Blank = inherit folder, 0 = no pause."} Raise it when a line starts a new shell (<code>sudo su - user</code>) and the lines after it get swallowed.</span>
       </label>
-      {#if !isLocal}{@render becomeFields(editing, conn.folder_id ?? null)}{/if}
       <label class="span-2 inline-check" title="Connect as usual, but leave the tab out of the tab bar. For background helpers - a keepalive loop, a tail, a watcher - where the point is that it runs, not that you watch it.">
         <input type="checkbox" bind:checked={editing.openHidden} />
         <span class="inline-check-text">
@@ -3678,42 +3639,6 @@
     onCreated={(id) => void bindSlotFromEditor(t.catalogId, t.uuid, id)}
     onClose={() => (slotCreate = null)} />
 {/if}
-
-{#snippet becomeFields(f: { becomeUser: string; becomeMethod: string; becomeAuthRef: string }, parentId: string | null)}
-  {@const inh = becomeInherited(parentId)}
-  {@const off = f.becomeMethod === "off" || (!f.becomeUser && f.becomeMethod === "" && inh.user === "")}
-  {@const method = f.becomeMethod && f.becomeMethod !== "off" ? f.becomeMethod : (inh.method || "sudo")}
-  {@const passwords = credList.filter((c) => c.kind === "password")}
-  {@const ownLabel = method === "su" ? "Ask me (su needs the target user's password)" : "The connection's password"}
-  {@const inhAuth = inh.auth === undefined ? null : inh.auth === "" ? ownLabel : (credentials.byId(inh.auth)?.name ?? "a credential")}
-  <label>Become user
-    <input type="text" bind:value={f.becomeUser} disabled={f.becomeMethod === "off"} placeholder="(inherit) e.g. app" autocapitalize="off" spellcheck="false" />
-    {#if inh.from !== undefined && !f.becomeUser && f.becomeMethod !== "off"}
-      <span class="inh-hint">inherited from <strong>{inh.from}</strong>: {inh.user === "" ? "Off" : inh.user}</span>
-    {:else}
-      <span class="field-note">Switches to this user after login, also in persistent sessions. Blank = inherit.</span>
-    {/if}
-  </label>
-  <label>Method
-    <select bind:value={f.becomeMethod}>
-      <option value="">(inherit, {inh.method || "sudo"})</option>
-      <option value="sudo">sudo -iu</option>
-      <option value="su">su -</option>
-      <option value="off">Off - do not switch</option>
-    </select>
-  </label>
-  <label class="span-2">Become password
-    <select bind:value={f.becomeAuthRef} disabled={off}>
-      <option value="">(inherit{inhAuth ? `: ${inhAuth}` : `, ${ownLabel.toLowerCase()}`})</option>
-      <option value={BECOME_OWN}>{ownLabel}</option>
-      {#each passwords as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-      {#if f.becomeAuthRef && f.becomeAuthRef !== BECOME_OWN && !passwords.some((c) => c.id === f.becomeAuthRef)}
-        <option value={f.becomeAuthRef}>(not available on this machine)</option>
-      {/if}
-    </select>
-    <span class="field-note">Typed from the vault when sudo / su asks. A saved password that is refused is not retried.</span>
-  </label>
-{/snippet}
 
 <style>
   /* Shared catalogs. */

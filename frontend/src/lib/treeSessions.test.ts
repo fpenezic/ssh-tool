@@ -31,13 +31,14 @@ vi.mock("./toast.svelte.ts", () => ({ toast: { err: vi.fn(), info: vi.fn() } }))
 vi.mock("./promptModal.svelte.ts", () => ({ showPrompt: vi.fn() }));
 vi.mock("./confirmModal.svelte.ts", () => ({ showConfirm: vi.fn() }));
 vi.mock("./connectErrors", () => ({ errMsg: String }));
+vi.mock("./launcherModal.svelte.ts", () => ({ launcherModal: { create: vi.fn(), edit: vi.fn() } }));
 vi.mock("./kafkaState.svelte", () => ({ kafkaTabs: { openTopics: {} } }));
 vi.mock("./dbState.svelte", () => ({ dbTabs: { tabs: {}, get: () => undefined } }));
 
 import { treeSessions } from "./treeSessions.svelte";
 import { specForSession, connectSpec } from "./sessionSpec";
 
-const row = { id: "r1", connection_id: "c1", name: "build", sort_order: 0, created_at: 0, updated_at: 0 };
+const row = { id: "r1", connection_id: "c1", name: "build", sort_order: 0, created_at: 0, updated_at: 0, persistent: true, start_dir: "", command: "" };
 
 beforeEach(() => {
   h.tabs.length = 0;
@@ -49,6 +50,13 @@ beforeEach(() => {
 });
 
 describe("treeSessions", () => {
+  it("opens a launcher in a new tab even when it is already open", async () => {
+    h.tabs.push({ sessionId: "s1", connectionId: "c1", status: "connected", terminalSessionId: "r1", name: "web - logs", hostname: "h" });
+    await treeSessions.open({ ...row, persistent: false });
+    expect(h.connectOne).toHaveBeenCalledWith("c1", { terminalSessionId: "r1" });
+    expect(h.reveal).not.toHaveBeenCalled();
+  });
+
   it("is unknown until the server was asked, and when it cannot say", async () => {
     expect(treeSessions.stateOf(row).state).toBe("unknown");
     h.status.mockResolvedValueOnce(null);

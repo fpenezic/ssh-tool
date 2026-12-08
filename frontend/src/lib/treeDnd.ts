@@ -44,7 +44,13 @@ export function isInvalidDrop(
 ): boolean {
   if (sourceKind === targetKind && sourceId === targetId) return true;
 
-  // Shared catalogs: catalog rows do not move, and nothing local goes in
+  // A catalog's root is placed like a folder of your own: at the top or in
+  // a local folder.
+  if (sourceKind === "folder" && isCatalogRoot(sourceId)) {
+    return !canPlaceCatalogRoot(sourceId, targetKind, targetId, intent);
+  }
+
+  // Shared catalogs: other catalog rows do not move, and nothing local goes in
   // or beside them inside a catalog (the backend refuses it too). A drop
   // "before" / "after" a catalog root lands at the top level, which is
   // fine for a local row.
@@ -69,6 +75,32 @@ export function isInvalidDrop(
     }
   }
   return false;
+}
+
+export function isCatalogRoot(folderId: string): boolean {
+  const f = tree.folderById(folderId);
+  return !!f?.catalog_id && !f.remote_uuid;
+}
+
+/** Where the folder a drop would put the row in is, and whether a catalog
+ *  root may sit there: never in a catalog or a dynamic inventory folder. */
+function canPlaceCatalogRoot(sourceId: string, targetKind: DragKind, targetId: string, intent: DropIntent): boolean {
+  let parentId: string | null;
+  if (intent === "inside") {
+    if (targetKind !== "folder") return false;
+    parentId = targetId;
+  } else if (targetKind === "folder") {
+    const t = tree.folderById(targetId);
+    if (!t) return false;
+    parentId = t.parent_id ?? null;
+  } else {
+    const t = tree.connectionById(targetId);
+    if (!t) return false;
+    parentId = t.folder_id ?? null;
+  }
+  if (parentId === null) return true;
+  const parent = tree.folderById(parentId);
+  return !!parent && !parent.catalog_id && !tree.isDynamic(parentId) && !isDescendantOf(parentId, sourceId);
 }
 
 /**
@@ -261,9 +293,14 @@ async function applyMultiToParent(
   // store refuses.
   const destCatalog = destParentId !== null && !!tree.folderById(destParentId)?.catalog_id;
   const keep = (row: { catalog_id?: string | null } | null) => !!row && !row.catalog_id && !destCatalog;
+  // A catalog's root moves with the others, except into a dynamic folder.
+  const keepFolder = (id: string) =>
+    isCatalogRoot(id)
+      ? !destCatalog && !(destParentId !== null && tree.isDynamic(destParentId))
+      : keep(tree.folderById(id));
   const before = connIds.length + folderIds.length;
   connIds = connIds.filter((id) => keep(tree.connectionById(id)));
-  folderIds = folderIds.filter((id) => keep(tree.folderById(id)));
+  folderIds = folderIds.filter(keepFolder);
   const skipped = before - connIds.length - folderIds.length;
   if (skipped > 0) {
     toast.info(destCatalog

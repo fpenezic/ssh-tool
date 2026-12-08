@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sessions, paneTabs, view, drag, tree, closedTabs, mcpShared, mcpBridge, shareBridge, shareShared, tabSelection, type PaneNode as PaneNodeType, encodePaneLayout, decodePaneLayout } from "./stores.svelte";
+  import { reopenLike } from "./treeSessions.svelte";
   import { api, type McpGrantLevel } from "./api";
   import { toast } from "./toast.svelte";
   import { unwrapRaw } from "./connectErrors";
@@ -995,18 +996,16 @@
       // name / host come off the session, so a dropped session duplicates
       // as well as a live one.
       if (!sess.connectionId) return;
-      const r = await api.sshReopen(sess.connectionId);
-      // A duplicate of a persistent session is a plain shell on the host,
-      // so it does not take the session's title.
-      const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
+      const r = await reopenLike(sess);
       sessions.add({
         sessionId: r.session_id,
         connectionId: sess.connectionId,
-        name,
+        name: r.name,
         hostname: sess.hostname,
+        terminalSessionId: r.terminalSessionId,
         status: "connected",
       });
-      paneTabs.addTab(r.session_id, name);
+      paneTabs.addTab(r.session_id, r.name);
     } catch (e) {
       console.error("duplicate tab failed", e);
       toast.err(`Duplicate failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);

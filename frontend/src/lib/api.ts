@@ -2089,6 +2089,10 @@ export const api = {
     G.TerminalSessionsList(connectionId) as unknown as Promise<TerminalSession[]>,
   terminalSessionCreate: (connectionId: string, name: string) =>
     nn(G.TerminalSessionCreate(connectionId, name)) as Promise<TerminalSession>,
+  terminalSessionCreateWith: (connectionId: string, input: TerminalSessionInput) =>
+    nn(G.TerminalSessionCreateWith(connectionId, input as any)) as Promise<TerminalSession>,
+  terminalSessionUpdate: (id: string, input: TerminalSessionInput) =>
+    nn(G.TerminalSessionUpdate(id, input as any)) as Promise<TerminalSession>,
   terminalSessionRename: (id: string, name: string) =>
     nn(G.TerminalSessionRename(id, name)) as Promise<TerminalSession>,
   terminalSessionDelete: (id: string) => G.TerminalSessionDelete(id),
@@ -2929,7 +2933,8 @@ export interface SnippetInput {
   tags: string[];
 }
 
-/** A named persistent session: a tree row under its connection. */
+/** A session row under a connection: a tmux session on the server
+ *  (persistent), or a plain shell opened with the row's own settings. */
 export interface TerminalSession {
   id: string;
   connection_id: string;
@@ -2937,6 +2942,23 @@ export interface TerminalSession {
   sort_order: number;
   created_at: number;
   updated_at: number;
+  persistent: boolean;
+  /** Absent = the connection's; become_user "" = no switch for this row. */
+  become_user?: string | null;
+  become_method?: string | null;
+  become_auth_ref?: string | null;
+  start_dir: string;
+  command: string;
+}
+
+export interface TerminalSessionInput {
+  name: string;
+  persistent: boolean;
+  become_user?: string;
+  become_method?: string;
+  become_auth_ref?: string;
+  start_dir: string;
+  command: string;
 }
 
 export type TerminalSessionStateName = "here" | "attached" | "running" | "absent";

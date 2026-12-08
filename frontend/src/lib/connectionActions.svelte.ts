@@ -188,11 +188,11 @@ class ConnectionActionsStore {
     // The tree may not know (an inventory session restored before its
     // folder was loaded): the backend resolves it the way sshReopen will.
     await api.connectionCheckEnabled(sess.connectionId);
-    // A persistent session whose row was removed meanwhile: check before the
+    // A session whose row was removed meanwhile: check before the
     // teardown, and go on as a plain shell rather than failing every time.
     let tsId = sess.terminalSessionId;
     if (tsId && !(await terminalSessionRow(sess.connectionId, tsId))) {
-      toast.info(`${sess.name}: the persistent session was removed from the tree, reconnecting as a plain shell`);
+      toast.info(`${sess.name}: the session was removed from the tree, reconnecting as a plain shell`);
       tsId = undefined;
     }
     // Tear down first so the new session doesn't share quirks with the
@@ -265,6 +265,12 @@ class ConnectionActionsStore {
   openMoveTo(connIds: string[], folderIds: string[]) {
     // Exclude every folder being moved and all its descendants.
     const exclude = new Set<string>(folderIds);
+    // A catalog's root goes only to the top or into a local folder.
+    if (folderIds.some((id) => tree.folderById(id)?.catalog_id)) {
+      for (const f of tree.folders) {
+        if (f.catalog_id || tree.isDynamic(f.id)) exclude.add(f.id);
+      }
+    }
     for (const fid of folderIds) {
       collectDescendantFolderIds(fid, exclude);
     }
@@ -824,7 +830,7 @@ class ConnectionActionsStore {
     const c = tree.connectionById(id);
     const items: MenuItem[] = [];
     if (c && c.protocol !== "local" && c.protocol !== "web" && !tree.isConnectionDisabled(id) && !tunnels.isTunnel(id)) {
-      items.push({ label: "New persistent session…", iconComponent: IconTerminal, onSelect: () => void treeSessions.create(id) });
+      items.push({ label: "New session…", iconComponent: IconTerminal, onSelect: () => treeSessions.create(id) });
     }
     if (c?.overrides?.vnc_enabled) items.push({ label: "Open VNC console", iconComponent: IconMonitor, onSelect: () => this.openVncConnection(id) });
     return [...items, ...this.openMenuItems(id)];
@@ -1563,7 +1569,9 @@ function collectFolderVictims(
 ) {
   const f = tree.folderById(folderId);
   if (!f) return;
-  const childFolders = tree.childrenOf(folderId);
+  // A catalog placed in this folder is not deleted: it goes back to the top
+  // level (store.DeleteFolder releases it first).
+  const childFolders = tree.childrenOf(folderId).filter((c) => !(c.catalog_id && !c.remote_uuid));
   const childConns = tree.connectionsIn(folderId);
   out.push({
     kind: "folder",

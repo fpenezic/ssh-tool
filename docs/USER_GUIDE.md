@@ -275,6 +275,7 @@ their own, but not ones that only inherit their folder's.
   before / after / inside).
 - Drop on the empty area below the tree to move to root.
 - Cycle prevention: you can't drop a folder inside its own subtree.
+- A shared catalog's root folder can be placed like a folder of your own: anywhere at the top, or inside one of your folders. See [Shared catalogs](#shared-catalogs).
 
 ### Multi-select
 
@@ -437,7 +438,7 @@ dialog back. The x button stops the transfer (after asking) and closes.
   cmd on Windows; default app on macOS / Linux) running
   `ssh user@host` with the resolved port and jump chain. SSH
   client must be on PATH (Windows 10+ ships OpenSSH).
-- **New persistent session...** (single only) - adds a named session that lives on the server under this connection and opens it. See [Persistent sessions](#persistent-sessions).
+- **New session...** (single only) - adds a named row under this connection and opens it: a session that keeps running on the server, or a shell with its own user, directory and command. See [Sessions and launchers](#persistent-sessions).
 - **Open VNC console** (single only) - opens a noVNC remote-desktop
   tab. See [VNC console](#vnc-console).
 - **Mark / Remove favourite**
@@ -526,58 +527,21 @@ tab) are saved by their own Create / Save, not by the connection's Save.
 
 **General**
 
+The fields come in this order: what the connection is (name, host), how you log in (user, credential, password), then the options.
+
 - **Name**
-- **Double-click opens** - Terminal / Tunnel / VNC console / Kafka /
-  Inherit.
-  What a double-click or Enter does; the other actions stay in the
-  header and the right-click menu. **Tunnel** runs the connection
-  without a shell, see [Tunnel connections](#tunnel-connections).
-  **VNC console** is offered once VNC is on for the connection, **Kafka**
-  once [Kafka](#kafka) is.
-  *Inherit* names the value it gets and the folder it comes from.
-- **Sensitive** - Yes / No / Inherit. Marks production or otherwise
-  critical hosts. The LLM (MCP) cannot list, open, change or route
-  through them; a Database tab lists the statements that change data
-  and asks before running them; Kafka asks for the topic or group name
-  before a delete. Set it on a folder (customer, prod) and it covers
-  every connection and subfolder there; **No** on a connection opts it
-  out.
-- **Disabled** - Yes / No / Inherit. Parks a host you do not use now but want to keep (its credential, folder and settings stay): the tree shows it greyed out, it cannot be opened - not by hand, as a tunnel, from a workspace or in a fleet run - and the LLM (MCP) does not see it at all, until you enable it again. The reachability probe leaves it alone too (it shows unknown), so a parked host gets no traffic at all. A session already open stays open. Set it on a folder and it covers everything there; **No** on a connection opts it out. **Disable** / **Enable** in the right-click menu of a connection, a folder or an inventory host does the same in one click (an inventory host keeps it across refreshes). A disabled connection still works as a jump host for others. It is your own choice: a catalog publish never sends it.
 - **Hostname / IP address** and **Port**, **Username**
-- **Credential** - pick from your credential list, or leave blank
-  to inherit from a folder. **None** (first in the list) stops the
-  folder's credential from being inherited: the connection's own
-  password below is used, or the username and password are asked when
-  you connect.
-- **One-time code from** - a Bitwarden or KeePass item whose TOTP
-  answers the server's verification-code question.
-- **Password** - per-connection override stored in the vault under
-  `conn_pass:<connID>`. Set / Clear buttons; an inline hint shows
-  when a password is stored. When the credential (own or inherited) is
-  also a password, this one is tried first and the credential's only if
-  it fails - the editor marks it as **Password overridden**.
-- **Color tag** - picker; resolves through folder ancestors if
-  unset on the connection.
-- **Icon** - Upload PNG/SVG/JPG/WebP/GIF (<=256 KB). Clears to the
-  default monitor icon.
-- **Tags** - chip editor: Enter, a comma or leaving the field adds the
-  tag, Backspace in an empty field removes the last one, and tags
-  already in use are offered while you type (most used first). The
-  credential editor uses the same field.
-- **Notes** - markdown textarea with an **Edit / Preview** toggle.
-  Supports headings (`#` through `######`), `**bold**`, `*italic*`,
-  `` `inline code` ``, fenced code blocks, `-`/`*`/`+` unordered
-  lists, `1.` ordered lists, `---` horizontal rules, and
-  `[link](https://...)` links. HTTP/HTTPS links open in the system
-  browser. Use it as a mini runbook per host: what it does, who
-  owns it, restart command, gotchas.
-- **Quick actions** - copy buttons for Host / User / Password /
-  ssh command, plus **Launch in system terminal** which opens the
-  OS terminal preloaded with the equivalent `ssh ...` invocation.
-  Password copy auto-clears the clipboard after 30 seconds. The
-  system-terminal launcher prefers Windows Terminal on Windows,
-  Terminal.app on macOS, and falls through gnome-terminal /
-  konsole / xfce4-terminal / xterm / alacritty on Linux.
+- **Credential** - pick from your credential list, or leave blank to inherit from a folder. **None** (first in the list) stops the folder's credential from being inherited: the connection's own password below is used, or the username and password are asked when you connect.
+- **One-time code from** - a Bitwarden or KeePass item whose TOTP answers the server's verification-code question.
+- **Password** - per-connection override stored in the vault under `conn_pass:<connID>`. Set / Clear buttons; an inline hint shows when a password is stored. When the credential (own or inherited) is also a password, this one is tried first and the credential's only if it fails - the editor marks it as **Password overridden**.
+- **Double-click opens** - Terminal / Tunnel / VNC console / Kafka / Inherit. What a double-click or Enter does; the other actions stay in the header and the right-click menu. **Tunnel** runs the connection without a shell, see [Tunnel connections](#tunnel-connections). **VNC console** is offered once VNC is on for the connection, **Kafka** once [Kafka](#kafka) is. *Inherit* names the value it gets and the folder it comes from.
+- **Disabled** - Inherit / On / Off. Parks a host you do not use now but want to keep (its credential, folder and settings stay): the tree shows it greyed out, it cannot be opened - not by hand, as a tunnel, from a workspace or in a fleet run - and the LLM (MCP) does not see it at all, until you enable it again. The reachability probe leaves it alone too (it shows unknown), so a parked host gets no traffic at all. A session already open stays open. Set it on a folder and it covers everything there; **Off** on a connection opts it out. **Disable** / **Enable** in the right-click menu of a connection, a folder or an inventory host does the same in one click (an inventory host keeps it across refreshes). A disabled connection still works as a jump host for others. It is your own choice: a catalog publish never sends it. Next to **Inherit** the editor shows the value you get and the folder it comes from; the same goes for **Sensitive**.
+- **Sensitive** - Inherit / On / Off. Marks production or otherwise critical hosts. The LLM (MCP) cannot list, open, change or route through them; a Database tab lists the statements that change data and asks before running them; Kafka asks for the topic or group name before a delete. Set it on a folder (customer, prod) and it covers every connection and subfolder there; **Off** on a connection opts it out.
+- **Color tag** - picker; resolves through folder ancestors if unset on the connection.
+- **Icon** - Upload PNG/SVG/JPG/WebP/GIF (<=256 KB). Clears to the default monitor icon.
+- **Tags** - chip editor: Enter, a comma or leaving the field adds the tag, Backspace in an empty field removes the last one, and tags already in use are offered while you type (most used first). The credential editor uses the same field.
+- **Notes** - markdown textarea with an **Edit / Preview** toggle. Supports headings (`#` through `######`), `**bold**`, `*italic*`, `` `inline code` ``, fenced code blocks, `-`/`*`/`+` unordered lists, `1.` ordered lists, `---` horizontal rules, and `[link](https://...)` links. HTTP/HTTPS links open in the system browser. Use it as a mini runbook per host: what it does, who owns it, restart command, gotchas.
+- **Quick actions** - copy buttons for Host / User / Password / ssh command, plus **Launch in system terminal** which opens the OS terminal preloaded with the equivalent `ssh ...` invocation. Password copy auto-clears the clipboard after 30 seconds. The system-terminal launcher prefers Windows Terminal on Windows, Terminal.app on macOS, and falls through gnome-terminal / konsole / xfce4-terminal / xterm / alacritty on Linux.
 
 **Connection**
 
@@ -592,22 +556,9 @@ tab) are saved by their own Create / Save, not by the connection's Save.
 
 **Terminal**
 
-- **Initial command** - a command run in the shell right after connect,
-  e.g. `cd /var/www`, `tmux new -A -s main`, or
-  `source venv/bin/activate`. Set it on a folder to give every
-  connection under it the same landing spot; a connection can override
-  or (with an empty value) opt out. It runs on the target host only (not
-  jump hosts) and shows in your scrollback like anything you'd type.
-  Multi-line values are sent one line at a time.
-- **Delay between lines (ms)** - a pause between the lines of a
-  multi-line initial command. Empty = inherit, 0 = no pause (what
-  every connection did before this existed). Raise it when a line
-  hands the terminal to a different shell - `sudo su - deploy` is the
-  usual case: without a wait, the lines after it are read by the shell
-  on its way out instead of the one that just started. A few hundred
-  milliseconds is normally enough. With a delay set, the terminal is
-  usable immediately and the remaining lines land as they are sent.
-- **Become user**, **Method**, **Become password** - switch to another user right after login (`sudo -iu` or `su -`), with the password typed from the vault. Inherited like the other fields; Method **Off** stops a folder's. See [Become user](#become-user).
+- **Switch user** (**Become user**, **Method**, **Become password**) - switch to another user right after login (`sudo -iu` or `su -`), with the password typed from the vault. Inherited like the other fields; Method **Off** stops a folder's. See [Become user](#become-user).
+- **Initial command** - a command run in the shell right after connect, e.g. `cd /var/www`, `tmux new -A -s main`, or `source venv/bin/activate`. Set it on a folder to give every connection under it the same landing spot; a connection can override or (with an empty value) opt out. It runs on the target host only (not jump hosts) and shows in your scrollback like anything you'd type. Multi-line values are sent one line at a time.
+- **Delay between lines (ms)** - a pause between the lines of a multi-line initial command. Empty = inherit, 0 = no pause (what every connection did before this existed). Raise it when a line hands the terminal to a different shell - `sudo su - deploy` is the usual case: without a wait, the lines after it are read by the shell on its way out instead of the one that just started. A few hundred milliseconds is normally enough. With a delay set, the terminal is usable immediately and the remaining lines land as they are sent.
 - **Open in the background** - the session connects but its tab stays
   out of the tab bar.
 
@@ -1299,11 +1250,25 @@ If a remote shell exits cleanly (`Ctrl+D`, `exit`, `logout`), the tab closes aft
 Connections with auto-reconnect on retry with exponential backoff when the connection is lost or the shell is killed (a reboot, a kill). A shell you leave yourself (`exit`, `Ctrl+D`), a persistent session opened somewhere else, or a refused Become password is not retried. The pane shows "reconnecting..." with the attempt number. Cancel via the Reconnect button on the pane toolbar or by closing the tab.
 
 <a id="persistent-sessions"></a>
-### Persistent sessions
+### Sessions and launchers under a connection
 
-A persistent session is a shell that keeps running on the server when the connection drops, the laptop sleeps or the app closes, and that you open again later where you left it: a build, a log tail, a long-running tool. Each one is a row under its connection in the tree, with a name you choose (`build`, `logs`, `claude`). It runs inside tmux on the server, so tmux must be installed there.
+A connection can have rows of its own under it in the tree, each with a name you choose. A row is one of two things:
 
-- **Add one** with right-click on the connection > **New persistent session...**. It opens at once. Names use letters, digits, `-` and `_`.
+- a **persistent session**: a shell that keeps running on the server when the connection drops, the laptop sleeps or the app closes, and that you open again later where you left it (a build, a log tail, a long-running tool). It runs inside tmux on the server, so tmux must be installed there.
+- a **launcher** (the box unticked): an ordinary shell opened with the row's own user, directory and command. Every double-click opens a new tab. For example `nginx logs` starting in `/var/log/nginx` next to `app logs` starting in the application's directory, or two rows on one host that switch to two different users to keep two accounts of a tool apart.
+
+**New session...** in the connection's right-click menu creates one and opens it; **Edit...** in the row's menu changes it. The dialog has:
+
+- **Name** - for a persistent session letters, digits, `-` and `_` (up to 40); for a launcher any label up to 60 characters.
+- **Keep running on the server (tmux)** - off by default.
+- **Switch user** - **Become user**, **Method** and **Become password** for this row. Blank means the connection's setting; Method **Off** stays your login user even when the connection switches. See [Become user](#become-user).
+- **Start directory** - where the shell starts; blank is the home directory, `~` is the home of the user the row runs as. A directory that does not exist is reported in the first line and the shell starts anyway.
+- **Command** - run when the row opens, in place of the connection's initial command; blank keeps the connection's. One command per line.
+
+On a persistent session the start directory and command apply when the session starts, not when you attach to one that is already running. A launcher has no status dot and no **End session**: closing its tab ends its shell. The tab of any row is titled `<connection> - <row>`. Rows travel with profile sync and are never published to a catalog.
+
+Persistent sessions in detail:
+
 - **Open** with a double-click or Enter. If this window already shows it, its tab comes to the front. The tab is titled `<connection> - <session>`.
 - **The dot** on the row says where it stands: green, open in this app; hollow yellow, open somewhere else (opening it here takes it over, the other place shows "detached"); grey, running on the server with nobody attached (the tooltip says when it was last active); hollow grey, not running (opening it starts it again). No dot: nothing is connected to that host, so the app does not know.
 - **Closing the tab** only detaches: the session keeps running (on a host without tmux the row opens a plain shell, and closing that tab ends it). **End session** in the row's menu stops it and everything in it. **Remove from tree** drops the row and leaves the session alone. **Rename** renames it on the server too (if the server refuses, for example because a session there already has the new name, the row keeps its name).
@@ -1325,7 +1290,7 @@ Set **Become user** in a connection's or folder's **Terminal** tab to work as an
 - **End session** and **Rename** of a persistent session run the same switch out of sight: when sudo or su asks for a password and none is known, they stop at once and say that one must be chosen under **Become password** (a switch that asks for none just works).
 - The initial command runs only after the switch, as the new user.
 - `exit` in the target user's shell closes the tab (there is no shell of your own behind it).
-- Works with or without [persistent sessions](#persistent-sessions). Published to a catalog under **Become user** in the publish dialog. A shared item (Vaultwarden / Bitwarden) goes as a placeholder each colleague fills; a password from your own vault is never sent, so colleagues set their own **Become password** under My settings.
+- Works with or without [persistent sessions](#persistent-sessions), and a [row under a connection](#persistent-sessions) can set its own. Published to a catalog under **Become user** in the publish dialog. A shared item (Vaultwarden / Bitwarden) goes as a placeholder each colleague fills; a password from your own vault is never sent, so colleagues set their own **Become password** under My settings.
 - **Password** offers **(inherit)**, the connection's own password (**Ask me** for su), or a credential. Choosing the connection's own password on a connection stops a credential a folder names.
 
 ### Counter
@@ -3424,6 +3389,8 @@ A catalog lives on a **catalog server**, a separate self-hosted service that you
 
 Sync runs in the background on an interval and on **Sync now**. The catalog's root folder shows its state: signed out, a sync error, or how many placeholders still wait for you.
 
+**Where the catalog sits in your tree** is up to you: drag its root folder anywhere at the top level or into one of your own folders (or **Move to folder...** in its menu). Only the root moves; what is inside stays as the catalog has it. If you delete the folder you put it in, the catalog goes back to the top level.
+
 **All seats taken**: a catalog licensed for a number of users can refuse you while every seat is in use. The app keeps you signed in, shows the catalog's message as the sync error on its root folder and tries again on the next sync, so it works again by itself once a seat is free. Adding a catalog with a code shows the same message instead of calling the code invalid. Signing in through the browser to a catalog whose seats are all taken shows that message too, and the sign-in does not complete.
 
 **A catalog server behind a VPN**: pick a network profile under **Network** when you add the catalog (or the code), or later under **Edit** on the catalog. Everything the app sends to that catalog then goes through the profile: sync, sign-in, publish, your edits, icons. **Sync now**, a sign-in and your edits may bring the VPN up, as a connect does. The background sync does not: it uses the VPN when it is already up, and otherwise the catalog shows **waits for VPN** and syncs once the VPN is up. A profile in auto mode (or paused) is the exception: with the VPN down the background sync tries the server directly, and when that fails the catalog shows a sync error instead. A browser sign-in happens in your browser, which does not go through the app's VPN profile; when only the profile reaches the server, add the catalog with a code instead.
@@ -4499,7 +4466,7 @@ Tips: set the chain on the folder instead of the connection when every host ther
 Goal: look at the production PostgreSQL and Kafka that listen on `127.0.0.1` of `db1.example.com`, without port forwards and without any chance of writing.
 
 1. **The login.** Credentials > `+` > **Password**, with the database user as the default username. (A KeePass, Bitwarden or Infisical credential works too.)
-2. **Mark production.** On the `prod` folder: **General > Sensitive** = **Yes**. The LLM (MCP) cannot touch anything under it, and statements that change data ask first.
+2. **Mark production.** On the `prod` folder: **General > Sensitive** = **On**. The LLM (MCP) cannot touch anything under it, and statements that change data ask first.
 3. **Read-only for the whole folder.** In the `prod` folder editor, **Services**: turn the database switch on, **Engine** = PostgreSQL, **Login** = the credential, **Writes** = **Read-only**. For Kafka, below it: turn Kafka on, **Bootstrap servers** `127.0.0.1:9092`, **Writes** = **Read-only**. Save. Hosts under the folder inherit it; a host without a database turns its own switch off.
 
    ![A folder's Services tab: PostgreSQL and Kafka on, both with Writes set to Read-only](https://raw.githubusercontent.com/fpenezic/ssh-tool/main/docs/howto/services-readonly.png)
