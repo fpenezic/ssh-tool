@@ -21,8 +21,11 @@ func replaceFile(tmp, path string) error {
 		if _, statErr := os.Stat(tmp); statErr != nil {
 			return err // nothing left to rename: not a transient lock
 		}
+		if attempt == 7 {
+			break // no attempt left to wait for
+		}
 		time.Sleep(delay)
-		delay *= 2 // 25 ms ... 3.2 s, about 6 s in all
+		delay *= 2 // 25 ms ... 1.6 s, about 3 s in all
 	}
 	return err
 }

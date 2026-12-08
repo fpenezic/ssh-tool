@@ -363,9 +363,11 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 		if err != nil {
 			continue
 		}
-		known[name] = true
 		s := *base
 		applyLauncher(&s, &r)
+		if s.BecomeUser == base.BecomeUser {
+			known[name] = true // another user's same-named session stays "on server"
+		}
 		l := list(s.BecomeUser, s.BecomeMethod)
 		if !l.ok {
 			continue // unknown: the tree shows no dot
@@ -375,7 +377,7 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 		if t, ok := l.on[name]; ok {
 			st.Activity = t.Activity
 			st.State = "running"
-			if here[name] {
+			if here[name+"\x00"+s.BecomeUser] {
 				st.State = "here"
 			} else if t.Attached {
 				st.State = "attached"
@@ -526,13 +528,20 @@ func sessionEndpoint(s *store.ResolvedSettings) string {
 	return fmt.Sprintf("%s@%s:%d|%s|%s|%s", user, s.Hostname, s.Port, jump, net, s.BecomeUser)
 }
 
+// attachedTmuxNames: the tmux sessions this app has a tab in, keyed by name
+// and the user the tab switched to (the endpoint's last part), since two
+// users can each have a session of the same name.
 func (a *App) attachedTmuxNames() map[string]bool {
 	a.metaMu.Lock()
 	defer a.metaMu.Unlock()
 	out := map[string]bool{}
 	for _, m := range a.sessionMeta {
 		if m.tmux != "" {
-			out[m.tmux] = true
+			user := ""
+			if i := strings.LastIndexByte(m.endpoint, '|'); i >= 0 {
+				user = m.endpoint[i+1:]
+			}
+			out[m.tmux+"\x00"+user] = true
 		}
 	}
 	return out

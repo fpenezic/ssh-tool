@@ -217,7 +217,7 @@ func terminalSessionsSignature(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }) string {
 	rows, err := q.Query(`SELECT id, connection_id, name, sort_order, persistent,
-		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, ''), start_dir, command
+		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, char(1)), start_dir, command
 		FROM terminal_sessions ORDER BY id`)
 	if err != nil {
 		log.Printf("store: fingerprint terminal_sessions: %v", err)
@@ -235,8 +235,10 @@ func terminalSessionsSignature(q interface {
 		}
 		fmt.Fprintf(h, "%q %q %q %d", id, conn, name, order)
 		// The launcher fields sign only when set, so a row from before
-		// them keeps its hash (no push after the upgrade).
-		if persistent == 0 || bu != "\x01" || bm != "" || ba != "" || dir != "" || cmd != "" {
+		// them keeps its hash (no push after the upgrade). NULL and ""
+		// differ for the user (inherit / off) and the password (inherit /
+		// the connection's own), so both use the char(1) sentinel.
+		if persistent == 0 || bu != "\x01" || bm != "" || ba != "\x01" || dir != "" || cmd != "" {
 			fmt.Fprintf(h, " %d %q %q %q %q %q", persistent, bu, bm, ba, dir, cmd)
 		}
 		h.Write([]byte{'\n'})
