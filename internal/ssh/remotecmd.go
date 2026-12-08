@@ -130,7 +130,7 @@ func cdScript(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	return "cd -- " + dirWord(dir) + ` 2>/dev/null || printf 'ssh-tool: cannot open the start directory\r\n'; `
+	return "cd -- " + dirWord(dir) + ` 2>/dev/null || { printf 'ssh-tool: cannot open the start directory\r\n'; cd; }; `
 }
 
 // newSessionMark is an OSC sequence no terminal acts on (xterm.js drops an

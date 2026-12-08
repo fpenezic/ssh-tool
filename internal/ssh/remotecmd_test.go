@@ -48,7 +48,7 @@ func TestShellCommand(t *testing.T) {
 
 func TestShellCommandStartDir(t *testing.T) {
 	c, _ := ShellCommand("", "", "", "~/logs/app 1")
-	if c != "exec sh -c "+shellQuote(`cd -- "$HOME"/'logs/app 1' 2>/dev/null || printf 'ssh-tool: cannot open the start directory\r\n'; exec "${SHELL:-/bin/sh}" -l`) {
+	if c != "exec sh -c "+shellQuote(`cd -- "$HOME"/'logs/app 1' 2>/dev/null || { printf 'ssh-tool: cannot open the start directory\r\n'; cd; }; exec "${SHELL:-/bin/sh}" -l`) {
 		t.Fatalf("plain + dir: %q", c)
 	}
 	c, _ = ShellCommand("ab-x", "", "", "/var/log/nginx")
