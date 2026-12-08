@@ -2,7 +2,7 @@
 
 The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`,
 WAL mode, foreign keys on). Schema is versioned in `schema_meta.value`
-and migrated in order on every startup. Current head: **v35**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+and migrated in order on every startup. Current head: **v36**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -117,7 +117,7 @@ snippets attach by setting `connection_id` and cascade-delete with
 the parent conn.
 
 ### `terminal_sessions` (v35)
-Named persistent sessions, drawn as rows under their connection: `id`, `connection_id` (cascade-delete with the connection), `name` (unique per connection, `[A-Za-z0-9_-]{1,40}`, part of the tmux session name `<connection id first 8>-<name>` on the server), `sort_order`, `created_at`, `updated_at`. Synced with the profile; rows on catalog connections are shadowed out of snapshots like snippets; never published to a catalog. A snapshot from an app without the table leaves this machine's rows in place (the mirror sets them aside and puts them back).
+Named persistent sessions, drawn as rows under their connection: `id`, `connection_id` (cascade-delete with the connection), `name` (unique per connection, `[A-Za-z0-9_-]{1,40}`, part of the tmux session name `<connection id first 8>-<name>` on the server), `sort_order`, `created_at`, `updated_at`; from v36 `persistent` (tmux or a plain launcher), `become_user` / `become_method` / `become_auth_ref` (NULL inherits the connection's, a user "" turns Become off), `start_dir`, `command`. Synced with the profile; rows on catalog connections are shadowed out of snapshots like snippets; never published to a catalog. A snapshot from an app without the table leaves this machine's rows in place (the mirror sets them aside and puts them back).
 
 ### `workspaces` (v10)
 Named bundles of "these tabs in this layout". `layout_json` is an
@@ -350,6 +350,7 @@ Vault keys for various features:
 | 33 | dynamic_entry_prefs (remembered username / credential per inventory host) |
 | 34 | dynamic_entry_prefs.disabled (an inventory host the user disabled) |
 | 35 | terminal_sessions (named persistent sessions under a connection) |
+| 36 | terminal_sessions launcher columns (persistent, become_*, start_dir, command); a catalog root's parent and order may change without the catalog writer |
 
 Migration runner: `runMigrations` in `internal/store/migrations.go`.
 Each migration applies inside a transaction; failure rolls back and
