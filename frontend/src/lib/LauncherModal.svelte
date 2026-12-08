@@ -69,13 +69,15 @@
     saveBecome(input, form);
     saving = true;
     error = "";
+    // The dialog may have been closed or opened for another row meanwhile:
+    // the answer belongs to this request only.
     try {
       await treeSessions.save(p.connId, p.row, input);
-      launcherModal.close();
+      if (launcherModal.pending === p) launcherModal.close();
     } catch (e) {
-      error = errMsg(e);
+      if (launcherModal.pending === p) error = errMsg(e);
     }
-    saving = false;
+    if (launcherModal.pending === p) saving = false;
   }
 
   function onKey(e: KeyboardEvent) {

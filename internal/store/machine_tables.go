@@ -30,7 +30,17 @@ func (d *DB) CarryMachineTables(dstPath string) error {
 	}
 	defer tx.Rollback()
 	for _, t := range MachineLocalTables {
-		if !tableExists(d.conn, t) || !tableExists(tx, t) {
+		// A failed lookup must stop the staging, not pass for "no such
+		// table" and leave the snapshot's rows in place.
+		here, err := hasTable(d.conn, t)
+		if err != nil {
+			return fmt.Errorf("carry: %s here: %w", t, err)
+		}
+		there, err := hasTable(tx, t)
+		if err != nil {
+			return fmt.Errorf("carry: %s in the snapshot: %w", t, err)
+		}
+		if !here || !there {
 			continue
 		}
 		cols, err := sharedColumns(d.conn, tx, t)
@@ -94,4 +104,14 @@ func carryRows(src *sql.DB, tx *sql.Tx, table string, cols []string) error {
 		}
 	}
 	return rows.Err()
+}
+
+func hasTable(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, name string) (bool, error) {
+	var n int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }

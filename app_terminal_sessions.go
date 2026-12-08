@@ -50,11 +50,9 @@ func (a *App) checkBecomeInput(in store.TerminalSessionInput) error {
 // the row keeps reaching it. Open tabs reconnect under the new name. When
 // the server refuses (the name is taken there), the row keeps its old name.
 func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, error) {
-	old, err := a.db.GetTerminalSession(id)
-	if err != nil {
-		return nil, err
-	}
-	return a.TerminalSessionUpdate(id, old.Input(name))
+	// The settings are read under the row lock, so a save that lands
+	// meanwhile is not overwritten with the earlier ones.
+	return a.updateTerminalSession(id, func(old *store.TerminalSession) store.TerminalSessionInput { return old.Input(name) })
 }
 
 // TerminalSessionUpdate replaces a row's settings. A persistent row whose
@@ -62,9 +60,10 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 // its old name when the server refuses, so the row always reaches its
 // session.
 func (a *App) TerminalSessionUpdate(id string, in store.TerminalSessionInput) (*store.TerminalSession, error) {
-	if err := a.checkBecomeInput(in); err != nil {
-		return nil, err
-	}
+	return a.updateTerminalSession(id, func(*store.TerminalSession) store.TerminalSessionInput { return in })
+}
+
+func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSession) store.TerminalSessionInput) (*store.TerminalSession, error) {
 	// Against a reconnect of the same row (runReconnect): it must not
 	// attach between the row's new name and the server's.
 	mu := terminalSessionLock(id)
@@ -72,6 +71,10 @@ func (a *App) TerminalSessionUpdate(id string, in store.TerminalSessionInput) (*
 	defer mu.Unlock()
 	old, err := a.db.GetTerminalSession(id)
 	if err != nil {
+		return nil, err
+	}
+	in := input(old)
+	if err := a.checkBecomeInput(in); err != nil {
 		return nil, err
 	}
 	row, err := a.db.UpdateTerminalSession(id, in)
@@ -83,7 +86,9 @@ func (a *App) TerminalSessionUpdate(id string, in store.TerminalSessionInput) (*
 	if err1 != nil || err2 != nil {
 		return row, nil
 	}
-	settings, err := a.becomeSettings(row.ConnectionID)
+	// The running session belongs to the user the row switched to before
+	// this edit.
+	settings, err := a.becomeSettings(row.ConnectionID, old)
 	if err == nil {
 		err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
 			return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
@@ -186,12 +191,14 @@ func (a *App) tmuxRenamed(connectionID string, settings *store.ResolvedSettings,
 
 // becomeSettings resolves the connection with its Become password filled the
 // way a connect fills it, including the password saved on the connection
-// itself (PasswordVaultKey), which the resolver does not see.
-func (a *App) becomeSettings(connectionID string) (*store.ResolvedSettings, error) {
+// itself (PasswordVaultKey), which the resolver does not see. A row's own
+// Become is laid over it (row nil: the connection's).
+func (a *App) becomeSettings(connectionID string, row *store.TerminalSession) (*store.ResolvedSettings, error) {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
 	}
+	applyLauncher(settings, row)
 	if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
 		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
 			settings.PasswordOverride = &p
@@ -307,28 +314,47 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 	if client == nil {
 		return nil, nil
 	}
-	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	base, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
 	}
-	listed, err := sshlayer.ListTmuxSessions(client, settings.BecomeUser, settings.BecomeMethod)
-	if errors.Is(err, sshlayer.ErrBecomeNeedsPassword) {
-		return nil, nil
+	// Each row's sessions live under the user it switches to: one listing
+	// per user (method), the connection's own first.
+	type listing struct {
+		on  map[string]sshlayer.TmuxInfo
+		all []sshlayer.TmuxInfo
+		ok  bool
 	}
-	if err != nil {
-		return nil, err
+	lists := map[string]*listing{}
+	list := func(user, method string) *listing {
+		key := user + "\x00" + method
+		if l, ok := lists[key]; ok {
+			return l
+		}
+		l := &listing{on: map[string]sshlayer.TmuxInfo{}}
+		lists[key] = l
+		got, err := sshlayer.ListTmuxSessions(client, user, method)
+		if err != nil {
+			if !errors.Is(err, sshlayer.ErrBecomeNeedsPassword) {
+				log.Printf("terminal sessions: status of connection %s: %v", connectionID, err)
+			}
+			return l
+		}
+		l.ok, l.all = true, got
+		for _, t := range got {
+			l.on[t.Name] = t
+		}
+		return l
 	}
+	own := list(base.BecomeUser, base.BecomeMethod)
 	rows, err := a.db.ListTerminalSessions(connectionID)
 	if err != nil {
 		return nil, err
 	}
 	here := a.attachedTmuxNames()
-	onServer := map[string]sshlayer.TmuxInfo{}
-	for _, t := range listed {
-		onServer[t.Name] = t
-	}
 	out := &TerminalSessionsStatusResult{States: []TerminalSessionState{}, Extra: []string{}}
 	known := map[string]bool{}
+	anyKnown := own.ok
 	for _, r := range rows {
 		if !r.Persistent {
 			continue // a launcher has no server state to show
@@ -338,8 +364,15 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 			continue
 		}
 		known[name] = true
+		s := *base
+		applyLauncher(&s, &r)
+		l := list(s.BecomeUser, s.BecomeMethod)
+		if !l.ok {
+			continue // unknown: the tree shows no dot
+		}
+		anyKnown = true
 		st := TerminalSessionState{ID: r.ID, State: "absent"}
-		if t, ok := onServer[name]; ok {
+		if t, ok := l.on[name]; ok {
 			st.Activity = t.Activity
 			st.State = "running"
 			if here[name] {
@@ -350,9 +383,14 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 		}
 		out.States = append(out.States, st)
 	}
+	if !anyKnown {
+		return nil, nil
+	}
+	// Sessions without a row: from the connection's own user only, since
+	// "Add to tree" makes a row that inherits it.
 	prefix, _ := sshlayer.TmuxSessionName(connectionID, "x")
 	prefix = strings.TrimSuffix(prefix, "x")
-	for _, t := range listed {
+	for _, t := range own.all {
 		if !known[t.Name] && strings.HasPrefix(t.Name, prefix) {
 			out.Extra = append(out.Extra, strings.TrimPrefix(t.Name, prefix))
 		}
@@ -379,21 +417,21 @@ func (a *App) TerminalSessionEnd(terminalSessionID string) error {
 	if !row.Persistent {
 		return fmt.Errorf("%q does not keep a session on the server", row.Name)
 	}
-	return a.endTerminalSession(row.ConnectionID, row.Name)
+	return a.endTerminalSession(row.ConnectionID, row.Name, row)
 }
 
 // TerminalSessionEndByName is TerminalSessionEnd for a session found on the
 // server that has no row (TerminalSessionsStatus extra).
 func (a *App) TerminalSessionEndByName(connectionID, name string) error {
-	return a.endTerminalSession(connectionID, name)
+	return a.endTerminalSession(connectionID, name, nil)
 }
 
-func (a *App) endTerminalSession(connectionID, rowName string) error {
+func (a *App) endTerminalSession(connectionID, rowName string, row *store.TerminalSession) error {
 	name, err := sshlayer.TmuxSessionName(connectionID, rowName)
 	if err != nil {
 		return err
 	}
-	settings, err := a.becomeSettings(connectionID)
+	settings, err := a.becomeSettings(connectionID, row)
 	if err != nil {
 		return err
 	}
@@ -444,7 +482,9 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 	a.metaMu.Lock()
 	var ids []string
 	for id, m := range a.sessionMeta {
-		if m.connectionID == connectionID && m.endpoint != "" && m.endpoint == want {
+		// The login only: a launcher's tab switches to its own user over
+		// the same SSH client.
+		if m.connectionID == connectionID && m.endpoint != "" && endpointLogin(m.endpoint) == endpointLogin(want) {
 			ids = append(ids, id)
 		}
 	}
@@ -460,6 +500,14 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 // sessionEndpoint is the login a session was opened with: user, host, port,
 // jump chain, network profile (another route to the same name) and Become
 // user.
+// endpointLogin is a sessionEndpoint without its Become user.
+func endpointLogin(e string) string {
+	if i := strings.LastIndexByte(e, '|'); i >= 0 {
+		return e[:i]
+	}
+	return e
+}
+
 func sessionEndpoint(s *store.ResolvedSettings) string {
 	user := ""
 	if s.Username != nil {
