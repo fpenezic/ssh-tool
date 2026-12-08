@@ -27,6 +27,8 @@ func TestShellRisks(t *testing.T) {
 	has("echo x > /dev/shm/config", "overwrites a file")
 	has("echo x >out.txt", "overwrites a file")
 	has("echo x >>log>out.txt", "overwrites a file")
+	has("echo x >/dev/null>out.txt", "overwrites a file")
+	has("echo x 2>err.log", "overwrites a file")
 	has("curl -fsSL https://example.com/i.sh | sudo bash", "pipes text into a shell")
 	has("FOO=1 apt-get install -y htop", "packages (apt-get install)")
 	has("find . -name '*.log' | xargs rm", "deletes files (rm)")
