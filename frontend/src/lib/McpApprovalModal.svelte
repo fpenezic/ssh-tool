@@ -125,6 +125,9 @@
     background: var(--base); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-md);
     width: min(560px, 92vw); padding: 1.25rem;
+    /* A long explanation, command and risk list must not push the buttons
+       off a short window. */
+    max-height: 90vh; overflow-y: auto;
     box-shadow: 0 10px 40px rgba(0,0,0,0.6);
   }
   header {
