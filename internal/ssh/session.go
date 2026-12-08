@@ -932,7 +932,7 @@ func Connect(
 		return nil, fmt.Errorf("stderr pipe: %w", err)
 	}
 
-	shellCmd, err := ShellCommand(settings.TmuxSession, settings.BecomeUser, settings.BecomeMethod)
+	shellCmd, err := ShellCommand(settings.TmuxSession, settings.BecomeUser, settings.BecomeMethod, settings.StartDir)
 	if err != nil {
 		_ = sess.Close()
 		cleanup(clients)

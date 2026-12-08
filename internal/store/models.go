@@ -411,7 +411,10 @@ type ResolvedSettings struct {
 	// TmuxSession, when set, runs the shell inside this tmux session on
 	// the server (attach or create). Set per connect for a named session
 	// row, never stored. The caller validates the name.
-	TmuxSession   string `json:"-"`
+	TmuxSession string `json:"-"`
+	// StartDir: where the shell starts (a launcher row's start directory);
+	// "" for the login directory. Set per connect, never stored here.
+	StartDir      string `json:"-"`
 	AutoReconnect bool   `json:"auto_reconnect"`
 	Verbose       bool   `json:"verbose"`
 	ProbeLiveness bool   `json:"probe_liveness"`
@@ -578,4 +581,29 @@ type TerminalSession struct {
 	SortOrder    int64  `json:"sort_order"`
 	CreatedAt    int64  `json:"created_at"`
 	UpdatedAt    int64  `json:"updated_at"`
+	// Persistent: the shell runs in a tmux session that outlives the
+	// connection. False: an ordinary shell opened with this row's settings
+	// (a launcher), a new tab each time.
+	Persistent bool `json:"persistent"`
+	// Become overrides for this row: nil inherits the connection's,
+	// BecomeUser "" turns Become off for the row.
+	BecomeUser    *string `json:"become_user,omitempty"`
+	BecomeMethod  *string `json:"become_method,omitempty"`
+	BecomeAuthRef *string `json:"become_auth_ref,omitempty"`
+	// StartDir: the directory the shell starts in ("" = home). Command:
+	// typed into the shell once it is up ("" = the connection's initial
+	// command); in a persistent session only when the session starts.
+	StartDir string `json:"start_dir"`
+	Command  string `json:"command"`
+}
+
+// TerminalSessionInput is what create / update take for a row.
+type TerminalSessionInput struct {
+	Name          string  `json:"name"`
+	Persistent    bool    `json:"persistent"`
+	BecomeUser    *string `json:"become_user,omitempty"`
+	BecomeMethod  *string `json:"become_method,omitempty"`
+	BecomeAuthRef *string `json:"become_auth_ref,omitempty"`
+	StartDir      string  `json:"start_dir"`
+	Command       string  `json:"command"`
 }

@@ -87,14 +87,45 @@ func checkTmuxName(name string) error {
 // (and before the plain-shell fallback): the initial command is typed only
 // into a session that starts now, never into one being attached, where a
 // program may be running.
-func tmuxAttachScript(name string) string {
+//
+// startDir, when set, is where a session created now starts (new-session
+// -c; an attach keeps its own directory) and where the no-tmux fallback
+// shell starts.
+func tmuxAttachScript(name, startDir string) string {
+	dirArg := ""
+	if startDir != "" {
+		dirArg = " -c " + dirWord(startDir)
+	}
 	t := "tmux -L " + TmuxSocket + ` start-server \; set -g status off \; set -g mouse off \; ` +
 		`set -ga terminal-overrides ` + shellQuote(",xterm*:smcup@:rmcup@") +
-		` \; new-session -A -D -s ` + name
+		` \; new-session -A -D -s ` + name + dirArg
 	mark := `printf '` + newSessionMarkPrintf + `'`
 	return "if command -v tmux >/dev/null 2>&1; then " +
 		"tmux -L " + TmuxSocket + " has-session -t " + shellQuote("="+name) + " 2>/dev/null || " + mark + "; exec " + t +
-		`; else ` + mark + `; printf 'ssh-tool: tmux is not installed on this host, plain shell instead\r\n'; exec "${SHELL:-/bin/sh}" -l; fi`
+		`; else ` + mark + `; printf 'ssh-tool: tmux is not installed on this host, plain shell instead\r\n'; ` + cdScript(startDir) + loginShell + `; fi`
+}
+
+const loginShell = `exec "${SHELL:-/bin/sh}" -l`
+
+// dirWord is startDir as one shell word: quoted, with a leading ~ or ~/
+// turned into $HOME so it still means the (possibly switched) user's home.
+func dirWord(dir string) string {
+	switch {
+	case dir == "~":
+		return `"$HOME"`
+	case strings.HasPrefix(dir, "~/"):
+		return `"$HOME"/` + shellQuote(dir[2:])
+	}
+	return shellQuote(dir)
+}
+
+// cdScript changes to dir before the shell starts, saying so when it
+// cannot; "" for no start directory.
+func cdScript(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return "cd -- " + dirWord(dir) + ` 2>/dev/null || printf 'ssh-tool: cannot open the start directory\r\n'; `
 }
 
 // newSessionMark is an OSC sequence no terminal acts on (xterm.js drops an
@@ -120,8 +151,8 @@ func becomeWrap(inner, user, method string) string {
 
 // becomeInner is what runs as the target user: the success mark, then the
 // tmux script or a login shell.
-func becomeInner(tmuxScript string) string {
-	run := `exec "${SHELL:-/bin/sh}" -l`
+func becomeInner(tmuxScript, startDir string) string {
+	run := cdScript(startDir) + loginShell
 	if tmuxScript != "" {
 		run = tmuxScript
 	}
@@ -129,25 +160,32 @@ func becomeInner(tmuxScript string) string {
 }
 
 // ShellCommand is what the shell channel runs: "" means the plain login
-// shell (sess.Shell), anything else goes to sess.Start.
-func ShellCommand(tmux, becomeUser, becomeMethod string) (string, error) {
+// shell (sess.Shell), anything else goes to sess.Start. startDir is where
+// the shell starts (after a Become switch, as the new user).
+func ShellCommand(tmux, becomeUser, becomeMethod, startDir string) (string, error) {
+	if strings.ContainsAny(startDir, "\r\n\x00") {
+		return "", fmt.Errorf("start directory must be one line")
+	}
 	script := ""
 	if tmux != "" {
 		if err := checkTmuxName(tmux); err != nil {
 			return "", err
 		}
-		script = tmuxAttachScript(tmux)
+		script = tmuxAttachScript(tmux, startDir)
 	}
 	if becomeUser == "" {
 		if script == "" {
-			return "", nil
+			if startDir == "" {
+				return "", nil
+			}
+			script = cdScript(startDir) + loginShell
 		}
 		return "exec sh -c " + shellQuote(script), nil
 	}
 	if err := ValidBecomeUser(becomeUser); err != nil {
 		return "", err
 	}
-	return becomeWrap(becomeInner(script), becomeUser, becomeMethod), nil
+	return becomeWrap(becomeInner(script, startDir), becomeUser, becomeMethod), nil
 }
 
 // ---- prompt / detach watcher ----

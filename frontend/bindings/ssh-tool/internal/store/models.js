@@ -3526,6 +3526,56 @@ export class TerminalSession {
              */
             this["updated_at"] = 0;
         }
+        if (!("persistent" in $$source)) {
+            /**
+             * Persistent: the shell runs in a tmux session that outlives the
+             * connection. False: an ordinary shell opened with this row's settings
+             * (a launcher), a new tab each time.
+             * @member
+             * @type {boolean}
+             */
+            this["persistent"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Become overrides for this row: nil inherits the connection's,
+             * BecomeUser "" turns Become off for the row.
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_user"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_method"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_auth_ref"] = undefined;
+        }
+        if (!("start_dir" in $$source)) {
+            /**
+             * StartDir: the directory the shell starts in ("" = home). Command:
+             * typed into the shell once it is up ("" = the connection's initial
+             * command); in a persistent session only when the session starts.
+             * @member
+             * @type {string}
+             */
+            this["start_dir"] = "";
+        }
+        if (!("command" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["command"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -3538,6 +3588,79 @@ export class TerminalSession {
     static createFrom($$source = {}) {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new TerminalSession(/** @type {Partial<TerminalSession>} */($$parsedSource));
+    }
+}
+
+/**
+ * TerminalSessionInput is what create / update take for a row.
+ */
+export class TerminalSessionInput {
+    /**
+     * Creates a new TerminalSessionInput instance.
+     * @param {Partial<TerminalSessionInput>} [$$source = {}] - The source object to create the TerminalSessionInput.
+     */
+    constructor($$source = {}) {
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("persistent" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["persistent"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_user"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_method"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["become_auth_ref"] = undefined;
+        }
+        if (!("start_dir" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["start_dir"] = "";
+        }
+        if (!("command" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["command"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TerminalSessionInput instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {TerminalSessionInput}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TerminalSessionInput(/** @type {Partial<TerminalSessionInput>} */($$parsedSource));
     }
 }
 

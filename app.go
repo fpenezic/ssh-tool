@@ -442,6 +442,9 @@ type sessionMetaEntry struct {
 	// tmux: the server-side tmux session this tab is attached to (a named
 	// session row), "" for a plain shell. A reconnect attaches to it again.
 	tmux string
+	// launcher: the row under the connection this tab was opened from
+	// (persistent or not); a reconnect and a rebuilt tab use it again.
+	launcher string
 	// endpoint: the login the session was opened with (sessionEndpoint),
 	// so tmux commands reuse it only while the connection still points
 	// there.
@@ -735,6 +738,19 @@ type FoldersUpdateInput struct {
 }
 
 func (a *App) FoldersUpdate(in FoldersUpdateInput) (*store.Folder, error) {
+	// A catalog's root may be placed (parent, order) like a local folder;
+	// anything else about it stays a catalog edit.
+	if in.Name == nil && in.Settings == nil && (in.ParentID != nil || in.ClearParent || in.SortOrder != nil) && a.db.IsCatalogRoot(in.ID) {
+		if in.ParentID != nil {
+			if a.isCatalogFolder(*in.ParentID) {
+				return nil, errCatalogFolder
+			}
+			if dyn, _ := a.db.IsDynamicFolder(*in.ParentID); dyn {
+				return nil, fmt.Errorf("a catalog cannot go inside a dynamic inventory folder")
+			}
+		}
+		return a.db.UpdateFolder(store.UpdateFolder{ID: in.ID, ParentID: in.ParentID, ClearParent: in.ClearParent, SortOrder: in.SortOrder})
+	}
 	if a.isCatalogFolder(in.ID) {
 		return a.saveCatalogFolderEdit(in)
 	}
@@ -3492,7 +3508,7 @@ func (a *App) SshCancelConnect(key string) bool {
 }
 
 func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUsername, overridePassword string) (*SshConnectResult, error) {
-	return a.sshConnectWith(context.Background(), connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false, "")
+	return a.sshConnectWith(context.Background(), connectionID, overrideCredentialID, overrideUsername, overridePassword, false, false, launchOpts{})
 }
 
 // sshConnectWith is the saved-connection connect. tunnel opens the session
@@ -3502,7 +3518,7 @@ func (a *App) sshConnectInternal(connectionID, overrideCredentialID, overrideUse
 // login it needs is held once one did not finish (app_loginhold.go).
 // parent bounds the connect from outside (a reconnect attempt's own
 // deadline and cancel); context.Background() for everything else.
-func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool, tmux string) (*SshConnectResult, error) {
+func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCredentialID, overrideUsername, overridePassword string, tunnel, background bool, launch launchOpts) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
@@ -3628,7 +3644,8 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	defer deregister()
 	defer cancel()
 	if !tunnel {
-		settings.TmuxSession = tmux
+		settings.TmuxSession = launch.tmux
+		applyLauncher(settings, launch.row)
 		a.prepareBecome(settings, connectionID)
 	}
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
@@ -3664,6 +3681,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		hostname:     settings.Hostname,
 		tunnel:       tunnel,
 		tmux:         settings.TmuxSession,
+		launcher:     launch.rowID(),
 		endpoint:     sessionEndpoint(settings),
 	}
 	a.metaMu.Unlock()
@@ -3678,15 +3696,16 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// resolved settings have auto_reconnect=true AND this wasn't a user-
 	// initiated Disconnect, kick off a retry loop.
 	connID := connectionID
+	tmux := settings.TmuxSession
 	autoReconnect := settings.AutoReconnect
 	sess.SetOnClose(func(id string) {
 		userInit, exited := false, false
 		// The tmux name as it is now: a Rename while the tab was open moved
 		// it (TerminalSessionRename updates the meta).
-		curTmux := tmux
+		curTmux, launcherID := tmux, ""
 		a.metaMu.Lock()
 		if m, ok := a.sessionMeta[id]; ok {
-			curTmux = m.tmux
+			curTmux, launcherID = m.tmux, m.launcher
 		}
 		a.metaMu.Unlock()
 		if s, ok := a.pool.Get(id); ok {
@@ -3740,11 +3759,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		if tunnel {
 			a.tunnelSessionClosed(connID, id, userInit)
 		} else if autoReconnect && !userInit && !exited {
-			rowID := ""
-			if r := a.terminalSessionRow(connID, curTmux); r != nil {
-				rowID = r.ID
-			}
-			a.spawnReconnect(id, connID, curTmux, rowID)
+			a.spawnReconnect(id, connID, curTmux, launcherID)
 		}
 	})
 
@@ -5119,7 +5134,7 @@ type ActiveSessionInfo struct {
 	// TerminalSessionID: the named session row this tab is attached to, so a
 	// rebuilt tab reconnects into the same tmux session. "" = plain shell.
 	TerminalSessionID string `json:"terminal_session_id,omitempty"`
-	tmux              string
+	launcher          string
 }
 
 // SshActiveSessions returns metadata for every session still in the pool.
@@ -5489,7 +5504,10 @@ func (a *App) SshActiveSessions() []ActiveSessionInfo {
 	out := a.activeSessions()
 	// Outside metaMu: it reads the database.
 	for i := range out {
-		if row := a.terminalSessionRow(out[i].ConnectionID, out[i].tmux); row != nil {
+		if out[i].launcher == "" {
+			continue
+		}
+		if row, err := a.db.GetTerminalSession(out[i].launcher); err == nil {
 			out[i].TerminalSessionID = row.ID
 			out[i].Name += " - " + row.Name // the title the tab was opened with
 		}
@@ -5515,7 +5533,7 @@ func (a *App) activeSessions() []ActiveSessionInfo {
 			info.ConnectionID = meta.connectionID
 			info.Name = meta.name
 			info.Hostname = meta.hostname
-			info.tmux = meta.tmux
+			info.launcher = meta.launcher
 		}
 		out = append(out, info)
 	}
@@ -6911,13 +6929,13 @@ func (a *App) resolveAnyConnection(connectionID string) (*store.ResolvedSettings
 // manual Reconnect button and the auto-retry loop failed on every dynamic
 // host while pinned connections worked). The entry row still knows its
 // folder, which is the only other thing the dynamic connect path needs.
-func (a *App) reconnectConnect(connID, tmux string) (*SshConnectResult, error) {
-	return a.reconnectConnectCtx(context.Background(), connID, tmux)
+func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
+	return a.reconnectConnectCtx(context.Background(), connID, launchOpts{})
 }
 
 // reconnectConnectCtx is reconnectConnect with a parent context for the
 // saved-connection path (the one named sessions use).
-func (a *App) reconnectConnectCtx(parent context.Context, connID, tmux string) (*SshConnectResult, error) {
+func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch launchOpts) (*SshConnectResult, error) {
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
 		if !ok {
@@ -6927,7 +6945,7 @@ func (a *App) reconnectConnectCtx(parent context.Context, connID, tmux string) (
 	}
 	entryID, isDyn := strings.CutPrefix(connID, "dyn:")
 	if !isDyn {
-		return a.sshConnectWith(parent, connID, "", "", "", false, false, tmux)
+		return a.sshConnectWith(parent, connID, "", "", "", false, false, launch)
 	}
 	entry, err := a.db.GetDynamicEntry(entryID)
 	if err != nil {
@@ -6946,7 +6964,7 @@ func (a *App) reconnectConnectCtx(parent context.Context, connID, tmux string) (
 // button and by pane splitting, both of which used to call SshConnect
 // directly - so both silently did nothing on dynamic-inventory hosts.
 func (a *App) SshReopen(connectionID string) (*SshConnectResult, error) {
-	return a.reconnectConnect(connectionID, "")
+	return a.reconnectConnect(connectionID)
 }
 
 // Auto-reconnect limits (Settings -> Connection). The delay doubles from
@@ -7018,11 +7036,14 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			row, rerr := a.db.GetTerminalSession(rowID)
 			if rerr != nil {
 				mu.Unlock()
-				EventsEmit(failedEvent, ReconnectFailed{Reason: "the persistent session was removed from the tree"})
+				EventsEmit(failedEvent, ReconnectFailed{Reason: "the session was removed from the tree"})
 				return
 			}
-			if n, nerr := sshlayer.TmuxSessionName(row.ConnectionID, row.Name); nerr == nil {
-				tmux = n
+			launch, lerr := launchFor(row)
+			if lerr != nil {
+				mu.Unlock()
+				EventsEmit(failedEvent, ReconnectFailed{Reason: lerr.Error()})
+				return
 			}
 			// Bounded and cancellable while it holds the lock: a login that
 			// stalls must not keep a Rename of the row waiting forever. The
@@ -7037,12 +7058,12 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 				case <-stop:
 				}
 			}()
-			res, err = a.reconnectConnectCtx(actx, connID, tmux)
+			res, err = a.reconnectConnectCtx(actx, connID, launch)
 			close(stop)
 			acancel()
 			mu.Unlock()
 		} else {
-			res, err = a.reconnectConnect(connID, tmux)
+			res, err = a.reconnectConnect(connID)
 		}
 		if err == nil {
 			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)

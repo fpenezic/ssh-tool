@@ -5350,9 +5350,9 @@ export function SshConnectDynamicWithOverride(folderID, entryID, overrideCredent
 }
 
 /**
- * SshConnectTerminalSession opens a tab on a named session row: the
- * connection's shell inside its tmux session on the server, attached or
- * created.
+ * SshConnectTerminalSession opens a tab from a row under the connection:
+ * its tmux session (attached or created) for a persistent row, otherwise
+ * an ordinary shell with the row's settings.
  * @param {string} terminalSessionID
  * @returns {$CancellablePromise<$models.SshConnectResult | null>}
  */
@@ -5939,6 +5939,18 @@ export function TerminalSessionCreate(connectionID, name) {
 }
 
 /**
+ * TerminalSessionCreateWith adds a row with all its settings.
+ * @param {string} connectionID
+ * @param {store$0.TerminalSessionInput} $in
+ * @returns {$CancellablePromise<store$0.TerminalSession | null>}
+ */
+export function TerminalSessionCreateWith(connectionID, $in) {
+    return $Call.ByID(495015443, connectionID, $in).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType316($result);
+    }));
+}
+
+/**
  * @param {string} id
  * @returns {$CancellablePromise<void>}
  */
@@ -5980,6 +5992,21 @@ export function TerminalSessionEndByName(connectionID, name) {
  */
 export function TerminalSessionRename(id, name) {
     return $Call.ByID(2053180337, id, name).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType316($result);
+    }));
+}
+
+/**
+ * TerminalSessionUpdate replaces a row's settings. A persistent row whose
+ * name changes is renamed on the server too (when it runs there), and keeps
+ * its old name when the server refuses, so the row always reaches its
+ * session.
+ * @param {string} id
+ * @param {store$0.TerminalSessionInput} $in
+ * @returns {$CancellablePromise<store$0.TerminalSession | null>}
+ */
+export function TerminalSessionUpdate(id, $in) {
+    return $Call.ByID(1094805754, id, $in).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType316($result);
     }));
 }
