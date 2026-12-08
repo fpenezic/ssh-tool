@@ -40,10 +40,11 @@ func TestMergeSnapshotVaultSkipsCatalogTokens(t *testing.T) {
 	mine := CatalogTokenAccount("cat-1")
 	other := CatalogTokenAccountPrefix("cat-1") + "0000000000000000"
 	for acct, val := range map[string]string{
-		mine:              "stale-refresh-token",
-		other:             "other-machine-token",
-		"cred:abc":        "shared-secret",
-		"sync:passphrase": "src-sync",
+		mine:                  "stale-refresh-token",
+		other:                 "other-machine-token",
+		"cred:abc":            "shared-secret",
+		"sync:passphrase":     "src-sync",
+		"bitwarden:b1:master": "other-machine-master",
 	} {
 		if err := src.Put(acct, val); err != nil {
 			t.Fatal(err)
@@ -53,8 +54,10 @@ func TestMergeSnapshotVaultSkipsCatalogTokens(t *testing.T) {
 
 	live := newVaultAt(t, pass)
 	for acct, val := range map[string]string{
-		mine:       "current-refresh-token",
-		"cred:old": "gone-after-pull",
+		mine:                  "current-refresh-token",
+		"cred:old":            "gone-after-pull",
+		"keepass:k1:master":   "this-machine-master",
+		"bitwarden:b1:master": "this-machine-bw",
 	} {
 		if err := live.Put(acct, val); err != nil {
 			t.Fatal(err)
@@ -85,5 +88,12 @@ func TestMergeSnapshotVaultSkipsCatalogTokens(t *testing.T) {
 	}
 	if _, ok := get("cred:old"); ok {
 		t.Error("account absent from the snapshot survived")
+	}
+	// Registrations of external secret stores stay on each machine.
+	if v, _ := get("keepass:k1:master"); v != "this-machine-master" {
+		t.Errorf("KeePass master deleted by a pull from a machine without it: %q", v)
+	}
+	if v, _ := get("bitwarden:b1:master"); v != "this-machine-bw" {
+		t.Errorf("Bitwarden master overwritten by the snapshot: %q", v)
 	}
 }

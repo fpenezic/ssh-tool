@@ -21,3 +21,12 @@ func TestFingerprintChanges(t *testing.T) {
 		t.Error("repush marker not named")
 	}
 }
+
+func TestFingerprintChangesNamesVaultKinds(t *testing.T) {
+	old := "fp5|folders=1;vault=conn_pass:2:aaaa,cred:3:bbbb"
+	cur := "fp5|folders=1;vault=cred:3:cccc,ssh:1:dddd"
+	got := fingerprintChanges(old, cur)
+	if !strings.Contains(got, "vault (conn_pass, cred, ssh)") {
+		t.Errorf("vault kinds not named: %q", got)
+	}
+}
