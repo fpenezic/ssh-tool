@@ -113,7 +113,9 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	// under the new name.
 	a.metaMu.Lock()
 	for sid, m := range a.sessionMeta {
-		if m.connectionID == row.ConnectionID && m.tmux == from {
+		// Only tabs on the session that was renamed: the same name under
+		// another user (the row's user before an earlier edit) kept its name.
+		if m.connectionID == row.ConnectionID && m.tmux == from && settings != nil && endpointBecome(m.endpoint) == settings.BecomeUser {
 			m.tmux = to
 			a.sessionMeta[sid] = m
 		}
@@ -502,6 +504,14 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 // sessionEndpoint is the login a session was opened with: user, host, port,
 // jump chain, network profile (another route to the same name) and Become
 // user.
+// endpointBecome is the Become user a sessionEndpoint was opened with.
+func endpointBecome(e string) string {
+	if i := strings.LastIndexByte(e, '|'); i >= 0 {
+		return e[i+1:]
+	}
+	return ""
+}
+
 // endpointLogin is a sessionEndpoint without its Become user.
 func endpointLogin(e string) string {
 	if i := strings.LastIndexByte(e, '|'); i >= 0 {
@@ -537,11 +547,7 @@ func (a *App) attachedTmuxNames() map[string]bool {
 	out := map[string]bool{}
 	for _, m := range a.sessionMeta {
 		if m.tmux != "" {
-			user := ""
-			if i := strings.LastIndexByte(m.endpoint, '|'); i >= 0 {
-				user = m.endpoint[i+1:]
-			}
-			out[m.tmux+"\x00"+user] = true
+			out[m.tmux+"\x00"+endpointBecome(m.endpoint)] = true
 		}
 	}
 	return out
