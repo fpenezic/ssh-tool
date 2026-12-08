@@ -56,8 +56,9 @@ func ShellRisks(command string) []string {
 }
 
 var (
-	// A single > (not >>) and its target.
-	riskRedirect  = regexp.MustCompile(`(^|[^>&0-9])\d?>[ \t]*([^ \t;|]+)`)
+	// A single > (not >>) and its target, which ends at the next shell
+	// metacharacter (a following redirect, &, ;, |, a bracket).
+	riskRedirect  = regexp.MustCompile(`(^|[^>&0-9])\d?>[ \t]*([^ \t;|&<>()]+)`)
 	riskPipeShell = regexp.MustCompile(`\|\s*(sudo\s+(-\S+\s+)*)?(env\s+)?(/usr)?(/bin/)?(ba|z|da|k|fi)?sh\b`)
 )
 
