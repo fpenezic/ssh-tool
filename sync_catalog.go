@@ -50,6 +50,17 @@ func (a *App) stagePrepare(trust store.ShadowTrust) backup.PrepareStore {
 		if err == nil && trust.FromSync && out != path {
 			a.setCatalogRepush(true)
 		}
+		// The KeePass / Bitwarden / Infisical registrations stay this
+		// machine's, as on a live pull (store.MachineLocalTables). A
+		// backup restore keeps the backup's.
+		if err == nil && trust.FromSync {
+			if cerr := a.db.CarryMachineTables(out); cerr != nil {
+				if cleanup != nil {
+					cleanup()
+				}
+				return "", nil, cerr
+			}
+		}
 		return out, cleanup, err
 	}
 }

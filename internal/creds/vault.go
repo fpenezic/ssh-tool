@@ -419,15 +419,29 @@ func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string) error {
 }
 
 // isVaultMachineLocalAccount guards accounts that a pulled profile must
-// neither wipe nor overwrite: the sync WebDAV password and passphrase, and
-// every catalog refresh token (CatalogTokenAccount).
+// neither wipe nor overwrite: the sync WebDAV password and passphrase,
+// every catalog refresh token (CatalogTokenAccount), and the secrets of
+// the KeePass databases and Bitwarden / Vaultwarden servers registered on
+// this machine (their registrations stay on each machine, so a pull from
+// a machine without them must not delete their master passwords here).
 func isVaultMachineLocalAccount(account string) bool {
 	switch account {
 	case "sync:webdav_password", "sync:passphrase":
 		return true
 	}
-	return strings.HasPrefix(account, catalogTokenPrefix)
+	for _, p := range machineLocalPrefixes {
+		if strings.HasPrefix(account, p) {
+			return true
+		}
+	}
+	return false
 }
+
+// IsMachineLocalAccount is isVaultMachineLocalAccount for the sync
+// fingerprint, which leaves these accounts out as well.
+func IsMachineLocalAccount(account string) bool { return isVaultMachineLocalAccount(account) }
+
+var machineLocalPrefixes = []string{catalogTokenPrefix, "keepass:", "bitwarden:"}
 
 const catalogTokenPrefix = "catalog-token:"
 

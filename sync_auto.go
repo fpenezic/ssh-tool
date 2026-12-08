@@ -3,7 +3,7 @@ package main
 // Auto-sync engine for the WebDAV profile sync.
 //
 // Push-on-change: a 60s ticker compares a content fingerprint of the
-// profile (store.ContentFingerprint + vault mtime, see syncFingerprint)
+// profile (store.ContentFingerprint + the vault's entries, see syncFingerprint)
 // against the fingerprint stamped at the last successful push. After a
 // quiet period the profile is pushed silently. The same ticker drives
 // the periodic remote check (every N minutes, configurable) so a
@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -72,13 +73,23 @@ func (a *App) syncAutoApplyEnabled() bool {
 // upgrade re-baselines silently instead of pushing an unchanged
 // profile. The body after the "|" is the content; the tag before it
 // is metadata only.
-const syncFingerprintFormat = "fp4"
+//
+// fp5: the vault part is the content of its synced accounts
+// (creds.SyncFingerprint) instead of the file's mtime, which every
+// catalog refresh-token rotation moved.
+const syncFingerprintFormat = "fp5"
 
 func (a *App) syncFingerprint() string {
 	return syncFingerprintFormat + "|" + a.syncFingerprintBodyNow()
 }
 
 func (a *App) syncFingerprintBodyNow() string {
+	return a.db.ContentFingerprint() + "vault=" + creds.SyncFingerprint(creds.DefaultPath())
+}
+
+// fp4BodyNow is the body an fp4 build stamped (vault mtime), so an
+// upgrade can tell an untouched profile from a changed one.
+func (a *App) fp4BodyNow() string {
 	var vaultM int64
 	if st, err := os.Stat(creds.DefaultPath()); err == nil {
 		vaultM = st.ModTime().UnixNano()
@@ -187,6 +198,13 @@ func (a *App) reconcileSyncStampOnStart() {
 	// which does NOT cancel out, so its body genuinely differs and the
 	// dirty path pushes it - which is exactly what finally ships the
 	// profiles to the other machine.
+	// fp4 -> fp5 changed what the vault part is: an fp4 stamp that still
+	// matches this profile under the fp4 rules is the same content.
+	if strings.HasPrefix(stamped, "fp4|") && syncFingerprintBody(stamped) == a.fp4BodyNow() {
+		writeSyncStamp(cur)
+		log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
+		return
+	}
 	if canonSyncBody(syncFingerprintBody(cur)) == canonSyncBody(syncFingerprintBody(stamped)) {
 		writeSyncStamp(cur)
 		log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
@@ -400,7 +418,9 @@ func fingerprintChanges(stamped, now string) string {
 		if inOld == inNew && a == b {
 			continue
 		}
-		if store.FingerprintCountKeys[k] {
+		if k == "vault" {
+			parts = append(parts, "vault"+vaultKindsChanged(a, b))
+		} else if store.FingerprintCountKeys[k] {
 			parts = append(parts, k+" "+fpValue(a, inOld)+" -> "+fpValue(b, inNew))
 		} else {
 			parts = append(parts, k)
@@ -410,6 +430,28 @@ func fingerprintChanges(stamped, now string) string {
 		return "nothing by segment (the stamp predates the segment names)"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// vaultKindsChanged names the kinds of vault account whose entries moved
+// (" (cred, conn_pass)"), or "" when the values are not per-kind.
+func vaultKindsChanged(old, cur string) string {
+	o, c := creds.SyncFingerprintKinds(old), creds.SyncFingerprintKinds(cur)
+	if len(o) == 0 && len(c) == 0 {
+		return ""
+	}
+	var kinds []string
+	for k, v := range c {
+		if o[k] != v {
+			kinds = append(kinds, k)
+		}
+	}
+	for k := range o {
+		if _, ok := c[k]; !ok {
+			kinds = append(kinds, k)
+		}
+	}
+	sort.Strings(kinds)
+	return " (" + strings.Join(kinds, ", ") + ")"
 }
 
 func fpValue(v string, ok bool) string {

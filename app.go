@@ -3333,6 +3333,14 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		// swap on restart.
 		restartNeeded = true
 	} else if err := a.vault.MergeSnapshotVault(vaultTmp, localPass); err != nil {
+		if !errors.Is(err, creds.ErrWrongPassphrase) {
+			// Not a different passphrase (a file the OS would not let us
+			// replace): the restart-time swap would replace this machine's
+			// vault and store wholesale, taking its own secrets and
+			// registrations with them. Fail the pull instead; the remote
+			// stays ahead and the next pull merges what is missing.
+			return nil, fmt.Errorf("merge the pulled secrets: %w (pull again)", err)
+		}
 		// Snapshot vault is under a different passphrase than this
 		// machine's - stage the secrets for restart instead.
 		log.Printf("sync live pull: vault merge needs restart: %v", err)
