@@ -56,22 +56,38 @@ func ShellRisks(command string) []string {
 }
 
 var (
-	// A single > (not >>) and its target, which ends at the next shell
-	// metacharacter (a following redirect, &, ;, |, a bracket).
-	riskRedirect  = regexp.MustCompile(`(^|[^>&0-9])\d?>[ \t]*([^ \t;|&<>()]+)`)
 	riskPipeShell = regexp.MustCompile(`\|\s*(sudo\s+(-\S+\s+)*)?(env\s+)?(/usr)?(/bin/)?(ba|z|da|k|fi)?sh\b`)
 )
 
-// overwritesFile reports a > into a file: not >> (the target would start
-// with >), not a descriptor (>&2), not the harmless device files.
+// overwritesFile reports a > into a file: not >> (an append), not a
+// descriptor (>&2), not the harmless device files. A scan rather than a
+// regexp, so redirects written back to back (>/dev/null>out.txt) are each
+// seen. A target ends at the next shell metacharacter.
 func overwritesFile(command string) bool {
-	for _, m := range riskRedirect.FindAllStringSubmatch(command, -1) {
-		target := m[2]
-		if strings.HasPrefix(target, ">") || strings.HasPrefix(target, "&") {
+	for i := 0; i < len(command); i++ {
+		if command[i] != '>' {
 			continue
 		}
-		switch target {
-		case "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
+		if i+1 < len(command) && command[i+1] == '>' {
+			i++ // >> appends; skip both
+			continue
+		}
+		j := i + 1
+		if j < len(command) && command[j] == '|' {
+			j++ // >| overwrites despite noclobber
+		}
+		if j < len(command) && command[j] == '&' {
+			continue // >&2: a descriptor
+		}
+		for j < len(command) && (command[j] == ' ' || command[j] == '\t') {
+			j++
+		}
+		k := j
+		for k < len(command) && !strings.ContainsRune(" \t;|&<>()\n", rune(command[k])) {
+			k++
+		}
+		switch target := command[j:k]; target {
+		case "", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
 			continue
 		}
 		return true
