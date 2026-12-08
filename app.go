@@ -3435,6 +3435,10 @@ type SshConnectResult struct {
 	// when an auto/paused policy went direct. Drives the pane VPN
 	// badge - only truthful tunnel use shows it.
 	NetworkVia string `json:"network_via,omitempty"`
+	// LaunchKey: for a tab opened from a row under the connection, which
+	// session it reached (launchKey): the frontend reuses the tab for the
+	// row only while the row would still reach the same one.
+	LaunchKey string `json:"launch_key,omitempty"`
 }
 
 // HostKeyChallengeEvent is emitted as a Wails event when a server presents
@@ -3803,7 +3807,11 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		}
 	}
 
-	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, settings)}, nil
+	res := &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, settings)}
+	if launch.row != nil {
+		res.LaunchKey = launchKey(launch.row, settings)
+	}
+	return res, nil
 }
 
 // makeAlgoLookup returns a HostKeyAlgoLookup that pins the SSH

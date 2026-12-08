@@ -8,9 +8,10 @@ const h = vi.hoisted(() => ({
   reveal: vi.fn(() => true),
   setTab: vi.fn(),
   status: vi.fn(),
+  launchKey: vi.fn(async () => "tmux|root"),
 }));
 
-vi.mock("./api", () => ({ api: { terminalSessionsStatus: h.status, terminalSessionsList: vi.fn(async () => []) } }));
+vi.mock("./api", () => ({ api: { terminalSessionsStatus: h.status, terminalSessionsList: vi.fn(async () => []), terminalSessionLaunchKey: h.launchKey } }));
 vi.mock("./stores.svelte", () => ({
   sessions: { get tabs() { return h.tabs; } },
   selection: { get current() { return h.current; } },
@@ -35,7 +36,7 @@ vi.mock("./launcherModal.svelte.ts", () => ({ launcherModal: { create: vi.fn(), 
 vi.mock("./kafkaState.svelte", () => ({ kafkaTabs: { openTopics: {} } }));
 vi.mock("./dbState.svelte", () => ({ dbTabs: { tabs: {}, get: () => undefined } }));
 
-import { treeSessions, rowLaunchKey } from "./treeSessions.svelte";
+import { treeSessions } from "./treeSessions.svelte";
 import { specForSession, connectSpec } from "./sessionSpec";
 
 const row = { id: "r1", connection_id: "c1", name: "build", sort_order: 0, created_at: 0, updated_at: 0, persistent: true, start_dir: "", command: "" };
@@ -52,11 +53,12 @@ beforeEach(() => {
 describe("treeSessions", () => {
   it("does not reuse the tab of a row edited since (another user)", async () => {
     h.tabs.push({ sessionId: "s1", connectionId: "c1", status: "connected", terminalSessionId: "r1", name: "web - build", hostname: "h",
-      terminalSessionKey: rowLaunchKey({ ...row, become_user: "app" }) } as any);
-    await treeSessions.open({ ...row, become_user: "root" });
+      terminalSessionKey: "tmux|app" } as any);
+    await treeSessions.open(row);
     expect(h.connectOne).toHaveBeenCalled();
     h.connectOne.mockClear();
-    await treeSessions.open({ ...row, become_user: "app" });
+    h.launchKey.mockResolvedValueOnce("tmux|app");
+    await treeSessions.open(row);
     expect(h.connectOne).not.toHaveBeenCalled();
   });
 

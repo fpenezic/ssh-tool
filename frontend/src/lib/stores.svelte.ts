@@ -1486,8 +1486,8 @@ export interface SessionTab {
   // The named persistent session row this ssh tab is attached to; a
   // reconnect or restore goes back into the same one.
   terminalSessionId?: string;
-  /** How the row was set when this tab opened it (rowLaunchKey): a tab of
-   *  a row edited since then (other user, tmux on or off) is not reused. */
+  /** Which session this tab of a row reached (the backend's launch_key):
+   *  the row reuses the tab only while it would still reach that one. */
   terminalSessionKey?: string;
   status: "connecting" | "connected" | "disconnected" | "error" | "reconnecting";
   statusHint?: string;
