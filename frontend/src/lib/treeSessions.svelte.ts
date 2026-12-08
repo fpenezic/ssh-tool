@@ -137,12 +137,15 @@ class TreeSessions {
     // turned on, another user, also one inherited from the connection): it
     // keeps running as it was, and this opens the row as it is now. The
     // backend names both (launch_key), so they compare like for like.
-    let tab = row.persistent
-      ? sessions.tabs.find((t) => t.terminalSessionId === row.id && t.status === "connected")
-      : undefined;
-    if (tab?.terminalSessionKey) {
+    // A tab without a key (restored by an older build, a redocked one) is
+    // taken by id; a keyed one only after the key was read and matches.
+    const mine = row.persistent
+      ? sessions.tabs.filter((t) => t.terminalSessionId === row.id && t.status === "connected")
+      : [];
+    let tab = mine.find((t) => !t.terminalSessionKey);
+    if (!tab && mine.length > 0) {
       const key = await api.terminalSessionLaunchKey(row.id).catch(() => "");
-      if (key && key !== tab.terminalSessionKey) tab = undefined;
+      tab = key ? mine.find((t) => t.terminalSessionKey === key) : undefined;
     }
     if (tab) {
       const holder = paneTabs.findTabForSession(tab.sessionId);
