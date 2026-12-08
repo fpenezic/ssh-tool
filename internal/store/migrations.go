@@ -628,6 +628,43 @@ var migrations = []struct {
 		    UNIQUE (connection_id, name)
 		);`,
 	},
+	{
+		36,
+		// A row under a connection becomes a launcher: tmux or not
+		// (persistent), its own Become (NULL inherits the connection's,
+		// "" turns it off), a start directory and a command. Older apps
+		// mirror around the new columns.
+		//
+		// And a catalog's root folder may be placed by the user: its
+		// parent (a local folder, or the top level) and its order. The
+		// folder update guard lets exactly those two columns change on a
+		// root (catalogs.root_folder_id) without the catalog writer;
+		// everything else about catalog folders stays guarded, and no
+		// folder may move under a catalog folder.
+		`ALTER TABLE terminal_sessions ADD COLUMN persistent INTEGER NOT NULL DEFAULT 1;
+		 ALTER TABLE terminal_sessions ADD COLUMN become_user TEXT;
+		 ALTER TABLE terminal_sessions ADD COLUMN become_method TEXT;
+		 ALTER TABLE terminal_sessions ADD COLUMN become_auth_ref TEXT;
+		 ALTER TABLE terminal_sessions ADD COLUMN start_dir TEXT NOT NULL DEFAULT '';
+		 ALTER TABLE terminal_sessions ADD COLUMN command TEXT NOT NULL DEFAULT '';
+		 DROP TRIGGER IF EXISTS catalog_guard_folders_update;
+		 CREATE TRIGGER catalog_guard_folders_update BEFORE UPDATE ON folders
+		 WHEN NOT EXISTS (SELECT 1 FROM catalog_writer)
+		  AND ((OLD.catalog_id IS NOT NULL
+		        AND (((NEW.parent_id IS NOT OLD.parent_id OR NEW.sort_order IS NOT OLD.sort_order)
+		              AND NOT EXISTS (SELECT 1 FROM catalogs c WHERE c.root_folder_id = OLD.id))
+		             OR NEW.name IS NOT OLD.name OR NEW.settings_json IS NOT OLD.settings_json
+		             OR NEW.icon_image_id IS NOT OLD.icon_image_id OR NEW.icon_name IS NOT OLD.icon_name
+		             OR NEW.icon_color IS NOT OLD.icon_color))
+		       OR NEW.catalog_id IS NOT OLD.catalog_id OR NEW.remote_uuid IS NOT OLD.remote_uuid
+		       OR NEW.remote_rev IS NOT OLD.remote_rev OR NEW.catalog_json IS NOT OLD.catalog_json
+		       OR NEW.catalog_state IS NOT OLD.catalog_state
+		       OR (NEW.parent_id IS NOT OLD.parent_id
+		           AND EXISTS (SELECT 1 FROM folders p WHERE p.id = NEW.parent_id AND p.catalog_id IS NOT NULL)))
+		 BEGIN
+		     SELECT RAISE(ABORT, 'catalog_owned: this folder belongs to a catalog and is read-only');
+		 END;`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

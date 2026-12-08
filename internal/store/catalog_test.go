@@ -138,8 +138,19 @@ func TestCatalogGuardFolders(t *testing.T) {
 	wantOwned(t, "rename catalog folder", err)
 	_, err = db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, Name: &name})
 	wantOwned(t, "rename catalog root", err)
-	_, err = db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, ParentID: &f.localFold.ID})
-	wantOwned(t, "move catalog root under a local folder", err)
+	// The root is the user's to place (schema 36): under a local folder,
+	// back at the top, and in any order; never under a catalog folder.
+	if _, err = db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, ParentID: &f.localFold.ID}); err != nil {
+		t.Fatalf("move catalog root under a local folder: %v", err)
+	}
+	rootOrder := int64(5)
+	if _, err = db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, ClearParent: true, SortOrder: &rootOrder}); err != nil {
+		t.Fatalf("move catalog root back to the top: %v", err)
+	}
+	_, err = db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, ParentID: &f.folderID})
+	if err == nil {
+		t.Fatal("catalog root moved under a catalog folder")
+	}
 	_, err = db.UpdateFolder(UpdateFolder{ID: f.localFold.ID, ParentID: &f.folderID})
 	wantOwned(t, "move local folder into catalog folder", err)
 	sorted := int64(7)

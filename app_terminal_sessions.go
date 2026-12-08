@@ -28,11 +28,43 @@ func (a *App) TerminalSessionCreate(connectionID, name string) (*store.TerminalS
 	return a.db.CreateTerminalSession(connectionID, name)
 }
 
+// TerminalSessionCreateWith adds a row with all its settings.
+func (a *App) TerminalSessionCreateWith(connectionID string, in store.TerminalSessionInput) (*store.TerminalSession, error) {
+	if err := a.checkBecomeInput(in); err != nil {
+		return nil, err
+	}
+	return a.db.CreateTerminalSessionWith(connectionID, in)
+}
+
+func (a *App) checkBecomeInput(in store.TerminalSessionInput) error {
+	if in.BecomeUser != nil && strings.TrimSpace(*in.BecomeUser) != "" {
+		if err := sshlayer.ValidBecomeUser(strings.TrimSpace(*in.BecomeUser)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // TerminalSessionRename renames the row and, when the session runs on the
 // server, the tmux session too (connecting briefly if nothing is open), so
 // the row keeps reaching it. Open tabs reconnect under the new name. When
 // the server refuses (the name is taken there), the row keeps its old name.
 func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, error) {
+	old, err := a.db.GetTerminalSession(id)
+	if err != nil {
+		return nil, err
+	}
+	return a.TerminalSessionUpdate(id, old.Input(name))
+}
+
+// TerminalSessionUpdate replaces a row's settings. A persistent row whose
+// name changes is renamed on the server too (when it runs there), and keeps
+// its old name when the server refuses, so the row always reaches its
+// session.
+func (a *App) TerminalSessionUpdate(id string, in store.TerminalSessionInput) (*store.TerminalSession, error) {
+	if err := a.checkBecomeInput(in); err != nil {
+		return nil, err
+	}
 	// Against a reconnect of the same row (runReconnect): it must not
 	// attach between the row's new name and the server's.
 	mu := terminalSessionLock(id)
@@ -42,8 +74,8 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 	if err != nil {
 		return nil, err
 	}
-	row, err := a.db.RenameTerminalSession(id, name)
-	if err != nil || row.Name == old.Name {
+	row, err := a.db.UpdateTerminalSession(id, in)
+	if err != nil || !old.Persistent || !row.Persistent || row.Name == old.Name {
 		return row, err
 	}
 	from, err1 := sshlayer.TmuxSessionName(old.ConnectionID, old.Name)
@@ -62,13 +94,15 @@ func (a *App) TerminalSessionRename(id, name string) (*store.TerminalSession, er
 		err = nil
 	}
 	if err != nil && !errors.Is(err, sshlayer.ErrNoTmuxSession) {
-		// The row goes back to the name the running session still has: a
-		// row and its server session never disagree, so a reconnect (also
-		// one in its backoff, which resolves the row) finds the session.
-		if _, rerr := a.db.RenameTerminalSession(id, old.Name); rerr != nil {
+		// The row goes back to the name the running session still has (the
+		// rest of the edit stays): a row and its server session never
+		// disagree, so a reconnect finds the session.
+		back := row.Input(old.Name)
+		if _, rerr := a.db.UpdateTerminalSession(id, back); rerr != nil {
 			return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
 		}
-		return old, fmt.Errorf("not renamed: the running session could not be renamed on the server (%v)", err)
+		kept, _ := a.db.GetTerminalSession(id)
+		return kept, fmt.Errorf("not renamed: the running session could not be renamed on the server (%v)", err)
 	}
 	// Renamed on the server (or not running there): open tabs reconnect
 	// under the new name.
@@ -170,19 +204,81 @@ func (a *App) becomeSettings(connectionID string) (*store.ResolvedSettings, erro
 	return settings, nil
 }
 
-// SshConnectTerminalSession opens a tab on a named session row: the
-// connection's shell inside its tmux session on the server, attached or
-// created.
+// launchOpts is what a connect takes from a row under the connection (a
+// launcher): the tmux session to attach (persistent rows only) and the row
+// itself for its Become, start directory and command.
+type launchOpts struct {
+	tmux string
+	row  *store.TerminalSession
+}
+
+func (l launchOpts) rowID() string {
+	if l.row == nil {
+		return ""
+	}
+	return l.row.ID
+}
+
+// launchFor builds the connect options for a row.
+func launchFor(row *store.TerminalSession) (launchOpts, error) {
+	opts := launchOpts{row: row}
+	if row.Persistent {
+		name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+		if err != nil {
+			return opts, err
+		}
+		opts.tmux = name
+	}
+	return opts, nil
+}
+
+// applyLauncher lays a row's own settings over the connection's: Become
+// (nil inherits, "" turns it off), the start directory, and the command,
+// which replaces the connection's initial command when set.
+func applyLauncher(s *store.ResolvedSettings, row *store.TerminalSession) {
+	if row == nil {
+		return
+	}
+	if row.BecomeUser != nil {
+		s.BecomeUser = strings.TrimSpace(*row.BecomeUser)
+		if s.BecomeUser == "" {
+			s.BecomeMethod, s.BecomeAuthRef = "", nil
+		} else if s.BecomeMethod == "" {
+			s.BecomeMethod = "sudo"
+		}
+	}
+	if s.BecomeUser != "" {
+		if row.BecomeMethod != nil && (*row.BecomeMethod == "sudo" || *row.BecomeMethod == "su") {
+			s.BecomeMethod = *row.BecomeMethod
+		}
+		if row.BecomeAuthRef != nil {
+			if *row.BecomeAuthRef == "" {
+				s.BecomeAuthRef = nil // the connection's own password
+			} else {
+				ref := *row.BecomeAuthRef
+				s.BecomeAuthRef = &ref
+			}
+		}
+	}
+	s.StartDir = row.StartDir
+	if row.Command != "" {
+		s.InitialCommand = row.Command
+	}
+}
+
+// SshConnectTerminalSession opens a tab from a row under the connection:
+// its tmux session (attached or created) for a persistent row, otherwise
+// an ordinary shell with the row's settings.
 func (a *App) SshConnectTerminalSession(terminalSessionID string) (*SshConnectResult, error) {
 	row, err := a.db.GetTerminalSession(terminalSessionID)
 	if err != nil {
 		return nil, err
 	}
-	name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	launch, err := launchFor(row)
 	if err != nil {
 		return nil, err
 	}
-	return a.sshConnectWith(context.Background(), row.ConnectionID, "", "", "", false, false, name)
+	return a.sshConnectWith(context.Background(), row.ConnectionID, "", "", "", false, false, launch)
 }
 
 // TerminalSessionState is one row's state for the tree.
@@ -234,6 +330,9 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 	out := &TerminalSessionsStatusResult{States: []TerminalSessionState{}, Extra: []string{}}
 	known := map[string]bool{}
 	for _, r := range rows {
+		if !r.Persistent {
+			continue // a launcher has no server state to show
+		}
 		name, err := sshlayer.TmuxSessionName(r.ConnectionID, r.Name)
 		if err != nil {
 			continue
@@ -276,6 +375,9 @@ func (a *App) TerminalSessionEnd(terminalSessionID string) error {
 	row, err := a.db.GetTerminalSession(terminalSessionID)
 	if err != nil {
 		return err
+	}
+	if !row.Persistent {
+		return fmt.Errorf("%q does not keep a session on the server", row.Name)
 	}
 	return a.endTerminalSession(row.ConnectionID, row.Name)
 }

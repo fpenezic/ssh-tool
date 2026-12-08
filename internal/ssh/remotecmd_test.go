@@ -13,29 +13,29 @@ import (
 )
 
 func TestShellCommand(t *testing.T) {
-	if c, err := ShellCommand("", "", ""); c != "" || err != nil {
+	if c, err := ShellCommand("", "", "", ""); c != "" || err != nil {
 		t.Fatalf("plain: %q %v", c, err)
 	}
-	c, err := ShellCommand("abcd1234-build", "", "")
+	c, err := ShellCommand("abcd1234-build", "", "", "")
 	if err != nil || !strings.HasPrefix(c, "exec sh -c '") || !strings.Contains(c, "new-session -A -D -s abcd1234-build") {
 		t.Fatalf("tmux: %q %v", c, err)
 	}
-	c, _ = ShellCommand("", "app", "sudo")
+	c, _ = ShellCommand("", "app", "sudo", "")
 	if !strings.HasPrefix(c, `exec sudo -p '[sudo] password for %p (ssh-tool): ' -iu app sh -c '`) ||
 		!strings.Contains(c, becomeOkMarkPrintf) || !strings.Contains(c, `exec "${SHELL:-/bin/sh}" -l`) {
 		t.Fatalf("sudo: %q", c)
 	}
-	c, _ = ShellCommand("", "app", "su")
+	c, _ = ShellCommand("", "app", "su", "")
 	// env, not an assignment prefix: csh login shells cannot parse that.
 	if !strings.HasPrefix(c, "exec env LC_ALL=C su - app -c ") || !strings.Contains(c, becomeOkMarkPrintf) {
 		t.Fatalf("su: %q", c)
 	}
-	c, _ = ShellCommand("x-y", "app", "su")
+	c, _ = ShellCommand("x-y", "app", "su", "")
 	if !strings.HasPrefix(c, "exec env LC_ALL=C su - app -c ") || !strings.Contains(c, "new-session -A -D -s x-y") {
 		t.Fatalf("su + tmux: %q", c)
 	}
 	for _, bad := range [][3]string{{"a b", "", ""}, {"a;b", "", ""}, {"a.b", "", ""}, {"", "-u", "sudo"}, {"", "a b", "sudo"}, {"", "$(id)", "su"}, {"", "a'b", "sudo"}} {
-		if _, err := ShellCommand(bad[0], bad[1], bad[2]); err == nil {
+		if _, err := ShellCommand(bad[0], bad[1], bad[2], ""); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -43,6 +43,24 @@ func TestShellCommand(t *testing.T) {
 		if err := ValidBecomeUser(ok); err != nil {
 			t.Errorf("%q refused: %v", ok, err)
 		}
+	}
+}
+
+func TestShellCommandStartDir(t *testing.T) {
+	c, _ := ShellCommand("", "", "", "~/logs/app 1")
+	if c != "exec sh -c "+shellQuote(`cd -- "$HOME"/'logs/app 1' 2>/dev/null || printf 'ssh-tool: cannot open the start directory\r\n'; exec "${SHELL:-/bin/sh}" -l`) {
+		t.Fatalf("plain + dir: %q", c)
+	}
+	c, _ = ShellCommand("ab-x", "", "", "/var/log/nginx")
+	if !strings.Contains(c, "new-session -A -D -s ab-x -c /var/log/nginx") {
+		t.Fatalf("tmux + dir: %q", c)
+	}
+	c, _ = ShellCommand("", "app", "sudo", "/srv/app")
+	if !strings.Contains(c, "cd -- /srv/app") || !strings.Contains(c, becomeOkMarkPrintf) {
+		t.Fatalf("become + dir: %q", c)
+	}
+	if _, err := ShellCommand("", "", "", "a\nb"); err == nil {
+		t.Fatal("two-line start directory accepted")
 	}
 }
 
@@ -214,7 +232,7 @@ func TestWatcherFresh(t *testing.T) {
 	if !w.Fresh() {
 		t.Fatal("Fresh false")
 	}
-	if !strings.Contains(tmuxAttachScript("ab-x"), `printf '\033]7701;ssh-tool-new-session\007'`) {
+	if !strings.Contains(tmuxAttachScript("ab-x", ""), `printf '\033]7701;ssh-tool-new-session\007'`) {
 		t.Fatal("script does not print the mark the watcher looks for")
 	}
 }
@@ -290,7 +308,7 @@ func TestTmuxLab(t *testing.T) {
 				}
 			}
 		}()
-		cmd, err := ShellCommand(tmux, become, method)
+		cmd, err := ShellCommand(tmux, become, method, "")
 		if err != nil {
 			t.Fatal(err)
 		}

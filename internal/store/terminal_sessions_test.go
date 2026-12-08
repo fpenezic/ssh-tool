@@ -238,3 +238,31 @@ func TestStagedRestoreKeepsSessions(t *testing.T) {
 		t.Fatalf("staged store has %d sessions", n)
 	}
 }
+
+// Deleting a local folder that holds a catalog root puts the root back at
+// the top instead of failing on the catalog rows under it.
+func TestDeleteFolderReleasesCatalogRoot(t *testing.T) {
+	f := newCatalogFixture(t)
+	parent, err := f.db.CreateFolder(NewFolder{Name: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := f.db.CreateFolder(NewFolder{Name: "inner", ParentID: &parent.ID})
+	before := f.db.ContentFingerprint()
+	if _, err := f.db.UpdateFolder(UpdateFolder{ID: f.cat.RootFolderID, ParentID: &inner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if f.db.ContentFingerprint() == before {
+		t.Error("moving a catalog root does not move the sync fingerprint")
+	}
+	if err := f.db.DeleteFolder(parent.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	root, err := f.db.GetFolder(f.cat.RootFolderID)
+	if err != nil || root.ParentID != nil {
+		t.Fatalf("root after delete: %+v %v", root, err)
+	}
+	if n := countWhere(t, f.db, `SELECT COUNT(*) FROM folders WHERE catalog_id IS NOT NULL`); n < 2 {
+		t.Fatalf("catalog rows lost: %d", n)
+	}
+}

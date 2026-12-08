@@ -142,15 +142,36 @@ func (d *DB) UpdateFolder(in UpdateFolder) (*Folder, error) {
 }
 
 func (d *DB) DeleteFolder(id string) error {
-	res, err := d.conn.Exec("DELETE FROM folders WHERE id=?", id)
+	tx, err := d.conn.Begin()
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
+	defer tx.Rollback()
+	// A catalog root the user placed inside this folder (or deeper) goes
+	// back to the top of the tree first: the cascade would otherwise reach
+	// the catalog's rows, which only the catalog writer may delete.
+	if _, err := tx.Exec(`UPDATE folders SET parent_id = NULL
+		WHERE id IN (SELECT root_folder_id FROM catalogs)
+		  AND parent_id IN (
+		    WITH RECURSIVE sub(id) AS (
+		      SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id AND f.catalog_id IS NULL)
+		    SELECT id FROM sub)`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec("DELETE FROM folders WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
+}
+
+// IsCatalogRoot reports whether id is a catalog's root folder.
+func (d *DB) IsCatalogRoot(id string) bool {
+	var n int
+	return d.conn.QueryRow(`SELECT COUNT(*) FROM catalogs WHERE root_folder_id = ?`, id).Scan(&n) == nil && n > 0
 }
 
 // checkNoCycle walks ancestors of proposedParent; cycle if movingID appears.

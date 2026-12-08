@@ -30,11 +30,15 @@ func ValidTerminalSessionName(name string) (string, error) {
 	return name, nil
 }
 
-const terminalSessionCols = `id, connection_id, name, sort_order, created_at, updated_at`
+const terminalSessionCols = `id, connection_id, name, sort_order, created_at, updated_at,
+	persistent, become_user, become_method, become_auth_ref, start_dir, command`
 
 func scanTerminalSession(row interface{ Scan(...any) error }) (TerminalSession, error) {
 	var s TerminalSession
-	err := row.Scan(&s.ID, &s.ConnectionID, &s.Name, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt)
+	var persistent int64
+	err := row.Scan(&s.ID, &s.ConnectionID, &s.Name, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt,
+		&persistent, &s.BecomeUser, &s.BecomeMethod, &s.BecomeAuthRef, &s.StartDir, &s.Command)
+	s.Persistent = persistent != 0
 	return s, err
 }
 
@@ -45,7 +49,42 @@ func uniqueTerminalSessionErr(err error) error {
 	return err
 }
 
-// ListTerminalSessions returns the sessions of one connection, or of all
+// ValidLauncherName checks the name of a row that is not persistent: it is
+// only a label (no tmux name), so spaces are fine.
+func ValidLauncherName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 60 || strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", errors.New("Name: 1 to 60 characters, no line breaks")
+	}
+	return name, nil
+}
+
+func cleanTerminalSessionInput(in TerminalSessionInput) (TerminalSessionInput, error) {
+	var err error
+	if in.Persistent {
+		in.Name, err = ValidTerminalSessionName(in.Name)
+	} else {
+		in.Name, err = ValidLauncherName(in.Name)
+	}
+	if err != nil {
+		return in, err
+	}
+	in.StartDir = strings.TrimSpace(in.StartDir)
+	if strings.ContainsAny(in.StartDir, "\r\n\x00") {
+		return in, errors.New("Start directory: one line")
+	}
+	in.Command = strings.TrimSpace(in.Command)
+	if in.BecomeMethod != nil && *in.BecomeMethod != "sudo" && *in.BecomeMethod != "su" {
+		in.BecomeMethod = nil
+	}
+	if in.BecomeUser != nil {
+		u := strings.TrimSpace(*in.BecomeUser)
+		in.BecomeUser = &u
+	}
+	return in, nil
+}
+
+// ListTerminalSessions returns the rows of one connection, or of all
 // connections when connectionID is "".
 func (d *DB) ListTerminalSessions(connectionID string) ([]TerminalSession, error) {
 	rows, err := d.conn.Query(`SELECT `+terminalSessionCols+` FROM terminal_sessions
@@ -66,7 +105,7 @@ func (d *DB) ListTerminalSessions(connectionID string) ([]TerminalSession, error
 	return out, rows.Err()
 }
 
-// GetTerminalSession returns one session row.
+// GetTerminalSession returns one row.
 func (d *DB) GetTerminalSession(id string) (*TerminalSession, error) {
 	s, err := scanTerminalSession(d.conn.QueryRow(
 		`SELECT `+terminalSessionCols+` FROM terminal_sessions WHERE id = ?`, id))
@@ -79,9 +118,15 @@ func (d *DB) GetTerminalSession(id string) (*TerminalSession, error) {
 	return &s, nil
 }
 
-// CreateTerminalSession adds a session at the end of the connection's list.
+// CreateTerminalSession adds a plain persistent session row (the tree's
+// "Add to tree" for a session found on the server).
 func (d *DB) CreateTerminalSession(connectionID, name string) (*TerminalSession, error) {
-	name, err := ValidTerminalSessionName(name)
+	return d.CreateTerminalSessionWith(connectionID, TerminalSessionInput{Name: name, Persistent: true})
+}
+
+// CreateTerminalSessionWith adds a row at the end of the connection's list.
+func (d *DB) CreateTerminalSessionWith(connectionID string, in TerminalSessionInput) (*TerminalSession, error) {
+	in, err := cleanTerminalSessionInput(in)
 	if err != nil {
 		return nil, err
 	}
@@ -91,22 +136,24 @@ func (d *DB) CreateTerminalSession(connectionID, name string) (*TerminalSession,
 		INSERT INTO terminal_sessions (`+terminalSessionCols+`)
 		VALUES (?1, ?2, ?3,
 		        (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM terminal_sessions WHERE connection_id = ?2),
-		        ?4, ?4)
-	`, id, connectionID, name, now)
+		        ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+	`, id, connectionID, in.Name, now, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command)
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
 	return d.GetTerminalSession(id)
 }
 
-// RenameTerminalSession changes the name of a session.
-func (d *DB) RenameTerminalSession(id, name string) (*TerminalSession, error) {
-	name, err := ValidTerminalSessionName(name)
+// UpdateTerminalSession replaces a row's settings (name included).
+func (d *DB) UpdateTerminalSession(id string, in TerminalSessionInput) (*TerminalSession, error) {
+	in, err := cleanTerminalSessionInput(in)
 	if err != nil {
 		return nil, err
 	}
-	res, err := d.conn.Exec(`UPDATE terminal_sessions SET name = ?, updated_at = ? WHERE id = ?`,
-		name, time.Now().Unix(), id)
+	res, err := d.conn.Exec(`UPDATE terminal_sessions SET name = ?, persistent = ?, become_user = ?, become_method = ?,
+		become_auth_ref = ?, start_dir = ?, command = ?, updated_at = ? WHERE id = ?`,
+		in.Name, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
+		time.Now().Unix(), id)
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
@@ -114,6 +161,29 @@ func (d *DB) RenameTerminalSession(id, name string) (*TerminalSession, error) {
 		return nil, fmt.Errorf("terminal session %s not found", id)
 	}
 	return d.GetTerminalSession(id)
+}
+
+// RenameTerminalSession changes only the name of a row (validated for the
+// row's kind).
+func (d *DB) RenameTerminalSession(id, name string) (*TerminalSession, error) {
+	row, err := d.GetTerminalSession(id)
+	if err != nil {
+		return nil, err
+	}
+	return d.UpdateTerminalSession(id, row.Input(name))
+}
+
+// Input is the row's settings as an input, with another name.
+func (s TerminalSession) Input(name string) TerminalSessionInput {
+	return TerminalSessionInput{Name: name, Persistent: s.Persistent, BecomeUser: s.BecomeUser,
+		BecomeMethod: s.BecomeMethod, BecomeAuthRef: s.BecomeAuthRef, StartDir: s.StartDir, Command: s.Command}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // DeleteTerminalSession removes the row. It does not touch the session on
@@ -146,7 +216,9 @@ func (d *DB) ReorderTerminalSessions(connectionID string, ids []string) error {
 func terminalSessionsSignature(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }) string {
-	rows, err := q.Query(`SELECT id, connection_id, name, sort_order FROM terminal_sessions ORDER BY id`)
+	rows, err := q.Query(`SELECT id, connection_id, name, sort_order, persistent,
+		IFNULL(become_user, '\x01'), IFNULL(become_method, ''), IFNULL(become_auth_ref, ''), start_dir, command
+		FROM terminal_sessions ORDER BY id`)
 	if err != nil {
 		log.Printf("store: fingerprint terminal_sessions: %v", err)
 		return "terminal_sessions=error;"
@@ -155,13 +227,19 @@ func terminalSessionsSignature(q interface {
 	h := sha256.New()
 	n := 0
 	for rows.Next() {
-		var id, conn, name string
-		var order int64
-		if err := rows.Scan(&id, &conn, &name, &order); err != nil {
+		var id, conn, name, bu, bm, ba, dir, cmd string
+		var order, persistent int64
+		if err := rows.Scan(&id, &conn, &name, &order, &persistent, &bu, &bm, &ba, &dir, &cmd); err != nil {
 			log.Printf("store: fingerprint terminal_sessions: %v", err)
 			return "terminal_sessions=error;"
 		}
-		fmt.Fprintf(h, "%q %q %q %d\n", id, conn, name, order)
+		fmt.Fprintf(h, "%q %q %q %d", id, conn, name, order)
+		// The launcher fields sign only when set, so a row from before
+		// them keeps its hash (no push after the upgrade).
+		if persistent == 0 || bu != "\x01" || bm != "" || ba != "" || dir != "" || cmd != "" {
+			fmt.Fprintf(h, " %d %q %q %q %q %q", persistent, bu, bm, ba, dir, cmd)
+		}
+		h.Write([]byte{'\n'})
 		n++
 	}
 	if err := rows.Err(); err != nil {

@@ -48,3 +48,40 @@ func TestBecomeSlotRole(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyLauncher(t *testing.T) {
+	cred := "cred-1"
+	base := func() *store.ResolvedSettings {
+		return &store.ResolvedSettings{BecomeUser: "app", BecomeMethod: "su", BecomeAuthRef: &cred, InitialCommand: "cd /srv"}
+	}
+	s := base()
+	applyLauncher(s, nil)
+	if s.BecomeUser != "app" || s.InitialCommand != "cd /srv" {
+		t.Fatalf("no row changed settings: %+v", s)
+	}
+	off := ""
+	s = base()
+	applyLauncher(s, &store.TerminalSession{BecomeUser: &off})
+	if s.BecomeUser != "" || s.BecomeMethod != "" || s.BecomeAuthRef != nil {
+		t.Fatalf("Become off: %+v", s)
+	}
+	user, method, own := "svc-work", "sudo", ""
+	s = base()
+	applyLauncher(s, &store.TerminalSession{BecomeUser: &user, BecomeMethod: &method, BecomeAuthRef: &own, StartDir: "/var/log/nginx", Command: "tail -f access.log"})
+	if s.BecomeUser != "svc-work" || s.BecomeMethod != "sudo" || s.BecomeAuthRef != nil || s.StartDir != "/var/log/nginx" || s.InitialCommand != "tail -f access.log" {
+		t.Fatalf("row overrides: %+v", s)
+	}
+	s = &store.ResolvedSettings{}
+	applyLauncher(s, &store.TerminalSession{BecomeUser: &user})
+	if s.BecomeMethod != "sudo" {
+		t.Fatalf("a row's user without a method under a connection without Become: %+v", s)
+	}
+	l, err := launchFor(&store.TerminalSession{ID: "r", ConnectionID: "0f1e2d3c-x", Name: "nginx logs"})
+	if err != nil || l.tmux != "" || l.rowID() != "r" {
+		t.Fatalf("launcher: %+v %v", l, err)
+	}
+	l, _ = launchFor(&store.TerminalSession{ConnectionID: "0f1e2d3c-x", Name: "build", Persistent: true})
+	if l.tmux != "0f1e2d3c-build" {
+		t.Fatalf("persistent: %+v", l)
+	}
+}

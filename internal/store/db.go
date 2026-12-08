@@ -464,6 +464,15 @@ func (d *DB) catalogLocalSignature() string {
 		WHERE remote_uuid IS NOT NULL
 		  AND (auto_start != 0 OR disabled != 0 OR bookmarks NOT IN ('', '[]') OR browser_mode != '')
 		ORDER BY id`)
+	// Where the user placed a catalog's root (schema 36). Signed only for a
+	// root away from the top of the tree (or reordered), so the hash of a
+	// profile that never moved one stays what it was.
+	const movedRoots = `FROM folders f JOIN catalogs c ON c.root_folder_id = f.id
+		WHERE f.parent_id IS NOT NULL OR f.sort_order != 0`
+	var moved int
+	if d.conn.QueryRow(`SELECT COUNT(*) `+movedRoots).Scan(&moved) == nil && moved > 0 {
+		sign("roots", `SELECT f.id, IFNULL(f.parent_id, ''), f.sort_order `+movedRoots+` ORDER BY f.id`)
+	}
 	if !signed {
 		return ""
 	}
