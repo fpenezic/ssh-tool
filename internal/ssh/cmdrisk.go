@@ -76,11 +76,9 @@ func overwritesFile(command string) bool {
 		if j < len(command) && command[j] == '|' {
 			j++ // >| overwrites despite noclobber
 		}
+		dup := false
 		if j < len(command) && command[j] == '&' {
-			// >&2 / >&- is a descriptor; >&file (bash) truncates the file.
-			if j+1 >= len(command) || (command[j+1] >= '0' && command[j+1] <= '9') || command[j+1] == '-' {
-				continue
-			}
+			dup = true // >&target: a descriptor, or (bash) a file
 			j++
 		}
 		for j < len(command) && (command[j] == ' ' || command[j] == '\t') {
@@ -90,13 +88,29 @@ func overwritesFile(command string) bool {
 		for k < len(command) && !strings.ContainsRune(" \t;|&<>()\n", rune(command[k])) {
 			k++
 		}
-		switch target := command[j:k]; target {
+		target := command[j:k]
+		if dup && (target == "-" || isDigits(target)) {
+			continue // >&2, >& 2, >&-: descriptors
+		}
+		switch target {
 		case "", "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
 			continue
 		}
 		return true
 	}
 	return false
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func shellRisk(lead string, args []string) string {
