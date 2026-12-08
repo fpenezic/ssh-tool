@@ -29,6 +29,8 @@ Persistent sessions that keep running on the server between connects, Become use
 
 ### Fixes
 
+- **Sync on Windows: no restart when a scanner holds the vault for a moment.** Replacing `vault.enc` (and the auto-unlock file) is tried again for a few seconds when Windows refuses it with "Access is denied", as happens while an antivirus or the search indexer has just opened the file; a sync pull used to fall back to "restart needed" for that.
+- **Auto-sync says why it pushes.** Each automatic push logs which parts of the profile changed since the last one (names, and row counts for tables; never content), so a profile that keeps pushing without an edit can be traced.
 - **Auto-reconnect no longer reopens a shell you left.** With auto-reconnect on, `exit` or Ctrl+D used to open a new shell a second later. Now only a lost connection or a killed shell (a reboot) is retried.
 
 ## [1.5.1] - Disabled connections look disabled everywhere

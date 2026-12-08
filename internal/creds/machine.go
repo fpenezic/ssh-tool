@@ -123,7 +123,7 @@ func writeSidecarFile(vaultPath string, sc sidecarFile) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return replaceFile(tmp, path)
 }
 
 // ReadSidecar attempts to decrypt the sidecar; returns the passphrase or
