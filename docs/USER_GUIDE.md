@@ -1269,7 +1269,7 @@ On a persistent session the start directory and command apply when the session s
 
 Persistent sessions in detail:
 
-- **Open** with a double-click or Enter. If this window already shows it, its tab comes to the front. The tab is titled `<connection> - <session>`.
+- **Open** with a double-click or Enter. If this window already shows it, opened with the row's current settings, its tab comes to the front; after the row's tmux box or Switch user was changed, a new tab opens with the new settings and the older one keeps running as it was. The tab is titled `<connection> - <session>`.
 - **The dot** on the row says where it stands: green, open in this app; hollow yellow, open somewhere else (opening it here takes it over, the other place shows "detached"); grey, running on the server with nobody attached (the tooltip says when it was last active); hollow grey, not running (opening it starts it again). No dot: nothing is connected to that host, so the app does not know.
 - **Closing the tab** only detaches: the session keeps running (on a host without tmux the row opens a plain shell, and closing that tab ends it). **End session** in the row's menu stops it and everything in it. **Remove from tree** drops the row and leaves the session alone. **Rename** renames it on the server too (if the server refuses, for example because a session there already has the new name, the row keeps its name).
 - **Sessions on the server without a row** (started from another machine, or a row removed earlier) show dimmed as *on server* under a connection that lists sessions; right-click to **Add to tree** or **End session**.

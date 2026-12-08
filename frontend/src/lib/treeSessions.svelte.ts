@@ -171,9 +171,16 @@ class TreeSessions {
   /** The dialog's save. A new row is opened right away. Throws, so the
    *  dialog can keep the input and show why. */
   async save(connId: string, row: TerminalSession | null, input: TerminalSessionInput) {
-    const saved = row
-      ? await api.terminalSessionUpdate(row.id, input)
-      : await api.terminalSessionCreateWith(connId, input);
+    let saved: TerminalSession;
+    try {
+      saved = row
+        ? await api.terminalSessionUpdate(row.id, input)
+        : await api.terminalSessionCreateWith(connId, input);
+    } finally {
+      // Also after a refusal: an edit whose server rename failed kept its
+      // other settings, and the tree must show the row as it is stored.
+      if (row) await this.refresh();
+    }
     if (!row) collapsedSessions.set(connId, false);
     await this.refresh();
     if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
