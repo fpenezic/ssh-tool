@@ -38,27 +38,29 @@ func WriteRisks(engine, script string) []string {
 			add(osRisk(st.Text, w))
 			continue
 		}
-		add(sqlRisk(topLevelWords(engine, st.Text)))
-		if w[0] == "WITH" {
-			// PostgreSQL runs a DELETE / UPDATE / INSERT inside a CTE even
-			// when the statement it leads to only reads.
-			for _, x := range w[1:] {
-				if x == "DELETE" || x == "UPDATE" || x == "INSERT" || x == "MERGE" {
-					add("changes data inside a WITH clause (" + x + ")")
-					break
+		code := codeOnly(engine, st.Text)
+		if bodies, main, ok := cteParts(code); ok {
+			// PostgreSQL runs a DELETE / UPDATE / INSERT / MERGE inside a
+			// CTE even when the statement it leads to only reads.
+			for _, b := range bodies {
+				if bw := leadWords(engine, b, 1); len(bw) == 1 {
+					switch bw[0] {
+					case "DELETE", "UPDATE", "INSERT", "MERGE":
+						add("changes data inside a WITH clause (" + bw[0] + ")")
+					}
 				}
 			}
+			code = main
 		}
+		add(sqlRisk(topLevelWords(engine, code)))
 	}
 	return out
 }
 
-// topLevelWords is a statement's words outside any brackets, upper-cased:
-// a subquery's WHERE does not filter the outer UPDATE, and the statement a
-// CTE (WITH ... AS (...)) leads to is the one that runs. Strings and
-// comments are blanked first (codeOnly).
-func topLevelWords(engine, stmt string) []string {
-	code := codeOnly(engine, stmt)
+// topLevelWords is the words of code (already codeOnly) outside any
+// brackets, upper-cased: a subquery's WHERE does not filter the outer
+// UPDATE or DELETE.
+func topLevelWords(engine, code string) []string {
 	var b strings.Builder
 	depth := 0
 	for i := 0; i < len(code); i++ {
@@ -77,17 +79,100 @@ func topLevelWords(engine, stmt string) []string {
 			b.WriteByte(' ')
 		}
 	}
-	w := leadWords(engine, b.String(), -1)
-	// WITH name AS (...) [, name AS (...)] <statement>: skip to the verb.
-	if len(w) > 0 && w[0] == "WITH" {
-		for i, x := range w {
-			switch x {
-			case "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "VALUES", "TABLE":
-				return w[i:]
+	return leadWords(engine, b.String(), -1)
+}
+
+// cteParts splits WITH [RECURSIVE] name [(cols)] AS [[NOT] MATERIALIZED]
+// (body) [, ...] main into the CTE bodies and the main statement, on code
+// that is already codeOnly. ok is false for anything that does not start
+// with WITH or does not parse that way. A CTE named like a keyword (update)
+// is a name here, not a verb.
+func cteParts(code string) (bodies []string, main string, ok bool) {
+	i := skipSpace(code, 0)
+	w, i := wordAt(code, i)
+	if !strings.EqualFold(w, "WITH") {
+		return nil, "", false
+	}
+	if w2, j := wordAt(code, skipSpace(code, i)); strings.EqualFold(w2, "RECURSIVE") {
+		i = j
+	}
+	for {
+		// The name, then an optional column list.
+		i = skipSpace(code, i)
+		if _, j := wordAt(code, i); j == i {
+			return nil, "", false
+		} else {
+			i = j
+		}
+		i = skipSpace(code, i)
+		if i < len(code) && code[i] == '(' {
+			end := closeParen(code, i)
+			if end < 0 {
+				return nil, "", false
+			}
+			i = skipSpace(code, end+1)
+		}
+		w, j := wordAt(code, i)
+		if !strings.EqualFold(w, "AS") {
+			return nil, "", false
+		}
+		i = skipSpace(code, j)
+		for {
+			w, j := wordAt(code, i)
+			if strings.EqualFold(w, "NOT") || strings.EqualFold(w, "MATERIALIZED") {
+				i = skipSpace(code, j)
+				continue
+			}
+			break
+		}
+		if i >= len(code) || code[i] != '(' {
+			return nil, "", false
+		}
+		end := closeParen(code, i)
+		if end < 0 {
+			return nil, "", false
+		}
+		bodies = append(bodies, code[i+1:end])
+		i = skipSpace(code, end+1)
+		if i < len(code) && code[i] == ',' {
+			i++
+			continue
+		}
+		return bodies, code[i:], true
+	}
+}
+
+func skipSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// wordAt returns the identifier starting at i and the index after it.
+func wordAt(s string, i int) (string, int) {
+	j := i
+	for j < len(s) && (s[j] == '_' || s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] >= '0' && s[j] <= '9') {
+		j++
+	}
+	return s[i:j], j
+}
+
+// closeParen returns the index of the bracket closing the one at open.
+func closeParen(s string, open int) int {
+	depth := 0
+	for k := open; k < len(s); k++ {
+		switch s[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return k
 			}
 		}
 	}
-	return w
+	return -1
 }
 
 func has(words []string, w string) bool {
@@ -100,6 +185,9 @@ func has(words []string, w string) bool {
 }
 
 func sqlRisk(w []string) string {
+	if len(w) == 0 {
+		return ""
+	}
 	switch w[0] {
 	case "DROP":
 		return "drops " + strings.ToLower(second(w)) + " (DROP)"
