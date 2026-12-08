@@ -562,14 +562,18 @@ func FingerprintSegments(body string) map[string]string {
 		out["vault"] = body[i+len("vault="):]
 		body = body[:i]
 	}
-	// The segments after dynfcfg carry hashes only: take them from the
-	// right, and dynfcfg (inventory config text, which may contain
-	// ";dynprefs=" or any other name) is whatever is left after it.
-	for _, k := range []string{"catalog", "fwdcfg", "credfcfg", "dynprefs"} {
-		if i := strings.LastIndex(body, ";"+k+"="); i >= 0 {
-			out[k] = strings.TrimSuffix(body[i+len(k)+2:], ";")
-			body = body[:i+1]
+	// dynprefs always follows dynfcfg and what comes after it carries
+	// hashes only: its last ";dynprefs=" is the real one (the config text
+	// sits before it), and the tail after it splits on ";". dynfcfg
+	// (inventory config text, which may contain any name) is whatever is
+	// left after its own name.
+	if i := strings.LastIndex(body, ";dynprefs="); i >= 0 {
+		for _, seg := range strings.Split(body[i+1:], ";") {
+			if k, v, ok := strings.Cut(seg, "="); ok {
+				out[k] = v
+			}
 		}
+		body = body[:i+1]
 	}
 	key, ki := keyAt(0, -1)
 	if ki < 0 {

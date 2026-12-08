@@ -37,4 +37,9 @@ func TestFingerprintKeys(t *testing.T) {
 	if got["dynprefs"] != "abc" || got["fwdcfg"] != "ff" || got["vault"] != "1" || !strings.Contains(got["dynfcfg"], "dynprefs=zz;vault=9") {
 		t.Fatalf("config text ended a later segment: %v", got)
 	}
+	tricky = "folders=1;dynfcfg=x:proxmox:60:{\"u\":\"a;catalog=zz\"}|;dynprefs=abc;credfcfg=cc;fwdcfg=ff;vault=1"
+	got = FingerprintSegments(tricky)
+	if _, ok := got["catalog"]; ok || got["credfcfg"] != "cc" || got["fwdcfg"] != "ff" {
+		t.Fatalf("config text read as the catalog segment: %v", got)
+	}
 }
