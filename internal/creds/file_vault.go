@@ -397,7 +397,7 @@ func (v *UnlockedVault) flush() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, v.path)
+	return replaceFile(tmp, v.path)
 }
 
 // b64* helpers - standard base64, padded.

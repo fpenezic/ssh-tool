@@ -508,3 +508,73 @@ func DataDir() string {
 	}
 	return ".ssh-tool"
 }
+
+// FingerprintKeys are the segment names of ContentFingerprint in their
+// order (plus "vault", which the sync layer appends). The table segments
+// carry only counts and timestamps; the others are content hashes, except
+// dynfcfg, which holds inventory folder config and must never be logged.
+// Keep in step with ContentFingerprint (TestFingerprintKeys).
+var FingerprintKeys = []string{
+	"folders", "connections", "credential_refs", "credential_folders", "port_forwards",
+	"snippets", "workspaces", "dynamic_folders", "dynamic_entries", "images",
+	"pinned_dynamic_entries", "dynamic_entry_prefs", "network_profiles",
+	"terminal_sessions", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
+}
+
+// FingerprintCountKeys are the FingerprintKeys whose value is a row count
+// (and timestamp): safe to show.
+var FingerprintCountKeys = map[string]bool{
+	"folders": true, "connections": true, "credential_refs": true, "credential_folders": true,
+	"port_forwards": true, "snippets": true, "workspaces": true, "dynamic_folders": true,
+	"dynamic_entries": true, "images": true, "pinned_dynamic_entries": true,
+	"dynamic_entry_prefs": true, "network_profiles": true,
+}
+
+// FingerprintSegments splits a fingerprint body into its segments by the
+// known names, in their order: a segment ends only where ";" is followed by
+// a LATER name, so text inside a segment (inventory config JSON) can never
+// pass for an earlier one. The count segments come before dynfcfg, so its
+// content cannot fake them.
+func FingerprintSegments(body string) map[string]string {
+	idx := map[string]int{}
+	for i, k := range FingerprintKeys {
+		idx[k] = i
+	}
+	// keyAt: the name starting at p if it is one of the names after last.
+	keyAt := func(p, last int) (string, int) {
+		for i := last + 1; i < len(FingerprintKeys); i++ {
+			k := FingerprintKeys[i]
+			if strings.HasPrefix(body[p:], k+"=") {
+				return k, i
+			}
+		}
+		return "", -1
+	}
+	out := map[string]string{}
+	key, ki := keyAt(0, -1)
+	if ki < 0 {
+		return out
+	}
+	start := len(key) + 1
+	for p := start; ; p++ {
+		if p >= len(body) {
+			out[key] = strings.TrimSuffix(body[start:], ";")
+			return out
+		}
+		// The vault segment is appended without a ";" before it.
+		at := p
+		if body[p] == ';' {
+			at = p + 1
+		} else if !strings.HasPrefix(body[p:], "vault=") || idx["vault"] <= ki {
+			continue
+		}
+		if at >= len(body) {
+			continue
+		}
+		if k, i := keyAt(at, ki); i >= 0 {
+			out[key] = body[start:p]
+			key, ki, start = k, i, at+len(k)+1
+			p = start - 1
+		}
+	}
+}

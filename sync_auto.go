@@ -272,6 +272,11 @@ func (a *App) autoSyncTick() {
 	if time.Since(a.syncDirtySince) < autoSyncQuiet {
 		return
 	}
+	// Which parts moved: a profile that pushes again and again without an
+	// edit is found from this line (names, and counts for the table parts;
+	// never content).
+	log.Printf("auto-sync: changed since the last push: %s",
+		fingerprintChanges(a.syncPushedFingerprint(), fp))
 	if res, err := a.SyncPush(false); err != nil {
 		// Generation guard = both sides changed; surface it as a
 		// remote-ahead situation for the user to resolve. Other
@@ -370,4 +375,46 @@ func (a *App) syncFlushOnQuit() {
 		"trigger":    "quit",
 	})
 	log.Printf("sync flush on quit: pushed generation %d", res.Generation)
+}
+
+// fingerprintChanges names the fingerprint segments that differ between
+// the stamp of the last push and now. Table segments show their counts
+// (and newest updated_at); the others only their name, since dynfcfg holds
+// inventory folder config.
+func fingerprintChanges(stamped, now string) string {
+	if stamped == "" {
+		return "first push from this machine"
+	}
+	if strings.HasPrefix(stamped, syncRepushPrefix) {
+		return "push requested (" + strings.TrimPrefix(stamped, syncRepushPrefix) + ")"
+	}
+	if strings.SplitN(stamped, "|", 2)[0] != strings.SplitN(now, "|", 2)[0] {
+		return "fingerprint format " + strings.SplitN(stamped, "|", 2)[0] + " -> " + strings.SplitN(now, "|", 2)[0]
+	}
+	old := store.FingerprintSegments(syncFingerprintBody(stamped))
+	cur := store.FingerprintSegments(syncFingerprintBody(now))
+	var parts []string
+	for _, k := range store.FingerprintKeys {
+		a, inOld := old[k]
+		b, inNew := cur[k]
+		if inOld == inNew && a == b {
+			continue
+		}
+		if store.FingerprintCountKeys[k] {
+			parts = append(parts, k+" "+fpValue(a, inOld)+" -> "+fpValue(b, inNew))
+		} else {
+			parts = append(parts, k)
+		}
+	}
+	if len(parts) == 0 {
+		return "nothing by segment (the stamp predates the segment names)"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func fpValue(v string, ok bool) string {
+	if !ok {
+		return "(none)"
+	}
+	return v
 }
