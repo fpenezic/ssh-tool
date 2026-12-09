@@ -27,16 +27,14 @@ var notifier = notifications.New()
 // kind is one of the notify* kinds; its own switch is checked after the
 // master switch.
 func (a *App) SendPromptNotification(kind, title, body string) {
-	if a.windowFocused.Load() {
-		log.Printf("notification: skipped (window focused): %s", title)
-		return
-	}
-	if !a.notificationsEnabled(kind) {
-		log.Printf("notification: skipped (disabled): %s", title)
+	// The normal outcomes (window focused, turned off, sent) are not
+	// logged: they fire on every approval prompt and only put session
+	// names in the log. Failures are.
+	if a.windowFocused.Load() || !a.notificationsEnabled(kind) {
 		return
 	}
 	if notifier == nil {
-		log.Printf("notification: skipped (no notifier): %s", title)
+		log.Printf("notification: no notifier on this platform")
 		return
 	}
 	// Windows requires a non-empty notification ID. A per-call unique id is
@@ -47,9 +45,7 @@ func (a *App) SendPromptNotification(kind, title, body string) {
 		Body:  body,
 	}); err != nil {
 		log.Printf("notification: send failed: %v", err)
-		return
 	}
-	log.Printf("notification: sent %q", title)
 }
 
 // SendUpdateNotification posts an OS toast that a newer version is available.
