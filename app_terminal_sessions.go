@@ -282,6 +282,11 @@ func applyLauncher(s *store.ResolvedSettings, row *store.TerminalSession) {
 // connection's, an inherited one included). "" when none is: the row then
 // opens as it is now and the other tabs keep running as they were.
 func (a *App) TerminalSessionOpenTab(rowID string, sessionIDs []string) (string, error) {
+	// Not halfway through a rename of the row (updateTerminalSession holds
+	// the lock across the row, the server and the tab metadata).
+	mu := terminalSessionLock(rowID)
+	mu.Lock()
+	defer mu.Unlock()
 	row, err := a.db.GetTerminalSession(rowID)
 	if err != nil {
 		return "", err
