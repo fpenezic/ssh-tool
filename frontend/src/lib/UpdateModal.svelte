@@ -55,6 +55,10 @@
   }
 
   onMount(async () => {
+    // The pill shows what the last periodic check found (up to 6 h old):
+    // ask again first, so a release that came out since (rc3 -> rc4) is
+    // what the modal names and offers. A failed check keeps the old answer.
+    await updateCheck.run();
     try {
       // Show every version between what's installed and the latest, since the
       // download jumps straight to the newest.
