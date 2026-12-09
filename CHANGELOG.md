@@ -7,9 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.6.0] - Persistent sessions, launchers, Become user
 
-Persistent sessions that keep running on the server between connects, launchers with their own user, directory and command, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language.
+Persistent sessions that keep running on the server between connects, launchers with their own user, directory and command, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language. A login prompt now says why a stored password could not be used, and a pull no longer takes away your password manager registrations.
 
 ### Persistent sessions
 
