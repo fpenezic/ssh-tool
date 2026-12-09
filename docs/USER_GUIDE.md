@@ -3461,24 +3461,17 @@ Catalog connections travel with profile sync and backups so your other machines 
 <a id="quick-palette"></a>
 ## 11. Quick palette (Ctrl+K)
 
-**Ctrl+K** (or Cmd+K) opens a fuzzy-search palette across folders,
-connections, dynamic-inventory entries, port-forwards and SOCKS5
-bookmarks. Type to filter by name, hostname, folder path,
-description, or bookmark URL.
+**Ctrl+K** (or Cmd+K) opens a fuzzy-search palette across open tabs, folders, connections, session and launcher rows, dynamic-inventory entries, port-forwards and SOCKS5 bookmarks. Type to filter by name, hostname, folder path, description, or bookmark URL; a session row matches its own name and its connection's (`lab / build`).
 
 - ↑ / ↓ - navigate matches.
-- **Enter** - context-sensitive: connect to a connection, start /
-  stop a tunnel, open a bookmark.
+- **Enter** - context-sensitive: connect to a connection, open a session row (back in its tab when it is already open), start / stop a tunnel, open a bookmark.
 - **Ctrl+Enter** or **Ctrl+click** - mark a connection without
   connecting. See below.
 - **Esc** - clear the query; with nothing typed, close.
 
 Connections rank slightly above folders at similar scores; tunnels
 and bookmarks rank slightly below so a query that matches both a
-host and a tunnel surfaces the host first. The empty query view
-shows connections / dynamic entries / folders only; tunnels and
-bookmarks appear once you start typing so they don't swamp the
-list.
+host and a tunnel surfaces the host first. The empty query view shows open tabs, session rows, connections, dynamic entries and folders; tunnels and bookmarks appear once you start typing so they don't swamp the list.
 
 ### Opening several hosts at once
 

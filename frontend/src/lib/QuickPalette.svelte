@@ -21,8 +21,9 @@
   import { fuzzyMatch, highlightSegments, type FuzzyMatch } from "./fuzzy";
   import { clickOutside } from "./clickOutside";
   import { enterSet } from "./paletteMarks";
-  import type { Folder, Connection, PortForward, ForwardStatus, ProxyBookmark } from "./api";
-  import { IconFolder, IconHost, IconTunnel, IconExternalLink, IconAction, IconWorkspace, dynamicEntryIcon, IconTerminal } from "./iconMap";
+  import type { Folder, Connection, PortForward, ForwardStatus, ProxyBookmark, TerminalSession } from "./api";
+  import { IconFolder, IconHost, IconTunnel, IconExternalLink, IconAction, IconWorkspace, dynamicEntryIcon, IconTerminal, IconPlay } from "./iconMap";
+  import { treeSessions } from "./treeSessions.svelte";
   import Icon from "./Icon.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte.ts";
@@ -154,6 +155,16 @@
     | { kind: "folder"; folder: Folder; label: string; haystacks: string[] }
     | { kind: "connection"; conn: Connection; label: string; haystacks: string[] }
     | {
+        // A session / launcher row under a connection (tmux session or a
+        // launcher with its own user, directory, command). Enter opens it
+        // the way the tree does: back to its tab when one is on it.
+        kind: "session";
+        row: TerminalSession;
+        conn: Connection;
+        label: string;
+        haystacks: string[];
+      }
+    | {
         kind: "dynamic_entry";
         folderId: string;
         entryId: string;
@@ -244,6 +255,20 @@
       const label = folderPathStr ? `${folderPathStr} / ${c.name}` : c.name;
       const haystacks = [c.name, c.hostname ?? "", folderPathStr, ...(c.tags ?? [])];
       out.push({ kind: "connection", conn: c, label, haystacks });
+    }
+    // Session rows: findable by their own name and by the connection's.
+    for (const [connId, rows] of treeSessions.byConn) {
+      const c = tree.connections.find((x) => x.id === connId);
+      if (!c || catalogs.inMatchPark(c.folder_id)) continue;
+      for (const row of rows) {
+        out.push({
+          kind: "session",
+          row,
+          conn: c,
+          label: `${c.name} / ${row.name}`,
+          haystacks: [row.name, c.name, c.hostname ?? "", row.command, row.persistent ? "tmux session" : "launcher"].filter(Boolean),
+        });
+      }
     }
     // Dynamic-inventory entries: every cached child of every dynamic
     // folder. Indexed by `folder path / entry name` so they sort
@@ -402,6 +427,8 @@
             // Open tabs lead the empty view: with many sessions up, the
             // palette is most often used to get back to one.
             ...pool.filter((e) => e.kind === "open_tab"),
+            // Few, and made on purpose: ahead of the connection list.
+            ...pool.filter((e) => e.kind === "session"),
             ...pool.filter((e) => e.kind === "connection"),
             ...pool.filter((e) => e.kind === "dynamic_entry"),
             ...pool.filter((e) => e.kind === "folder"),
@@ -437,7 +464,7 @@
         // An already-open tab outranks connecting to the same host again -
         // the usual intent when a name matches both.
         if (e.kind === "open_tab") bonus = -1;
-        else if (e.kind === "connection" || e.kind === "dynamic_entry") bonus = -0.5;
+        else if (e.kind === "connection" || e.kind === "dynamic_entry" || e.kind === "session") bonus = -0.5;
         else if (e.kind === "forward" || e.kind === "bookmark" || e.kind === "action") bonus = 0.5;
         out.push({
           entry: e,
@@ -603,6 +630,12 @@
           toast.err(`Tunnel ${running ? "stop" : "start"} failed: ${errMsg(e)}`);
         }
       });
+      return;
+    }
+    if (r.entry.kind === "session") {
+      const row = r.entry.row;
+      onClose();
+      queueMicrotask(() => void treeSessions.open(row));
       return;
     }
     if (r.entry.kind === "bookmark") {
@@ -779,6 +812,7 @@
 
   function iconFor(e: Entry): Component {
     if (e.kind === "open_tab") return IconTerminal;
+    if (e.kind === "session") return e.row.persistent ? IconTerminal : IconPlay;
     if (e.kind === "folder") return IconFolder;
     if (e.kind === "forward") return IconTunnel;
     if (e.kind === "bookmark") return IconExternalLink;
@@ -792,6 +826,7 @@
       case "open_tab": return "tab:" + e.tabId;
       case "folder": return "folder:" + e.folder.id;
       case "connection": return "conn:" + e.conn.id;
+      case "session": return "sess:" + e.row.id;
       case "dynamic_entry": return "dyn:" + e.entryId;
       case "forward": return "fwd:" + e.spec.id;
       case "bookmark": return "bm:" + e.spec.id + ":" + e.bookmark.url;
@@ -813,6 +848,11 @@
         (t) => t.connectionId === e.conn.id && t.status === "connected",
       ).length;
     }
+    if (e.kind === "session") {
+      return sessions.tabs.filter(
+        (t) => t.terminalSessionId === e.row.id && t.status === "connected",
+      ).length;
+    }
     if (e.kind === "dynamic_entry") {
       const dynId = "dyn:" + e.entryId;
       return sessions.tabs.filter(
@@ -828,6 +868,7 @@
   // its connection, and so does a forward that is not running.
   function entryOff(e: Entry): boolean {
     if (e.kind === "connection") return tree.isConnectionDisabled(e.conn.id);
+    if (e.kind === "session") return tree.isConnectionDisabled(e.conn.id);
     if (e.kind === "dynamic_entry") return tree.isDynamicEntryDisabled(e.folderId, e.entryId);
     if (e.kind === "bookmark") return tree.isConnectionDisabled(e.spec.connection_id);
     // A running forward stays usable: Enter stops it.
@@ -876,7 +917,7 @@
     <input
       bind:this={inputEl}
       bind:value={query}
-      placeholder="Search connections, folders, tunnels, bookmarks… (&gt; for commands)"
+      placeholder="Search connections, sessions, folders, tunnels, bookmarks… (&gt; for commands)"
       spellcheck="false"
       autocomplete="off"
     />
@@ -963,6 +1004,11 @@
                   {/each}
                 </div>
               {/if}
+            {:else if r.entry.kind === "session"}
+              <div class="sub">
+                <span class="sub-host">{r.entry.row.persistent ? "tmux session" : "launcher"}</span>
+                {#if r.entry.row.command}<span class="sub-host">{r.entry.row.command}</span>{/if}
+              </div>
             {:else if r.entry.kind === "dynamic_entry"}
               <div class="sub">
                 <span class="sub-host">{r.entry.hostname}</span>

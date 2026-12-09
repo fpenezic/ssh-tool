@@ -42,6 +42,7 @@ Persistent sessions that keep running on the server between connects, launchers 
 
 ### Terminal
 
+- **Ctrl+K finds sessions and launchers.** The quick palette lists the rows under your connections by their own name and the connection's (`lab / build`); Enter opens one the way the tree does, back in its tab when it is already open.
 - **Copy and Tools menus in split panes are no longer cut off.** In a split, a pane's header menus were clipped at the pane's edge (hidden under the neighbouring terminal); they now open over the other panes and stay inside the window.
 
 ### Fixes
