@@ -343,6 +343,30 @@
   }
   // Opening one of the menus closes the header's popovers, and the other way
   // round, so only one thing hangs off the header at a time.
+  // The header menus are position: fixed and placed from their button:
+  // inside a split, every pane child clips with overflow: hidden, so an
+  // absolute menu hanging past the pane's edge was cut off by it. Placed
+  // under the button, right edges aligned, kept inside the window.
+  function headerMenu(node: HTMLElement) {
+    const place = () => {
+      const anchor = node.parentElement;
+      if (!anchor) return;
+      const r = anchor.getBoundingClientRect();
+      const w = node.offsetWidth;
+      const h = node.offsetHeight;
+      const left = Math.max(4, Math.min(r.right - w, window.innerWidth - w - 4));
+      let top = r.bottom + 4;
+      if (top + h > window.innerHeight - 4) top = Math.max(4, r.top - h - 4);
+      node.style.left = `${left}px`;
+      node.style.top = `${top}px`;
+    };
+    place();
+    // A layout change under an open menu (window resize, pane resize)
+    // would leave it floating at the old spot: close it instead.
+    const close = () => closeHeaderMenus();
+    window.addEventListener("resize", close);
+    return { destroy: () => window.removeEventListener("resize", close) };
+  }
   function openHeaderMenu(which: "copy" | "tools") {
     showLlmShare = false;
     showTunnels = false;
@@ -576,7 +600,7 @@
                 onclick={(e) => { e.stopPropagation(); openHeaderMenu("copy"); }}
               >Copy<IconChevronDown size={10} /></button>
               {#if copyMenuOpen}
-                <div class="hdr-menu" role="menu">
+                <div class="hdr-menu" role="menu" use:headerMenu>
                   <button role="menuitem" class="c-host" onclick={(e) => { e.stopPropagation(); copyMenuOpen = false; copyField("hostname"); }}><IconHost size={13} />Copy host</button>
                   <button role="menuitem" class="c-user" onclick={(e) => { e.stopPropagation(); copyMenuOpen = false; copyField("username"); }}><IconUser size={13} />Copy username</button>
                   <button role="menuitem" class="c-pass" onclick={(e) => { e.stopPropagation(); copyMenuOpen = false; copyPassword(); }}><IconLock size={13} />Copy password <span class="hint">clears after 30s</span></button>
@@ -598,7 +622,7 @@
                 onclick={(e) => { e.stopPropagation(); openHeaderMenu("tools"); }}
               >Tools<IconChevronDown size={10} />{#if toolsBusy}<span class="busy-dot"></span>{/if}</button>
               {#if toolsMenuOpen}
-                <div class="hdr-menu" role="menu">
+                <div class="hdr-menu" role="menu" use:headerMenu>
                   <div class="menu-head">Watch</div>
                   <button role="menuitem" class="c-logtail" onclick={(e) => { e.stopPropagation(); toolsMenuOpen = false; logtail.open(node.sessionId); }}>
                     <IconFile size={13} />Log tail
@@ -1118,7 +1142,7 @@
     background: var(--green); animation: td-pulse 1.4s ease-in-out infinite;
   }
   .hdr-menu {
-    position: absolute; top: calc(100% + 4px); right: 0; z-index: 60; min-width: 13.5rem;
+    position: fixed; z-index: 60; min-width: 13.5rem;
     background: var(--mantle); border: 1px solid var(--surface1); border-radius: var(--r-md);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4); padding: 0.25rem;
     display: flex; flex-direction: column;
