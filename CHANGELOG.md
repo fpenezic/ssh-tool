@@ -7,6 +7,12 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+### Under the hood
+
+- **Wails v3.1.0.** The desktop shell moves to the latest stable Wails: on Windows a request body is kept when WebView2 leaves out its length, events reach Go listeners in the order they were sent, the tray keeps its icon when Explorer restarts and gets a tooltip on Linux, a dismissed notification no longer counts as a click, and Linux reads dark mode from the desktop settings portal.
+
 ## [1.6.0] - Persistent sessions, launchers, Become user
 
 Persistent sessions that keep running on the server between connects, launchers with their own user, directory and command, Become user to work as another user right after login, and LLM approval prompts that explain the command in plain language. A login prompt now says why a stored password could not be used, and a pull no longer takes away your password manager registrations.

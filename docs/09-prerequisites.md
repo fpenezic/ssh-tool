@@ -14,7 +14,7 @@ go version    # -> go1.26.x or newer
 # https://nodejs.org or use fnm/nvm
 
 # Wails CLI v3 - the version in go.mod
-go install -v github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+go install -v github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 wails3 --version
 ```
 
