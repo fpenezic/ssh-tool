@@ -13,11 +13,9 @@ import (
 	"log"
 	"strings"
 	"sync"
-	"time"
 
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
-	"ssh-tool/internal/totp"
 	"ssh-tool/internal/tunnelhelper"
 )
 
@@ -123,18 +121,12 @@ func (f *loginFiller) response() string {
 		}
 		return s
 	case ocSecondTOTP:
-		cred, err := f.a.db.GetCredential(f.login.SecondCredentialID)
-		if err != nil || cred == nil {
-			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", f.login.SecondCredentialID, err))
-			return ""
+		code, note := f.a.totpCodeOrNote(f.login.SecondCredentialID)
+		if note != "" {
+			log.Printf("%s %s: %s", f.tag, f.row.Name, note)
+			f.notes = append(f.notes, note)
 		}
-		sp, err := totp.Parse(f.a.externalTOTPSecret(cred))
-		if err != nil {
-			log.Printf("%s %s: one-time code: %v", f.tag, f.row.Name, err)
-			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", f.login.SecondCredentialID, nil))
-			return ""
-		}
-		return sp.Code(time.Now())
+		return code
 	}
 	return ""
 }

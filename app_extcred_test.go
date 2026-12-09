@@ -87,3 +87,19 @@ func TestWithNotesEmpty(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A one-time code source in a store not registered here: the code is
+// asked, and the note says why instead of "gave no value".
+func TestTOTPSourceNoteNamesTheStore(t *testing.T) {
+	a, c := newExtCredTestApp(t)
+	code, note := a.totpCodeOrNote(c.ID)
+	if code != "" || !strings.Contains(note, "One-time code") || !strings.Contains(note, "No Bitwarden / Vaultwarden server is registered") {
+		t.Fatalf("code %q note %q", code, note)
+	}
+	f := &loginFiller{a: a, row: &store.NetworkProfile{Name: "p"}, tag: "openvpn",
+		login: loginSources{Username: "alice", SecondPassword: ocSecondTOTP, SecondCredentialID: c.ID}}
+	_, miss := f.fill(tunnelhelper.AuthChallenge{ID: "1", Fields: []tunnelhelper.AuthField{{Key: "r", Name: "response", Kind: "password"}}})
+	if len(miss) != 1 || len(f.notes) != 1 || f.notes[0] != note {
+		t.Fatalf("missing %v notes %q", miss, f.notes)
+	}
+}

@@ -6,10 +6,12 @@ package main
 // question itself (internal/ssh kiAutofill).
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"ssh-tool/internal/bitwarden"
+	"ssh-tool/internal/keepass"
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/totp"
 )
@@ -18,35 +20,50 @@ import (
 // is not external, the item has no TOTP, or the backend cannot be read: the
 // user is then asked for the code as before.
 func (a *App) externalTOTPSecret(cred *store.CredentialRef) string {
+	s, _ := a.externalTOTPSecretErr(cred)
+	return s
+}
+
+// externalTOTPSecretErr is externalTOTPSecret with the reason the item
+// could not be read (store not registered, out of reach, item gone), for a
+// login prompt to show. An item that is read but has no TOTP is "", nil.
+func (a *App) externalTOTPSecretErr(cred *store.CredentialRef) (string, error) {
 	if cred == nil {
-		return ""
+		return "", nil
 	}
 	if ref := store.ParseBitwardenRef(cred.Config); ref != nil && a.bitwarden != nil {
 		r := *ref
 		r.Field = bitwarden.FieldTotp
 		s, _, err := a.bitwarden.Resolve(r)
-		if err != nil {
-			return ""
+		if errors.Is(err, bitwarden.ErrFieldEmpty) {
+			return "", nil
 		}
-		return s
+		return s, err
 	}
 	if ref := store.ParseKeepassRef(cred.Config); ref != nil && a.keepass != nil {
+		var readErr error
 		get := func(field string) string {
 			r := *ref
 			r.Field = field
 			s, _, err := a.keepass.Resolve(r)
 			if err != nil {
+				if readErr == nil && !errors.Is(err, keepass.ErrFieldEmpty) {
+					readErr = err
+				}
 				return ""
 			}
 			return s
 		}
 		// KeePassXC keeps an otpauth URI in "otp"; KeePass 2 has its own fields.
 		if s := get("otp"); s != "" {
-			return s
+			return s, nil
 		}
-		return totp.FromKeePassFields(get)
+		if s := totp.FromKeePassFields(get); s != "" {
+			return s, nil
+		}
+		return "", readErr
 	}
-	return ""
+	return "", nil
 }
 
 // TotpCode is the current one-time code of a credential's external item.

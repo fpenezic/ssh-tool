@@ -168,7 +168,7 @@ class IssuesStore {
         title: `${n} credential${n === 1 ? "" : "s"} read from a ${label} not registered here`,
         detail: store === "infisical"
           ? `${shown}: no ${label} is registered on this machine; only the last value read here is used, if there is one. Registrations do not travel with sync; add it in Settings - External secrets.`
-          : `${shown}: no ${label} is registered on this machine, so ${n === 1 ? "its secret is" : "their secrets are"} not filled in (a login asks instead). Registrations do not travel with sync; add it in Settings - External secrets.`,
+          : `${shown}: no ${label} is registered on this machine, so ${n === 1 ? "its secret is" : "their secrets are"} not filled in: a VPN login asks for it, an SSH connect stops with the error. Registrations do not travel with sync; add it in Settings - External secrets.`,
         // keepass / bitwarden / infisical open External secrets on that tab.
         actionLabel: "Open Settings", action: () => view.setTabSettingsSection(store),
       });

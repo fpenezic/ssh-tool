@@ -24,7 +24,6 @@ import (
 	"ssh-tool/internal/creds"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
-	"ssh-tool/internal/totp"
 	"ssh-tool/internal/tunnelhelper"
 )
 
@@ -800,6 +799,9 @@ func (f *ocAuthFiller) fill(ch tunnelhelper.AuthChallenge) (map[string]string, [
 // (commitChange), not before: the gateway may still refuse it.
 func (f *ocAuthFiller) handleChange(p *tunnelhelper.Proc, ch tunnelhelper.AuthChallenge) {
 	f.mu.Lock()
+	// The previous login round's notes are about that round, not this
+	// password-change form.
+	f.notes = nil
 	cred := f.lastPassCred
 	values := map[string]string{}
 	var missing []int
@@ -939,18 +941,12 @@ func (f *ocAuthFiller) secondSecret() string {
 		}
 		return s
 	case ocSecondTOTP:
-		cred, err := f.a.db.GetCredential(cfg.SecondCredentialID)
-		if err != nil {
-			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", cfg.SecondCredentialID, err))
-			return ""
+		code, note := f.a.totpCodeOrNote(cfg.SecondCredentialID)
+		if note != "" {
+			log.Printf("openconnect %s: %s", f.row.Name, note)
+			f.notes = append(f.notes, note)
 		}
-		sp, err := totp.Parse(f.a.externalTOTPSecret(cred))
-		if err != nil {
-			log.Printf("openconnect %s: one-time code: %v", f.row.Name, err)
-			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", cfg.SecondCredentialID, nil))
-			return ""
-		}
-		return sp.Code(time.Now())
+		return code
 	}
 	return ""
 }
