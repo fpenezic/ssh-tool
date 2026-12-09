@@ -122,7 +122,17 @@ func (d *DB) Resolve(entryUUID, field string) (string, error) {
 		}
 		return string(content), nil
 	}
-	return "", fmt.Errorf("keepass: entry has no field or attachment named %q", field)
+	return "", &FieldMissingError{Field: field}
+}
+
+// FieldMissingError is returned when the entry has no field or attachment
+// of that name. Distinct from ErrFieldEmpty (the field exists, blank) and
+// from a database or entry that cannot be read: a caller probing optional
+// fields (the TOTP ones) treats it as "not set".
+type FieldMissingError struct{ Field string }
+
+func (e *FieldMissingError) Error() string {
+	return fmt.Sprintf("keepass: entry has no field or attachment named %q", e.Field)
 }
 
 // findEntry walks every group depth-first and returns the entry matching the

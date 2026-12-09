@@ -112,6 +112,21 @@ func TestResolveUnknownUUID(t *testing.T) {
 	}
 }
 
+// An absent field is a FieldMissingError (optional TOTP fields are probed
+// with it), not ErrFieldEmpty or ErrEntryNotFound.
+func TestResolveMissingField(t *testing.T) {
+	raw, uuid := buildKDBX(t, "master-pw")
+	db, err := Open(raw, nil, "master-pw")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	_, err = db.Resolve(uuid, "otp")
+	var missing *FieldMissingError
+	if !errors.As(err, &missing) || missing.Field != "otp" || errors.Is(err, ErrFieldEmpty) {
+		t.Fatalf("got %v, want FieldMissingError for otp", err)
+	}
+}
+
 func TestBrowseListsEntry(t *testing.T) {
 	raw, uuid := buildKDBX(t, "master-pw")
 	db, err := Open(raw, nil, "master-pw")
