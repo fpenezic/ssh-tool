@@ -1003,7 +1003,6 @@
         name: r.name,
         hostname: sess.hostname,
         terminalSessionId: r.terminalSessionId,
-        terminalSessionKey: r.terminalSessionKey,
         status: "connected",
       });
       paneTabs.addTab(r.session_id, r.name);

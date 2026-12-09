@@ -85,3 +85,48 @@ func TestApplyLauncher(t *testing.T) {
 		t.Fatalf("persistent: %+v", l)
 	}
 }
+
+func TestTerminalSessionOpenTab(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &App{db: db, sessionMeta: map[string]sessionMetaEntry{}}
+	c, err := db.CreateConnection(store.NewConnection{Name: "web", Hostname: "web.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := "app"
+	row, err := db.CreateTerminalSessionWith(c.ID, store.TerminalSessionInput{Name: "build", Persistent: true, BecomeUser: &app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmux := c.ID[:8] + "-build"
+	a.sessionMeta["asApp"] = sessionMetaEntry{connectionID: c.ID, tmux: tmux, launcher: row.ID, endpoint: "u@h:22|||app"}
+	a.sessionMeta["asRoot"] = sessionMetaEntry{connectionID: c.ID, tmux: tmux, launcher: row.ID, endpoint: "u@h:22|||root"}
+	a.sessionMeta["oldName"] = sessionMetaEntry{connectionID: c.ID, tmux: c.ID[:8] + "-old", launcher: row.ID, endpoint: "u@h:22|||app"}
+	pick := func() string {
+		got, err := a.TerminalSessionOpenTab(row.ID, []string{"oldName", "asRoot", "asApp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := pick(); got != "asApp" {
+		t.Fatalf("picked %q, want the tab of app on build", got)
+	}
+	root := "root"
+	if _, err := db.UpdateTerminalSession(row.ID, store.TerminalSessionInput{Name: "build", Persistent: true, BecomeUser: &root}); err != nil {
+		t.Fatal(err)
+	}
+	if got := pick(); got != "asRoot" {
+		t.Fatalf("picked %q after the user change, want root's tab", got)
+	}
+	if _, err := db.UpdateTerminalSession(row.ID, store.TerminalSessionInput{Name: "deploy", Persistent: true, BecomeUser: &app}); err != nil {
+		t.Fatal(err)
+	}
+	if got := pick(); got != "" {
+		t.Fatalf("picked %q for a name no tab is on", got)
+	}
+}

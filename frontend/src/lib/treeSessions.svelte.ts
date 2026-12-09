@@ -27,11 +27,11 @@ export async function terminalSessionRow(connId: string, id: string): Promise<Te
  *  gives a plain shell on the host (attaching the same tmux session twice
  *  would take it over), titled with the connection's name. */
 export async function reopenLike(sess: { connectionId: string; name: string; terminalSessionId?: string }):
-  Promise<{ session_id: string; name: string; terminalSessionId?: string; terminalSessionKey?: string }> {
+  Promise<{ session_id: string; name: string; terminalSessionId?: string }> {
   const row = sess.terminalSessionId ? await terminalSessionRow(sess.connectionId, sess.terminalSessionId) : null;
   if (row && !row.persistent) {
     const r = await api.sshConnectTerminalSession(row.id);
-    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id, terminalSessionKey: r.launch_key || undefined };
+    return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id };
   }
   const r = await api.sshReopen(sess.connectionId);
   const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
@@ -133,20 +133,15 @@ class TreeSessions {
   /** Open the row. A persistent one goes to its tab when this window
    *  already has it; a launcher opens a new tab every time. */
   async open(row: TerminalSession) {
-    // Not a tab that reached another session than the row would now (tmux
-    // turned on, another user, also one inherited from the connection): it
-    // keeps running as it was, and this opens the row as it is now. The
-    // backend names both (launch_key), so they compare like for like.
-    // A tab without a key (restored by an older build, a redocked one) is
-    // taken by id; a keyed one only after the key was read and matches.
-    const mine = row.persistent
-      ? sessions.tabs.filter((t) => t.terminalSessionId === row.id && t.status === "connected")
+    // Only a tab on the session the row reaches now (the backend knows
+    // each tab's tmux name and user): after the row's tmux box, user or
+    // name changed, the row opens as it is now and older tabs keep running
+    // as they were. Re-read after the call: a tab may have dropped meanwhile.
+    const ids = row.persistent
+      ? sessions.tabs.filter((t) => t.terminalSessionId === row.id && t.status === "connected").map((t) => t.sessionId)
       : [];
-    let tab = mine.find((t) => !t.terminalSessionKey);
-    if (!tab && mine.length > 0) {
-      const key = await api.terminalSessionLaunchKey(row.id).catch(() => "");
-      tab = key ? mine.find((t) => t.terminalSessionKey === key) : undefined;
-    }
+    const pick = ids.length ? await api.terminalSessionOpenTab(row.id, ids).catch(() => "") : "";
+    const tab = pick ? sessions.tabs.find((t) => t.sessionId === pick && t.status === "connected") : undefined;
     if (tab) {
       const holder = paneTabs.findTabForSession(tab.sessionId);
       if (holder) {

@@ -9645,16 +9645,6 @@ export class SshConnectResult {
              */
             this["network_via"] = undefined;
         }
-        if (/** @type {any} */(false)) {
-            /**
-             * LaunchKey: for a tab opened from a row under the connection, which
-             * session it reached (launchKey): the frontend reuses the tab for the
-             * row only while the row would still reach the same one.
-             * @member
-             * @type {string | undefined}
-             */
-            this["launch_key"] = undefined;
-        }
 
         Object.assign(this, $$source);
     }
