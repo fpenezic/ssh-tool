@@ -47,7 +47,10 @@ func (a *App) externalTOTPSecretErr(cred *store.CredentialRef) (string, error) {
 			r.Field = field
 			s, _, err := a.keepass.Resolve(r)
 			if err != nil {
-				if readErr == nil && !errors.Is(err, keepass.ErrFieldEmpty) {
+				// A blank or absent optional field is "no TOTP here", not a
+				// read failure; the database or entry being unreadable is.
+				var missing *keepass.FieldMissingError
+				if readErr == nil && !errors.Is(err, keepass.ErrFieldEmpty) && !errors.As(err, &missing) {
 					readErr = err
 				}
 				return ""
