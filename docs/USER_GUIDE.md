@@ -4513,6 +4513,8 @@ Goal: keep secrets in the password manager you already use; ssh-tool reads them 
 3. **One-time codes.** If the server also asks for a verification code and the entry has a TOTP, set **One-time code from** on the folder or connection to that item. The password answers the password question and the TOTP the code question.
 4. **Connect.** The secret is read at that moment; a remote database that cannot be fetched uses its last copy and says it is stale.
 
+Registrations are per machine: credentials travel with sync, the KeePass / Bitwarden / Infisical registrations do not. On a machine where no store of that kind is registered, the credential shows **unavailable here** in the list and a note in its editor, the status bar lists it under issues (**Open Settings** goes to the right tab), and a VPN login that asks for the password says which credential could not be read and why.
+
 Tips: entries are linked by ID, so renaming or moving them in the manager does not break anything. An OpenConnect VPN profile can take its second password from a TOTP the same way. Keeping the password and the TOTP in one item puts both factors in one place. See [Credentials](#credentials).
 
 <a id="howto-sync"></a>

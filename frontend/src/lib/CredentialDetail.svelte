@@ -774,6 +774,9 @@
     </header>
 
     {#if deleteErr}<div class="err inline-err">{deleteErr}</div>{/if}
+    {#if credentials.storeIssues.get(cred.id)}
+      <p class="warn-text store-issue">Unavailable on this machine. {credentials.storeIssues.get(cred.id)?.reason}</p>
+    {/if}
 
     {#if editing}
       <div class="form edit-form">
@@ -1426,6 +1429,7 @@
     font-size: var(--fs-xs); background: var(--surface0); color: var(--subtext0);
     padding: 0 0.3rem; border-radius: var(--r-sm);
   }
+  .store-issue { margin-bottom: 0.6rem; }
   .warn-text {
     color: var(--yellow); font-size: var(--fs-sm);
     background: var(--base); border-left: 3px solid var(--yellow);

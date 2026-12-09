@@ -230,6 +230,9 @@
             {#if ex.level === "soon" || ex.level === "expired"}
               <span class="cred-expiry {ex.level}" title={ex.label}>{ex.level === "expired" ? "expired" : ex.label}</span>
             {/if}
+            {#if credentials.storeIssues.get(c.id)}
+              <span class="cred-unavail" title={credentials.storeIssues.get(c.id)?.reason}>unavailable here</span>
+            {/if}
           </span>
           <span class="kind-label">{credKindLabel(c)}</span>
         </div>
@@ -354,6 +357,9 @@
   .cred-expiry { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; }
   .cred-expiry.soon { background: var(--yellow); color: var(--on-accent); }
   .cred-expiry.expired { background: var(--red); color: var(--on-accent); }
+  /* External store not registered on this machine: outlined, so it does
+     not read as the filled expiry badges. */
+  .cred-unavail { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; border: 1px solid var(--yellow); color: var(--yellow); }
   .tree.drop-root {
     background: var(--blue)11;
     box-shadow: inset 0 0 0 1px var(--blue)44;

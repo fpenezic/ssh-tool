@@ -6,7 +6,8 @@
 // the place that fixes it, rendered by IssuesPanel.
 //
 // Sources: desktop integration problems (desktopAlerts), credentials
-// with a user-set expiry inside the warning window, opkssh certs
+// with a user-set expiry inside the warning window, credentials whose
+// external store is not registered on this machine, opkssh certs
 // running out of their lifetime, and catalogs that cannot sync (out of
 // reach, signed out) - listed while it lasts, gone after a good pass. Conditions that persist until fixed -
 // anything transient belongs in a toast.
@@ -31,6 +32,12 @@ export interface Issue {
   // Set on opkssh issues: the panel adds a Sign in now button for it.
   opkssh?: { credentialId: string; name: string };
 }
+
+const STORE_LABELS: Record<string, string> = {
+  keepass: "KeePass database",
+  bitwarden: "Bitwarden / Vaultwarden server",
+  infisical: "Infisical server",
+};
 
 function openCredential(id: string) {
   view.setTab("credentials");
@@ -77,6 +84,7 @@ class IssuesStore {
     this.timer = setInterval(() => {
       this.now = Date.now();
       void this.refreshOpkssh();
+      void credentials.refreshStoreIssues();
     }, 60_000);
   }
 
@@ -139,6 +147,30 @@ class IssuesStore {
           ? "The catalog ended this machine's session. Its connections keep working as last synced; sign in again to get changes."
           : `${c.error || c.last_error || "The catalog server did not answer"}. Its connections keep working as last synced; the sync retries on its own.`,
         actionLabel: "Open catalog", action: () => catalogs.open(c.id, ""),
+      });
+    }
+    // Credentials read from a store kind with no registration on this
+    // machine (registrations do not sync): one entry per kind, since the
+    // fix is one registration in Settings, not one per credential.
+    const byStore = new Map<string, string[]>();
+    for (const i of credentials.storeIssues.values()) {
+      const names = byStore.get(i.store) ?? [];
+      names.push(i.name);
+      byStore.set(i.store, names);
+    }
+    for (const [store, names] of byStore) {
+      const label = STORE_LABELS[store] ?? store;
+      const n = names.length;
+      const shown = names.slice(0, 3).join(", ") + (n > 3 ? ` and ${n - 3} more` : "");
+      out.push({
+        id: `cred-store:${store}`,
+        severity: "warn",
+        title: `${n} credential${n === 1 ? "" : "s"} read from a ${label} not registered here`,
+        detail: store === "infisical"
+          ? `${shown}: no ${label} is registered on this machine; only the last value read here is used, if there is one. Registrations do not travel with sync; add it in Settings - External secrets.`
+          : `${shown}: no ${label} is registered on this machine, so ${n === 1 ? "its secret is" : "their secrets are"} not filled in (a login asks instead). Registrations do not travel with sync; add it in Settings - External secrets.`,
+        // keepass / bitwarden / infisical open External secrets on that tab.
+        actionLabel: "Open Settings", action: () => view.setTabSettingsSection(store),
       });
     }
     // Errors first; the order inside each group is the sources' own.

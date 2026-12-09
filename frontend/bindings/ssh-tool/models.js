@@ -4019,6 +4019,60 @@ export class CopyKeyResult {
 }
 
 /**
+ * CredentialStoreIssue is a credential whose external store is not
+ * usable on this machine.
+ */
+export class CredentialStoreIssue {
+    /**
+     * Creates a new CredentialStoreIssue instance.
+     * @param {Partial<CredentialStoreIssue>} [$$source = {}] - The source object to create the CredentialStoreIssue.
+     */
+    constructor($$source = {}) {
+        if (!("credential_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["credential_id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("store" in $$source)) {
+            /**
+             * Store is "keepass", "bitwarden" or "infisical".
+             * @member
+             * @type {string}
+             */
+            this["store"] = "";
+        }
+        if (!("reason" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["reason"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialStoreIssue instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CredentialStoreIssue}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialStoreIssue(/** @type {Partial<CredentialStoreIssue>} */($$parsedSource));
+    }
+}
+
+/**
  * CredentialsReplaceCertificateInput carries a renewed client
  * certificate for an existing certificate credential: the file (base64
  * over IPC), an optional separate key file and the password that opens

@@ -1006,6 +1006,15 @@ export interface CredentialFolder {
   updated_at: number;
 }
 
+// A credential whose external store (KeePass / Bitwarden / Infisical) has
+// no registration on this machine (registrations do not sync).
+export interface CredentialStoreIssue {
+  credential_id: string;
+  name: string;
+  store: "keepass" | "bitwarden" | "infisical";
+  reason: string;
+}
+
 export interface CredentialRef {
   id: string;
   folder_id: string | null;
@@ -1704,6 +1713,8 @@ export const api = {
     G.CredentialsHistory(id) as unknown as Promise<CredentialHistoryEntry[]>,
   credentialsSecretHistory: (id: string) =>
     G.CredentialsSecretHistory(id) as unknown as Promise<CredentialSecretHistoryEntry[]>,
+  credentialStoreIssues: () =>
+    G.CredentialStoreIssues() as unknown as Promise<CredentialStoreIssue[]>,
   credentialsTotpCode: (id: string) =>
     G.CredentialsTotpCode(id) as unknown as Promise<{ code: string; remaining: number }>,
   credentialsRevealSecretHistory: (historyId: string) =>

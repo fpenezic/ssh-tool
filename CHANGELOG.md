@@ -35,6 +35,15 @@ Persistent sessions that keep running on the server between connects, launchers 
 
 - **Approval prompts explain the command.** When an LLM asks you to approve a command, text to type, database statements or a Kafka record, the prompt now shows the LLM's own plain-language explanation of what the whole thing does, what it changes and how to undo it (marked as unverified; a call without one is refused), and a list of what ssh-tool itself spots in the command: sudo, deletes, overwrites, piping into a shell, service restarts, package changes, DROP / TRUNCATE, DELETE or UPDATE without WHERE, Redis FLUSHALL and more.
 
+### External secrets
+
+- **A password prompt says why it appears.** When a VPN login (OpenConnect, OpenVPN, Check Point) asks for a password, one-time code or second password that a credential should have filled in, the prompt now names the credential and the reason: its KeePass / Bitwarden / Infisical store is not registered on this machine, out of reach, or the item is gone. Before, the reason was only in the log.
+- **Credentials whose store is not registered here are marked.** Store registrations stay on each machine while credentials sync, so a credential can point at a store this machine does not have. It shows **unavailable here** in the credential list and a note in its editor, and the status bar issues list one entry per store kind with **Open Settings** on the right External secrets tab.
+
+### Terminal
+
+- **Copy and Tools menus in split panes are no longer cut off.** In a split, a pane's header menus were clipped at the pane's edge (hidden under the neighbouring terminal); they now open over the other panes and stay inside the window.
+
 ### Fixes
 
 - **Sync on Windows: no restart when a scanner holds the vault for a moment.** Replacing `vault.enc` (and the auto-unlock file) is tried again for a few seconds when Windows refuses it with "Access is denied", as happens while an antivirus or the search indexer has just opened the file; a sync pull used to fall back to "restart needed" for that.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { vaultHints, bitwardenPrefill } from "./vaultHints.svelte";
   import { onMount } from "svelte";
+  import { credentials } from "./stores.svelte";
   import PasswordInput from "./PasswordInput.svelte";
   import SearchableSelect from "./SearchableSelect.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
@@ -42,6 +43,9 @@
 
   async function load() {
     loading = true;
+    // A registration added or removed changes which credentials can be
+    // read here (list badge, issues panel).
+    void credentials.refreshStoreIssues();
     try {
       const [srvs, cs, profs] = await Promise.all([
         api.bitwardenList(),
