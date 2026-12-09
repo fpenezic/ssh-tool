@@ -11,7 +11,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Under the hood
 
-- **Wails v3.1.0.** The desktop shell moves to the latest stable Wails: on Windows a request body is kept when WebView2 leaves out its length, events reach Go listeners in the order they were sent, the tray keeps its icon when Explorer restarts and gets a tooltip on Linux, a dismissed notification no longer counts as a click, and Linux reads dark mode from the desktop settings portal.
+- **Wails v3.1.0.** The desktop shell moves to the latest stable Wails: on Windows a request body is kept when WebView2 leaves out its length, each Go event listener gets its events one at a time in the order they were sent, the tray keeps its icon when Explorer restarts, a dismissed notification no longer counts as a click, and Linux reads dark mode from the desktop settings portal.
 
 ## [1.6.0] - Persistent sessions, launchers, Become user
 
