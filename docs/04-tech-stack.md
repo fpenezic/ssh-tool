@@ -4,7 +4,7 @@
 
 | Module | Purpose |
 |---|---|
-| `github.com/wailsapp/wails/v3` | Desktop shell + IPC (3.0.0) |
+| `github.com/wailsapp/wails/v3` | Desktop shell + IPC (3.1.0) |
 | `modernc.org/sqlite` | SQLite, pure Go (no CGO) |
 | `golang.org/x/crypto/ssh` | SSH client |
 | `golang.org/x/crypto/ssh/agent` | Agent integration |
@@ -90,9 +90,7 @@ nothing is uploaded there.
 
 - Go: 1.26, toolchain on the latest patch (see `go.mod` - that file is the only source of truth; CI uses `go-version-file: go.mod`)
 - Node: 20.x LTS
-- Wails CLI v3: matches the version in `go.mod` (currently v3.1.0; the
-  same version is pinned as `WAILS3_VERSION` in
-  `.github/workflows/release.yml`)
+- Wails CLI v3: matches the version in `go.mod` (currently v3.1.0; the same version is pinned as `WAILS3_VERSION` in `.github/workflows/release.yml`)
 
 ## What we don't use, and why
 
