@@ -7029,27 +7029,27 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 		var res *SshConnectResult
 		var err error
 		if rowID != "" {
-			// Under the row's lock: a Rename in progress finishes first, so
-			// the name read here is the one the server has.
+			// Under the row's lock (shared): a Rename in progress finishes
+			// first, so the name read here is the one the server has.
 			mu := terminalSessionLock(rowID)
-			mu.Lock()
+			mu.RLock()
 			select {
 			case <-cancel:
 				// Cancelled while a Rename held the lock.
-				mu.Unlock()
+				mu.RUnlock()
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})
 				return
 			default:
 			}
 			row, rerr := a.db.GetTerminalSession(rowID)
 			if rerr != nil {
-				mu.Unlock()
+				mu.RUnlock()
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "the session was removed from the tree"})
 				return
 			}
 			launch, lerr := launchFor(row)
 			if lerr != nil {
-				mu.Unlock()
+				mu.RUnlock()
 				EventsEmit(failedEvent, ReconnectFailed{Reason: lerr.Error()})
 				return
 			}
@@ -7069,7 +7069,7 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			res, err = a.reconnectConnectCtx(actx, connID, launch)
 			close(stop)
 			acancel()
-			mu.Unlock()
+			mu.RUnlock()
 		} else {
 			res, err = a.reconnectConnect(connID)
 		}
