@@ -221,7 +221,6 @@ class ConnectionActionsStore {
       name: tsId || !sess.terminalSessionId ? sess.name : (tree.connectionById(sess.connectionId)?.name ?? sess.name),
       hostname: sess.hostname,
       terminalSessionId: tsId,
-      terminalSessionKey: r.launch_key || undefined,
       status: "connected",
     });
     paneTabs.swapSessionId(oldId, r.session_id);
@@ -706,7 +705,6 @@ class ConnectionActionsStore {
         name: title,
         hostname: c.hostname,
         terminalSessionId: row?.id,
-        terminalSessionKey: r.launch_key || undefined,
         status: "connected",
       });
       paneTabs.addTab(r.session_id, title);
@@ -773,7 +771,6 @@ class ConnectionActionsStore {
         name: row ? `${c.name} - ${row.name}` : c.name,
         hostname: c.hostname,
         terminalSessionId: row?.id,
-        terminalSessionKey: r.launch_key || undefined,
         status: "connected",
       });
       this.clearConnectError(c.id);

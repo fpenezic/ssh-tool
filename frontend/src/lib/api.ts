@@ -2089,9 +2089,9 @@ export const api = {
     G.TerminalSessionsList(connectionId) as unknown as Promise<TerminalSession[]>,
   terminalSessionCreate: (connectionId: string, name: string) =>
     nn(G.TerminalSessionCreate(connectionId, name)) as Promise<TerminalSession>,
-  /** Which session the row reaches if opened now (compare with the
-   *  launch_key its open tab was connected with). */
-  terminalSessionLaunchKey: (id: string) => G.TerminalSessionLaunchKey(id) as Promise<string>,
+  /** Among these connected tabs of the row, the one on the session the
+   *  row reaches now ("" for none). */
+  terminalSessionOpenTab: (id: string, sessionIds: string[]) => G.TerminalSessionOpenTab(id, sessionIds) as Promise<string>,
   terminalSessionCreateWith: (connectionId: string, input: TerminalSessionInput) =>
     nn(G.TerminalSessionCreateWith(connectionId, input as any)) as Promise<TerminalSession>,
   terminalSessionUpdate: (id: string, input: TerminalSessionInput) =>

@@ -275,22 +275,21 @@ func applyLauncher(s *store.ResolvedSettings, row *store.TerminalSession) {
 	}
 }
 
-// launchKey names the session a row's tab reaches: tmux or a plain shell,
-// and the user it switches to after the row's own Become is laid over the
-// connection's (an inherited user included). The method and password of
-// the switch do not change which session that is; a rename does not either.
-func launchKey(row *store.TerminalSession, s *store.ResolvedSettings) string {
-	kind := "plain"
-	if row.Persistent {
-		kind = "tmux"
+// TerminalSessionOpenTab picks, among sessionIDs (this window's connected
+// tabs of the row), one attached to the tmux session the row reaches now:
+// the same tmux name (a rename moves only the tabs of the session it
+// renamed) and the same Become user (the row's own laid over the
+// connection's, an inherited one included). "" when none is: the row then
+// opens as it is now and the other tabs keep running as they were.
+func (a *App) TerminalSessionOpenTab(rowID string, sessionIDs []string) (string, error) {
+	row, err := a.db.GetTerminalSession(rowID)
+	if err != nil {
+		return "", err
 	}
-	return kind + "|" + s.BecomeUser
-}
-
-// TerminalSessionLaunchKey is the launchKey a row would get if opened now,
-// for comparing with the one its open tab was connected with.
-func (a *App) TerminalSessionLaunchKey(id string) (string, error) {
-	row, err := a.db.GetTerminalSession(id)
+	if !row.Persistent {
+		return "", nil // a launcher opens a new tab every time
+	}
+	want, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
 	if err != nil {
 		return "", err
 	}
@@ -299,7 +298,15 @@ func (a *App) TerminalSessionLaunchKey(id string) (string, error) {
 		return "", err
 	}
 	applyLauncher(s, row)
-	return launchKey(row, s), nil
+	a.metaMu.Lock()
+	defer a.metaMu.Unlock()
+	for _, id := range sessionIDs {
+		m, ok := a.sessionMeta[id]
+		if ok && m.launcher == rowID && m.tmux == want && endpointBecome(m.endpoint) == s.BecomeUser {
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 // SshConnectTerminalSession opens a tab from a row under the connection:

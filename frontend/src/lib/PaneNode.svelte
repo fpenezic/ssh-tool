@@ -115,7 +115,7 @@
       // beside a persistent session a plain shell (reopenLike).
       const service = existingSession.kind === "kafka" || existingSession.kind === "db";
       const r = service
-        ? { ...(await api.sshReopen(existingSession.connectionId)), name: tree.connectionById(existingSession.connectionId)?.name ?? existingSession.name, terminalSessionId: undefined, terminalSessionKey: undefined }
+        ? { ...(await api.sshReopen(existingSession.connectionId)), name: tree.connectionById(existingSession.connectionId)?.name ?? existingSession.name, terminalSessionId: undefined }
         : await reopenLike(existingSession);
       sessions.add({
         sessionId: r.session_id,
@@ -123,7 +123,6 @@
         name: r.name,
         hostname: existingSession.hostname,
         terminalSessionId: r.terminalSessionId,
-        terminalSessionKey: r.terminalSessionKey,
         status: "connected",
       });
       paneTabs.splitPane(tabId, node.id, direction, r.session_id);

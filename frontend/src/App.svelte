@@ -339,7 +339,6 @@
           name,
           hostname: c.hostname,
           terminalSessionId: row?.id,
-          terminalSessionKey: r.launch_key || undefined,
           status: "connected",
         });
         if (!firstSession) {

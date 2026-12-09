@@ -5982,13 +5982,18 @@ export function TerminalSessionEndByName(connectionID, name) {
 }
 
 /**
- * TerminalSessionLaunchKey is the launchKey a row would get if opened now,
- * for comparing with the one its open tab was connected with.
- * @param {string} id
+ * TerminalSessionOpenTab picks, among sessionIDs (this window's connected
+ * tabs of the row), one attached to the tmux session the row reaches now:
+ * the same tmux name (a rename moves only the tabs of the session it
+ * renamed) and the same Become user (the row's own laid over the
+ * connection's, an inherited one included). "" when none is: the row then
+ * opens as it is now and the other tabs keep running as they were.
+ * @param {string} rowID
+ * @param {string[]} sessionIDs
  * @returns {$CancellablePromise<string>}
  */
-export function TerminalSessionLaunchKey(id) {
-    return $Call.ByID(278874291, id);
+export function TerminalSessionOpenTab(rowID, sessionIDs) {
+    return $Call.ByID(4250854894, rowID, sessionIDs);
 }
 
 /**
