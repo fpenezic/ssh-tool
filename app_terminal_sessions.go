@@ -161,13 +161,15 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	}
 }
 
-// terminalSessionLocks serialises a row's rename with the reconnect of a
-// tab attached to it, one mutex per row id.
+// terminalSessionLocks serialises a row's edit (rename) with the reconnect
+// of a tab attached to it and with picking its tab, one per row id. The
+// edit takes it exclusively; a reconnect and a tab lookup share it, so a
+// reconnect waiting on its SSH connect does not hold up Open.
 var terminalSessionLocks sync.Map
 
-func terminalSessionLock(rowID string) *sync.Mutex {
-	m, _ := terminalSessionLocks.LoadOrStore(rowID, &sync.Mutex{})
-	return m.(*sync.Mutex)
+func terminalSessionLock(rowID string) *sync.RWMutex {
+	m, _ := terminalSessionLocks.LoadOrStore(rowID, &sync.RWMutex{})
+	return m.(*sync.RWMutex)
 }
 
 // tmuxRenamed asks the server whether from is gone and to is there: a
@@ -285,8 +287,8 @@ func (a *App) TerminalSessionOpenTab(rowID string, sessionIDs []string) (string,
 	// Not halfway through a rename of the row (updateTerminalSession holds
 	// the lock across the row, the server and the tab metadata).
 	mu := terminalSessionLock(rowID)
-	mu.Lock()
-	defer mu.Unlock()
+	mu.RLock()
+	defer mu.RUnlock()
 	row, err := a.db.GetTerminalSession(rowID)
 	if err != nil {
 		return "", err
