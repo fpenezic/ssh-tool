@@ -41,18 +41,26 @@
   let nameEl = $state<HTMLInputElement | null>(null);
   const dirty = $derived(JSON.stringify(form) !== base);
 
-  // Another row, or this one stored anew (a save, a sync): take it over
-  // unless there are edits in progress.
+  // Another row, or this one stored anew (a save, a sync): take it over.
+  // With edits in progress, only the fields left untouched follow the
+  // stored values, so a save does not write back what a sync replaced.
   let shownId = untrack(() => row.id);
   $effect(() => {
     const r = row;
     untrack(() => {
-      const stored = JSON.stringify(formOf(r));
+      const next = formOf(r);
       if (r.id !== shownId || !dirty) {
-        form = formOf(r);
+        form = next;
         error = "";
+      } else {
+        const was = JSON.parse(base) as Form;
+        const merged = { ...form } as Record<keyof Form, unknown>;
+        for (const k of Object.keys(next) as (keyof Form)[]) {
+          if (form[k] === was[k]) merged[k] = next[k];
+        }
+        form = merged as unknown as Form;
       }
-      base = stored;
+      base = JSON.stringify(next);
       shownId = r.id;
     });
   });
@@ -93,6 +101,8 @@
     error = "";
     try {
       await treeSessions.save(row, input);
+      // What was stored is trimmed: the form follows, or it stays dirty.
+      form = { ...form, name: input.name, startDir: input.start_dir, command: input.command };
       saving = false;
       return true;
     } catch (e) {
@@ -129,7 +139,10 @@
 
   function onKey(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      // Not on to the pane's handler, which would save the hidden
+      // connection editor's draft.
       e.preventDefault();
+      e.stopPropagation();
       void save();
     }
   }

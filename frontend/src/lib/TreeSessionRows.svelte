@@ -133,7 +133,8 @@
     onkeydown={(e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        void treeSessions.open(r);
+        // Through the selection: Stay in an unsaved prompt opens nothing.
+        void select(r).then((ok) => { if (ok) void treeSessions.open(r); });
       }
     }}
   >
