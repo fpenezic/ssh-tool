@@ -12,8 +12,10 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"ssh-tool/internal/store"
+	"ssh-tool/internal/totp"
 )
 
 // CredentialStoreIssue is a credential whose external store is not
@@ -132,6 +134,33 @@ func (a *App) credentialReadNote(what, credID string, err error) string {
 		return fmt.Sprintf("%s not filled in: %q could not be read from its %s (%s).", what, c.Name, storeLabels[kind], msg)
 	}
 	return fmt.Sprintf("%s not filled in: %q could not be read (%s).", what, c.Name, msg)
+}
+
+// totpCodeOrNote returns the current one-time code from a TOTP source
+// credential, or "" and the prompt note saying why there is none: the
+// credential is gone, its store could not read the item, the item has no
+// TOTP, or the secret does not parse.
+func (a *App) totpCodeOrNote(credID string) (code, note string) {
+	const what = "One-time code"
+	if a.db == nil {
+		return "", a.credentialReadNote(what, credID, nil)
+	}
+	cred, err := a.db.GetCredential(credID)
+	if err != nil || cred == nil {
+		return "", a.credentialReadNote(what, credID, err)
+	}
+	secret, err := a.externalTOTPSecretErr(cred)
+	if err != nil {
+		return "", a.credentialReadNote(what, credID, err)
+	}
+	if secret == "" {
+		return "", a.credentialReadNote(what, credID, nil)
+	}
+	sp, err := totp.Parse(secret)
+	if err != nil {
+		return "", a.credentialReadNote(what, credID, err)
+	}
+	return sp.Code(time.Now()), ""
 }
 
 // withNotes puts the credential notes of a login round above the

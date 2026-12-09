@@ -346,26 +346,36 @@
   // The header menus are position: fixed and placed from their button:
   // inside a split, every pane child clips with overflow: hidden, so an
   // absolute menu hanging past the pane's edge was cut off by it. Placed
-  // under the button, right edges aligned, kept inside the window.
+  // under the button, right edges aligned, kept inside the window. A
+  // fixed menu does not follow its button by itself, and the pane can
+  // move without a window resize (a banner above it collapsing, a split
+  // dragged), so while open it is placed again on every frame the
+  // button (or the menu) moved or resized: one rect read per frame, only
+  // while open.
   function headerMenu(node: HTMLElement) {
+    let last = "";
+    let raf = 0;
     const place = () => {
       const anchor = node.parentElement;
       if (!anchor) return;
       const r = anchor.getBoundingClientRect();
       const w = node.offsetWidth;
       const h = node.offsetHeight;
+      const key = `${r.left},${r.top},${r.right},${r.bottom},${w},${h},${window.innerWidth},${window.innerHeight}`;
+      if (key === last) return;
+      last = key;
       const left = Math.max(4, Math.min(r.right - w, window.innerWidth - w - 4));
       let top = r.bottom + 4;
       if (top + h > window.innerHeight - 4) top = Math.max(4, r.top - h - 4);
       node.style.left = `${left}px`;
       node.style.top = `${top}px`;
     };
-    place();
-    // A layout change under an open menu (window resize, pane resize)
-    // would leave it floating at the old spot: close it instead.
-    const close = () => closeHeaderMenus();
-    window.addEventListener("resize", close);
-    return { destroy: () => window.removeEventListener("resize", close) };
+    const tick = () => {
+      place();
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return { destroy: () => cancelAnimationFrame(raf) };
   }
   function openHeaderMenu(which: "copy" | "tools") {
     showLlmShare = false;
