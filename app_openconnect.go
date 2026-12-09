@@ -550,6 +550,10 @@ type ocAuthFiller struct {
 	// which one the gateway is asking for.
 	roles  map[string]string
 	byName map[string]string // field name -> first role it was given
+	// notes say why a stored source did not fill a field in the latest
+	// round (a store not registered here, out of reach); the prompt
+	// shows them above the gateway's message.
+	notes []string
 }
 
 const (
@@ -691,6 +695,7 @@ func (f *ocAuthFiller) fill(ch tunnelhelper.AuthChallenge) (map[string]string, [
 	cfg := f.cfg
 	values := map[string]string{}
 	var missing []int
+	f.notes = nil
 	otpRound := ocOTPRe.MatchString(ch.Message)
 	if ch.Error != "" {
 		// The gateway rejected the last answer and asks again. Every
@@ -755,6 +760,7 @@ func (f *ocAuthFiller) fill(ch tunnelhelper.AuthChallenge) (map[string]string, [
 						continue
 					} else {
 						log.Printf("openconnect %s: password credential: %v", f.row.Name, err)
+						f.notes = append(f.notes, f.a.credentialReadNote("Password", cfg.PasswordCredentialID, err))
 					}
 				}
 			} else {
@@ -929,16 +935,19 @@ func (f *ocAuthFiller) secondSecret() string {
 		s, err := f.a.ocCredentialSecret(cfg.SecondCredentialID)
 		if err != nil {
 			log.Printf("openconnect %s: second password credential: %v", f.row.Name, err)
+			f.notes = append(f.notes, f.a.credentialReadNote("Second password", cfg.SecondCredentialID, err))
 		}
 		return s
 	case ocSecondTOTP:
 		cred, err := f.a.db.GetCredential(cfg.SecondCredentialID)
 		if err != nil {
+			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", cfg.SecondCredentialID, err))
 			return ""
 		}
 		sp, err := totp.Parse(f.a.externalTOTPSecret(cred))
 		if err != nil {
 			log.Printf("openconnect %s: one-time code: %v", f.row.Name, err)
+			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", cfg.SecondCredentialID, nil))
 			return ""
 		}
 		return sp.Code(time.Now())
@@ -991,6 +1000,9 @@ func (f *ocAuthFiller) prompt(ch tunnelhelper.AuthChallenge, values map[string]s
 	if ch.Banner != "" {
 		instruction = ch.Banner + "\n\n" + instruction
 	}
+	f.mu.Lock()
+	instruction = withNotes(f.notes, instruction)
+	f.mu.Unlock()
 	port := 443
 	if p := u.Port(); p != "" {
 		fmt.Sscan(p, &port)

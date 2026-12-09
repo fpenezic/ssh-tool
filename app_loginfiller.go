@@ -43,6 +43,10 @@ type loginFiller struct {
 
 	mu       sync.Mutex
 	usedPass bool
+	// notes say why a stored source did not fill a field in the latest
+	// round (a store not registered here, out of reach); the prompt
+	// shows them above the plugin's message.
+	notes []string
 }
 
 func (f *loginFiller) handle(p *tunnelhelper.Proc, ch tunnelhelper.AuthChallenge) {
@@ -66,6 +70,7 @@ func (f *loginFiller) fill(ch tunnelhelper.AuthChallenge) (map[string]string, []
 	var missing []int
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.notes = nil
 	for i, fl := range ch.Fields {
 		if ch.Error != "" && ch.Error != "reconnecting" {
 			missing = append(missing, i)
@@ -85,6 +90,7 @@ func (f *loginFiller) fill(ch tunnelhelper.AuthChallenge) (map[string]string, []
 					continue
 				} else {
 					log.Printf("%s %s: password credential: %v", f.tag, f.row.Name, err)
+					f.notes = append(f.notes, f.a.credentialReadNote("Password", f.login.PasswordCredentialID, err))
 				}
 			}
 		case "response":
@@ -113,16 +119,19 @@ func (f *loginFiller) response() string {
 		s, err := f.a.ocCredentialSecret(f.login.SecondCredentialID)
 		if err != nil {
 			log.Printf("%s %s: challenge credential: %v", f.tag, f.row.Name, err)
+			f.notes = append(f.notes, f.a.credentialReadNote("Response", f.login.SecondCredentialID, err))
 		}
 		return s
 	case ocSecondTOTP:
 		cred, err := f.a.db.GetCredential(f.login.SecondCredentialID)
 		if err != nil || cred == nil {
+			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", f.login.SecondCredentialID, err))
 			return ""
 		}
 		sp, err := totp.Parse(f.a.externalTOTPSecret(cred))
 		if err != nil {
 			log.Printf("%s %s: one-time code: %v", f.tag, f.row.Name, err)
+			f.notes = append(f.notes, f.a.credentialReadNote("One-time code", f.login.SecondCredentialID, nil))
 			return ""
 		}
 		return sp.Code(time.Now())
@@ -147,6 +156,9 @@ func (f *loginFiller) prompt(ch tunnelhelper.AuthChallenge, values map[string]st
 	if ch.Error != "" {
 		instruction = ch.Error + "\n" + instruction
 	}
+	f.mu.Lock()
+	instruction = withNotes(f.notes, instruction)
+	f.mu.Unlock()
 	answers, err := f.a.promptInteractiveAuth(f.row.Name, f.host, f.port, f.firstUser(), "VPN login", instruction, qs)
 	if err != nil {
 		return err

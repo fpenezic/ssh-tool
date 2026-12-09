@@ -1,7 +1,7 @@
 import { jumpReferrers, bastionUsage } from "./jumpRefs";
 import { catalogVisibility } from "./catalogVisibility.svelte";
 import { credMatches } from "./credFilter";
-import { api, type Folder, type Connection, type CredentialRef, type CredentialFolder, type InheritableSettings } from "./api";
+import { api, type Folder, type Connection, type CredentialRef, type CredentialFolder, type CredentialStoreIssue, type InheritableSettings } from "./api";
 import { rebalanceEven } from "./paneSplit";
 import { expandedConnections, expandedCredentials } from "./treeState.svelte";
 import { tagFilter } from "./tagFilter.svelte.ts";
@@ -616,12 +616,26 @@ class CredentialStore {
       ]);
       this.folders = folders ?? [];
       this.list = creds ?? [];
+      void this.refreshStoreIssues();
       await expandedCredentials.load();
       expandedCredentials.prune(new Set(this.folders.map((f) => f.id)));
     } catch (e) {
       this.error = String(e);
     } finally {
       this.loading = false;
+    }
+  }
+
+  // Credentials whose external store is not registered on this machine,
+  // by id: the list badge, the editor note and the issues panel read it.
+  storeIssues = $state<Map<string, CredentialStoreIssue>>(new Map());
+
+  async refreshStoreIssues() {
+    try {
+      const list = (await api.credentialStoreIssues()) ?? [];
+      this.storeIssues = new Map(list.map((i) => [i.credential_id, i]));
+    } catch {
+      // Best effort: a failed read keeps the last answer.
     }
   }
 

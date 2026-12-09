@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { credentials } from "./stores.svelte";
   import PasswordInput from "./PasswordInput.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte.ts";
@@ -35,6 +36,9 @@
 
   async function load() {
     loading = true;
+    // A registration added or removed changes which credentials can be
+    // read here (list badge, issues panel).
+    void credentials.refreshStoreIssues();
     try {
       dbs = await api.keepassList();
     } catch (e) {
