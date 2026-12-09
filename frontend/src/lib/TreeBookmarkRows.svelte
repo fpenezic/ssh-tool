@@ -46,6 +46,7 @@
   // False on Stay in the unsaved prompt: then nothing else happens either.
   async function select(b: TreeBookmark): Promise<boolean> {
     if (!(await selection.selectConnection(b.spec.connection_id))) return false;
+    if (!(await treeSessions.release())) return false;
     treeBookmarks.selected = { key: b.key, connId: b.spec.connection_id };
     treeSessions.selected = null;
     dbTabs.treeSelected = null;

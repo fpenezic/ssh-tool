@@ -49,6 +49,7 @@
     // connection), then the tab: on the same connection Services replaces
     // Forwards, and a half-edited forward asks there.
     if (!(await selection.selectConnection(connId))) return false;
+    if (!(await treeSessions.release())) return false;
     if (!(await view.forceEditorTab("db"))) return false;
     treeBookmarks.selected = null;
     treeSessions.selected = null;

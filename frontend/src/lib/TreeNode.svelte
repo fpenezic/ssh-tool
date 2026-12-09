@@ -277,6 +277,10 @@
       lastClickId = "";
       return;
     }
+    if (!(await treeSessions.release())) {
+      lastClickId = "";
+      return;
+    }
     treeBookmarks.selected = null;
     treeSessions.selected = null;
     dbTabs.treeSelected = null;

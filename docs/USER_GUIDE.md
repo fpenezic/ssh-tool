@@ -438,7 +438,7 @@ dialog back. The x button stops the transfer (after asking) and closes.
   cmd on Windows; default app on macOS / Linux) running
   `ssh user@host` with the resolved port and jump chain. SSH
   client must be on PATH (Windows 10+ ships OpenSSH).
-- **New session...** (single only) - adds a named row under this connection and opens it: a session that keeps running on the server, or a shell with its own user, directory and command. See [Sessions and launchers](#persistent-sessions).
+- **New session...** (single only) - adds a row under this connection and opens its editor: a session that keeps running on the server, or a shell with its own user, directory and command. See [Sessions and launchers](#persistent-sessions).
 - **Open VNC console** (single only) - opens a noVNC remote-desktop
   tab. See [VNC console](#vnc-console).
 - **Mark / Remove favourite**
@@ -1257,7 +1257,7 @@ A connection can have rows of its own under it in the tree, each with a name you
 - a **persistent session**: a shell that keeps running on the server when the connection drops, the laptop sleeps or the app closes, and that you open again later where you left it (a build, a log tail, a long-running tool). It runs inside tmux on the server, so tmux must be installed there.
 - a **launcher** (the box unticked): an ordinary shell opened with the row's own user, directory and command. Every double-click opens a new tab. For example `nginx logs` starting in `/var/log/nginx` next to `app logs` starting in the application's directory, or two rows on one host that switch to two different users to keep two accounts of a tool apart.
 
-**New session...** in the connection's right-click menu creates one and opens it; **Edit...** in the row's menu changes it. The dialog has:
+**New session...** in the connection's right-click menu adds a row (a launcher named `session`) and selects it. Clicking a row shows its own editor on the right, like a connection's, with **Save**, **Open** and **...** (End session, Remove from tree) in its header; the connection's name above the fields goes back to the connection's settings. Double-click or Enter opens the row. The editor has:
 
 - **Name** - for a persistent session letters, digits, `-` and `_` (up to 40); for a launcher any label up to 60 characters.
 - **Keep running on the server (tmux)** - off by default.

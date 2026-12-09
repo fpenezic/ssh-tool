@@ -11,7 +11,7 @@ import { toast } from "./toast.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { errMsg } from "./connectErrors";
-import { launcherModal } from "./launcherModal.svelte.ts";
+import { confirmLeave } from "./unsaved.svelte.ts";
 import { connectionActions } from "./connectionActions.svelte";
 
 export type SessionRowState = TerminalSessionStateName | "unknown";
@@ -155,37 +155,50 @@ class TreeSessions {
     if (row.persistent) this.scheduleStatus(row.connection_id);
   }
 
-  create(connId: string) {
-    launcherModal.create(connId);
+  /** A row whose editor should put the cursor in its name (just added). */
+  focusName = $state<string | null>(null);
+
+  /** Before the selected row loses the selection (another row, the
+   *  connection, a database row under it): its editor's unsaved edits ask
+   *  first. The tree selection does not ask on its own when the connection
+   *  stays the same. */
+  async release(): Promise<boolean> {
+    return this.selected ? confirmLeave() : true;
   }
 
-  edit(row: TerminalSession) {
-    launcherModal.edit(row);
-  }
-
-  /** The dialog's save. A new row is opened right away. Throws, so the
-   *  dialog can keep the input and show why. */
-  async save(connId: string, row: TerminalSession | null, input: TerminalSessionInput) {
-    let saved: TerminalSession;
+  /** New session: a row is added (a plain launcher with a free name), the
+   *  tree selects it and its editor opens, the name ready to type over. */
+  async create(connId: string) {
+    if (!(await selection.selectConnection(connId)) || !(await this.release())) return;
+    if (!(await view.forceEditorTab(null))) return;
+    const taken = new Set(this.of(connId).map((r) => r.name));
+    let name = "session";
+    for (let i = 2; taken.has(name); i++) name = `session-${i}`;
+    let row: TerminalSession;
     try {
-      saved = row
-        ? await api.terminalSessionUpdate(row.id, input)
-        : await api.terminalSessionCreateWith(connId, input);
+      row = await api.terminalSessionCreateWith(connId, { name, persistent: false, start_dir: "", command: "" });
+    } catch (e) {
+      toast.err(errMsg(e));
+      return;
+    }
+    collapsedSessions.set(connId, false);
+    await this.refresh();
+    this.focusName = row.id;
+    this.selected = { id: row.id, connId };
+  }
+
+  /** The row editor's save. Throws, so the editor keeps the input and
+   *  shows why. */
+  async save(row: TerminalSession, input: TerminalSessionInput) {
+    try {
+      await api.terminalSessionUpdate(row.id, input);
     } finally {
       // Also after a refusal: an edit whose server rename failed kept its
       // other settings, and the tree must show the row as it is stored.
-      if (row) {
-        await this.refresh();
-        // The row may now switch to another user: its old state is not its.
-        if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
-      }
-    }
-    if (!row) {
-      collapsedSessions.set(connId, false);
       await this.refresh();
-      if (this.hasPersistent(connId)) this.scheduleStatus(connId, 0);
+      // The row may now switch to another user: its old state is not its.
+      if (this.hasPersistent(row.connection_id)) this.scheduleStatus(row.connection_id, 0);
     }
-    if (!row) void this.open(saved);
   }
 
   async rename(row: TerminalSession) {

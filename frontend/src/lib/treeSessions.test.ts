@@ -32,7 +32,7 @@ vi.mock("./toast.svelte.ts", () => ({ toast: { err: vi.fn(), info: vi.fn() } }))
 vi.mock("./promptModal.svelte.ts", () => ({ showPrompt: vi.fn() }));
 vi.mock("./confirmModal.svelte.ts", () => ({ showConfirm: vi.fn() }));
 vi.mock("./connectErrors", () => ({ errMsg: String }));
-vi.mock("./launcherModal.svelte.ts", () => ({ launcherModal: { create: vi.fn(), edit: vi.fn() } }));
+vi.mock("./unsaved.svelte.ts", () => ({ confirmLeave: vi.fn(async () => true) }));
 vi.mock("./kafkaState.svelte", () => ({ kafkaTabs: { openTopics: {} } }));
 vi.mock("./dbState.svelte", () => ({ dbTabs: { tabs: {}, get: () => undefined } }));
 

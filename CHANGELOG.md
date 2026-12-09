@@ -19,7 +19,7 @@ Persistent sessions that keep running on the server between connects, launchers 
 - **Synced, not published.** Rows travel with profile sync so every machine reaches the same sessions; they are never published to a catalog.
 - Reconnect, workspaces and restarts go back into the same session, and the initial command runs only when a session starts, never into one you attach to.
 
-- **Launchers: more rows under a connection.** A row does not have to be a tmux session: left unticked it opens an ordinary shell with its own user, start directory and command, a new tab every time (`nginx logs` in `/var/log/nginx`, or two rows that log a tool in as two different users). **Edit...** in the row's menu changes any of it.
+- **Launchers: more rows under a connection.** A row does not have to be a tmux session: left unticked it opens an ordinary shell with its own user, start directory and command, a new tab every time (`nginx logs` in `/var/log/nginx`, or two rows that log a tool in as two different users). Click a row and its own editor opens on the right, like a connection's; blank fields use the connection's settings.
 
 ### Become user
 

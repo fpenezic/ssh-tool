@@ -9,7 +9,7 @@
   import { dbTabs } from "./dbState.svelte";
   import { selection, sessions, tree, view } from "./stores.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
-  import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus, IconSettings } from "./iconMap";
+  import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus } from "./iconMap";
   import type { TerminalSession } from "./api";
 
   let { connId, depth }: { connId: string; depth: number } = $props();
@@ -57,9 +57,10 @@
     ].filter(Boolean).join("\n");
   }
   function rowTitle(r: TerminalSession): string {
-    const what = r.persistent
-      ? hint(treeSessions.stateOf(r).state, treeSessions.stateOf(r).activity)
-      : launcherHint(r);
+    const what = [
+      r.persistent ? hint(treeSessions.stateOf(r).state, treeSessions.stateOf(r).activity) : "",
+      launcherHint(r),
+    ].filter(Boolean).join("\n");
     const open = r.persistent ? "Double-click to open" : "Double-click opens a new tab";
     return [r.name, ...(offHint ? [offHint] : [what, open])].filter(Boolean).join("\n");
   }
@@ -69,6 +70,7 @@
   let lastId = "";
   let lastAt = 0;
   async function select(r: TerminalSession): Promise<boolean> {
+    if (treeSessions.selected?.id !== r.id && !(await treeSessions.release())) return false;
     if (!(await selection.selectConnection(connId))) return false;
     if (!(await view.forceEditorTab(null))) return false;
     treeBookmarks.selected = null;
@@ -96,7 +98,6 @@
     if (!(await select(r))) return;
     contextMenu.show(e, [
       ...(offHint ? [] : [{ label: "Open", iconComponent: IconPlay, onSelect: () => void treeSessions.open(r) }]),
-      { label: "Edit…", iconComponent: IconSettings, onSelect: () => treeSessions.edit(r) },
       { label: "Rename…", iconComponent: IconPencil, onSelect: () => void treeSessions.rename(r) },
       ...(offHint || !r.persistent ? [] : [{ label: "End session…", iconComponent: IconStop, onSelect: () => void treeSessions.end(connId, r.name, r.id) }]),
       { label: "Remove from tree…", iconComponent: IconX, onSelect: () => void treeSessions.remove(r) },

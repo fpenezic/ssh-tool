@@ -8,6 +8,8 @@
   import { decodeBool, encodeBool } from "./triState";
   import BecomeFields from "./BecomeFields.svelte";
   import TriState from "./TriState.svelte";
+  import SessionEditor from "./SessionEditor.svelte";
+  import { treeSessions } from "./treeSessions.svelte";
   import { untrack } from "svelte";
   import { registerUnsaved, confirmLeave } from "./unsaved.svelte.ts";
   import { flipTri } from "./triSwitch";
@@ -143,6 +145,10 @@
     for (const d of unloadedDynamicUnder(fid)) void tree.loadDynamicEntries(d);
   });
   const conn = $derived(selection.selectedConnection());
+  // A session row under the connection is selected in the tree: its own
+  // editor shows instead of the connection's.
+  const selRow = $derived(conn ? treeSessions.selectedRow(conn.id) : null);
+
 
   // Shared catalogs: a catalog record's editor shows where it comes from,
   // locks what the catalog owns, marks the fields the user changed (their
@@ -2438,6 +2444,20 @@
             options={folderCredOptions}
             placeholder="Search credentials…"
           />
+        </div>
+        <div class="cred-foot">
+          <div class="cred-hints">
+        {#if editingFolder.authRef && keepassCredIds.has(editingFolder.authRef)}
+          <span class="kp-badge">KeePass-backed - secret read from the .kdbx at connect</span>
+        {/if}
+        {#if editingFolder.authRef && bitwardenCredIds.has(editingFolder.authRef)}
+          <span class="kp-badge">Bitwarden-backed - secret read from the server at connect</span>
+        {/if}
+        {#if editingFolder.authRef && infisicalCredIds.has(editingFolder.authRef)}
+          <span class="kp-badge">Infisical-backed - secret read from the server at connect</span>
+        {/if}
+          </div>
+          <div class="cred-btns">
           {#if hasKeepass}
             <button type="button" class="kp-btn" onclick={() => openKeepassPicker("folder")}
               title="Pick a secret straight from a KeePass database">
@@ -2456,16 +2476,8 @@
               From Infisical
             </button>
           {/if}
+          </div>
         </div>
-        {#if editingFolder.authRef && keepassCredIds.has(editingFolder.authRef)}
-          <span class="kp-badge">KeePass-backed - secret read from the .kdbx at connect</span>
-        {/if}
-        {#if editingFolder.authRef && bitwardenCredIds.has(editingFolder.authRef)}
-          <span class="kp-badge">Bitwarden-backed - secret read from the server at connect</span>
-        {/if}
-        {#if editingFolder.authRef && infisicalCredIds.has(editingFolder.authRef)}
-          <span class="kp-badge">Infisical-backed - secret read from the server at connect</span>
-        {/if}
       </label>
       {@render slotBind(parseMarker(editingFolder.authRef), true)}
       {#if otpCredOptions.length > 0 || editingFolder.otpRef || hasKeepass || hasBitwarden}
@@ -2476,6 +2488,12 @@
               options={otpCredOptions}
               placeholder="(none)"
             />
+          </div>
+          <div class="cred-foot">
+            <div class="cred-hints">
+          <span class="inh-hint">Answers the server's verification-code question from this item's TOTP, next to the credential above.</span>
+            </div>
+            <div class="cred-btns">
             {#if hasKeepass}
               <button type="button" class="kp-btn" onclick={() => openKeepassPicker("folder-otp")}
                 title="Use the TOTP of a KeePass entry">From KeePass</button>
@@ -2484,8 +2502,8 @@
               <button type="button" class="kp-btn" onclick={() => openBitwardenPicker("folder-otp")}
                 title="Use the TOTP of a Bitwarden item">From Bitwarden</button>
             {/if}
+            </div>
           </div>
-          <span class="inh-hint">Answers the server's verification-code question from this item's TOTP, next to the credential above.</span>
         </label>
       {/if}
       <p class="section-label span-2">Options</p>
@@ -2691,6 +2709,8 @@
       {/if}
     </div>
     {/if}
+  {:else if conn && selRow}
+    {#key selRow.id}<SessionEditor row={selRow} />{/key}
   {:else if conn && editing}
     <header class="ed-head">
       <div class="ed-title">
@@ -2935,25 +2955,9 @@
             options={credOptions}
             placeholder="Search credentials…"
           />
-          {#if hasKeepass}
-            <button type="button" class="kp-btn" onclick={() => openKeepassPicker("connection")}
-              title="Pick a secret straight from a KeePass database">
-              From KeePass
-            </button>
-          {/if}
-          {#if hasBitwarden}
-            <button type="button" class="kp-btn" onclick={() => openBitwardenPicker("connection")}
-              title="Pick a secret straight from a Bitwarden server">
-              From Bitwarden
-            </button>
-          {/if}
-          {#if hasInfisical}
-            <button type="button" class="kp-btn" onclick={() => openInfisicalPicker("connection")}
-              title="Pick a secret straight from an Infisical server">
-              From Infisical
-            </button>
-          {/if}
         </div>
+        <div class="cred-foot">
+          <div class="cred-hints">
         {#if editing.authRef && keepassCredIds.has(editing.authRef)}
           <span class="kp-badge">KeePass-backed - secret read from the .kdbx at connect</span>
         {/if}
@@ -2975,6 +2979,28 @@
         {:else if passwordHasValue && effectiveAuthCred?.kind === "password"}
           <span class="inh-hint"><strong>Password overridden</strong> - this connection's password is tried first, the credential's only if it fails.</span>
         {/if}
+          </div>
+          <div class="cred-btns">
+          {#if hasKeepass}
+            <button type="button" class="kp-btn" onclick={() => openKeepassPicker("connection")}
+              title="Pick a secret straight from a KeePass database">
+              From KeePass
+            </button>
+          {/if}
+          {#if hasBitwarden}
+            <button type="button" class="kp-btn" onclick={() => openBitwardenPicker("connection")}
+              title="Pick a secret straight from a Bitwarden server">
+              From Bitwarden
+            </button>
+          {/if}
+          {#if hasInfisical}
+            <button type="button" class="kp-btn" onclick={() => openInfisicalPicker("connection")}
+              title="Pick a secret straight from an Infisical server">
+              From Infisical
+            </button>
+          {/if}
+          </div>
+        </div>
       </label>
       {@render slotBind(parseMarker(editing.authRef) ?? (!editing.authRef && inhAuth.from ? parseMarker(String(inhAuth.value ?? "")) : null))}
       {#if otpCredOptions.length > 0 || editing.otpRef || hasKeepass || hasBitwarden}
@@ -2986,6 +3012,16 @@
               options={[{ value: AUTH_NONE, label: "None - do not inherit" }, ...otpCredOptions]}
               placeholder="(none)"
             />
+          </div>
+          <div class="cred-foot">
+            <div class="cred-hints">
+          {#if inhOtp.from && !editing.otpRef}
+            <span class="inh-hint">inherited from <strong>{inhOtp.from.name}</strong>: {credentials.byId(String(inhOtp.value))?.name ?? String(inhOtp.value)}</span>
+          {:else}
+            <span class="inh-hint">Answers the server's verification-code question from this item's TOTP, next to the credential above.</span>
+          {/if}
+            </div>
+            <div class="cred-btns">
             {#if hasKeepass}
               <button type="button" class="kp-btn" onclick={() => openKeepassPicker("connection-otp")}
                 title="Use the TOTP of a KeePass entry">From KeePass</button>
@@ -2994,12 +3030,8 @@
               <button type="button" class="kp-btn" onclick={() => openBitwardenPicker("connection-otp")}
                 title="Use the TOTP of a Bitwarden item">From Bitwarden</button>
             {/if}
+            </div>
           </div>
-          {#if inhOtp.from && !editing.otpRef}
-            <span class="inh-hint">inherited from <strong>{inhOtp.from.name}</strong>: {credentials.byId(String(inhOtp.value))?.name ?? String(inhOtp.value)}</span>
-          {:else}
-            <span class="inh-hint">Answers the server's verification-code question from this item's TOTP, next to the credential above.</span>
-          {/if}
         </label>
       {/if}
       <label class="span-2">Password
@@ -4392,6 +4424,17 @@
   .cred-picker-row :global(.search-select) {
     width: 100%;
   }
+  /* Under the picker: the hint on the left, the From KeePass / Bitwarden
+     buttons on the right, on one line. */
+  .cred-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .cred-foot:empty { display: none; }
+  .cred-hints { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .cred-btns { display: flex; gap: 4px; flex-shrink: 0; }
   .kp-btn {
     align-self: flex-end;
     width: auto;
