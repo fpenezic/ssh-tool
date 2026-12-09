@@ -171,9 +171,10 @@ class TreeSessions {
   async create(connId: string) {
     if (!(await selection.selectConnection(connId)) || !(await this.release())) return;
     if (!(await view.forceEditorTab(null))) return;
-    // Selected only if the user did not move on while it was being added.
-    this.selected = null;
+    // Selected only if the user did not move on while it was being added;
+    // a failed add leaves the selection as it was.
     const sel = selection.current;
+    const before = this.selected;
     const taken = new Set(this.of(connId).map((r) => r.name));
     let name = "session";
     for (let i = 2; taken.has(name); i++) name = `session-${i}`;
@@ -186,7 +187,7 @@ class TreeSessions {
     }
     collapsedSessions.set(connId, false);
     await this.refresh();
-    if (selection.current !== sel || this.selected) return;
+    if (selection.current !== sel || this.selected !== before) return;
     this.focusName = row.id;
     this.selected = { id: row.id, connId };
   }

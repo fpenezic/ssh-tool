@@ -97,12 +97,19 @@
       command: form.command.trim(),
     };
     saveBecome(input, form);
+    const sent = { name: form.name, startDir: form.startDir, command: form.command };
     saving = true;
     error = "";
     try {
       await treeSessions.save(row, input);
-      // What was stored is trimmed: the form follows, or it stays dirty.
-      form = { ...form, name: input.name, startDir: input.start_dir, command: input.command };
+      // What was stored is trimmed: the form follows (a field typed into
+      // while the save ran keeps the new text), or it stays dirty.
+      form = {
+        ...form,
+        name: form.name === sent.name ? input.name : form.name,
+        startDir: form.startDir === sent.startDir ? input.start_dir : form.startDir,
+        command: form.command === sent.command ? input.command : form.command,
+      };
       saving = false;
       return true;
     } catch (e) {
