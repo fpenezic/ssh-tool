@@ -11,7 +11,7 @@ import { toast } from "./toast.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { errMsg } from "./connectErrors";
-import { confirmLeave } from "./unsaved.svelte.ts";
+import { confirmLeave, hasUnsaved } from "./unsaved.svelte.ts";
 import { connectionActions } from "./connectionActions.svelte";
 
 export type SessionRowState = TerminalSessionStateName | "unknown";
@@ -187,7 +187,8 @@ class TreeSessions {
     }
     collapsedSessions.set(connId, false);
     await this.refresh();
-    if (selection.current !== sel || this.selected !== before) return;
+    // Not over edits made in the selected row's editor meanwhile either.
+    if (selection.current !== sel || this.selected !== before || (before && hasUnsaved())) return;
     this.focusName = row.id;
     this.selected = { id: row.id, connId };
   }

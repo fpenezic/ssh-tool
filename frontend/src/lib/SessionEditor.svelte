@@ -111,7 +111,8 @@
         command: form.command === sent.command ? input.command : form.command,
       };
       saving = false;
-      return true;
+      // Typed into while saving: still unsaved, so a leave prompt stays.
+      return !dirty;
     } catch (e) {
       error = errMsg(e);
       saving = false;
