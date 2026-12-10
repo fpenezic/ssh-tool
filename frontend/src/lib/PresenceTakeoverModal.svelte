@@ -1,7 +1,7 @@
 <script lang="ts">
   import { presenceTakeover as pt } from "./presenceTakeover.svelte.ts";
   import { clickOutside } from "./clickOutside";
-  import { IconVpn } from "./iconMap";
+  import { IconVpn, IconLoading } from "./iconMap";
 
   function fmt(sec: number): string {
     const s = Math.max(0, Math.floor(sec));
@@ -31,6 +31,15 @@
         <button onclick={() => pt.cancel()}>Cancel</button>
         <button onclick={() => pt.connectAnyway()}>Connect anyway</button>
         <button class="primary" onclick={() => pt.takeOver()}>Take over</button>
+      </div>
+
+    {:else if pt.phase === "sending"}
+      <p class="msg sending" role="status">
+        <IconLoading size={16} class="spin" />
+        <span>Sending the request to <strong>{pt.machineName}</strong> through the sync server...</span>
+      </p>
+      <div class="row">
+        <button onclick={() => pt.cancel()}>Cancel</button>
       </div>
 
     {:else if pt.phase === "requesting"}
@@ -79,6 +88,9 @@
     display: inline-flex; align-items: center; gap: 0.4rem;
   }
   .msg { margin: 0; line-height: 1.5; color: var(--subtext1); }
+  .sending { display: flex; align-items: center; gap: 0.5rem; }
+  .sending :global(.spin) { flex-shrink: 0; animation: pt-spin 1s linear infinite; }
+  @keyframes pt-spin { to { transform: rotate(360deg); } }
   .hint { font-size: var(--fs-sm); color: var(--overlay1); }
   .countdown {
     align-self: center;

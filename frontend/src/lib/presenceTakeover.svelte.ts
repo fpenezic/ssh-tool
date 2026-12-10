@@ -26,7 +26,7 @@ export function isBusyElsewhere(e: unknown): { profileId: string; owner: string 
   return { profileId: rest.slice(0, bar), owner: ownerOf(rest.slice(bar + 1)) };
 }
 
-type Phase = "idle" | "asking" | "requesting" | "freed" | "timeout";
+type Phase = "idle" | "asking" | "sending" | "requesting" | "freed" | "timeout";
 
 class PresenceTakeover {
   open = $state(false);
@@ -36,9 +36,9 @@ class PresenceTakeover {
   remaining = $state(0); // countdown seconds while requesting
   private timer: ReturnType<typeof setInterval> | null = null;
   private resolver: ((decision: "retry" | "cancel") => void) | null = null;
-  // Bumped by ask(): a bulk connect can open a new dialog while an older
-  // one's take-over is still awaiting; its result must not touch the new
-  // dialog.
+  // Bumped by ask() and finish(): a take-over still awaiting its answer
+  // must touch neither a newer dialog (bulk connect) nor one the user has
+  // cancelled meanwhile.
   private generation = 0;
 
   // ask parks a blocked connect: shows the dialog and resolves with
@@ -57,7 +57,11 @@ class PresenceTakeover {
   // takeOver writes the kill-request and polls until the remote owner
   // clears (retry) or the estimate elapses (timeout -> offer force).
   async takeOver() {
+    if (this.phase !== "asking") return;
     const gen = this.generation;
+    // The request is a read and a write on the sync server, several
+    // seconds on a slow one: say so at once, or the click looks ignored.
+    this.phase = "sending";
     try {
       const estimate = await api.networkProfileTakeOver(this.profileId);
       if (gen !== this.generation) return;
@@ -130,6 +134,7 @@ class PresenceTakeover {
   }
 
   private finish(decision: "retry" | "cancel") {
+    this.generation += 1;
     this.stopTimers();
     this.open = false;
     this.phase = "idle";

@@ -9,6 +9,10 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
+### Fixes
+
+- **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.
+
 ### Under the hood
 
 - **Wails v3.1.0.** The desktop shell moves to the latest stable Wails: on Windows a request body is kept when WebView2 leaves out its length, each Go event listener gets its events one at a time in the order they were sent, the tray keeps its icon when Explorer restarts, a dismissed notification no longer counts as a click, and Linux reads dark mode from the desktop settings portal.
