@@ -40,6 +40,9 @@
               {/if}
             {/if}
             <button class="act" onclick={() => run(it.action)}>{it.actionLabel}</button>
+            {#if it.dismiss}
+              <button class="act" title={it.dismissHint} onclick={it.dismiss}>Dismiss</button>
+            {/if}
           </div>
         </li>
       {/each}

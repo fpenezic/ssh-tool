@@ -14,7 +14,18 @@ import { tree, view } from "./stores.svelte";
 import { isMobile } from "./platform";
 
 export { catalogStateLabel, parseMarker, type CatalogMarker } from "./catalogMarks";
-import { catalogStateLabel, parseMarker } from "./catalogMarks";
+import { catalogStateLabel, parseMarker, stillDismissed } from "./catalogMarks";
+
+const DISMISSED_KEY = "ssh-tool.catalog.dismissedSyncIssues";
+
+function loadDismissed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 class CatalogStore {
   list = $state<CatalogInfo[]>([]);
@@ -31,6 +42,9 @@ class CatalogStore {
   // Icon images a publish held back for the catalog's upload limit, being
   // sent in the background (per catalog). Shown in the status bar.
   iconUploads = $state<Record<string, { name: string; left: number; total: number; waitingUntil?: number; message?: string }>>({});
+  // Catalogs whose "cannot sync" issue the user dismissed: kept across
+  // restarts, until the catalog syncs again (stillDismissed).
+  private dismissed = $state<string[]>(loadDismissed());
   private wired = false;
   private notified = new Set<string>();
 
@@ -74,6 +88,7 @@ class CatalogStore {
     } catch {
       this.list = [];
     }
+    this.setDismissed(stillDismissed(this.dismissed, this.list));
     this.attention();
   }
 
@@ -134,6 +149,7 @@ class CatalogStore {
       const id = String(e?.catalog_id ?? "");
       const state = String(e?.state ?? "") as CatalogState;
       this.list = this.list.map((c) => (c.id === id ? { ...c, state, error: e?.error ?? "" } : c));
+      this.setDismissed(stillDismissed(this.dismissed, this.list));
       if (state === "signed_out" || state === "error") this.attention();
     });
     EventsOn("catalog_changed", async () => {
@@ -187,9 +203,23 @@ class CatalogStore {
     }
   }
 
-  /** Catalogs whose last pass failed or whose session ended, for the issues badge. */
+  /** Hide a catalog's "cannot sync" issue until it has synced again. */
+  dismissSyncIssue(id: string) {
+    if (!this.dismissed.includes(id)) this.setDismissed([...this.dismissed, id]);
+  }
+
+  private setDismissed(ids: string[]) {
+    if (ids.length === this.dismissed.length && ids.every((id) => this.dismissed.includes(id))) return;
+    this.dismissed = ids;
+    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(ids)); } catch { /* private window */ }
+  }
+
+  /**
+   * Catalogs whose last pass failed (unless dismissed) or whose session
+   * ended, for the issues badge.
+   */
   get troubled(): CatalogInfo[] {
-    return this.list.filter((c) => c.state === "error" || c.state === "signed_out");
+    return this.list.filter((c) => c.state === "signed_out" || (c.state === "error" && !this.dismissed.includes(c.id)));
   }
 }
 

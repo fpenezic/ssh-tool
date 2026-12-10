@@ -58,6 +58,11 @@
   let tunnelCount = $state(0);
   let showMcpActivity = $state(false);
   let showIssues = $state(false);
+  // The last issue gone (dismissed or fixed) takes the badge and its panel
+  // with it; without this the next issue would open the panel by itself.
+  $effect(() => {
+    if (issues.items.length === 0) showIssues = false;
+  });
   onMount(() => {
     issues.start();
     return () => issues.stop();

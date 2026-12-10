@@ -9,6 +9,14 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
+### Catalogs
+
+- **Dismiss a catalog that cannot sync.** The issue in the status bar and on Home has a **Dismiss** button, for a catalog that is out of reach on purpose (off the VPN, at home). It stays hidden until that catalog has synced again; its folder in the tree still says the sync failed.
+
+### Home
+
+- **Hide a folder in the Fleet list.** **Hide** on a row takes a folder whose facts run no longer matters off the list; it comes back with the next facts run there, or through **Show hidden folders** at the bottom.
+
 ### Fixes
 
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.

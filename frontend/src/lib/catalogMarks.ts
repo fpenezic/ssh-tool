@@ -4,6 +4,14 @@ import { isMobile } from "./platform";
 
 const backendNames: Record<string, string> = { bitwarden: "Bitwarden", infisical: "Infisical" };
 
+// Dismissed "cannot sync" issues that still hold. A catalog that synced
+// again leaves the list, so its next failure is reported; any other state
+// (syncing, locked, waiting for its VPN) says nothing about that yet.
+export function stillDismissed(ids: string[], list: Pick<CatalogInfo, "id" | "state">[]): string[] {
+  const ok = new Set(list.filter((c) => c.state === "ok").map((c) => c.id));
+  return ids.filter((id) => !ok.has(id));
+}
+
 // The name of an external placeholder's secret backend, as a button says it.
 export function externalBackendLabel(backend: string | undefined): string {
   const b = (backend ?? "").trim();

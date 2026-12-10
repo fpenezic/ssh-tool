@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { catalogStateLabel, externalBackendLabel, parseMarker, parseSshToolLink } from "./catalogMarks";
+import { catalogStateLabel, externalBackendLabel, parseMarker, parseSshToolLink, stillDismissed } from "./catalogMarks";
 import type { CatalogInfo } from "./api";
 
 const cat = (over: Partial<CatalogInfo>): CatalogInfo => ({
@@ -72,5 +72,16 @@ describe("externalBackendLabel", () => {
     expect(externalBackendLabel("hashivault")).toBe("hashivault");
     expect(externalBackendLabel("")).toBe("the vault");
     expect(externalBackendLabel(undefined)).toBe("the vault");
+  });
+});
+
+describe("stillDismissed", () => {
+  it("drops a catalog only once it has synced again", () => {
+    const at = (state: CatalogInfo["state"]) => stillDismissed(["c"], [cat({ state })]);
+    for (const s of ["error", "syncing", "locked", "waiting_vpn", "signed_out"] as const) expect(at(s)).toEqual(["c"]);
+    expect(at("ok")).toEqual([]);
+  });
+  it("keeps the list while the catalogs are not loaded", () => {
+    expect(stillDismissed(["c"], [])).toEqual(["c"]);
   });
 });

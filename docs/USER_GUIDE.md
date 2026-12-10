@@ -235,6 +235,7 @@ and no host is contacted for it, except the liveness probe below.
   age of the run and a Report button. The same rules as the health
   report (thresholds, grace days, expected units). TLS certificates
   checked with the TLS tool and about to expire are listed under it.
+  **Hide** takes a folder off the list until its next facts run (on every machine of a synced profile); the report stays, and **Show hidden folders** at the bottom of the card brings it back.
 
 An empty card says how to fill it.
 
@@ -3394,6 +3395,8 @@ Sync runs in the background on an interval and on **Sync now**. The catalog's ro
 **All seats taken**: a catalog licensed for a number of users can refuse you while every seat is in use. The app keeps you signed in, shows the catalog's message as the sync error on its root folder and tries again on the next sync, so it works again by itself once a seat is free. Adding a catalog with a code shows the same message instead of calling the code invalid. Signing in through the browser to a catalog whose seats are all taken shows that message too, and the sign-in does not complete.
 
 **A catalog server behind a VPN**: pick a network profile under **Network** when you add the catalog (or the code), or later under **Edit** on the catalog. Everything the app sends to that catalog then goes through the profile: sync, sign-in, publish, your edits, icons. **Sync now**, a sign-in and your edits may bring the VPN up, as a connect does. The background sync does not: it uses the VPN when it is already up, and otherwise the catalog shows **waits for VPN** and syncs once the VPN is up. A profile in auto mode (or paused) is the exception: with the VPN down the background sync tries the server directly, and when that fails the catalog shows a sync error instead. A browser sign-in happens in your browser, which does not go through the app's VPN profile; when only the profile reaches the server, add the catalog with a code instead.
+
+A catalog that cannot sync is listed under issues in the status bar and on Home. **Dismiss** there hides it until the catalog has synced again, also across restarts; the catalog's folder in the tree still says **sync failed**.
 
 **Shared bookmarks**: a catalog forward can carry bookmarks for everyone (catalog servers from protocol revision 6). They show next to your own with a people icon and open the same way; writers add or change them under **Catalog record** in the forward's editor. Your own bookmarks, and which ones are pinned in the tree, stay yours. When publishing, a forward's bookmarks go only if you tick **Forward bookmarks**, and their addresses are listed for review first. A `{port}` placeholder (for a forward whose local port is picked at start or set per user) can be shared from catalog protocol revision 9, as the port only (`http://127.0.0.1:{port}/admin`); with an older server such a bookmark stays yours.
 

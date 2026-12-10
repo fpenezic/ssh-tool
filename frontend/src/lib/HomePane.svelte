@@ -87,6 +87,7 @@
         void loadState();
         reportSettings = {};
         void loadFacts();
+        void loadHidden();
       }),
     ];
     return () => offs.forEach((off) => off());
@@ -191,6 +192,7 @@
   }
   onMount(() => {
     void loadFacts();
+    void loadHidden();
     void fleet.init();
     return EventsOn("fleet_facts_saved", () => { void loadFacts(); });
   });
@@ -235,9 +237,42 @@
   function openReport(row: FleetRow) {
     fleet.show({ tool: "facts", ids: folderHostIds(row.folderId), label: tree.folderById(row.folderId)?.name ?? row.label, folderId: row.folderId, showSnapshot: true });
   }
+  // Folders hidden from the list: folder id -> time of the run hidden. A
+  // newer run brings the folder back. In the settings table, so it follows
+  // the profile like the runs themselves.
+  const HIDDEN_KEY = "home_fleet_hidden";
+  let fleetHidden = $state<Record<string, number>>({});
+  let showHidden = $state(false);
+  async function loadHidden() {
+    try {
+      const v = JSON.parse((await api.settingsGet(HIDDEN_KEY)) || "{}");
+      fleetHidden = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    } catch {
+      fleetHidden = {};
+    }
+  }
+  const isHidden = (row: FleetRow) => (fleetHidden[row.folderId] ?? 0) >= row.at;
+  async function setHidden(row: FleetRow, on: boolean) {
+    const before = fleetHidden;
+    // Marks of runs that are gone or replaced are dropped on the way.
+    const next = Object.fromEntries(Object.entries(before).filter(([id, at]) => id !== row.folderId && factsRuns[id]?.at <= at));
+    if (on) next[row.folderId] = row.at;
+    fleetHidden = next;
+    try {
+      await api.settingsSet(HIDDEN_KEY, JSON.stringify(next));
+    } catch (e) {
+      fleetHidden = before;
+      toast.err(errMsg(e));
+    }
+  }
+  const fleetVisible = $derived(fleetRows.filter((r) => !isHidden(r)));
+  const fleetHiddenRows = $derived(fleetRows.filter(isHidden));
   const FLEET_COUNT = 8;
   let fleetAll = $state(false);
-  const fleetShown = $derived(fleetAll ? fleetRows : fleetRows.slice(0, FLEET_COUNT));
+  const fleetShown = $derived([
+    ...(fleetAll ? fleetVisible : fleetVisible.slice(0, FLEET_COUNT)),
+    ...(showHidden ? fleetHiddenRows : []),
+  ]);
   function factsAge(ms: number): string {
     const a = ago(Math.floor(ms / 1000));
     return a === "now" ? "just now" : a === "yesterday" ? "yesterday" : `${a} ago`;
@@ -294,6 +329,9 @@
           <IconAlertTriangle size={14} />
           <span class="it-title" title={it.detail}>{it.title}</span>
           <button class="btn small" onclick={it.action}>{it.actionLabel}</button>
+          {#if it.dismiss}
+            <button class="btn small" title={it.dismissHint} onclick={it.dismiss}>Dismiss</button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -398,7 +436,8 @@
         <p class="none">No facts gathered yet. Select a folder and click Gather facts; its hosts show up here.</p>
       {/if}
       {#each fleetShown as row (row.folderId)}
-        <div class="frow">
+        {@const hidden = isHidden(row)}
+        <div class="frow" class:hidden>
           <span class="nm f-folder" title={row.label}>{row.label}</span>
           {#if row.bad || row.noAnswer}
             <span class="problems f-state" class:red={row.red}>
@@ -410,12 +449,22 @@
             <span class="f-issue"></span>
           {/if}
           <span class="sub f-age">{factsAge(row.at)}</span>
-          <button class="btn small" onclick={() => openReport(row)}>Report</button>
+          <span class="f-acts">
+            <button class="btn small" onclick={() => openReport(row)}>Report</button>
+            <button class="btn small" onclick={() => setHidden(row, !hidden)}
+              title={hidden ? "Show this folder in the list again" : "Hide this folder until its next facts run; the report itself stays"}
+            >{hidden ? "Unhide" : "Hide"}</button>
+          </span>
         </div>
       {/each}
-      {#if fleetRows.length > FLEET_COUNT}
+      {#if fleetVisible.length > FLEET_COUNT}
         <button class="more" onclick={() => (fleetAll = !fleetAll)}>
-          {fleetAll ? "Show fewer" : `Show all ${fleetRows.length} folders`}
+          {fleetAll ? "Show fewer" : `Show all ${fleetVisible.length} folders`}
+        </button>
+      {/if}
+      {#if fleetHiddenRows.length}
+        <button class="more" onclick={() => (showHidden = !showHidden)}>
+          {showHidden ? "Do not show hidden folders" : `Show ${fleetHiddenRows.length} hidden ${fleetHiddenRows.length === 1 ? "folder" : "folders"}`}
         </button>
       {/if}
       {#if certRows.length}
@@ -495,11 +544,13 @@
   .frow:last-child { border-bottom: 0; }
   .f-folder, .f-state, .f-issue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .f-age { text-align: right; }
+  .f-acts { display: inline-flex; gap: 0.4rem; }
+  .frow.hidden > :not(.f-acts) { opacity: 0.55; }
   .f-certs { grid-column: 2 / -1; }
   @media (max-width: 1000px) {
     .frow { grid-template-columns: minmax(0, 1fr) auto; }
     .f-state, .f-issue, .f-age { grid-column: 1; }
-    .frow .btn { grid-column: 2; grid-row: 1; }
+    .f-acts { grid-column: 2; grid-row: 1; }
   }
   .more {
     width: 100%; background: none; border: 0; padding: 0.45rem; font: inherit; font-size: var(--fs-sm);

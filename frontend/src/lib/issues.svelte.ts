@@ -9,7 +9,8 @@
 // with a user-set expiry inside the warning window, credentials whose
 // external store is not registered on this machine, opkssh certs
 // running out of their lifetime, and catalogs that cannot sync (out of
-// reach, signed out) - listed while it lasts, gone after a good pass. Conditions that persist until fixed -
+// reach, signed out) - listed while it lasts or until dismissed, gone
+// after a good pass. Conditions that persist until fixed -
 // anything transient belongs in a toast.
 
 import { api, type OpksshCertLifetime } from "./api";
@@ -29,6 +30,9 @@ export interface Issue {
   detail: string;
   actionLabel: string;
   action: () => void;
+  // Set on issues the user may hide without fixing them.
+  dismiss?: () => void;
+  dismissHint?: string;
   // Set on opkssh issues: the panel adds a Sign in now button for it.
   opkssh?: { credentialId: string; name: string };
 }
@@ -147,6 +151,12 @@ class IssuesStore {
           ? "The catalog ended this machine's session. Its connections keep working as last synced; sign in again to get changes."
           : `${c.error || c.last_error || "The catalog server did not answer"}. Its connections keep working as last synced; the sync retries on its own.`,
         actionLabel: "Open catalog", action: () => catalogs.open(c.id, ""),
+        // Out of reach is often on purpose (off the VPN, at home); a
+        // signed-out session needs the user, so that one stays.
+        ...(signedOut ? {} : {
+          dismiss: () => catalogs.dismissSyncIssue(c.id),
+          dismissHint: "Hide this until the catalog has synced again",
+        }),
       });
     }
     // Credentials read from a store kind with no registration on this
