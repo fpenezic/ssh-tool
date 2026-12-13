@@ -26,12 +26,19 @@ func (a *App) auditKeepDays() int {
 	return parseKeepDays(v)
 }
 
+// auditKeepDaysMax is the longest retention taken as a number of days (100
+// years). Beyond it, as for anything unreadable, events are kept forever: a
+// huge day count pushed through time.AddDate lands on a meaningless cutoff,
+// which could purge everything.
+const auditKeepDaysMax = 36500
+
 // parseKeepDays is the one reading of a stored retention: a whole number of
-// days after trimming, anything else (or below 1) keeps everything. The
-// purge, the audit label and the UI all follow it.
+// days after trimming, 1 to auditKeepDaysMax; anything else keeps
+// everything (0). The purge, the audit label and SettingsGet (so the UI)
+// all go through it.
 func parseKeepDays(v string) int {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
-	if err != nil || n < 0 {
+	if err != nil || n < 1 || n > auditKeepDaysMax {
 		return 0
 	}
 	return n

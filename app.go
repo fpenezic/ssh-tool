@@ -5850,10 +5850,14 @@ func (a *App) forwardBrowserMode(forwardID string) string {
 // SettingsGet returns the value of an app-wide setting, or "" if unset.
 func (a *App) SettingsGet(key string) string {
 	if key == auditKeepDaysKey {
-		// What the retention actually uses: the local file only, never a
-		// store.db row (see auditKeepDays), so the UI shows the same.
+		// The effective policy, as the purge reads it: the local file only
+		// (never a store.db row, see auditKeepDays), parsed by
+		// parseKeepDays. "" means forever, so the UI shows what applies.
 		v, _ := localStateStore.get(key)
-		return v
+		if n := parseKeepDays(v); n > 0 {
+			return strconv.Itoa(n)
+		}
+		return ""
 	}
 	if localStateKeys[key] {
 		v, _ := a.localSettingGet(key)
