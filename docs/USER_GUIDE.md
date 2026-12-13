@@ -4175,7 +4175,7 @@ A local, append-only record of sensitive operations: vault unlock / lock / passp
 
 - **Insights** - for 7 / 30 / 90 days or all: events, SSH connects, time connected, average and longest session, activity by hour, top hosts, top actions, LLM actions, and failures and denials. Clicking an item filters the list below.
 - The event list: **Filter**, **Limit**, sort by time or action, expand a row's details, **Export CSV**.
-- **Retention** - **Keep events** for a fixed time (30 days up to 5 years) or **Forever** (the default). With a time set, older events are deleted right away (after a confirm) and then at every start and once a day; the change itself is logged. It applies to this machine only: the setting does not travel with profile sync, so it never deletes another machine's history. **Delete events older than (days)** and **Purge** clear old events once, by hand.
+- **Retention** - **Keep events** for a fixed time (30 days up to 5 years) or **Forever** (the default). With a time set, older events are deleted right away (after a confirm) and then at every start and once a day; the change itself is logged. It applies to this machine only: the setting is kept outside the profile, so neither sync nor a backup restore carries it, and it never deletes another machine's history. **Delete events older than (days)** and **Purge** clear old events once, by hand.
 
 ### Data > Backup & restore
 

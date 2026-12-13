@@ -5849,6 +5849,12 @@ func (a *App) forwardBrowserMode(forwardID string) string {
 
 // SettingsGet returns the value of an app-wide setting, or "" if unset.
 func (a *App) SettingsGet(key string) string {
+	if key == auditKeepDaysKey {
+		// What the retention actually uses: the local file only, never a
+		// store.db row (see auditKeepDays), so the UI shows the same.
+		v, _ := localStateStore.get(key)
+		return v
+	}
 	if localStateKeys[key] {
 		v, _ := a.localSettingGet(key)
 		return v
@@ -5876,19 +5882,25 @@ var auditedSettings = map[string]string{
 }
 
 func (a *App) SettingsSet(key, value string) error {
-	if localStateKeys[key] {
-		return a.localSettingSet(key, value)
-	}
 	// Read the old value BEFORE the write: a toggle's audit row is
 	// only useful if it says what changed, not just what it is now.
 	label, audited := auditedSettings[key]
+	local := localStateKeys[key]
 	prev := ""
 	if audited {
-		if v, ok, err := a.db.GetSetting(key); err == nil && ok {
+		if local {
+			prev, _ = localStateStore.get(key)
+		} else if v, ok, err := a.db.GetSetting(key); err == nil && ok {
 			prev = v
 		}
 	}
-	if err := a.db.SetSetting(key, value); err != nil {
+	if local {
+		// Machine-local keys live in local-state.json, outside the synced
+		// profile; an audited one (audit retention) is still logged below.
+		if err := a.localSettingSet(key, value); err != nil {
+			return err
+		}
+	} else if err := a.db.SetSetting(key, value); err != nil {
 		return err
 	}
 	if audited && prev != value {

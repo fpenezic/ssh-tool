@@ -41,13 +41,19 @@ func TestCarryMachineTablesKeepsThisMachinesRegistrations(t *testing.T) {
 // everything (no retention set): after staging, this machine's values stand
 // and the retention stays unset.
 func TestCarryMachineTablesKeepsThisMachinesLocalSettings(t *testing.T) {
+	set := func(d *DB, k, v string) {
+		t.Helper()
+		if err := d.SetSetting(k, v); err != nil {
+			t.Fatalf("set %s: %v", k, err)
+		}
+	}
 	live := openTestDB(t)
-	_ = live.SetSetting("window_state_v1", `{"x":1}`)
-	_ = live.SetSetting("default_terminal_type", "vt100") // profile setting: the snapshot's wins
+	set(live, "window_state_v1", `{"x":1}`)
+	set(live, "default_terminal_type", "vt100") // profile setting: the snapshot's wins
 	other := openTestDB(t)
-	_ = other.SetSetting("audit_keep_days", "30")
-	_ = other.SetSetting("window_state_v1", `{"x":9}`)
-	_ = other.SetSetting("default_terminal_type", "xterm")
+	set(other, "audit_keep_days", "30")
+	set(other, "window_state_v1", `{"x":9}`)
+	set(other, "default_terminal_type", "xterm")
 	snap := filepath.Join(t.TempDir(), "snap.db")
 	if _, err := other.conn.Exec(`VACUUM INTO ?`, snap); err != nil {
 		t.Fatal(err)
@@ -60,13 +66,17 @@ func TestCarryMachineTablesKeepsThisMachinesLocalSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer got.Close()
+	// This machine never set a retention: the snapshot's row is gone, not kept.
+	if v, ok, err := got.GetSetting("audit_keep_days"); err != nil || ok {
+		t.Errorf("audit_keep_days = %q (present=%v, err=%v), want absent", v, ok, err)
+	}
 	for key, want := range map[string]string{
-		"audit_keep_days":       "",
 		"window_state_v1":       `{"x":1}`,
 		"default_terminal_type": "xterm",
 	} {
-		if v, _, _ := got.GetSetting(key); v != want {
-			t.Errorf("%s = %q, want %q", key, v, want)
+		v, ok, err := got.GetSetting(key)
+		if err != nil || !ok || v != want {
+			t.Errorf("%s = %q (present=%v, err=%v), want %q", key, v, ok, err, want)
 		}
 	}
 }

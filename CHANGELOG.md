@@ -19,7 +19,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Audit log
 
-- **Automatic retention.** Settings > Audit log > **Keep events** deletes events older than the time you pick (30 days up to 5 years), at start and once a day. The default stays **Forever**. It applies to this machine only and does not travel with profile sync.
+- **Automatic retention.** Settings > Audit log > **Keep events** deletes events older than the time you pick (30 days up to 5 years), at start and once a day. The default stays **Forever**. It applies to this machine only: neither profile sync nor a backup restore carries it.
 
 ### Home
 
