@@ -113,3 +113,30 @@ func TestAuditKeepDaysLabelMatchesParsing(t *testing.T) {
 		}
 	}
 }
+
+// SettingsGet returns the policy the purge applies, so the UI never shows a
+// period the backend ignores: a valid custom count comes back as is,
+// anything unreadable or past 100 years as "" (forever).
+func TestAuditKeepDaysSettingsGetIsEffective(t *testing.T) {
+	a := newRetentionTestApp(t)
+	for in, want := range map[string]string{
+		"45":                    "45",
+		" 45 ":                  "45",
+		"36500":                 "36500",
+		"36501":                 "",
+		"100000000000000000000": "",
+		"9000000000000000000":   "",
+		"30abc":                 "",
+		"0":                     "",
+	} {
+		if err := localStateStore.set(auditKeepDaysKey, in); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.SettingsGet(auditKeepDaysKey); got != want {
+			t.Errorf("SettingsGet for %q = %q, want %q", in, got, want)
+		}
+		if want == "" && a.auditKeepDays() != 0 {
+			t.Errorf("purge would run for %q", in)
+		}
+	}
+}
