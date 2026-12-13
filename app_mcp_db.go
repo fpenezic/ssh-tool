@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -161,23 +160,21 @@ func (a *App) mcpDbActivity(dh *dbHandle, command, output string, err error, gat
 	a.recordActivity(e)
 }
 
-// quotedLiteralRE finds single-quoted literals long enough to be a secret.
-var quotedLiteralRE = regexp.MustCompile(`'([^']{3,})'`)
+// redactedExplanationNote stands in for an explanation that the log does not keep.
+const redactedExplanationNote = "(not kept: the statement carried a password, which the log hides)"
 
-// scrubRedacted takes out of the LLM's explanation every literal that
-// RedactSecrets removed from the statement: an explanation may repeat the
-// password a CREATE USER sets, and the log must not keep what the command
-// redaction dropped.
+// scrubRedacted drops the LLM's explanation when RedactSecrets hid a secret
+// in the statement: an explanation of CREATE USER ... PASSWORD tends to
+// repeat the password, and the log must not keep what the redaction hid.
+// Every engine's redaction leaves "***" where the secret was, so more of
+// them in the redacted text than in the original means one was removed.
+// Dropping the whole text is deliberate: finding the password inside prose
+// misses short or unquoted ones (Redis AUTH, Oracle IDENTIFIED BY).
 func scrubRedacted(explanation, original, redacted string) string {
-	if explanation == "" || original == redacted {
+	if explanation == "" || strings.Count(redacted, "***") <= strings.Count(original, "***") {
 		return explanation
 	}
-	for _, m := range quotedLiteralRE.FindAllStringSubmatch(original, -1) {
-		if lit := m[1]; !strings.Contains(redacted, "'"+lit+"'") {
-			explanation = strings.ReplaceAll(explanation, lit, "***")
-		}
-	}
-	return explanation
+	return redactedExplanationNote
 }
 
 func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {

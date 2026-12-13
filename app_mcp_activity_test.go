@@ -85,11 +85,29 @@ func TestDbActivityScrubsRedactedSecretFromExplanation(t *testing.T) {
 	if strings.Contains(e.Explanation, "Hunter2-secret") {
 		t.Errorf("explanation still carries the secret: %q", e.Explanation)
 	}
-	if !strings.Contains(e.Explanation, "Creates user app") {
-		t.Errorf("explanation lost its text: %q", e.Explanation)
+	if e.Explanation != redactedExplanationNote {
+		t.Errorf("explanation = %q, want the not-kept note", e.Explanation)
 	}
 	if strings.Contains(lastAudit(t, a).Metadata["explanation"], "Hunter2-secret") {
 		t.Errorf("audit explanation carries the secret")
+	}
+}
+
+// Short and unquoted secrets (Redis AUTH, a two-character password) are
+// redacted from the command; the explanation must not keep them either.
+func TestScrubRedactedShortAndUnquotedSecrets(t *testing.T) {
+	cases := []struct{ engine, stmt, expl string }{
+		{dbx.EngineRedis, "AUTH admin s3", "Logs in as admin with password s3."},
+		{dbx.EnginePostgres, "ALTER USER app PASSWORD 'pw'", "Sets app's password to pw."},
+	}
+	for _, c := range cases {
+		red := dbx.RedactSecrets(c.engine, c.stmt)
+		if red == c.stmt {
+			t.Fatalf("%s: %q not redacted, test premise wrong", c.engine, c.stmt)
+		}
+		if got := scrubRedacted(c.expl, c.stmt, red); got != redactedExplanationNote {
+			t.Errorf("%s: explanation kept: %q", c.engine, got)
+		}
 	}
 }
 
