@@ -606,6 +606,7 @@
       const v = parseInt(await api.settingsGet("audit_keep_days"), 10);
       auditKeepDays = Number.isFinite(v) && v > 0 ? v : 0;
     } catch { /* default forever */ }
+    auditKeepLoaded = true;
     try {
       const v = await api.settingsGet("mcp_audit_output");
       mcpAuditOutput = v === "1" || v === "true"; // default OFF
@@ -3341,6 +3342,9 @@
     { days: 1825, label: "5 years" },
   ];
   let auditKeepDays = $state(0);
+  // The select stays disabled until the stored value is read, so a slow read
+  // cannot land after a choice the user already made.
+  let auditKeepLoaded = $state(false);
   // Sort: which column drives the ORDER BY. Backend always pages
   // newest-first by ts, so client-side sort just re-orders the
   // already-fetched page. "ts" is the natural default.
@@ -3456,15 +3460,24 @@
     }
     try {
       await api.settingsSet("audit_keep_days", String(days));
-      auditKeepDays = days;
-      if (days > 0) {
-        const n = await api.auditPurge(days);
-        await loadAudit();
-        if (n > 0) toast.ok(`Purged ${n} events.`);
-      }
     } catch (err: any) {
       sel.value = String(prev);
       auditError = errMsg(err);
+      return;
+    }
+    // Saved: the select shows the new policy from here on, even if the first
+    // cleanup fails (the backend retries it at start and once a day).
+    auditKeepDays = days;
+    if (days > 0) {
+      try {
+        const n = await api.auditPurge(days);
+        auditError = null;
+        await loadAudit();
+        await loadStats();
+        if (n > 0) toast.ok(`Purged ${n} events.`);
+      } catch (err: any) {
+        auditError = "Retention saved, but deleting older events failed: " + errMsg(err);
+      }
     }
   }
 
@@ -3481,6 +3494,7 @@
       const n = await api.auditPurge(auditPurgeDays);
       auditError = null;
       await loadAudit();
+      await loadStats();
       toast.ok(`Purged ${n} events.`);
     } catch (e: any) {
       auditError = errMsg(e);
@@ -6561,7 +6575,7 @@
     <div class="row" style="gap:0.5rem">
       <label class="num">
         <span>Keep events</span>
-        <select value={String(auditKeepDays)} onchange={onAuditKeepChange}>
+        <select value={String(auditKeepDays)} onchange={onAuditKeepChange} disabled={!auditKeepLoaded}>
           {#each AUDIT_KEEP_CHOICES as c (c.days)}
             <option value={String(c.days)}>{c.label}</option>
           {/each}

@@ -15,7 +15,7 @@ while Wails v3 was a prerelease upstream.
 
 ### LLM (MCP)
 
-- **The activity log keeps the explanation.** What the LLM said a command does and what ssh-tool saw in it, as the approval prompt showed them, now stay with the entry in the **LLM activity** panel (click it to open) and in the audit log, for approved and denied commands alike. Later you can compare the LLM's claim with what actually ran. A password hidden in a database statement is taken out of its explanation too.
+- **The activity log keeps the explanation.** What the LLM said a command does and what ssh-tool saw in it, as the approval prompt showed them, now stay with the entry in the **LLM activity** panel (click it to open) and in the audit log, for approved and denied commands alike. Later you can compare the LLM's claim with what actually ran. When a database statement carries a password, which the log hides, its explanation is not kept either.
 
 ### Audit log
 
