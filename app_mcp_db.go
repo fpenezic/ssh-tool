@@ -154,7 +154,7 @@ func (a *App) mcpDbActivity(dh *dbHandle, command, output string, err error, gat
 		Command: redacted, Output: output, Exit: exit, Gate: gate,
 	}
 	if len(note) > 0 {
-		e.Explanation = scrubRedacted(note[0].Explanation, command, redacted)
+		e.Explanation = scrubRedacted(note[0].Explanation, redacted)
 		e.Risks = note[0].Risks
 	}
 	a.recordActivity(e)
@@ -163,15 +163,17 @@ func (a *App) mcpDbActivity(dh *dbHandle, command, output string, err error, gat
 // redactedExplanationNote stands in for an explanation that the log does not keep.
 const redactedExplanationNote = "(not kept: the statement carried a password, which the log hides)"
 
-// scrubRedacted drops the LLM's explanation when RedactSecrets hid a secret
-// in the statement: an explanation of CREATE USER ... PASSWORD tends to
-// repeat the password, and the log must not keep what the redaction hid.
-// Every engine's redaction leaves "***" where the secret was, so more of
-// them in the redacted text than in the original means one was removed.
-// Dropping the whole text is deliberate: finding the password inside prose
-// misses short or unquoted ones (Redis AUTH, Oracle IDENTIFIED BY).
-func scrubRedacted(explanation, original, redacted string) string {
-	if explanation == "" || strings.Count(redacted, "***") <= strings.Count(original, "***") {
+// scrubRedacted drops the LLM's explanation when RedactSecrets may have hidden
+// a secret in the statement: an explanation of CREATE USER ... PASSWORD tends
+// to repeat the password, and the log must not keep what the redaction hid.
+// Every engine's redaction leaves "***" where the secret was. Any "***" in
+// the redacted text drops the explanation: counting markers against the
+// original is fooled by a password that itself contains "***", and finding
+// the password inside prose misses short or unquoted ones (Redis AUTH,
+// Oracle IDENTIFIED BY). A statement with a literal "***" in its data loses
+// its explanation too, which costs nothing.
+func scrubRedacted(explanation, redacted string) string {
+	if explanation == "" || !strings.Contains(redacted, "***") {
 		return explanation
 	}
 	return redactedExplanationNote
