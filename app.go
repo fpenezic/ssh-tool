@@ -667,6 +667,7 @@ func (a *App) initialise() {
 	a.backupSched.Start()
 	a.startAutoSync()
 	a.startCatalogScheduler()
+	a.startAuditRetention()
 	// Profiles exposed as a local SOCKS proxy (a CI runner's gateway)
 	// listen from the start; tunnels still come up on first use.
 	a.startLocalProxies()
@@ -5871,6 +5872,7 @@ var auditedSettings = map[string]string{
 	"mcp_bridge_tcp":     "MCP bridge TCP listener",
 	"share_enabled":      "session sharing",
 	"share_audit_output": "shared-session input logging",
+	"audit_keep_days":    "audit retention",
 }
 
 func (a *App) SettingsSet(key, value string) error {
@@ -5932,6 +5934,12 @@ func (a *App) SettingsSet(key, value string) error {
 // reported as its default rather than as an empty string, so a log
 // reader does not have to know which toggles default on.
 func settingStateLabel(key, value string) string {
+	if key == auditKeepDaysKey {
+		if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			return value + " days"
+		}
+		return "forever"
+	}
 	if value == "" {
 		// mcp_audit_enabled is the only one of these that defaults on.
 		if key == "mcp_audit_enabled" {

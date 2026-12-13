@@ -7496,6 +7496,25 @@ export class McpActivity {
              */
             this["gate"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Explanation is the LLM's own account of the call (the text the approval
+             * prompt showed), kept so a later look at the log can set what it claimed
+             * against what ran. Never verified.
+             * @member
+             * @type {string | undefined}
+             */
+            this["explanation"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Risks are what ssh-tool found in the command itself (ShellRisks,
+             * dbx.WriteRisks), as the approval prompt listed them.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["risks"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -7506,7 +7525,11 @@ export class McpActivity {
      * @returns {McpActivity}
      */
     static createFrom($$source = {}) {
+        const $$createField10_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("risks" in $$parsedSource) {
+            $$parsedSource["risks"] = $$createField10_0($$parsedSource["risks"]);
+        }
         return new McpActivity(/** @type {Partial<McpActivity>} */($$parsedSource));
     }
 }

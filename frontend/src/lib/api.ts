@@ -3647,11 +3647,15 @@ export interface McpActivity {
   ts: number;
   session_id: string;
   session: string;
-  kind: "run" | "type" | "connect" | "read" | "file";
+  kind: "run" | "type" | "connect" | "read" | "file" | "db" | "kafka" | "facts";
   command: string;
   output?: string;
   exit?: "ok" | "error" | "";
-  gate: "auto" | "approved" | "denied" | "n/a" | "";
+  gate: "auto" | "approved" | "denied" | "yolo" | "n/a" | "";
+  // The LLM's own account of the call, as the approval prompt showed it (not verified).
+  explanation?: string;
+  // What ssh-tool found in the command itself, as the approval prompt listed it.
+  risks?: string[];
 }
 
 // A desktop registration and whether it is still valid. stale means the

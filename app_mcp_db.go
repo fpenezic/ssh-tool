@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -143,15 +144,40 @@ func (a *App) mcpDbHandle(sessionID string) (*dbHandle, mcpGrantLevel, error) {
 	return dh, lvl, nil
 }
 
-func (a *App) mcpDbActivity(dh *dbHandle, command, output string, err error, gate string) {
+func (a *App) mcpDbActivity(dh *dbHandle, command, output string, err error, gate string, note ...approvalNote) {
 	exit := "ok"
 	if err != nil {
 		exit, output = "error", err.Error()
 	}
-	a.recordActivity(McpActivity{
+	redacted := dbx.RedactSecrets(dh.info.Engine, command)
+	e := McpActivity{
 		SessionID: dh.info.ID, Session: dh.info.Name + " (Database)", Kind: "db",
-		Command: dbx.RedactSecrets(dh.info.Engine, command), Output: output, Exit: exit, Gate: gate,
-	})
+		Command: redacted, Output: output, Exit: exit, Gate: gate,
+	}
+	if len(note) > 0 {
+		e.Explanation = scrubRedacted(note[0].Explanation, command, redacted)
+		e.Risks = note[0].Risks
+	}
+	a.recordActivity(e)
+}
+
+// quotedLiteralRE finds single-quoted literals long enough to be a secret.
+var quotedLiteralRE = regexp.MustCompile(`'([^']{3,})'`)
+
+// scrubRedacted takes out of the LLM's explanation every literal that
+// RedactSecrets removed from the statement: an explanation may repeat the
+// password a CREATE USER sets, and the log must not keep what the command
+// redaction dropped.
+func scrubRedacted(explanation, original, redacted string) string {
+	if explanation == "" || original == redacted {
+		return explanation
+	}
+	for _, m := range quotedLiteralRE.FindAllStringSubmatch(original, -1) {
+		if lit := m[1]; !strings.Contains(redacted, "'"+lit+"'") {
+			explanation = strings.ReplaceAll(explanation, lit, "***")
+		}
+	}
+	return explanation
 }
 
 func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {
@@ -378,13 +404,13 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 		command = "-- on " + database + "\n" + in.SQL
 	}
 	gate := "yolo"
+	note := approvalNote{Explanation: in.Explanation, Risks: dbx.WriteRisks(dh.info.Engine, in.SQL)}
 	if lvl != mcpGrantReadRunYolo {
 		if err := mcpNeedExplanation(in.Explanation); err != nil {
 			return "", err
 		}
-		note := approvalNote{Explanation: in.Explanation, Risks: dbx.WriteRisks(dh.info.Engine, in.SQL)}
 		if a.requestApproval(dh.info.ID, dh.info.Name+" (Database)", "run", command, note) != mcpDecisionRun {
-			a.mcpDbActivity(dh, in.SQL, "", errors.New("denied"), "denied")
+			a.mcpDbActivity(dh, in.SQL, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("statements denied by user")
 		}
 		gate = "approved"
@@ -393,11 +419,11 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 	defer cancel()
 	res, err := a.dbRun(ctx, dh.info.ID, mcpDbSessionKey, database, in.SQL, dbx.RunOptions{MaxRows: mcpDbDefaultRows}, "mcp")
 	if err != nil {
-		a.mcpDbActivity(dh, in.SQL, "", err, gate)
+		a.mcpDbActivity(dh, in.SQL, "", err, gate, note)
 		return "", err
 	}
 	out := formatDbResults(res.Results, mcpDbDefaultBytes)
-	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, gate)
+	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, gate, note)
 	return out, nil
 }
 

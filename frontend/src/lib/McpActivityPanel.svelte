@@ -1,14 +1,15 @@
 <script lang="ts">
   // History of what an LLM (MCP bridge) did: run / type / connect / read, with
-  // the command, gate (auto / approved / denied), exit status and (for runs)
-  // the captured output, collapsible. Opened per-pane (filtered to one session)
+  // the command, gate (auto / approved / denied), exit status and, collapsible,
+  // the LLM's explanation and the risks the approval prompt showed, plus (for
+  // runs) the captured output. Opened per-pane (filtered to one session)
   // or globally from the status bar (all sessions). Live via the mcp_activity
   // event; seeded from McpActivityList.
   import { onMount, onDestroy } from "svelte";
   import { api, type McpActivity } from "./api";
   import { EventsOn } from "./wailsRuntime";
   import { clickOutside } from "./clickOutside";
-  import { IconChevronRight } from "./iconMap";
+  import { IconAlertTriangle, IconChevronRight } from "./iconMap";
 
   interface Props {
     // Empty = all sessions (global panel); otherwise filter to this session.
@@ -22,7 +23,7 @@
   // Oldest first, newest at the bottom - reads like a terminal. The IPC
   // returns newest-first, so reverse on load; live events append.
   let items = $state<McpActivity[]>([]);
-  let kindFilter = $state<"" | "run" | "type" | "connect" | "read" | "file">("");
+  let kindFilter = $state<"" | McpActivity["kind"]>("");
   let search = $state("");
   let expanded = $state<Set<number>>(new Set());
   let unsub: (() => void) | null = null;
@@ -59,7 +60,8 @@
       if (kindFilter && a.kind !== kindFilter) return false;
       if (search) {
         const q = search.toLowerCase();
-        if (!a.command.toLowerCase().includes(q) && !a.session.toLowerCase().includes(q)) return false;
+        const hay = [a.command, a.session, a.explanation ?? ""].join("\n").toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     }),
@@ -73,6 +75,12 @@
 
   function fmtTime(ts: number): string {
     return new Date(ts * 1000).toLocaleTimeString(undefined, { hour12: false });
+  }
+
+  // A row opens when it has anything below the line: output, the LLM's
+  // explanation or the risks ssh-tool listed.
+  function hasDetail(a: McpActivity): boolean {
+    return !!a.output || !!a.explanation || (a.risks?.length ?? 0) > 0;
   }
 
   function gateClass(gate: string): string {
@@ -97,6 +105,9 @@
       <option value="connect">connect</option>
       <option value="read">read</option>
       <option value="file">file</option>
+      <option value="db">db</option>
+      <option value="kafka">kafka</option>
+      <option value="facts">facts</option>
     </select>
   </div>
 
@@ -108,12 +119,12 @@
         <li class="row">
           <button
             class="line"
-            class:has-output={!!a.output}
-            onclick={() => a.output && toggle(a.seq)}
-            title={a.output ? "Show output" : ""}
+            class:has-output={hasDetail(a)}
+            onclick={() => hasDetail(a) && toggle(a.seq)}
+            title={hasDetail(a) ? "Show details" : ""}
           >
             <span class="ts">{fmtTime(a.ts)}</span>
-            {#if a.output}
+            {#if hasDetail(a)}
               <span class="chev" class:open={expanded.has(a.seq)}><IconChevronRight size={11} /></span>
             {:else}
               <span class="chev-spacer"></span>
@@ -121,12 +132,25 @@
             <span class="kind {a.kind}">{a.kind}</span>
             {#if !sessionId}<span class="sess">{a.session}</span>{/if}
             <span class="cmd">{a.command}</span>
+            {#if a.risks?.length}<span class="risk-mark" title="ssh-tool saw risks in this command"><IconAlertTriangle size={11} /></span>{/if}
             {#if a.exit === "error"}<span class="exit err">err</span>
             {:else if a.exit === "ok"}<span class="exit ok">ok</span>{/if}
             <span class="gate {gateClass(a.gate)}">{a.gate}</span>
           </button>
-          {#if a.output && expanded.has(a.seq)}
-            <pre class="output">{a.output}</pre>
+          {#if expanded.has(a.seq)}
+            {#if a.explanation}
+              <div class="expl">
+                <div class="expl-label">What the LLM said it does <span class="unverified">not verified</span></div>
+                <p class="expl-text">{a.explanation}</p>
+              </div>
+            {/if}
+            {#if a.risks?.length}
+              <div class="risks">
+                <div class="risks-label"><IconAlertTriangle size={11} /> ssh-tool saw in the command:</div>
+                <ul>{#each a.risks as r (r)}<li>{r}</li>{/each}</ul>
+              </div>
+            {/if}
+            {#if a.output}<pre class="output">{a.output}</pre>{/if}
           {/if}
         </li>
       {/each}
@@ -219,6 +243,14 @@
   .gate.auto { background: var(--surface1); color: var(--overlay1); }
   .gate.approved { background: var(--green); color: var(--base); }
   .gate.denied { background: var(--red); color: var(--base); }
+  .gate.yolo { background: var(--peach); color: var(--base); }
+  .risk-mark { flex-shrink: 0; color: var(--peach); display: inline-flex; }
+  .expl, .risks { margin: 0 0.4rem 0.35rem 2rem; font-size: var(--fs-sm); }
+  .expl-label { color: var(--overlay1); font-size: var(--fs-xs); font-weight: 600; }
+  .unverified { font-weight: 400; margin-left: 0.3rem; }
+  .expl-text { margin: 0.15rem 0 0; color: var(--subtext1); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .risks-label { color: var(--peach); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
+  .risks ul { margin: 0.15rem 0 0; padding-left: 1.1rem; color: var(--subtext1); }
   .output {
     margin: 0 0.4rem 0.4rem 2rem; padding: 0.45rem 0.55rem;
     background: var(--crust); border: 1px solid var(--surface1); border-radius: var(--r-sm);

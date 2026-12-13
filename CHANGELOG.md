@@ -13,6 +13,14 @@ while Wails v3 was a prerelease upstream.
 
 - **Dismiss a catalog that cannot sync.** The issue in the status bar and on Home has a **Dismiss** button, for a catalog that is out of reach on purpose (off the VPN, at home). It stays hidden until that catalog has synced again; its folder in the tree still says the sync failed.
 
+### LLM (MCP)
+
+- **The activity log keeps the explanation.** What the LLM said a command does and what ssh-tool saw in it, as the approval prompt showed them, now stay with the entry in the **LLM activity** panel (click it to open) and in the audit log, for approved and denied commands alike. Later you can compare the LLM's claim with what actually ran. A password hidden in a database statement is taken out of its explanation too.
+
+### Audit log
+
+- **Automatic retention.** Settings > Audit log > **Keep events** deletes events older than the time you pick (30 days up to 5 years), at start and once a day. The default stays **Forever**. It applies to this machine only and does not travel with profile sync.
+
 ### Home
 
 - **Hide a folder in the Fleet list.** **Hide** on a row takes a folder whose facts run no longer matters off the list; it comes back with the next facts run there, or through **Show hidden folders** at the bottom.
