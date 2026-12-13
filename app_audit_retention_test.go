@@ -104,3 +104,12 @@ func TestAuditKeepDaysChangeIsAudited(t *testing.T) {
 		t.Fatalf("audit row = %+v", ev)
 	}
 }
+
+// The audit label reads the value as the purge does: " 30 " is 30 days.
+func TestAuditKeepDaysLabelMatchesParsing(t *testing.T) {
+	for in, want := range map[string]string{" 30 ": "30 days", "30": "30 days", "": "forever", "0": "forever", "30abc": "forever"} {
+		if got := settingStateLabel(auditKeepDaysKey, in); got != want {
+			t.Errorf("label(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

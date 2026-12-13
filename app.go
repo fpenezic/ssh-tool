@@ -5947,8 +5947,8 @@ func (a *App) SettingsSet(key, value string) error {
 // reader does not have to know which toggles default on.
 func settingStateLabel(key, value string) string {
 	if key == auditKeepDaysKey {
-		if n, err := strconv.Atoi(value); err == nil && n > 0 {
-			return value + " days"
+		if n := parseKeepDays(value); n > 0 {
+			return strconv.Itoa(n) + " days"
 		}
 		return "forever"
 	}

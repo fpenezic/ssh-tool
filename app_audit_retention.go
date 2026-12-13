@@ -23,6 +23,13 @@ func (a *App) auditKeepDays() int {
 	if !ok {
 		return 0
 	}
+	return parseKeepDays(v)
+}
+
+// parseKeepDays is the one reading of a stored retention: a whole number of
+// days after trimming, anything else (or below 1) keeps everything. The
+// purge, the audit label and the UI all follow it.
+func parseKeepDays(v string) int {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil || n < 0 {
 		return 0
