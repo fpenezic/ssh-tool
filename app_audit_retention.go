@@ -10,17 +10,17 @@ import (
 
 // auditKeepDaysKey holds how many days of audit events to keep; empty or 0
 // keeps everything (the default: the log is a security record and nobody
-// asked to shorten it). Machine-local (store/mirror.go): audit.db lives on
-// this machine and a synced profile must not purge another machine's log.
+// asked to shorten it). It is a localStateKeys entry, so it lives in
+// local-state.json: audit.db belongs to this machine, and no synced or
+// restored profile may switch on a purge of it.
 const auditKeepDaysKey = "audit_keep_days"
 
-// auditKeepDays returns the retention in days, 0 for "keep forever".
+// auditKeepDays returns the retention in days, 0 for "keep forever". Only the
+// local file counts, never a store.db row (localSettingGet would fall back to
+// one, and a row there can only have come from elsewhere).
 func (a *App) auditKeepDays() int {
-	if a.db == nil {
-		return 0
-	}
-	v, ok, err := a.db.GetSetting(auditKeepDaysKey)
-	if err != nil || !ok {
+	v, ok := localStateStore.get(auditKeepDaysKey)
+	if !ok {
 		return 0
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(v))
@@ -39,7 +39,7 @@ func (a *App) applyAuditRetention() (int64, error) {
 
 func (a *App) applyAuditRetentionAt(now time.Time) (int64, error) {
 	days := a.auditKeepDays()
-	if days <= 0 {
+	if days <= 0 || a.db == nil {
 		return 0, nil
 	}
 	cutoff := now.AddDate(0, 0, -days).Unix()

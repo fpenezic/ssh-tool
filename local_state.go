@@ -49,6 +49,11 @@ var localStateKeys = map[string]bool{
 	// Whether the app proxy listens, and where: a Docker Desktop machine
 	// wants 127.0.0.1, a Linux docker host the bridge address.
 	"network_shared_proxy_listen": true,
+	// Audit retention deletes this machine's audit.db history. Kept here,
+	// outside store.db, so no pull or restore can bring another machine's
+	// value: not a live pull, not one applied at the next restart after the
+	// user changed it again. Read only from this file (auditKeepDays).
+	"audit_keep_days": true,
 }
 
 type localState struct {

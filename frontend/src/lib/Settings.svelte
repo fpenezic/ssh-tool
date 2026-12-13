@@ -6601,7 +6601,7 @@
         </select>
       </label>
     </div>
-    <p class="hint">Older events are deleted at start and once a day. This machine only: the setting does not travel with profile sync.</p>
+    <p class="hint">Older events are deleted at start and once a day. This machine only: neither profile sync nor a backup restore carries this setting.</p>
     <div class="row" style="gap:0.5rem">
       <label class="num">
         <span>Delete events older than (days)</span>
