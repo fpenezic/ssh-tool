@@ -99,13 +99,15 @@ func TestScrubRedactedShortAndUnquotedSecrets(t *testing.T) {
 	cases := []struct{ engine, stmt, expl string }{
 		{dbx.EngineRedis, "AUTH admin s3", "Logs in as admin with password s3."},
 		{dbx.EnginePostgres, "ALTER USER app PASSWORD 'pw'", "Sets app's password to pw."},
+		// A password that itself contains the redaction marker.
+		{dbx.EnginePostgres, "CREATE USER app WITH PASSWORD '***pw'", "Creates app with password ***pw."},
 	}
 	for _, c := range cases {
 		red := dbx.RedactSecrets(c.engine, c.stmt)
 		if red == c.stmt {
 			t.Fatalf("%s: %q not redacted, test premise wrong", c.engine, c.stmt)
 		}
-		if got := scrubRedacted(c.expl, c.stmt, red); got != redactedExplanationNote {
+		if got := scrubRedacted(c.expl, red); got != redactedExplanationNote {
 			t.Errorf("%s: explanation kept: %q", c.engine, got)
 		}
 	}
@@ -114,7 +116,7 @@ func TestScrubRedactedShortAndUnquotedSecrets(t *testing.T) {
 func TestScrubRedactedLeavesPlainStatementsAlone(t *testing.T) {
 	sql := "UPDATE t SET name = 'abc' WHERE id = 1"
 	expl := "Renames row 1 to abc."
-	if got := scrubRedacted(expl, sql, sql); got != expl {
+	if got := scrubRedacted(expl, sql); got != expl {
 		t.Errorf("got %q, want unchanged", got)
 	}
 }
