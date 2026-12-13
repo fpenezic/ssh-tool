@@ -27,6 +27,8 @@ while Wails v3 was a prerelease upstream.
 
 ### Fixes
 
+- **A pull that restarts the app keeps this machine's own settings.** When a sync pull needed a restart to apply, the restart brought along the other machine's per-machine settings (window layout, CI runner, app proxy address), which a pull without a restart already kept. Both now keep them.
+
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.
 
 ### Under the hood

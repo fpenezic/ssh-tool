@@ -16,7 +16,10 @@ var MachineLocalTables = []string{"keepass_databases", "bitwarden_servers", "inf
 // CarryMachineTables replaces the machine-local tables of the store file at
 // dstPath (a snapshot about to be staged) with this store's rows. Only the
 // columns both sides have are copied; a table the snapshot lacks is left
-// for its migration to create (empty).
+// for its migration to create (empty). The machine-local settings
+// (machineLocalSettings) are carried the same way: a live pull keeps them
+// (MirrorFrom), and a restart-time pull must too, or the restart applies
+// another machine's window layout, CI runner or audit retention here.
 func (d *DB) CarryMachineTables(dstPath string) error {
 	dst, err := sql.Open("sqlite", dstPath+"?_pragma=foreign_keys(0)&_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -54,7 +57,47 @@ func (d *DB) CarryMachineTables(dstPath string) error {
 			return err
 		}
 	}
+	if err := carryLocalSettings(d.conn, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// carryLocalSettings puts this store's machine-local settings into the
+// snapshot and drops the snapshot's own: a key this machine never set stays
+// unset (an unset audit_keep_days means keep everything).
+func carryLocalSettings(src *sql.DB, tx *sql.Tx) error {
+	here, err := hasTable(src, "app_settings")
+	if err != nil {
+		return fmt.Errorf("carry: app_settings here: %w", err)
+	}
+	there, err := hasTable(tx, "app_settings")
+	if err != nil {
+		return fmt.Errorf("carry: app_settings in the snapshot: %w", err)
+	}
+	if !here || !there {
+		return nil
+	}
+	if _, err := tx.Exec(`DELETE FROM app_settings WHERE key IN (`+machineLocalSettingsPlaceholders()+`)`,
+		machineLocalSettingsArgs()...); err != nil {
+		return fmt.Errorf("carry: clear local settings: %w", err)
+	}
+	rows, err := src.Query(`SELECT key, value FROM app_settings WHERE key IN (`+machineLocalSettingsPlaceholders()+`)`,
+		machineLocalSettingsArgs()...)
+	if err != nil {
+		return fmt.Errorf("carry: read local settings: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return fmt.Errorf("carry: read local settings: %w", err)
+		}
+		if _, err := tx.Exec(`INSERT INTO app_settings (key, value) VALUES (?, ?)`, k, v); err != nil {
+			return fmt.Errorf("carry: write %s: %w", k, err)
+		}
+	}
+	return rows.Err()
 }
 
 func sharedColumns(a *sql.DB, b *sql.Tx, table string) ([]string, error) {

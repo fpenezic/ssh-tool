@@ -603,8 +603,12 @@
       mcpAuditEnabled = v === "" || v === "1" || v === "true"; // default on
     } catch { /* default on */ }
     try {
-      const v = parseInt(await api.settingsGet("audit_keep_days"), 10);
-      auditKeepDays = Number.isFinite(v) && v > 0 ? v : 0;
+      // Same rule as the backend (strconv.Atoi after TrimSpace): anything
+      // that is not a whole number means keep everything, so "30abc" is not
+      // shown as 30 days while the backend ignores it.
+      const raw = (await api.settingsGet("audit_keep_days")).trim();
+      const v = /^\+?\d+$/.test(raw) ? Number(raw) : 0;
+      auditKeepDays = v > 0 ? v : 0;
     } catch { /* default forever */ }
     auditKeepLoaded = true;
     try {
@@ -3345,6 +3349,9 @@
   // The select stays disabled until the stored value is read, so a slow read
   // cannot land after a choice the user already made.
   let auditKeepLoaded = $state(false);
+  // A save (and its first cleanup) in flight locks the select: a later choice
+  // must not land while an earlier one is still about to purge.
+  let auditKeepSaving = $state(false);
   // Sort: which column drives the ORDER BY. Backend always pages
   // newest-first by ts, so client-side sort just re-orders the
   // already-fetched page. "ts" is the natural default.
@@ -3458,6 +3465,15 @@
       });
       if (!ok) { sel.value = String(prev); return; }
     }
+    auditKeepSaving = true;
+    try {
+      await saveAuditKeep(sel, days, prev);
+    } finally {
+      auditKeepSaving = false;
+    }
+  }
+
+  async function saveAuditKeep(sel: HTMLSelectElement, days: number, prev: number) {
     try {
       await api.settingsSet("audit_keep_days", String(days));
     } catch (err: any) {
@@ -6575,7 +6591,7 @@
     <div class="row" style="gap:0.5rem">
       <label class="num">
         <span>Keep events</span>
-        <select value={String(auditKeepDays)} onchange={onAuditKeepChange} disabled={!auditKeepLoaded}>
+        <select value={String(auditKeepDays)} onchange={onAuditKeepChange} disabled={!auditKeepLoaded || auditKeepSaving}>
           {#each AUDIT_KEEP_CHOICES as c (c.days)}
             <option value={String(c.days)}>{c.label}</option>
           {/each}
