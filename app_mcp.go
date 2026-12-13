@@ -171,6 +171,13 @@ type McpActivity struct {
 	Output    string `json:"output,omitempty"`
 	Exit      string `json:"exit,omitempty"` // "ok" | "error" | "" (n/a)
 	Gate      string `json:"gate"`           // auto | approved | denied | n/a
+	// Explanation is the LLM's own account of the call (the text the approval
+	// prompt showed), kept so a later look at the log can set what it claimed
+	// against what ran. Never verified.
+	Explanation string `json:"explanation,omitempty"`
+	// Risks are what ssh-tool found in the command itself (ShellRisks,
+	// dbx.WriteRisks), as the approval prompt listed them.
+	Risks []string `json:"risks,omitempty"`
 }
 
 // recordActivity appends an entry to the ring (and audit.db when enabled). It
@@ -179,6 +186,7 @@ func (a *App) recordActivity(e McpActivity) {
 	if len(e.Output) > mcpActivityOutputCap {
 		e.Output = e.Output[:mcpActivityOutputCap] + "\n...[truncated]"
 	}
+	e.Explanation = clipExplanation(e.Explanation)
 	e.TS = time.Now().Unix()
 
 	a.mcp.activityMu.Lock()
@@ -205,6 +213,14 @@ func (a *App) recordActivity(e McpActivity) {
 			"command":    e.Command,
 			"exit":       e.Exit,
 			"gate":       e.Gate,
+		}
+		// The explanation and risks describe the command, like the command
+		// itself, so they are kept with it (not behind the output opt-in).
+		if e.Explanation != "" {
+			meta["explanation"] = e.Explanation
+		}
+		if len(e.Risks) > 0 {
+			meta["risks"] = strings.Join(e.Risks, "; ")
 		}
 		if a.mcpAuditOutputEnabled() {
 			meta["output"] = e.Output
@@ -651,7 +667,9 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 	}
 	name := a.sessionDisplayName(sessionID)
 	gate := "auto"
+	note := approvalNote{Explanation: explanation}
 	if !sshlayer.IsReadOnly(command, a.mcpReadOnlyExtra()) {
+		note.Risks = sshlayer.ShellRisks(command)
 		// Under YOLO a non-read-only command auto-runs UNLESS it is catastrophic
 		// (IsDangerous), in which case it still goes through the approval modal -
 		// the hard guardrail the YOLO grant can't bypass.
@@ -661,7 +679,6 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 			if err := mcpNeedExplanation(explanation); err != nil {
 				return "", err
 			}
-			note := approvalNote{Explanation: explanation, Risks: sshlayer.ShellRisks(command)}
 			switch a.requestApproval(sessionID, name, "run", command, note) {
 			case mcpDecisionRun, mcpDecisionType:
 				gate = "approved"
@@ -669,6 +686,7 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 				a.recordActivity(McpActivity{
 					SessionID: sessionID, Session: name, Kind: "run",
 					Command: command, Gate: "denied",
+					Explanation: note.Explanation, Risks: note.Risks,
 				})
 				return "", fmt.Errorf("command denied by user")
 			}
@@ -686,6 +704,7 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 	a.recordActivity(McpActivity{
 		SessionID: sessionID, Session: name, Kind: "run",
 		Command: command, Output: out, Exit: exit, Gate: gate,
+		Explanation: note.Explanation, Risks: note.Risks,
 	})
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)
@@ -716,6 +735,7 @@ func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 	}
 	name := a.sessionDisplayName(sessionID)
 	gate := "approved"
+	note := approvalNote{Explanation: explanation, Risks: sshlayer.ShellRisks(text)}
 	// Type lands text at the prompt WITHOUT a newline, so nothing executes until
 	// the user presses Enter. Under YOLO that review step is the control, so we
 	// skip the approval modal; otherwise it prompts as before.
@@ -725,12 +745,12 @@ func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 		if err := mcpNeedExplanation(explanation); err != nil {
 			return "", err
 		}
-		note := approvalNote{Explanation: explanation, Risks: sshlayer.ShellRisks(text)}
 		decision := a.requestApproval(sessionID, name, "type", text, note)
 		if decision != mcpDecisionType && decision != mcpDecisionRun {
 			a.recordActivity(McpActivity{
 				SessionID: sessionID, Session: name, Kind: "type",
 				Command: text, Gate: "denied",
+				Explanation: note.Explanation, Risks: note.Risks,
 			})
 			return "", fmt.Errorf("typing denied by user")
 		}
@@ -741,6 +761,7 @@ func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 	a.recordActivity(McpActivity{
 		SessionID: sessionID, Session: name, Kind: "type",
 		Command: text, Gate: gate,
+		Explanation: note.Explanation, Risks: note.Risks,
 	})
 	return "typed into terminal (no newline sent; user must press Enter)", nil
 }

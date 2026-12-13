@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"log"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// auditKeepDaysKey holds how many days of audit events to keep; empty or 0
+// keeps everything (the default: the log is a security record and nobody
+// asked to shorten it). Machine-local (store/mirror.go): audit.db lives on
+// this machine and a synced profile must not purge another machine's log.
+const auditKeepDaysKey = "audit_keep_days"
+
+// auditKeepDays returns the retention in days, 0 for "keep forever".
+func (a *App) auditKeepDays() int {
+	if a.db == nil {
+		return 0
+	}
+	v, ok, err := a.db.GetSetting(auditKeepDaysKey)
+	if err != nil || !ok {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// applyAuditRetention deletes events older than the retention, if one is set.
+// A purge that removed rows leaves its own audit.purge event (auto=1), the
+// same record a manual Purge writes.
+func (a *App) applyAuditRetention() (int64, error) {
+	return a.applyAuditRetentionAt(time.Now())
+}
+
+func (a *App) applyAuditRetentionAt(now time.Time) (int64, error) {
+	days := a.auditKeepDays()
+	if days <= 0 {
+		return 0, nil
+	}
+	cutoff := now.AddDate(0, 0, -days).Unix()
+	n, err := a.db.PurgeAuditBefore(cutoff)
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		a.recordAudit("audit.purge", "", map[string]string{
+			"older_than_days": strconv.Itoa(days),
+			"rows":            strconv.FormatInt(n, 10),
+			"auto":            "1",
+		})
+	}
+	return n, nil
+}
+
+// startAuditRetention applies the retention now and then once a day, so an
+// app left running for weeks still trims its log.
+func (a *App) startAuditRetention() {
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	run := func() {
+		if n, err := a.applyAuditRetention(); err != nil {
+			log.Printf("audit retention: %v", err)
+		} else if n > 0 {
+			log.Printf("audit retention: removed %d events", n)
+		}
+	}
+	go func() {
+		run()
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				run()
+			}
+		}
+	}()
+}

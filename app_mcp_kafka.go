@@ -171,15 +171,19 @@ func (a *App) mcpKafkaCluster(sessionID string) (*kafkaCluster, mcpGrantLevel, e
 	return kc, lvl, nil
 }
 
-func (a *App) mcpKafkaActivity(kc *kafkaCluster, command, output string, err error, gate string) {
+func (a *App) mcpKafkaActivity(kc *kafkaCluster, command, output string, err error, gate string, note ...approvalNote) {
 	exit := "ok"
 	if err != nil {
 		exit, output = "error", err.Error()
 	}
-	a.recordActivity(McpActivity{
+	e := McpActivity{
 		SessionID: kc.info.ID, Session: kc.info.Name + " (Kafka)", Kind: "kafka",
 		Command: command, Output: output, Exit: exit, Gate: gate,
-	})
+	}
+	if len(note) > 0 {
+		e.Explanation, e.Risks = note[0].Explanation, note[0].Risks
+	}
+	a.recordActivity(e)
 }
 
 func (a *App) mcpOpenKafka(connectionID, level string) (string, error) {
@@ -584,27 +588,27 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 		in.Topic, req.Partition, optText(in.Key), optText(in.Value), in.Headers)
 	name := kc.info.Name + " (Kafka)"
 	gate := "yolo"
+	note := approvalNote{Explanation: in.Explanation}
+	if in.Value == nil {
+		note.Risks = []string{"a null value: on a compacted topic this deletes the key (tombstone)"}
+	}
 	if lvl != mcpGrantReadRunYolo {
 		if err := mcpNeedExplanation(in.Explanation); err != nil {
 			return "", err
 		}
-		note := approvalNote{Explanation: in.Explanation}
-		if in.Value == nil {
-			note.Risks = []string{"a null value: on a compacted topic this deletes the key (tombstone)"}
-		}
 		if a.requestApproval(kc.info.ID, name, "run", command, note) != mcpDecisionRun {
-			a.mcpKafkaActivity(kc, command, "", errors.New("denied"), "denied")
+			a.mcpKafkaActivity(kc, command, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("produce denied by user")
 		}
 		gate = "approved"
 	}
 	res, err := a.KafkaProduce(kc.info.ID, req)
 	if err != nil {
-		a.mcpKafkaActivity(kc, command, "", err, gate)
+		a.mcpKafkaActivity(kc, command, "", err, gate, note)
 		return "", err
 	}
 	out := fmt.Sprintf("produced to %s partition=%d offset=%d", in.Topic, res.Partition, res.Offset)
-	a.mcpKafkaActivity(kc, command, out, nil, gate)
+	a.mcpKafkaActivity(kc, command, out, nil, gate, note)
 	return out, nil
 }
 

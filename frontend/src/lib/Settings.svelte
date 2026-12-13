@@ -603,6 +603,10 @@
       mcpAuditEnabled = v === "" || v === "1" || v === "true"; // default on
     } catch { /* default on */ }
     try {
+      const v = parseInt(await api.settingsGet("audit_keep_days"), 10);
+      auditKeepDays = Number.isFinite(v) && v > 0 ? v : 0;
+    } catch { /* default forever */ }
+    try {
       const v = await api.settingsGet("mcp_audit_output");
       mcpAuditOutput = v === "1" || v === "true"; // default OFF
     } catch { /* default off */ }
@@ -3324,6 +3328,19 @@
   let auditBusy = $state(false);
   let auditError = $state<string | null>(null);
   let auditPurgeDays = $state(90);
+  // Automatic retention (audit_keep_days, machine-local): 0 keeps everything.
+  // The backend applies it at start and once a day; changing it here applies
+  // it at once, after a confirm when it deletes.
+  const AUDIT_KEEP_CHOICES: { days: number; label: string }[] = [
+    { days: 0, label: "Forever" },
+    { days: 30, label: "30 days" },
+    { days: 90, label: "90 days" },
+    { days: 180, label: "6 months" },
+    { days: 365, label: "1 year" },
+    { days: 730, label: "2 years" },
+    { days: 1825, label: "5 years" },
+  ];
+  let auditKeepDays = $state(0);
   // Sort: which column drives the ORDER BY. Backend always pages
   // newest-first by ts, so client-side sort just re-orders the
   // already-fetched page. "ts" is the natural default.
@@ -3420,6 +3437,34 @@
       auditError = errMsg(e);
     } finally {
       auditBusy = false;
+    }
+  }
+
+  async function onAuditKeepChange(e: Event) {
+    const sel = e.currentTarget as HTMLSelectElement;
+    const days = parseInt(sel.value, 10) || 0;
+    const prev = auditKeepDays;
+    if (days > 0) {
+      const label = AUDIT_KEEP_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`;
+      const ok = await showConfirm({
+        title: "Keep audit events for " + label.toLowerCase(),
+        message: `Events older than ${label.toLowerCase()} are deleted now, and every day from then on. This applies to this machine only.`,
+        okLabel: "Keep " + label.toLowerCase(),
+        danger: true,
+      });
+      if (!ok) { sel.value = String(prev); return; }
+    }
+    try {
+      await api.settingsSet("audit_keep_days", String(days));
+      auditKeepDays = days;
+      if (days > 0) {
+        const n = await api.auditPurge(days);
+        await loadAudit();
+        if (n > 0) toast.ok(`Purged ${n} events.`);
+      }
+    } catch (err: any) {
+      sel.value = String(prev);
+      auditError = errMsg(err);
     }
   }
 
@@ -6513,6 +6558,20 @@
     {/if}
 
     <h3 style="margin-top:1.2rem">Retention</h3>
+    <div class="row" style="gap:0.5rem">
+      <label class="num">
+        <span>Keep events</span>
+        <select value={String(auditKeepDays)} onchange={onAuditKeepChange}>
+          {#each AUDIT_KEEP_CHOICES as c (c.days)}
+            <option value={String(c.days)}>{c.label}</option>
+          {/each}
+          {#if !AUDIT_KEEP_CHOICES.some((c) => c.days === auditKeepDays)}
+            <option value={String(auditKeepDays)}>{auditKeepDays} days</option>
+          {/if}
+        </select>
+      </label>
+    </div>
+    <p class="hint">Older events are deleted at start and once a day. This machine only: the setting does not travel with profile sync.</p>
     <div class="row" style="gap:0.5rem">
       <label class="num">
         <span>Delete events older than (days)</span>

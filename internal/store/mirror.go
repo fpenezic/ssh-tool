@@ -281,6 +281,7 @@ var machineLocalSettings = []string{
 	"ci_runner_machine",
 	"network_shared_proxy_listen",
 	"catalog_otp_skipped", // a catalog one-time code slot the user types on this machine
+	"audit_keep_days",     // audit.db is per machine; a pulled profile must not delete this one's history
 }
 
 func machineLocalSettingsPlaceholders() string {

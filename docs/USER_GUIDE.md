@@ -2373,12 +2373,7 @@ its tab, so you can always see at a glance which sessions the LLM can
 see. Shared sessions are listed (and revocable) in Settings, and
 every grant is dropped automatically when the session disconnects.
 
-Everything the LLM does (run / type / connect / read) is recorded in
-the **LLM activity** panel - open it from the robot icon in the status
-bar (all sessions) or from a session's Share-with-LLM popover (that
-session). Each entry shows the command, whether it auto-ran or needed
-your approval, the exit status, and the captured output. It can also
-be kept in the persistent audit log (a toggle in LLM settings).
+Everything the LLM does (run / type / connect / read) is recorded in the **LLM activity** panel - open it from the robot icon in the status bar (all sessions) or from a session's Share-with-LLM popover (that session). Each entry shows the command, whether it auto-ran or needed your approval, the exit status, and the captured output. Click an entry to open it: next to the output it keeps what the LLM said the command does (marked as not verified) and what ssh-tool saw in the command, as the approval prompt showed them, so later you can compare the LLM's claim with what actually ran - for a denied command too. A warning mark on the line means ssh-tool listed risks for it. The activity can also be kept in the persistent audit log (a toggle in LLM settings); the explanation and the risks are kept there with the command, the output only when you turn that on. For a database statement whose password the log hides, the same password is taken out of the explanation.
 
 For a system prompt that teaches your LLM client how to use these
 tools well and safely (start with `list_sessions`, treat terminal
@@ -4180,7 +4175,7 @@ A local, append-only record of sensitive operations: vault unlock / lock / passp
 
 - **Insights** - for 7 / 30 / 90 days or all: events, SSH connects, time connected, average and longest session, activity by hour, top hosts, top actions, LLM actions, and failures and denials. Clicking an item filters the list below.
 - The event list: **Filter**, **Limit**, sort by time or action, expand a row's details, **Export CSV**.
-- **Retention** - **Delete events older than (days)** and **Purge**.
+- **Retention** - **Keep events** for a fixed time (30 days up to 5 years) or **Forever** (the default). With a time set, older events are deleted right away (after a confirm) and then at every start and once a day; the change itself is logged. It applies to this machine only: the setting does not travel with profile sync, so it never deletes another machine's history. **Delete events older than (days)** and **Purge** clear old events once, by hand.
 
 ### Data > Backup & restore
 
