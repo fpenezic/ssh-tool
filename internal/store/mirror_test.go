@@ -24,6 +24,7 @@ func TestMirrorFromReplacesProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = src.SetSetting("recent_connections_count", "20") // machine-local on dst
+	_ = src.SetSetting("audit_keep_days", "1")           // another machine's retention
 	_ = src.SetSetting("default_terminal_type", "xterm") // real profile setting
 	_ = src.Close()
 
@@ -36,10 +37,10 @@ func TestMirrorFromReplacesProfile(t *testing.T) {
 	if _, err := dst.CreateConnection(NewConnection{Name: "stale", Hostname: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	_ = dst.SetSetting("window_state_v1", `{"x":5}`)         // machine-local, must survive
-	_ = dst.SetSetting("sync_generation", "42")              // sync key, must survive
-	_ = dst.SetSetting("recent_connections_count", "7")      // machine-local, must survive
-	_ = dst.SetSetting("default_terminal_type", "vt100")     // profile, must be overwritten
+	_ = dst.SetSetting("window_state_v1", `{"x":5}`)     // machine-local, must survive
+	_ = dst.SetSetting("sync_generation", "42")          // sync key, must survive
+	_ = dst.SetSetting("recent_connections_count", "7")  // machine-local, must survive
+	_ = dst.SetSetting("default_terminal_type", "vt100") // profile, must be overwritten
 
 	if err := dst.MirrorFrom(filepath.Join(dir, "src.db")); err != nil {
 		t.Fatalf("mirror: %v", err)
@@ -73,10 +74,13 @@ func TestMirrorFromReplacesProfile(t *testing.T) {
 			t.Fatalf("setting %s = %q, want %q", key, got, want)
 		}
 	}
-	check("window_state_v1", `{"x":5}`)       // preserved
-	check("sync_generation", "42")            // preserved
-	check("recent_connections_count", "7")    // preserved (NOT 20 from source)
-	check("default_terminal_type", "xterm")   // overwritten from source
+	check("window_state_v1", `{"x":5}`)    // preserved
+	check("sync_generation", "42")         // preserved
+	check("recent_connections_count", "7") // preserved (NOT 20 from source)
+	// A pulled profile must not switch on another machine's audit retention:
+	// dst never set one, so it still has none (it would delete its history).
+	check("audit_keep_days", "")
+	check("default_terminal_type", "xterm") // overwritten from source
 }
 
 // A sync pull from a version before schema 28 still marks a sensitive
