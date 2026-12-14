@@ -271,6 +271,16 @@
     })();
   });
 
+  // Same forms the backend's net.ParseCIDR takes for IPv4: four 0-255 octets
+  // without leading zeros, prefix 0-32. A value it rejects would save fine
+  // and then fail every refresh.
+  function isIPv4CIDR(s: string): boolean {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(s);
+    if (!m) return false;
+    const octetOK = (o: string) => Number(o) <= 255 && (o === "0" || !o.startsWith("0"));
+    return m.slice(1, 5).every(octetOK) && Number(m[5]) <= 32;
+  }
+
   function parseTagList(s: string): string[] {
     return s.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
   }
@@ -399,7 +409,7 @@
     if (!name.trim()) { err = "Name is required"; return; }
     if (provider === "proxmox" && !baseURL.trim()) { err = "Base URL is required"; return; }
     if (provider === "proxmox" && proxmoxURL?.error) { err = `Base URL: ${proxmoxURL.error}`; return; }
-    if (provider === "proxmox" && hostnameSource === "guest_ip" && ipSubnet.trim() && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(ipSubnet.trim())) {
+    if (provider === "proxmox" && hostnameSource === "guest_ip" && ipSubnet.trim() && !isIPv4CIDR(ipSubnet.trim())) {
       err = "Preferred subnet: want CIDR like 10.0.0.0/24"; return;
     }
     if (provider === "aws_ec2" && !regionOrZone.trim()) { err = "Region is required (e.g. eu-central-1)"; return; }
