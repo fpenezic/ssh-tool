@@ -112,6 +112,13 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 
 	out := make([]Entry, 0, len(payload.Data))
 	var ipRefs []proxmoxGuestRef
+	var nodeIPs map[string]string
+	if hostSource == ProxmoxHostnameGuestIP && includeHosts {
+		nodeIPs = fetchProxmoxNodeIPs(ctx, client, info.Normalized, auth)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("proxmox: node addresses: %w", err)
+		}
+	}
 	for _, r := range payload.Data {
 		switch r.Type {
 		case "node":
@@ -119,10 +126,14 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 				continue
 			}
 			raw, _ := json.Marshal(r)
+			hostname := r.Node // FQDN per user's DNS setup
+			if ip := usableProxmoxNodeIP(nodeIPs[r.Node], subnet); ip != "" {
+				hostname = ip
+			}
 			out = append(out, Entry{
 				ExternalID: "node:" + r.Node,
 				Name:       r.Node,
-				Hostname:   r.Node, // FQDN per user's DNS setup
+				Hostname:   hostname,
 				Kind:       KindHost,
 				Status:     r.Status,
 				Tags:       splitProxmoxTags(r.Tags),

@@ -64,6 +64,8 @@ func TestProxmoxFetchGuestIP(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api2/json/cluster/status":
+			w.Write([]byte(`{"data":[{"type":"cluster","name":"c"},{"type":"node","name":"pve1","ip":"10.0.0.2"}]}`))
 		case "/api2/json/cluster/resources":
 			w.Write([]byte(`{"data":[
 				{"type":"node","node":"pve1","name":"pve1","status":"online"},
@@ -114,11 +116,17 @@ func TestProxmoxFetchGuestIP(t *testing.T) {
 	}
 	cfg["hostname_source"] = ProxmoxHostnameGuestIP
 	got = hosts(cfg)
-	want := map[string]string{"pve1": "pve1", "web": "10.0.0.10", "noagent": "noagent", "off": "off", "ct": "10.0.0.20"}
+	want := map[string]string{"pve1": "10.0.0.2", "web": "10.0.0.10", "noagent": "noagent", "off": "off", "ct": "10.0.0.20"}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s: got %q want %q", k, got[k], v)
 		}
+	}
+
+	cfg["ip_subnet"] = "10.9.0.0/16" // nothing inside: every entry keeps its name
+	got = hosts(cfg)
+	if got["pve1"] != "pve1" || got["web"] != "web" {
+		t.Errorf("subnet without a match: %v", got)
 	}
 
 	cfg["ip_subnet"] = "nonsense"

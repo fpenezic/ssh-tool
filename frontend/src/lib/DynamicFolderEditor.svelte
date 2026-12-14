@@ -54,8 +54,8 @@
   // strings the backend accepts (see *.go pickXHostname switches).
   const HOSTNAME_OPTIONS: Record<string, { value: string; label: string }[]> = {
     proxmox: [
-      { value: "name",     label: "Guest name (resolved via DNS)" },
-      { value: "guest_ip", label: "Guest IPv4 (QEMU guest agent / LXC interfaces)" },
+      { value: "name",     label: "Name (resolved via DNS)" },
+      { value: "guest_ip", label: "IPv4 address (guest agent / LXC interfaces; nodes from cluster status)" },
     ],
     hetzner: [
       { value: "auto",         label: "Auto - public IPv4, or the private one through the bastion" },
@@ -717,7 +717,7 @@
         </fieldset>
 
         <fieldset>
-          <legend>Hostname source (guests)</legend>
+          <legend>Hostname source</legend>
           {#each HOSTNAME_OPTIONS.proxmox as opt (opt.value)}
             <label class="check">
               <input type="radio" name="host-src" value={opt.value} bind:group={hostnameSource} />
@@ -731,7 +731,7 @@
               <span class="hint">With a subnet, the first address inside it is used, on any interface. Without one, the first IPv4 the guest reports (loopback, link-local and bridges such as <code>docker0</code> or <code>br-*</code> skipped).</span>
             </label>
             <span class="hint">
-              One extra API call per running guest on each refresh. VMs need <code>qemu-guest-agent</code> running and the agent enabled in the VM options; the token needs <code>VM.GuestAgent.Audit</code> (PVE 9) or <code>VM.Monitor</code> (older). A guest that does not answer keeps its name. Nodes always use their name.
+              One extra API call per running guest on each refresh. VMs need <code>qemu-guest-agent</code> running and the agent enabled in the VM options; the token needs <code>VM.GuestAgent.Audit</code> (PVE 9) or <code>VM.Monitor</code> (older). A guest that does not answer keeps its name. Nodes take the address <code>/cluster/status</code> reports (on a cluster with a separate corosync network, set the subnet to keep the wrong one out).
             </span>
           {/if}
         </fieldset>
