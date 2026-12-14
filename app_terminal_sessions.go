@@ -121,7 +121,9 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 		// rest of the edit stays): a row and its server session never
 		// disagree, so a reconnect finds the session.
 		back := row.Input(old.Name)
-		if _, rerr := a.db.UpdateTerminalSession(id, back); rerr != nil {
+		// Under the owner it had before the edit: the host may have left
+		// the inventory meanwhile, and the rollback must still land.
+		if _, rerr := a.db.UpdateTerminalSessionOwned(id, back, row.ConnectionID); rerr != nil {
 			return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
 		}
 		kept, _ := a.db.GetTerminalSession(id)
@@ -585,7 +587,7 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 	for id, m := range a.sessionMeta {
 		// The login only: a launcher's tab switches to its own user over
 		// the same SSH client.
-		if m.connectionID == connectionID && m.endpoint != "" && endpointLogin(m.endpoint) == endpointLogin(want) {
+		if m.connectionID == connectionID && m.endpoint != "" && sameLogin(m.endpoint, want) {
 			ids = append(ids, id)
 		}
 	}
@@ -615,6 +617,20 @@ func endpointLogin(e string) string {
 		return e[:i]
 	}
 	return e
+}
+
+// sameLogin compares a session's endpoint with the one wanted now, Become
+// user aside. With no user configured now (each connect asks), the user
+// part is left out too: the session holds the one that was typed, which
+// is the user's own choice for that connect.
+func sameLogin(have, want string) bool {
+	h, w := endpointLogin(have), endpointLogin(want)
+	if strings.HasPrefix(w, "@") {
+		if i := strings.IndexByte(h, '@'); i >= 0 {
+			h = h[i:]
+		}
+	}
+	return h == w
 }
 
 func sessionEndpoint(s *store.ResolvedSettings) string {

@@ -131,3 +131,16 @@ func TestTerminalSessionOpenTab(t *testing.T) {
 		t.Fatalf("picked %q for a name no tab is on", got)
 	}
 }
+
+func TestSameLogin(t *testing.T) {
+	typed := "bob@h.example.com:22|||"
+	if !sameLogin(typed+"|", "@h.example.com:22|||"+"|") {
+		t.Fatal("a session with a typed user must match an owner with no user configured")
+	}
+	if sameLogin(typed+"|", "alice@h.example.com:22|||"+"|") {
+		t.Fatal("a configured user must match exactly")
+	}
+	if !sameLogin("alice@h.example.com:22||||root", "alice@h.example.com:22||||") {
+		t.Fatal("the Become user is not part of the login")
+	}
+}

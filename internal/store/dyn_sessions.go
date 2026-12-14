@@ -211,17 +211,26 @@ func (d *DB) updateDynSession(id string, in TerminalSessionInput) (*TerminalSess
 		}
 		return nil, err
 	}
+	n, err := d.writeDynSession(id, in)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	return d.getDynSessionAs(id, cur.ConnectionID)
+}
+
+func (d *DB) writeDynSession(id string, in TerminalSessionInput) (int64, error) {
 	res, err := d.conn.Exec(`UPDATE dynamic_entry_sessions SET name = ?, persistent = ?, become_user = ?,
 		become_method = ?, become_auth_ref = ?, start_dir = ?, command = ?, updated_at = ? WHERE id = ?`,
 		in.Name, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
 		time.Now().Unix(), id)
 	if err != nil {
-		return nil, uniqueTerminalSessionErr(err)
+		return 0, uniqueTerminalSessionErr(err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, nil
-	}
-	return d.getDynSessionAs(id, cur.ConnectionID)
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func (d *DB) reorderDynSessions(connectionID string, ids []string) error {
