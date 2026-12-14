@@ -72,6 +72,21 @@
   $effect(() => {
     void entryId;
     forgetRetry = false;
+    // The pane is reused for the next host: the override draft (and what
+    // was filled in from the last host's remembered settings) belongs to
+    // the host it was typed for. The fields fill again from this host's.
+    untrack(() => {
+      overrideCredId = "";
+      overrideUsername = "";
+      overridePassword = "";
+      overrideJumpHost = "";
+      overrideJumpCredId = "";
+      rememberOverride = false;
+      prefilledFor = "";
+      // A pref read for the last host must not be shown for this one.
+      pref = null;
+      hasPass = "no";
+    });
   });
   $effect(() => {
     void entryId;
@@ -128,13 +143,20 @@
     // write returns.
     const id = entryId;
     const hadPass = hasPass;
+    const prev = pref;
     try {
       // The password first: unknown counts as present (a locked vault
       // hides it), and a locked vault refuses, so nothing is cleared and
       // Forget stays for a retry after the unlock.
       if (hadPass !== "no") await api.dynamicEntryForgetPassword(id);
       await api.dynamicEntryPrefSet(id, "", "");
-      if (id === entryId) { pref = null; hasPass = "no"; forgetRetry = false; }
+      if (id === entryId) {
+        // Fields filled from what was just forgotten would send it again
+        // on the next Connect; typed values stay.
+        if (prev && overrideCredId === prev.credential_id) overrideCredId = "";
+        if (prev && overrideUsername.trim() === prev.username) overrideUsername = "";
+        pref = null; hasPass = "no"; forgetRetry = false;
+      }
     } catch (e) {
       if (id === entryId) forgetRetry = true;
       toast.err("Could not forget: " + errMsg(e) + " (unlock the vault and Forget again)");

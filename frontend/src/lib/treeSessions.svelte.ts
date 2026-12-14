@@ -204,6 +204,9 @@ class TreeSessions {
       return;
     }
     connectionActions.clearConnectError(row.connection_id);
+    // The host's busy state and stage (its pane's Cancel button), as for a
+    // connect to the host itself.
+    const untrack = connectionActions.trackConnect(row.connection_id);
     try {
       const res = await withTakeover(() => api.sshConnectTerminalSession(row.id));
       if (!res.ok && res.cancelled) return;
@@ -222,6 +225,8 @@ class TreeSessions {
     } catch (e) {
       connectionActions.recordConnectError(row.connection_id, e);
       toast.err(`${host.name} - ${row.name}: ${errMsg(e)}`);
+    } finally {
+      untrack();
     }
   }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -162,7 +163,7 @@ func (a *App) connectQuick(c store.Connection) (*SshConnectResult, error) {
 	// two apart. A quick connect saves nothing itself.
 	endPrompt := beginPromptTarget(c.Hostname, &promptTarget{name: c.Name})
 	defer func() { _, _ = endPrompt() }()
-	return a.connectSynthetic(c, folders, c.Name, c.Hostname, "", "", "", launchOpts{},
+	return a.connectSynthetic(context.Background(), c, folders, c.Name, c.Hostname, "", "", "", launchOpts{},
 		func(sessionID string, settings *store.ResolvedSettings) {
 			u := ""
 			if settings.Username != nil {
