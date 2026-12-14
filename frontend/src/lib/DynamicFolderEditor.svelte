@@ -53,6 +53,10 @@
   // Per-provider hostname-source vocabulary. Keys must match the
   // strings the backend accepts (see *.go pickXHostname switches).
   const HOSTNAME_OPTIONS: Record<string, { value: string; label: string }[]> = {
+    proxmox: [
+      { value: "name",     label: "Guest name (resolved via DNS)" },
+      { value: "guest_ip", label: "Guest IPv4 (QEMU guest agent / LXC interfaces)" },
+    ],
     hetzner: [
       { value: "auto",         label: "Auto - public IPv4, or the private one through the bastion" },
       { value: "name",         label: "Server name (resolved via DNS)" },
@@ -93,6 +97,8 @@
   };
 
   let hostnameSource = $state<string>("name");
+  // Proxmox guest_ip only: keep the first address inside this CIDR.
+  let ipSubnet = $state("");
   // Region/zone for providers that scope by it. Scaleway requires
   // zone; AWS requires region; others ignore.
   let regionOrZone = $state<string>("");
@@ -242,6 +248,7 @@
           // which is only the default for NEW folders.
           hostnameSource = HOSTNAME_OPTIONS[provider]?.find((o) => o.value !== "auto")?.value ?? "name";
         }
+        ipSubnet = String(cfg.ip_subnet ?? "");
         regionOrZone = String(cfg.region ?? cfg.zone ?? "");
         includeHosts = cfg.include_hosts !== false;
         includeGuests = cfg.include_guests !== false;
@@ -278,6 +285,8 @@
         insecure_skip_verify: insecureSkipVerify,
         include_hosts: includeHosts,
         include_guests: includeGuests,
+        hostname_source: hostnameSource === "guest_ip" ? "guest_ip" : "name",
+        ip_subnet: hostnameSource === "guest_ip" ? ipSubnet.trim() : "",
         hide_stopped: hideStopped,
         tag_whitelist: parseTagList(tagWhitelist),
         tag_blacklist: parseTagList(tagBlacklist),
@@ -390,6 +399,9 @@
     if (!name.trim()) { err = "Name is required"; return; }
     if (provider === "proxmox" && !baseURL.trim()) { err = "Base URL is required"; return; }
     if (provider === "proxmox" && proxmoxURL?.error) { err = `Base URL: ${proxmoxURL.error}`; return; }
+    if (provider === "proxmox" && hostnameSource === "guest_ip" && ipSubnet.trim() && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(ipSubnet.trim())) {
+      err = "Preferred subnet: want CIDR like 10.0.0.0/24"; return;
+    }
     if (provider === "aws_ec2" && !regionOrZone.trim()) { err = "Region is required (e.g. eu-central-1)"; return; }
     if (provider === "scaleway" && !regionOrZone.trim()) { err = "Zone is required (e.g. fr-par-1)"; return; }
     if (provider === "ansible" && !ansiblePath.trim()) { err = "Inventory file path is required"; return; }
@@ -692,6 +704,26 @@
             <input bind:value={tagBlacklist} placeholder="deprecated" />
             <span class="hint">Always excludes entries with any of these tags.</span>
           </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Hostname source (guests)</legend>
+          {#each HOSTNAME_OPTIONS.proxmox as opt (opt.value)}
+            <label class="check">
+              <input type="radio" name="host-src" value={opt.value} bind:group={hostnameSource} />
+              <span>{opt.label}</span>
+            </label>
+          {/each}
+          {#if hostnameSource === "guest_ip"}
+            <label>
+              <span class="lbl">Preferred subnet (optional)</span>
+              <input bind:value={ipSubnet} placeholder="10.0.0.0/24" />
+              <span class="hint">With a subnet, only an address inside it is used. Without one, the first IPv4 the guest reports (loopback, link-local and container bridges skipped).</span>
+            </label>
+            <span class="hint">
+              One extra API call per running guest on each refresh. VMs need <code>qemu-guest-agent</code> running and the agent enabled in the VM options; the token needs <code>VM.GuestAgent.Audit</code> (PVE 9) or <code>VM.Monitor</code> (older). A guest that does not answer keeps its name. Nodes always use their name.
+            </span>
+          {/if}
         </fieldset>
       {:else if provider === "ansible"}
         <fieldset>

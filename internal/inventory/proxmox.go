@@ -9,6 +9,8 @@
 //     "insecure_skip_verify": false,
 //     "include_hosts": true,
 //     "include_guests": true,
+//     "hostname_source": "name" | "guest_ip",   // default "name"
+//     "ip_subnet": "10.0.0.0/24",              // guest_ip only, optional
 //     "tag_whitelist": ["prod","staging"],
 //     "tag_blacklist": ["deprecated"]
 //   }
@@ -25,6 +27,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -41,6 +44,8 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 	insecure, _ := cfg["insecure_skip_verify"].(bool)
 	includeHosts, _ := cfg["include_hosts"].(bool)
 	includeGuests, _ := cfg["include_guests"].(bool)
+	hostSource, _ := cfg["hostname_source"].(string)
+	subnetStr, _ := cfg["ip_subnet"].(string)
 	if baseURL == "" || tokenID == "" || tokenSecret == "" {
 		return nil, fmt.Errorf("proxmox: base_url + api_token_id + api_token_secret required")
 	}
@@ -51,6 +56,13 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 	info, err := ValidateProxmoxBaseURL(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("proxmox: %w", err)
+	}
+
+	var subnet *net.IPNet
+	if hostSource == ProxmoxHostnameGuestIP {
+		if subnet, err = ParseProxmoxSubnet(subnetStr); err != nil {
+			return nil, fmt.Errorf("proxmox: %w", err)
+		}
 	}
 
 	url := info.Normalized + "/api2/json/cluster/resources"
@@ -64,7 +76,8 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 		return nil, err
 	}
 	// Proxmox token auth: "PVEAPIToken=USER@REALM!TOKENID=SECRET".
-	req.Header.Set("Authorization", "PVEAPIToken="+tokenID+"="+tokenSecret)
+	auth := "PVEAPIToken=" + tokenID + "=" + tokenSecret
+	req.Header.Set("Authorization", auth)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := client.Do(req)
@@ -98,6 +111,7 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 	}
 
 	out := make([]Entry, 0, len(payload.Data))
+	var ipRefs []proxmoxGuestRef
 	for _, r := range payload.Data {
 		switch r.Type {
 		case "node":
@@ -131,13 +145,19 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 			out = append(out, Entry{
 				ExternalID: id,
 				Name:       name,
-				Hostname:   name, // user confirmed: VM name == FQDN in DNS
+				Hostname:   name, // default source: VM name == FQDN in DNS
 				Kind:       kind,
 				Status:     r.Status,
 				Tags:       splitProxmoxTags(r.Tags),
 				Raw:        raw,
 			})
+			if hostSource == ProxmoxHostnameGuestIP && r.Status == "running" && r.Node != "" {
+				ipRefs = append(ipRefs, proxmoxGuestRef{idx: len(out) - 1, typ: r.Type, node: r.Node, vmid: r.VMID})
+			}
 		}
+	}
+	if len(ipRefs) > 0 {
+		resolveProxmoxGuestIPs(ctx, client, info.Normalized, auth, subnet, out, ipRefs)
 	}
 	return out, nil
 }
