@@ -164,6 +164,21 @@ func (d *DB) getDynSession(id string) (*TerminalSession, error) {
 	return &s, nil
 }
 
+// getDynSessionAs reads one row and gives it the owner key the caller
+// already holds: the result of a write must not depend on the host still
+// being listed after it (a refresh may filter it out meanwhile).
+func (d *DB) getDynSessionAs(id, connectionID string) (*TerminalSession, error) {
+	s, err := scanDynSession(d.conn.QueryRow(`SELECT `+dynSessionCols+` FROM dynamic_entry_sessions WHERE id = ?`, id), nil)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("terminal session %s not found", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.ConnectionID = connectionID
+	return &s, nil
+}
+
 func (d *DB) createDynSession(connectionID string, in TerminalSessionInput) (*TerminalSession, error) {
 	f, x, err := d.dynHost(connectionID)
 	if err != nil {
@@ -181,19 +196,32 @@ func (d *DB) createDynSession(connectionID string, in TerminalSessionInput) (*Te
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
-	return d.getDynSession(id)
+	return d.getDynSessionAs(id, connectionID)
 }
 
-func (d *DB) updateDynSession(id string, in TerminalSessionInput) (bool, error) {
+// updateDynSession writes the row and returns it under the owner key it had
+// before the write (nil when there is no such row). A row whose host is not
+// listed now cannot be edited: there is no key to return it under.
+func (d *DB) updateDynSession(id string, in TerminalSessionInput) (*TerminalSession, error) {
+	cur, err := d.getDynSession(id)
+	if err != nil {
+		var n int
+		if qerr := d.conn.QueryRow(`SELECT COUNT(*) FROM dynamic_entry_sessions WHERE id = ?`, id).Scan(&n); qerr == nil && n == 0 {
+			return nil, nil
+		}
+		return nil, err
+	}
 	res, err := d.conn.Exec(`UPDATE dynamic_entry_sessions SET name = ?, persistent = ?, become_user = ?,
 		become_method = ?, become_auth_ref = ?, start_dir = ?, command = ?, updated_at = ? WHERE id = ?`,
 		in.Name, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
 		time.Now().Unix(), id)
 	if err != nil {
-		return false, uniqueTerminalSessionErr(err)
+		return nil, uniqueTerminalSessionErr(err)
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, nil
+	}
+	return d.getDynSessionAs(id, cur.ConnectionID)
 }
 
 func (d *DB) reorderDynSessions(connectionID string, ids []string) error {

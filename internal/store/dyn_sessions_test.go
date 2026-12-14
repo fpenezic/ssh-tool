@@ -122,6 +122,13 @@ func TestDynSessionsHostNotListed(t *testing.T) {
 	if _, err := db.CreateTerminalSession(key, "other"); err == nil {
 		t.Fatal("created a row for a host that is not listed")
 	}
+	// Nor edited: there is no owner key to rename it under on the server.
+	if _, err := db.RenameTerminalSession(row.ID, "renamed"); err == nil {
+		t.Fatal("renamed a row whose host is not listed")
+	}
+	if n := countWhere(t, db, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'build'`); n != 1 {
+		t.Fatal("the refused rename was written")
+	}
 	if n := countWhere(t, db, `SELECT COUNT(*) FROM dynamic_entry_sessions`); n != 1 {
 		t.Fatalf("row dropped: %d", n)
 	}
