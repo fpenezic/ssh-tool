@@ -87,6 +87,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		"dynamic_entries",
 		"pinned_dynamic_entries",
 		"dynamic_entry_prefs",
+		"dynamic_entry_sessions",
 		"snippets",
 		"terminal_sessions",
 		"workspaces",
@@ -138,6 +139,14 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			return info, fmt.Errorf("mirror: keep terminal sessions: %w", err)
 		}
 	}
+	// The same for the rows under inventory hosts, against a snapshot from
+	// an app before migration 37.
+	keepDynSessions := !dynSessionsAuthoritative(src, trust)
+	if keepDynSessions {
+		if _, err := tx.Exec(`CREATE TEMP TABLE keep_dynamic_entry_sessions AS SELECT * FROM dynamic_entry_sessions`); err != nil {
+			return info, fmt.Errorf("mirror: keep inventory host sessions: %w", err)
+		}
+	}
 
 	// Delete children first.
 	for i := len(order) - 1; i >= 0; i-- {
@@ -174,7 +183,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 
 	// Copy each table from the source.
 	for _, t := range order {
-		if keepSessions && t == "terminal_sessions" {
+		if (keepSessions && t == "terminal_sessions") || (keepDynSessions && t == "dynamic_entry_sessions") {
 			// Not imported at all: a row the snapshot carries in an old
 			// state would win over this machine's (a rename undone).
 			continue
@@ -197,10 +206,25 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	} else if err := unshadowFrom(tx, src, keepSessions); err != nil {
 		return info, fmt.Errorf("mirror: %w", err)
 	}
+	if keepDynSessions {
+		var kept int
+		_ = tx.QueryRow(`SELECT COUNT(*) FROM keep_dynamic_entry_sessions`).Scan(&kept)
+		info.KeptSessions = info.KeptSessions || kept > 0
+		// Back under the inventory folders that survived the pull.
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO dynamic_entry_sessions SELECT * FROM keep_dynamic_entry_sessions
+			 WHERE folder_id IN (SELECT id FROM folders)`,
+			`DROP TABLE keep_dynamic_entry_sessions`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return info, fmt.Errorf("mirror: restore inventory host sessions: %w", err)
+			}
+		}
+	}
 	if keepSessions {
 		var kept int
 		_ = tx.QueryRow(`SELECT COUNT(*) FROM keep_terminal_sessions`).Scan(&kept)
-		info.KeptSessions = kept > 0
+		info.KeptSessions = info.KeptSessions || kept > 0
 		// Back onto the connections that survived the pull.
 		for _, q := range []string{
 			`INSERT OR IGNORE INTO terminal_sessions SELECT * FROM keep_terminal_sessions

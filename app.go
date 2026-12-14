@@ -975,6 +975,15 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 		_ = a.db.DeleteConnection(conn.ID)
 		return nil, err
 	}
+	// The host's sessions and launchers come along as rows of the new
+	// connection. Copied, not moved: an unpin brings the host back with
+	// its own. A running tmux session is not carried over (its name is
+	// built from the owner).
+	if n, serr := a.db.CopyDynSessionsToConnection(in.FolderID, entry.ExternalID, conn.ID); serr != nil {
+		log.Printf("pin %s: copy sessions: %v", conn.ID, serr)
+	} else if n > 0 {
+		log.Printf("pin %s: copied %d session rows", conn.ID, n)
+	}
 	// Drop the dynamic ghost from the cached entries immediately so the
 	// UI doesn't show the host twice until the next scheduled refresh.
 	if remaining, lerr := a.db.ListDynamicEntries(in.FolderID); lerr == nil {
@@ -1230,6 +1239,13 @@ func (a *App) SshConnectDynamicWithJumpOverride(folderID, entryID, overrideCrede
 }
 
 func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride string) (*SshConnectResult, error) {
+	return a.sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride, launchOpts{})
+}
+
+// sshConnectDynamicLaunch is sshConnectDynamicInternal for a row under the
+// host (a persistent session or a launcher): launch carries its tmux name
+// and settings, as on the saved-connection path.
+func (a *App) sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride string, launch launchOpts) (*SshConnectResult, error) {
 	entry, err := a.db.GetDynamicEntry(entryID)
 	if err != nil {
 		return nil, err
@@ -1297,7 +1313,7 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 		name: entry.Name, dyn: entry,
 		offerSave: dynPassAcct != "" && !hasSavedPass && overrideCredentialID == "" && overridePassword == "",
 	})
-	res, err := a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword,
+	res, err := a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword, launch,
 		func(sessionID string, settings *store.ResolvedSettings) {
 			dynUser := ""
 			if settings.Username != nil {
@@ -1332,7 +1348,7 @@ func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID,
 // carries the id the frontend and reconnect key on ("dyn:<entry>",
 // "quick:<uuid>") and the folder it inherits from. audit writes the
 // kind-specific connect record.
-func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.Folder, name, hostname, overrideCredentialID, overrideUsername, overridePassword string, audit func(sessionID string, settings *store.ResolvedSettings)) (*SshConnectResult, error) {
+func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.Folder, name, hostname, overrideCredentialID, overrideUsername, overridePassword string, launch launchOpts, audit func(sessionID string, settings *store.ResolvedSettings)) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveWithRefs(a.db, syntheticConn, folders)
 	if err != nil {
 		return nil, err
@@ -1390,6 +1406,10 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	// inherited tunnel_only must not turn this into a shell-less session
 	// behind a tab (the tunnel manager only runs saved connections).
 	settings.TunnelOnly = false
+	// A row under an inventory host: its tmux session and its own settings,
+	// as sshConnectWith applies them for a saved connection's rows.
+	settings.TmuxSession = launch.tmux
+	applyLauncher(&settings, launch.row)
 	a.prepareBecome(&settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
@@ -1403,6 +1423,11 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 		connectionID: connectionID,
 		name:         name,
 		hostname:     hostname,
+		// The session code (row status, End, rename, the tab a row opens)
+		// finds this session by these, as on the saved-connection path.
+		tmux:     settings.TmuxSession,
+		launcher: launch.rowID(),
+		endpoint: sessionEndpoint(&settings),
 	}
 	a.metaMu.Unlock()
 	a.syncForegroundService()
@@ -1412,8 +1437,17 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	// synthetic "dyn:<entryID>" id is what reconnectConnect resolves back
 	// into a folder + entry.
 	dynAutoReconnect := settings.AutoReconnect
+	initialTmux := settings.TmuxSession
 	sess.SetOnClose(func(sessionID string) {
 		userInit, exited := false, false
+		// The row's tmux session as it is now (a rename while the tab was
+		// open moved it), so a reconnect attaches it again.
+		curTmux, launcherID := initialTmux, ""
+		a.metaMu.Lock()
+		if m, ok := a.sessionMeta[sessionID]; ok {
+			curTmux, launcherID = m.tmux, m.launcher
+		}
+		a.metaMu.Unlock()
 		if s, ok := a.pool.Get(sessionID); ok {
 			userInit = s.WasUserInitiated()
 			// The shell exited on its own (exit, detach, refused password):
@@ -1459,7 +1493,7 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 		a.evictFromBroadcastGroups(sessionID)
 		EventsEmit("session_state:"+sessionID, sshlayer.SessionState{State: "disconnected"})
 		if dynAutoReconnect && !userInit && !exited {
-			a.spawnReconnect(sessionID, connectionID, "", "")
+			a.spawnReconnect(sessionID, connectionID, curTmux, launcherID)
 		}
 	})
 	audit(sess.ID, &settings)
@@ -6965,8 +6999,9 @@ func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
 	return a.reconnectConnectCtx(context.Background(), connID, launchOpts{})
 }
 
-// reconnectConnectCtx is reconnectConnect with a parent context for the
-// saved-connection path (the one named sessions use).
+// reconnectConnectCtx is reconnectConnect with a parent context (saved
+// connections) and the launch options of a row under the connection or
+// inventory host (named sessions and launchers).
 func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch launchOpts) (*SshConnectResult, error) {
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
@@ -6988,7 +7023,7 @@ func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch 
 		// host (VM deleted, filtered out). Say so rather than "not found".
 		return nil, fmt.Errorf("dynamic entry is gone from the inventory - refresh the folder and connect again")
 	}
-	return a.sshConnectDynamicInternal(entry.FolderID, entryID, "", "", "", "", "")
+	return a.sshConnectDynamicLaunch(entry.FolderID, entryID, "", "", "", "", "", launch)
 }
 
 // SshReopen opens another session against whatever an existing session is
@@ -7071,7 +7106,7 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "the session was removed from the tree"})
 				return
 			}
-			launch, lerr := launchFor(row)
+			launch, lerr := a.launchFor(row)
 			if lerr != nil {
 				mu.RUnlock()
 				EventsEmit(failedEvent, ReconnectFailed{Reason: lerr.Error()})

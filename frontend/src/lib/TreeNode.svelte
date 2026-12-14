@@ -863,6 +863,11 @@
         const hosts = selection.fleetHostIds();
         return fleetItems(hosts, hosts.length === 1 ? entry.name : `${hosts.length} selected hosts`);
       })(),
+      ...(one && !allOff && entry.hostname ? [{
+        label: "New session…",
+        iconComponent: IconTerminal,
+        onSelect: () => void treeSessions.create("dyn:" + entry.id),
+      }] : []),
       ...(one && entry.hostname ? [{
         label: "Copy address",
         iconComponent: IconCopy,
@@ -1248,7 +1253,7 @@
               class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
-              class:selected={selection.isDynamicEntrySelected(folder.id, e.id)}
+              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id)}
               style="--depth: {depth + 2};"
               role="treeitem"
               aria-selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1282,9 +1287,11 @@
                 {@const m = bastionMark(dynRef(folder.id, e.external_id))!}
                 <span class="jump-mark bastion" title={m.title}><IconBastion size={11} />{m.count}</span>
               {/if}
+              <TreeSessionToggle connId={"dyn:" + e.id} />
               <span class="dyn-host mono">{e.hostname}</span>
               {#if e.status === "stopped"}<span class="dyn-status">stopped</span>{/if}
             </div>
+            <TreeSessionRows connId={"dyn:" + e.id} depth={depth + 3} />
           {/each}
         {/if}
         {#if dynamicBuckets.guests.length > 0}
@@ -1304,7 +1311,7 @@
               class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
-              class:selected={selection.isDynamicEntrySelected(folder.id, e.id)}
+              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id)}
               style="--depth: {depth + 2};"
               role="treeitem"
               aria-selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1339,9 +1346,11 @@
                 {@const m = bastionMark(dynRef(folder.id, e.external_id))!}
                 <span class="jump-mark bastion" title={m.title}><IconBastion size={11} />{m.count}</span>
               {/if}
+              <TreeSessionToggle connId={"dyn:" + e.id} />
               <span class="dyn-host mono">{e.hostname}</span>
               {#if e.status === "stopped"}<span class="dyn-status">stopped</span>{/if}
             </div>
+            <TreeSessionRows connId={"dyn:" + e.id} depth={depth + 3} />
           {/each}
         {/if}
         {#if !tree.dynamicEntries[folder.id]}

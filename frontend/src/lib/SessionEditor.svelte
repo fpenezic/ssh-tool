@@ -3,8 +3,8 @@
   // the right when the row is selected, like any other row. Its settings
   // are the row's own; blank fields use the connection's.
   import { untrack } from "svelte";
-  import { treeSessions } from "./treeSessions.svelte";
-  import { tree, selection } from "./stores.svelte";
+  import { treeSessions, selectOwner, ownerName, dynOwner } from "./treeSessions.svelte";
+  import { tree } from "./stores.svelte";
   import { registerUnsaved } from "./unsaved.svelte.ts";
   import { contextMenu } from "./contextMenu.svelte.ts";
   import { becomeInheritedFrom, encodeBecomeAuth, encodeBecomeMethod, saveBecome, type BecomeInherited } from "./becomeForm";
@@ -74,11 +74,15 @@
   });
 
   const conn = $derived(tree.connectionById(row.connection_id));
-  // The connection's own value first, then its folders.
+  // The owner's name: the connection's, or the inventory host's.
+  const owner = $derived(ownerName(row.connection_id));
+  const dyn = $derived(dynOwner(row.connection_id));
+  // The connection's own value first, then its folders. An inventory host
+  // has no settings of its own here: its folder chain.
   const inh = $derived.by((): BecomeInherited => {
-    if (!conn) return {};
-    const layers = [{ name: conn.name, settings: conn.overrides }];
-    let cur = tree.folderById(conn.folder_id ?? null);
+    if (!conn && !dyn) return {};
+    const layers: { name: string; settings: any }[] = conn ? [{ name: conn.name, settings: conn.overrides }] : [];
+    let cur = tree.folderById(conn ? (conn.folder_id ?? null) : dyn!.folderId);
     let guard = 0;
     while (cur && guard++ < 10000) {
       layers.push({ name: cur.name, settings: cur.settings });
@@ -135,7 +139,7 @@
   async function toConnection() {
     if (!(await treeSessions.release())) return;
     treeSessions.selected = null;
-    await selection.selectConnection(row.connection_id);
+    await selectOwner(row.connection_id);
   }
 
   function more(e: MouseEvent) {
@@ -164,7 +168,7 @@
       <div class="names">
         <h2>{row.name}</h2>
         <div class="crumb">
-          <button type="button" class="linklike" onclick={() => void toConnection()} title="Open the connection's settings">{conn?.name ?? "connection"}</button>
+          <button type="button" class="linklike" onclick={() => void toConnection()} title="Open the connection's settings">{owner || "connection"}</button>
           <span>&gt; {row.persistent ? "keeps running on the server (tmux)" : "launcher, a new tab each time"}</span>
         </div>
       </div>
@@ -192,7 +196,7 @@
     </label>
 
     <p class="section span-2">Switch user</p>
-    <BecomeFields bind:f={form} {inh} note={`Blank = ${conn?.name ?? "the connection"}'s setting.`} />
+    <BecomeFields bind:f={form} {inh} note={`Blank = ${owner || "the connection"}'s setting.`} />
 
     <p class="section span-2">Startup</p>
     <label class="span-2">Start directory
@@ -200,7 +204,7 @@
       <span class="note"><code>~</code> is the home of the user the session runs as.</span>
     </label>
     <label class="span-2">Command
-      <textarea rows="3" bind:value={form.command} placeholder={inhCommand ? `(inherit from ${conn?.name}: ${inhCommand.split("\n")[0]})` : `(${conn?.name ?? "the connection"}'s initial command)`} autocapitalize="off" spellcheck="false"></textarea>
+      <textarea rows="3" bind:value={form.command} placeholder={inhCommand ? `(inherit from ${owner}: ${inhCommand.split("\n")[0]})` : `(${owner || "the connection"}'s initial command)`} autocapitalize="off" spellcheck="false"></textarea>
       <span class="note">Runs in place of the connection's initial command. One command per line.</span>
     </label>
   </div>

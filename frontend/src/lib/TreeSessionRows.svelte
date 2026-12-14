@@ -3,7 +3,7 @@
   // connection row: click selects, double-click or Enter opens, right-click
   // for the menu. Sessions found on the server without a row follow, dimmed.
   import { untrack } from "svelte";
-  import { treeSessions, type SessionRowState } from "./treeSessions.svelte";
+  import { treeSessions, ownerName, selectOwner, type SessionRowState } from "./treeSessions.svelte";
   import { collapsedSessions } from "./treeState.svelte";
   import { treeBookmarks } from "./treeBookmarks.svelte";
   import { dbTabs } from "./dbState.svelte";
@@ -18,7 +18,7 @@
   const rows = $derived(folded ? [] : all);
   const persistent = $derived(all.some((r) => r.persistent));
   const extra = $derived(folded || !persistent ? [] : treeSessions.extraOf(connId));
-  const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
+  const offHint = $derived(tree.sessionDisabledHint(connId, ownerName(connId)));
 
   // Ask the server again when a session of this connection comes, goes or
   // changes state. Only for connections that list persistent sessions.
@@ -71,7 +71,7 @@
   let lastAt = 0;
   async function select(r: TerminalSession): Promise<boolean> {
     if (treeSessions.selected?.id !== r.id && !(await treeSessions.release())) return false;
-    if (!(await selection.selectConnection(connId))) return false;
+    if (!(await selectOwner(connId))) return false;
     if (!(await view.forceEditorTab(null))) return false;
     treeBookmarks.selected = null;
     dbTabs.treeSelected = null;

@@ -76,11 +76,12 @@ func TestApplyLauncher(t *testing.T) {
 	if s.BecomeMethod != "sudo" {
 		t.Fatalf("a row's user without a method under a connection without Become: %+v", s)
 	}
-	l, err := launchFor(&store.TerminalSession{ID: "r", ConnectionID: "0f1e2d3c-x", Name: "nginx logs"})
+	la := &App{} // a saved connection's key needs no store
+	l, err := la.launchFor(&store.TerminalSession{ID: "r", ConnectionID: "0f1e2d3c-x", Name: "nginx logs"})
 	if err != nil || l.tmux != "" || l.rowID() != "r" {
 		t.Fatalf("launcher: %+v %v", l, err)
 	}
-	l, _ = launchFor(&store.TerminalSession{ConnectionID: "0f1e2d3c-x", Name: "build", Persistent: true})
+	l, _ = la.launchFor(&store.TerminalSession{ConnectionID: "0f1e2d3c-x", Name: "build", Persistent: true})
 	if l.tmux != "0f1e2d3c-build" {
 		t.Fatalf("persistent: %+v", l)
 	}

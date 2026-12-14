@@ -665,6 +665,31 @@ var migrations = []struct {
 		     SELECT RAISE(ABORT, 'catalog_owned: this folder belongs to a catalog and is read-only');
 		 END;`,
 	},
+	{
+		37,
+		// Sessions and launchers under a dynamic-inventory host: the same
+		// row as terminal_sessions, keyed like dynamic_entry_prefs by the
+		// folder and the provider's own id (entry ids are per refresh), so
+		// a refresh keeps them. A table of its own: terminal_sessions has a
+		// foreign key to connections, which an older app's mirror would
+		// enforce on rows that are not connections.
+		`CREATE TABLE dynamic_entry_sessions (
+		    id              TEXT PRIMARY KEY,
+		    folder_id       TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+		    external_id     TEXT NOT NULL,
+		    name            TEXT NOT NULL,
+		    sort_order      INTEGER NOT NULL DEFAULT 0,
+		    created_at      INTEGER NOT NULL,
+		    updated_at      INTEGER NOT NULL,
+		    persistent      INTEGER NOT NULL DEFAULT 1,
+		    become_user     TEXT,
+		    become_method   TEXT,
+		    become_auth_ref TEXT,
+		    start_dir       TEXT NOT NULL DEFAULT '',
+		    command         TEXT NOT NULL DEFAULT '',
+		    UNIQUE (folder_id, external_id, name)
+		);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

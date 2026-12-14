@@ -43,7 +43,8 @@ func scanTerminalSession(row interface{ Scan(...any) error }) (TerminalSession, 
 }
 
 func uniqueTerminalSessionErr(err error) error {
-	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: terminal_sessions") {
+	if err != nil && (strings.Contains(err.Error(), "UNIQUE constraint failed: terminal_sessions") ||
+		strings.Contains(err.Error(), "UNIQUE constraint failed: dynamic_entry_sessions")) {
 		return errTerminalSessionTaken
 	}
 	return err
@@ -85,8 +86,12 @@ func cleanTerminalSessionInput(in TerminalSessionInput) (TerminalSessionInput, e
 }
 
 // ListTerminalSessions returns the rows of one connection, or of all
-// connections when connectionID is "".
+// connections when connectionID is "". An inventory host's key
+// ("dyn:<entry id>") lists that host's rows (dyn_sessions.go).
 func (d *DB) ListTerminalSessions(connectionID string) ([]TerminalSession, error) {
+	if IsDynSessionKey(connectionID) {
+		return d.listDynSessions(connectionID)
+	}
 	rows, err := d.conn.Query(`SELECT `+terminalSessionCols+` FROM terminal_sessions
 		WHERE ?1 = '' OR connection_id = ?1
 		ORDER BY connection_id, sort_order, name`, connectionID)
@@ -110,7 +115,7 @@ func (d *DB) GetTerminalSession(id string) (*TerminalSession, error) {
 	s, err := scanTerminalSession(d.conn.QueryRow(
 		`SELECT `+terminalSessionCols+` FROM terminal_sessions WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("terminal session %s not found", id)
+		return d.getDynSession(id)
 	}
 	if err != nil {
 		return nil, err
@@ -129,6 +134,9 @@ func (d *DB) CreateTerminalSessionWith(connectionID string, in TerminalSessionIn
 	in, err := cleanTerminalSessionInput(in)
 	if err != nil {
 		return nil, err
+	}
+	if IsDynSessionKey(connectionID) {
+		return d.createDynSession(connectionID, in)
 	}
 	id := uuid.New().String()
 	now := time.Now().Unix()
@@ -158,7 +166,13 @@ func (d *DB) UpdateTerminalSession(id string, in TerminalSessionInput) (*Termina
 		return nil, uniqueTerminalSessionErr(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, fmt.Errorf("terminal session %s not found", id)
+		found, err := d.updateDynSession(id, in)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("terminal session %s not found", id)
+		}
 	}
 	return d.GetTerminalSession(id)
 }
@@ -189,12 +203,18 @@ func boolInt(b bool) int {
 // DeleteTerminalSession removes the row. It does not touch the session on
 // the server.
 func (d *DB) DeleteTerminalSession(id string) error {
-	_, err := d.conn.Exec(`DELETE FROM terminal_sessions WHERE id = ?`, id)
+	if _, err := d.conn.Exec(`DELETE FROM terminal_sessions WHERE id = ?`, id); err != nil {
+		return err
+	}
+	_, err := d.conn.Exec(`DELETE FROM dynamic_entry_sessions WHERE id = ?`, id)
 	return err
 }
 
 // ReorderTerminalSessions sets the order of a connection's sessions to ids.
 func (d *DB) ReorderTerminalSessions(connectionID string, ids []string) error {
+	if IsDynSessionKey(connectionID) {
+		return d.reorderDynSessions(connectionID, ids)
+	}
 	tx, err := d.conn.Begin()
 	if err != nil {
 		return err
@@ -266,12 +286,28 @@ const sessionsMetaTable = shadowPrefix + "sessions_meta"
 // with this snapshot's nonce; a plain store copy (no shadow at all, a test
 // or a hand-made file) counts as it is.
 func sessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
-	if !tableExists(src, "terminal_sessions") {
+	return tableAuthoritative(src, trust, "terminal_sessions", sessionsMetaTable)
+}
+
+// dynSessionsMetaTable marks a snapshot written by an app that knows the
+// rows under inventory hosts (dynamic_entry_sessions), as sessionsMetaTable
+// does for terminal_sessions: an app from before migration 37 that restored
+// a newer snapshot whole carries the table, frozen, in what it pushes.
+const dynSessionsMetaTable = shadowPrefix + "dynsessions_meta"
+
+// dynSessionsAuthoritative is sessionsAuthoritative for
+// dynamic_entry_sessions.
+func dynSessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
+	return tableAuthoritative(src, trust, "dynamic_entry_sessions", dynSessionsMetaTable)
+}
+
+func tableAuthoritative(src *sql.DB, trust ShadowTrust, table, metaTable string) bool {
+	if !tableExists(src, table) {
 		return false
 	}
 	mark := ""
-	if tableExists(src, sessionsMetaTable) {
-		_ = src.QueryRow(`SELECT nonce FROM ` + sessionsMetaTable + ` LIMIT 1`).Scan(&mark)
+	if tableExists(src, metaTable) {
+		_ = src.QueryRow(`SELECT nonce FROM ` + metaTable + ` LIMIT 1`).Scan(&mark)
 	}
 	if trust.FromSync {
 		return mark != "" && mark == trust.Nonce
@@ -287,11 +323,14 @@ func sessionsAuthoritative(src *sql.DB, trust ShadowTrust) bool {
 // at path does not carry the table authoritatively, so staging it as is
 // would lose them.
 func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, error) {
-	var n int
+	var n, nd int
 	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM terminal_sessions`).Scan(&n); err != nil {
 		return false, fmt.Errorf("count terminal sessions: %w", err)
 	}
-	if n == 0 {
+	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM dynamic_entry_sessions`).Scan(&nd); err != nil {
+		return false, fmt.Errorf("count inventory host sessions: %w", err)
+	}
+	if n == 0 && nd == 0 {
 		return false, nil
 	}
 	src, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
@@ -299,5 +338,5 @@ func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, er
 		return false, err
 	}
 	defer src.Close()
-	return !sessionsAuthoritative(src, trust), nil
+	return (n > 0 && !sessionsAuthoritative(src, trust)) || (nd > 0 && !dynSessionsAuthoritative(src, trust)), nil
 }
