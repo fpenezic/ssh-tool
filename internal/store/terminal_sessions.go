@@ -178,6 +178,28 @@ func (d *DB) UpdateTerminalSession(id string, in TerminalSessionInput) (*Termina
 	return d.GetTerminalSession(id)
 }
 
+// UpdateTerminalSessionOwned is UpdateTerminalSession for a write that
+// must land whatever the inventory lists now (the rollback of a rename the
+// server refused): an inventory host's row is written and returned under
+// connectionID, the owner key the caller read before.
+func (d *DB) UpdateTerminalSessionOwned(id string, in TerminalSessionInput, connectionID string) (*TerminalSession, error) {
+	if !IsDynSessionKey(connectionID) {
+		return d.UpdateTerminalSession(id, in)
+	}
+	in, err := cleanTerminalSessionInput(in)
+	if err != nil {
+		return nil, err
+	}
+	n, err := d.writeDynSession(id, in)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("terminal session %s not found", id)
+	}
+	return d.getDynSessionAs(id, connectionID)
+}
+
 // RenameTerminalSession changes only the name of a row (validated for the
 // row's kind).
 func (d *DB) RenameTerminalSession(id, name string) (*TerminalSession, error) {

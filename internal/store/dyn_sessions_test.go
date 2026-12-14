@@ -129,6 +129,12 @@ func TestDynSessionsHostNotListed(t *testing.T) {
 	if n := countWhere(t, db, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'build'`); n != 1 {
 		t.Fatal("the refused rename was written")
 	}
+	// The rollback of a rename the server refused still lands, under the
+	// owner key read before.
+	back, err := db.UpdateTerminalSessionOwned(row.ID, TerminalSessionInput{Name: "back", Persistent: true}, key)
+	if err != nil || back.Name != "back" || back.ConnectionID != key {
+		t.Fatalf("owned update = %+v, %v", back, err)
+	}
 	if n := countWhere(t, db, `SELECT COUNT(*) FROM dynamic_entry_sessions`); n != 1 {
 		t.Fatalf("row dropped: %d", n)
 	}
