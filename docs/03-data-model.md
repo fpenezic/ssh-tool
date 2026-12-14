@@ -1,8 +1,6 @@
 # Data Model
 
-The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`,
-WAL mode, foreign keys on). Schema is versioned in `schema_meta.value`
-and migrated in order on every startup. Current head: **v37**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`, WAL mode, foreign keys on). Schema is versioned in `schema_meta.value` and migrated in order on every startup. Current head: **v37**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.

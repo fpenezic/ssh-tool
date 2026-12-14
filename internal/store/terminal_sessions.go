@@ -166,13 +166,14 @@ func (d *DB) UpdateTerminalSession(id string, in TerminalSessionInput) (*Termina
 		return nil, uniqueTerminalSessionErr(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		found, err := d.updateDynSession(id, in)
+		row, err := d.updateDynSession(id, in)
 		if err != nil {
 			return nil, err
 		}
-		if !found {
+		if row == nil {
 			return nil, fmt.Errorf("terminal session %s not found", id)
 		}
+		return row, nil
 	}
 	return d.GetTerminalSession(id)
 }

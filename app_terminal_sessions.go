@@ -88,12 +88,19 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	if err := a.checkBecomeInput(in); err != nil {
 		return nil, err
 	}
+	// The owner's tmux key before the write: for an inventory host it is
+	// read from the inventory, which a refresh may change meanwhile, and a
+	// row renamed in the store must be renamed on the server too.
+	key, err := a.db.TerminalSessionTmuxKey(old.ConnectionID)
+	if err != nil {
+		return nil, err
+	}
 	row, err := a.db.UpdateTerminalSession(id, in)
 	if err != nil || !old.Persistent || !row.Persistent || row.Name == old.Name {
 		return row, err
 	}
-	from, err1 := a.tmuxName(old.ConnectionID, old.Name)
-	to, err2 := a.tmuxName(row.ConnectionID, row.Name)
+	from, err1 := sshlayer.TmuxSessionName(key, old.Name)
+	to, err2 := sshlayer.TmuxSessionName(key, row.Name)
 	if err1 != nil || err2 != nil {
 		return row, nil
 	}
@@ -477,7 +484,12 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 	}
 	// Sessions without a row: from the connection's own user only, since
 	// "Add to tree" makes a row that inherits it.
-	prefix, _ := a.tmuxName(connectionID, "x")
+	prefix, err := a.tmuxName(connectionID, "x")
+	if err != nil {
+		// No owner key (the host left the inventory meanwhile): no
+		// sessions can be told apart as this owner's.
+		return out, nil
+	}
 	prefix = strings.TrimSuffix(prefix, "x")
 	for _, t := range own.all {
 		if !known[t.Name] && strings.HasPrefix(t.Name, prefix) {

@@ -1431,7 +1431,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 		// finds this session by these, as on the saved-connection path.
 		tmux:     settings.TmuxSession,
 		launcher: launch.rowID(),
-		endpoint: sessionEndpoint(&settings),
+		endpoint: sessionEndpoint(endpointSettings(&settings, sess)),
 	}
 	a.metaMu.Unlock()
 	a.syncForegroundService()
@@ -1502,6 +1502,25 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	})
 	audit(sess.ID, &settings)
 	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, &settings)}, nil
+}
+
+// endpointSettings is s with the login user the session actually
+// authenticated as when none was configured (typed at the username prompt,
+// which an inventory host may then remember): openSessionOf compares the
+// endpoint with the settings as they resolve later, remembered user
+// included.
+func endpointSettings(s *store.ResolvedSettings, sess *sshlayer.Session) *store.ResolvedSettings {
+	if s.Username != nil && *s.Username != "" {
+		return s
+	}
+	c := sess.TargetClient()
+	if c == nil || c.User() == "" {
+		return s
+	}
+	cp := *s
+	u := c.User()
+	cp.Username = &u
+	return &cp
 }
 
 func (a *App) FoldersDelete(id string) error {

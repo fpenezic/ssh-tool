@@ -396,8 +396,12 @@
       if (!ok) return;
     }
     connectionActions.clearConnectError(synthConnId);
-    const cid = overrideCredId;
-    const ouser = overrideUsername;
+    // What equals the remembered settings is not an override: a plain
+    // connect applies those anyway, and sending them as one would change
+    // how it authenticates (a credential override skips the password saved
+    // at the prompt). The fields only show them.
+    const cid = overrideCredId && overrideCredId !== (pref?.credential_id || "") ? overrideCredId : "";
+    const ouser = overrideUsername.trim() && overrideUsername.trim() !== (pref?.username || "") ? overrideUsername : "";
     const opass = overridePassword;
     const ojumpHost = overrideJumpHost.trim();
     const ojumpCred = overrideJumpCredId;
