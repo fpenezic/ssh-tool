@@ -126,3 +126,23 @@ func TestProxmoxFetchGuestIP(t *testing.T) {
 		t.Fatal("bad subnet accepted")
 	}
 }
+
+func TestProxmoxFetchGuestIPCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api2/json/cluster/resources" {
+			w.Write([]byte(`{"data":[{"type":"qemu","node":"n","vmid":1,"name":"a","status":"running"}]}`))
+			return
+		}
+		cancel() // the refresh is cancelled while a guest lookup is in flight
+		w.WriteHeader(500)
+	}))
+	defer srv.Close()
+	_, err := Proxmox{}.Fetch(ctx, map[string]any{
+		"base_url": srv.URL, "api_token_id": "u@pve!t", "api_token_secret": "s",
+		"include_guests": true, "hostname_source": ProxmoxHostnameGuestIP,
+	})
+	if err == nil {
+		t.Fatal("cancelled refresh reported success")
+	}
+}

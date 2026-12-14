@@ -53,9 +53,11 @@ type proxmoxGuestRef struct {
 }
 
 // resolveProxmoxGuestIPs replaces Hostname on the referenced entries with an
-// address the guest reports, in parallel with a small worker pool. Failures
-// leave the entry as it is.
-func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth string, subnet *net.IPNet, out []Entry, refs []proxmoxGuestRef) {
+// address the guest reports, in parallel with a small worker pool. A failed
+// guest lookup leaves that entry as it is; a cancelled refresh returns the
+// context's error, so a half-resolved list (names where addresses were) is
+// never stored as a successful refresh.
+func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth string, subnet *net.IPNet, out []Entry, refs []proxmoxGuestRef) error {
 	jobs := make(chan proxmoxGuestRef)
 	var wg sync.WaitGroup
 	workers := proxmoxIPWorkers
@@ -85,6 +87,7 @@ func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth
 	}
 	close(jobs)
 	wg.Wait()
+	return ctx.Err()
 }
 
 func fetchProxmoxIfaces(ctx context.Context, client *http.Client, base, auth string, ref proxmoxGuestRef) ([]proxmoxIface, error) {

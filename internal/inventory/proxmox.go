@@ -157,7 +157,9 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 		}
 	}
 	if len(ipRefs) > 0 {
-		resolveProxmoxGuestIPs(ctx, client, info.Normalized, auth, subnet, out, ipRefs)
+		if err := resolveProxmoxGuestIPs(ctx, client, info.Normalized, auth, subnet, out, ipRefs); err != nil {
+			return nil, fmt.Errorf("proxmox: guest addresses: %w", err)
+		}
 	}
 	return out, nil
 }
