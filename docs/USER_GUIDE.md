@@ -1280,6 +1280,8 @@ Persistent sessions in detail:
 - On a host without tmux the row opens a plain shell and says so in the first line. That shell is not persistent: it ends with the connection, and a reconnect opens a new one.
 - With [Become user](#become-user) set, the session runs as that user. Changing the Become user later keeps the rows, but they now reach that user's sessions: a row whose session ran under the previous user shows as not running and opening it starts a new one, while the old session keeps running under the previous user. With Method **su** the state always shows as unknown (the app lists another user's sessions only through `sudo -n`). A tab already open stays attached to the old session until you close it, or until it reconnects after a drop: the reconnect uses the new settings and attaches as the new user.
 
+**On dynamic inventory hosts.** A host from a dynamic folder (Proxmox, Hetzner, Ansible, ...) takes rows the same way: **New session...** in its right-click menu, the same editor, the same dot, **Open** and **End session**. They connect the way the host itself does (the folder's credential, jump host or bastion and network, and what is remembered for the host). The rows are kept per host by the provider's own id, so a refresh keeps them and every machine sharing the profile sees them; a host the provider no longer lists loses them, as it loses its remembered settings. A host that is only hidden (a filter, a stopped VM with **Hide stopped**) keeps them. **Pin as connection** copies the rows to the new connection; a session already running on the server stays under the host, since the tmux name is built from its owner.
+
 <a id="become-user"></a>
 ### Become user
 

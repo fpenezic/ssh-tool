@@ -12,7 +12,7 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
-	"ssh-tool/internal/resolver"
+	"ssh-tool/internal/creds"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
@@ -20,8 +20,19 @@ import (
 // Named persistent terminal sessions: the tree rows under a connection.
 // These calls manage the rows only, nothing runs on the server.
 
+// TerminalSessionsList returns the rows of one connection or inventory host
+// ("dyn:<entry id>"); with "" the rows of every connection and of every
+// inventory host listed now, for the tree.
 func (a *App) TerminalSessionsList(connectionID string) ([]store.TerminalSession, error) {
-	return a.db.ListTerminalSessions(connectionID)
+	rows, err := a.db.ListTerminalSessions(connectionID)
+	if err != nil || connectionID != "" {
+		return rows, err
+	}
+	dyn, err := a.db.ListListedDynSessions()
+	if err != nil {
+		return nil, err
+	}
+	return append(rows, dyn...), nil
 }
 
 func (a *App) TerminalSessionCreate(connectionID, name string) (*store.TerminalSession, error) {
@@ -81,8 +92,8 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	if err != nil || !old.Persistent || !row.Persistent || row.Name == old.Name {
 		return row, err
 	}
-	from, err1 := sshlayer.TmuxSessionName(old.ConnectionID, old.Name)
-	to, err2 := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	from, err1 := a.tmuxName(old.ConnectionID, old.Name)
+	to, err2 := a.tmuxName(row.ConnectionID, row.Name)
 	if err1 != nil || err2 != nil {
 		return row, nil
 	}
@@ -198,15 +209,13 @@ func (a *App) tmuxRenamed(connectionID string, settings *store.ResolvedSettings,
 // itself (PasswordVaultKey), which the resolver does not see. A row's own
 // Become is laid over it (row nil: the connection's).
 func (a *App) becomeSettings(connectionID string, row *store.TerminalSession) (*store.ResolvedSettings, error) {
-	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	settings, err := a.resolveAnyConnection(connectionID)
 	if err != nil {
 		return nil, err
 	}
 	applyLauncher(settings, row)
-	if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
-		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
-			settings.PasswordOverride = &p
-		}
+	if p := a.savedLoginPassword(connectionID); p != "" {
+		settings.PasswordOverride = &p
 	}
 	// A tunnel-only connection's flag is about its own default action; a
 	// tmux command on its host still switches users the same way.
@@ -230,11 +239,44 @@ func (l launchOpts) rowID() string {
 	return l.row.ID
 }
 
+// tmuxName is the server-side tmux name of a row named name under the
+// connection or inventory host connectionID ("dyn:<entry id>"): an
+// inventory host's rows use a key made from its folder and provider id
+// (store.DynSessionTmuxKey), the same on every machine.
+func (a *App) tmuxName(connectionID, name string) (string, error) {
+	key, err := a.db.TerminalSessionTmuxKey(connectionID)
+	if err != nil {
+		return "", err
+	}
+	return sshlayer.TmuxSessionName(key, name)
+}
+
+// savedLoginPassword is the password saved for the connection itself (a
+// connection's PasswordVaultKey, an inventory host's password saved at the
+// prompt), which the resolver does not see; "" when there is none.
+func (a *App) savedLoginPassword(connectionID string) string {
+	acct := ""
+	if entryID, ok := strings.CutPrefix(connectionID, "dyn:"); ok {
+		if e, err := a.db.GetDynamicEntry(entryID); err == nil && e != nil && e.ExternalID != "" {
+			acct = creds.DynPasswordAccount(e.FolderID, e.ExternalID)
+		}
+	} else if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
+		acct = *conn.PasswordVaultKey
+	}
+	if acct == "" {
+		return ""
+	}
+	if p, ok, _ := a.vault.Get(acct); ok {
+		return p
+	}
+	return ""
+}
+
 // launchFor builds the connect options for a row.
-func launchFor(row *store.TerminalSession) (launchOpts, error) {
+func (a *App) launchFor(row *store.TerminalSession) (launchOpts, error) {
 	opts := launchOpts{row: row}
 	if row.Persistent {
-		name, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+		name, err := a.tmuxName(row.ConnectionID, row.Name)
 		if err != nil {
 			return opts, err
 		}
@@ -296,11 +338,11 @@ func (a *App) TerminalSessionOpenTab(rowID string, sessionIDs []string) (string,
 	if !row.Persistent {
 		return "", nil // a launcher opens a new tab every time
 	}
-	want, err := sshlayer.TmuxSessionName(row.ConnectionID, row.Name)
+	want, err := a.tmuxName(row.ConnectionID, row.Name)
 	if err != nil {
 		return "", err
 	}
-	s, err := resolver.ResolveConnection(a.db, row.ConnectionID)
+	s, err := a.resolveAnyConnection(row.ConnectionID)
 	if err != nil {
 		return "", err
 	}
@@ -324,11 +366,13 @@ func (a *App) SshConnectTerminalSession(terminalSessionID string) (*SshConnectRe
 	if err != nil {
 		return nil, err
 	}
-	launch, err := launchFor(row)
+	launch, err := a.launchFor(row)
 	if err != nil {
 		return nil, err
 	}
-	return a.sshConnectWith(context.Background(), row.ConnectionID, "", "", "", false, false, launch)
+	// reconnectConnectCtx routes an inventory host ("dyn:<entry id>")
+	// through the dynamic connect path, with the row's launch options.
+	return a.reconnectConnectCtx(context.Background(), row.ConnectionID, launch)
 }
 
 // TerminalSessionState is one row's state for the tree.
@@ -357,7 +401,7 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 	if client == nil {
 		return nil, nil
 	}
-	base, err := resolver.ResolveConnection(a.db, connectionID)
+	base, err := a.resolveAnyConnection(connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +446,7 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 		if !r.Persistent {
 			continue // a launcher has no server state to show
 		}
-		name, err := sshlayer.TmuxSessionName(r.ConnectionID, r.Name)
+		name, err := a.tmuxName(r.ConnectionID, r.Name)
 		if err != nil {
 			continue
 		}
@@ -433,7 +477,7 @@ func (a *App) TerminalSessionsStatus(connectionID string) (*TerminalSessionsStat
 	}
 	// Sessions without a row: from the connection's own user only, since
 	// "Add to tree" makes a row that inherits it.
-	prefix, _ := sshlayer.TmuxSessionName(connectionID, "x")
+	prefix, _ := a.tmuxName(connectionID, "x")
 	prefix = strings.TrimSuffix(prefix, "x")
 	for _, t := range own.all {
 		if !known[t.Name] && strings.HasPrefix(t.Name, prefix) {
@@ -472,7 +516,7 @@ func (a *App) TerminalSessionEndByName(connectionID, name string) error {
 }
 
 func (a *App) endTerminalSession(connectionID, rowName string, row *store.TerminalSession) error {
-	name, err := sshlayer.TmuxSessionName(connectionID, rowName)
+	name, err := a.tmuxName(connectionID, rowName)
 	if err != nil {
 		return err
 	}
@@ -499,7 +543,7 @@ func (a *App) terminalSessionRow(connectionID, tmux string) *store.TerminalSessi
 		return nil
 	}
 	for _, r := range rows {
-		if n, err := sshlayer.TmuxSessionName(r.ConnectionID, r.Name); err == nil && n == tmux {
+		if n, err := a.tmuxName(r.ConnectionID, r.Name); err == nil && n == tmux {
 			return &r
 		}
 	}
@@ -515,7 +559,7 @@ func (a *App) terminalSessionRow(connectionID, tmux string) *store.TerminalSessi
 // session of the same name.
 func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 	want := ""
-	if s, err := resolver.ResolveConnection(a.db, connectionID); err == nil {
+	if s, err := a.resolveAnyConnection(connectionID); err == nil {
 		// The same username fill as the connect path.
 		if s.Username == nil && s.AuthRef != nil {
 			if cred, e := a.db.GetCredential(*s.AuthRef); e == nil && cred.DefaultUsername != nil {
@@ -602,7 +646,7 @@ func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error
 			return fn(c)
 		}
 	}
-	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	settings, err := a.resolveAnyConnection(connectionID)
 	if err != nil {
 		return err
 	}
@@ -610,10 +654,8 @@ func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error
 		return err
 	}
 	settings.TunnelOnly = true
-	if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
-		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
-			settings.PasswordOverride = &p
-		}
+	if p := a.savedLoginPassword(connectionID); p != "" {
+		settings.PasswordOverride = &p
 	}
 	if settings.Username == nil && settings.AuthRef != nil {
 		if cred, e := a.db.GetCredential(*settings.AuthRef); e == nil && cred != nil && cred.DefaultUsername != nil {

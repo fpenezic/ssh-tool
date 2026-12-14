@@ -12,9 +12,44 @@ import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { errMsg } from "./connectErrors";
 import { confirmLeave, hasUnsaved } from "./unsaved.svelte.ts";
-import { connectionActions } from "./connectionActions.svelte";
+import { connectionActions, withTakeover } from "./connectionActions.svelte";
 
 export type SessionRowState = TerminalSessionStateName | "unknown";
+
+// Rows hang from a saved connection (its id) or from an inventory host
+// ("dyn:<entry id>", the key the dynamic connect path uses). The helpers
+// below do what differs between the two owners.
+
+/** The inventory host behind a "dyn:<entry id>" owner, as listed now. */
+export function dynOwner(connId: string): { folderId: string; entryId: string; name: string; hostname: string } | null {
+  if (!connId.startsWith("dyn:")) return null;
+  const entryId = connId.slice(4);
+  for (const [folderId, list] of Object.entries(tree.dynamicEntries)) {
+    const e = list.find((x) => x.id === entryId);
+    if (e) return { folderId, entryId, name: e.name, hostname: e.hostname };
+  }
+  return null;
+}
+
+/** The owner's name: the connection's or the inventory host's. */
+export function ownerName(connId: string): string {
+  return dynOwner(connId)?.name ?? tree.connectionById(connId)?.name ?? "";
+}
+
+/** Select the owner row (the connection, or the inventory host). */
+export function selectOwner(connId: string): Promise<boolean> {
+  const d = dynOwner(connId);
+  if (d) return selection.selectDynamicEntry(d.folderId, d.entryId);
+  if (connId.startsWith("dyn:")) return Promise.resolve(false);
+  return selection.selectConnection(connId);
+}
+
+/** The owner row is the tree's current selection. */
+function ownerSelected(connId: string): boolean {
+  const cur = selection.current;
+  if (connId.startsWith("dyn:")) return cur.kind === "dynamicEntry" && "dyn:" + cur.entryId === connId;
+  return cur.kind === "connection" && cur.id === connId;
+}
 
 /** The row by id, read from the store so it works in a window with no tree. */
 export async function terminalSessionRow(connId: string, id: string): Promise<TerminalSession | null> {
@@ -34,7 +69,7 @@ export async function reopenLike(sess: { connectionId: string; name: string; ter
     return { session_id: r.session_id, name: sess.name, terminalSessionId: row.id };
   }
   const r = await api.sshReopen(sess.connectionId);
-  const name = sess.terminalSessionId ? (tree.connectionById(sess.connectionId)?.name ?? sess.name) : sess.name;
+  const name = sess.terminalSessionId ? (ownerName(sess.connectionId) || sess.name) : sess.name;
   return { session_id: r.session_id, name };
 }
 
@@ -83,8 +118,7 @@ class TreeSessions {
   /** A session row under connId holds the selection, so the connection row
    *  itself should not look selected and Delete / F2 act on the row. */
   selectedUnder(connId: string): boolean {
-    return this.selected?.connId === connId
-      && selection.current.kind === "connection" && selection.current.id === connId;
+    return this.selected?.connId === connId && ownerSelected(connId);
   }
 
   /** The row Delete / F2 act on: the focused session row; with focus on
@@ -151,8 +185,44 @@ class TreeSessions {
         return;
       }
     }
-    await connectionActions.connectOne(row.connection_id, { terminalSessionId: row.id });
+    if (row.connection_id.startsWith("dyn:")) await this.openDyn(row);
+    else await connectionActions.connectOne(row.connection_id, { terminalSessionId: row.id });
     if (row.persistent) this.scheduleStatus(row.connection_id);
+  }
+
+  /** A row under an inventory host opens through the dynamic connect path
+   *  (the backend routes it), with the same take-over offer as a connect
+   *  from the host's own pane. */
+  private async openDyn(row: TerminalSession) {
+    const host = dynOwner(row.connection_id);
+    if (!host) {
+      toast.err("The host is no longer in the inventory - refresh the folder.");
+      return;
+    }
+    if (tree.sessionDisabledHint(row.connection_id, host.name)) {
+      toast.info(tree.sessionDisabledHint(row.connection_id, host.name)!, 5000);
+      return;
+    }
+    connectionActions.clearConnectError(row.connection_id);
+    try {
+      const res = await withTakeover(() => api.sshConnectTerminalSession(row.id));
+      if (!res.ok && res.cancelled) return;
+      if (!res.ok) throw res.error;
+      const title = `${host.name} - ${row.name}`;
+      sessions.add({
+        sessionId: res.value.session_id,
+        connectionId: row.connection_id,
+        name: title,
+        hostname: host.hostname,
+        terminalSessionId: row.id,
+        status: "connected",
+      });
+      paneTabs.addTab(res.value.session_id, title);
+      view.setTab("terminal");
+    } catch (e) {
+      connectionActions.recordConnectError(row.connection_id, e);
+      toast.err(`${host.name} - ${row.name}: ${errMsg(e)}`);
+    }
   }
 
   /** A row whose editor should put the cursor in its name (just added). */
@@ -169,7 +239,7 @@ class TreeSessions {
   /** New session: a row is added (a plain launcher with a free name), the
    *  tree selects it and its editor opens, the name ready to type over. */
   async create(connId: string) {
-    if (!(await selection.selectConnection(connId)) || !(await this.release())) return;
+    if (!(await selectOwner(connId)) || !(await this.release())) return;
     if (!(await view.forceEditorTab(null))) return;
     // Selected only if the user did not move on while it was being added;
     // a failed add leaves the selection as it was.
@@ -239,7 +309,7 @@ class TreeSessions {
   }
 
   async end(connId: string, name: string, rowId?: string) {
-    const host = tree.connectionById(connId)?.name ?? "the host";
+    const host = ownerName(connId) || "the host";
     const ok = await showConfirm({
       title: "End session",
       message: `End "${name}" on ${host}? Everything running in it stops.`,

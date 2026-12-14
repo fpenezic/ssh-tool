@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { terminalSessionRow } from "./lib/treeSessions.svelte";
+  import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
   import { networkProfiles } from "./lib/networkProfiles.svelte";
   import { workspaces } from "./lib/workspaces.svelte";
@@ -752,6 +752,9 @@
   EventsOn("dynamic_folder_refreshed", async (folderId: any) => {
     if (typeof folderId === "string" && folderId) {
       await tree.loadDynamicEntries(folderId);
+      // Rows under its hosts are drawn by entry id: a host that just
+      // appeared (or was pinned away) changes which rows show.
+      await treeSessions.refresh();
     }
   });
 

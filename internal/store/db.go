@@ -338,6 +338,8 @@ func (d *DB) ContentFingerprint() string {
 	// in one second), and only when there are rows, so that upgrading to the
 	// schema that added the table does not by itself look like an edit.
 	b.WriteString(terminalSessionsSignature(d.conn))
+	// The same for the rows under inventory hosts (dyn_sessions.go).
+	b.WriteString(dynSessionsSignature(d.conn))
 	// dynamic_folders config signature: the stable, user-set columns only
 	// (provider, config_json, refresh_seconds), ordered by folder_id - NOT
 	// last_pulled_at / last_error, which are refresh bookkeeping. The row
@@ -527,7 +529,7 @@ var FingerprintKeys = []string{
 	"folders", "connections", "credential_refs", "credential_folders", "port_forwards",
 	"snippets", "workspaces", "dynamic_folders", "dynamic_entries", "images",
 	"pinned_dynamic_entries", "dynamic_entry_prefs", "network_profiles",
-	"terminal_sessions", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
+	"terminal_sessions", "dynsessions", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
 }
 
 // FingerprintCountKeys are the FingerprintKeys whose value is a row count

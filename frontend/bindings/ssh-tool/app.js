@@ -6038,6 +6038,9 @@ export function TerminalSessionUpdate(id, $in) {
 }
 
 /**
+ * TerminalSessionsList returns the rows of one connection or inventory host
+ * ("dyn:<entry id>"); with "" the rows of every connection and of every
+ * inventory host listed now, for the tree.
  * @param {string} connectionID
  * @returns {$CancellablePromise<store$0.TerminalSession[]>}
  */

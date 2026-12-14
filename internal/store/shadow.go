@@ -129,6 +129,19 @@ func ShadowSnapshot(path, nonce string) error {
 			return err
 		}
 	}
+	if tableExists(tx, "dynamic_entry_sessions") {
+		for _, q := range []string{
+			`DROP TABLE IF EXISTS ` + dynSessionsMetaTable,
+			`CREATE TABLE ` + dynSessionsMetaTable + ` (nonce TEXT NOT NULL)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO `+dynSessionsMetaTable+` (nonce) VALUES (?)`, nonce); err != nil {
+			return err
+		}
+	}
 	if err := endCatalogWrite(tx); err != nil {
 		return err
 	}
@@ -321,7 +334,7 @@ func unshadowOnOpen(db *sql.DB) error {
 func dropShadowTables(x interface {
 	Exec(string, ...any) (sql.Result, error)
 }) error {
-	for _, t := range []string{"snippets", "terminal_sessions", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta", "sessions_meta"} {
+	for _, t := range []string{"snippets", "terminal_sessions", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta", "sessions_meta", "dynsessions_meta"} {
 		if _, err := x.Exec(`DROP TABLE IF EXISTS ` + shadowPrefix + t); err != nil {
 			return err
 		}

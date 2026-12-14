@@ -2,7 +2,7 @@
 
 The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`,
 WAL mode, foreign keys on). Schema is versioned in `schema_meta.value`
-and migrated in order on every startup. Current head: **v36**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+and migrated in order on every startup. Current head: **v37**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -118,6 +118,9 @@ the parent conn.
 
 ### `terminal_sessions` (v35)
 Named persistent sessions, drawn as rows under their connection: `id`, `connection_id` (cascade-delete with the connection), `name` (unique per connection; on a persistent row `[A-Za-z0-9_-]{1,40}`, part of the tmux session name `<connection id first 8>-<name>` on the server; on a launcher any label of 1-60 characters without control characters), `sort_order`, `created_at`, `updated_at`; from v36 `persistent` (tmux or a plain launcher), `become_user` / `become_method` / `become_auth_ref` (NULL inherits the connection's, a user "" turns Become off), `start_dir`, `command`. Synced with the profile; rows on catalog connections are shadowed out of snapshots like snippets; never published to a catalog. A snapshot from an app without the table leaves this machine's rows in place (the mirror sets them aside and puts them back).
+
+### `dynamic_entry_sessions` (v37)
+The same rows under a dynamic-inventory host: `id`, `folder_id` (cascade-delete with the folder), `external_id` (the provider's id, as in `dynamic_entry_prefs`), `name` (unique per host), `sort_order`, `created_at`, `updated_at`, `persistent`, `become_user` / `become_method` / `become_auth_ref`, `start_dir`, `command`. The app addresses them as `dyn:<entry id>` like the dynamic connect path; the tmux name is `d<7 hex of sha256(folder_id/external_id)>-<name>`, the same on every machine. Dropped with the host when a successful refresh no longer lists it. Synced with the profile; a snapshot from an app before v37 (no table, or the table without the `catalog_shadow_dynsessions_meta` mark of the snapshot's nonce) leaves this machine's rows in place.
 
 ### `workspaces` (v10)
 Named bundles of "these tabs in this layout". `layout_json` is an

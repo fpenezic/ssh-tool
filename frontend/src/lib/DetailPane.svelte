@@ -2346,6 +2346,9 @@
       all opens N tabs in parallel. Batch exec runs one command
       across every selection and shows per-host stdout / exit.
     </p>
+  {:else if selection.current.kind === "dynamicEntry" && treeSessions.selectedRow("dyn:" + selection.current.entryId)}
+    {@const dynRow = treeSessions.selectedRow("dyn:" + selection.current.entryId)!}
+    {#key dynRow.id}<SessionEditor row={dynRow} />{/key}
   {:else if selection.current.kind === "dynamicEntry"}
     <DynamicEntryDetail
       folderId={selection.current.folderId}
