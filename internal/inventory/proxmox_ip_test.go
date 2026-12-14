@@ -1,0 +1,116 @@
+package inventory
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestPickProxmoxGuestIP(t *testing.T) {
+	agent := `{"data":{"result":[
+		{"name":"lo","ip-addresses":[{"ip-address":"127.0.0.1","ip-address-type":"ipv4"}]},
+		{"name":"docker0","ip-addresses":[{"ip-address":"172.17.0.1","ip-address-type":"ipv4"}]},
+		{"name":"eth0","ip-addresses":[
+			{"ip-address":"fe80::1","ip-address-type":"ipv6"},
+			{"ip-address":"169.254.3.4","ip-address-type":"ipv4"},
+			{"ip-address":"192.168.1.20","ip-address-type":"ipv4"}]},
+		{"name":"eth1","ip-addresses":[{"ip-address":"10.0.5.7","ip-address-type":"ipv4"}]}
+	]}}`
+	ifaces, err := parseProxmoxIfaces("qemu", strings.NewReader(agent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pickProxmoxGuestIP(ifaces, nil); got != "192.168.1.20" {
+		t.Fatalf("no subnet: got %q", got)
+	}
+	sn, _ := ParseProxmoxSubnet("10.0.5.0/24")
+	if got := pickProxmoxGuestIP(ifaces, sn); got != "10.0.5.7" {
+		t.Fatalf("subnet: got %q", got)
+	}
+	other, _ := ParseProxmoxSubnet("10.9.0.0/16")
+	if got := pickProxmoxGuestIP(ifaces, other); got != "" {
+		t.Fatalf("no match in subnet: got %q", got)
+	}
+
+	lxc := `{"data":[{"name":"lo","inet":"127.0.0.1/8"},{"name":"eth0","inet":"10.1.1.9/24","inet6":"fd00::9/64"}]}`
+	li, err := parseProxmoxIfaces("lxc", strings.NewReader(lxc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pickProxmoxGuestIP(li, nil); got != "10.1.1.9" {
+		t.Fatalf("lxc: got %q", got)
+	}
+
+	if _, err := ParseProxmoxSubnet("10.0.0.0"); err == nil {
+		t.Fatal("bare address accepted as subnet")
+	}
+}
+
+func TestProxmoxFetchGuestIP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api2/json/cluster/resources":
+			w.Write([]byte(`{"data":[
+				{"type":"node","node":"pve1","name":"pve1","status":"online"},
+				{"type":"qemu","node":"pve1","vmid":100,"name":"web","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":101,"name":"noagent","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":102,"name":"off","status":"stopped"},
+				{"type":"lxc","node":"pve1","vmid":200,"name":"ct","status":"running"}]}`))
+		case "/api2/json/nodes/pve1/qemu/100/agent/network-get-interfaces":
+			w.Write([]byte(`{"data":{"result":[{"name":"ens18","ip-addresses":[{"ip-address":"10.0.0.10","ip-address-type":"ipv4"}]}]}}`))
+		case "/api2/json/nodes/pve1/lxc/200/interfaces":
+			w.Write([]byte(`{"data":[{"name":"eth0","inet":"10.0.0.20/24"}]}`))
+		case "/api2/json/nodes/pve1/qemu/102/agent/network-get-interfaces":
+			t.Errorf("stopped guest queried")
+			w.WriteHeader(500)
+		default: // 101: agent not running
+			w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+
+	base := map[string]any{
+		"base_url":         srv.URL,
+		"api_token_id":     "u@pve!t",
+		"api_token_secret": "s",
+		"include_hosts":    true,
+		"include_guests":   true,
+	}
+	hosts := func(cfg map[string]any) map[string]string {
+		es, err := Proxmox{}.Fetch(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, e := range es {
+			m[e.Name] = e.Hostname
+		}
+		return m
+	}
+
+	got := hosts(base)
+	if got["web"] != "web" || got["ct"] != "ct" {
+		t.Fatalf("default source changed hostnames: %v", got)
+	}
+
+	cfg := map[string]any{}
+	for k, v := range base {
+		cfg[k] = v
+	}
+	cfg["hostname_source"] = ProxmoxHostnameGuestIP
+	got = hosts(cfg)
+	want := map[string]string{"pve1": "pve1", "web": "10.0.0.10", "noagent": "noagent", "off": "off", "ct": "10.0.0.20"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: got %q want %q", k, got[k], v)
+		}
+	}
+
+	cfg["ip_subnet"] = "nonsense"
+	if _, err := (Proxmox{}).Fetch(context.Background(), cfg); err == nil {
+		t.Fatal("bad subnet accepted")
+	}
+}

@@ -9,6 +9,10 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
+### Dynamic inventory
+
+- **Proxmox guests by IP address.** A Proxmox dynamic folder can now connect to the address a guest reports instead of its name, for guests without a DNS record: **Hostname source (guests)** > **Guest IPv4**, read from the QEMU guest agent for VMs and from the interface list for containers. An optional preferred subnet picks the right address when a guest has several. A guest that does not answer keeps its name, as before.
+
 ### Catalogs
 
 - **Dismiss a catalog that cannot sync.** The issue in the status bar and on Home has a **Dismiss** button, for a catalog that is out of reach on purpose (off the VPN, at home). It stays hidden until that catalog has synced again; its folder in the tree still says the sync failed.

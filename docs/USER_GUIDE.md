@@ -3162,8 +3162,7 @@ fine - `/cluster/resources` returns the whole cluster regardless
 of which node answers), API token id (`user@realm!tokenid`), and
 the token secret credential. Filter: include hosts (Proxmox
 nodes), include guests (VM + LXC), tag whitelist/blacklist,
-hide-stopped. The hostname for SSH defaults to the VM name on the
-assumption that DNS resolves it.
+hide-stopped. Hostname source for guests: the VM / container name (the default, for when DNS resolves it) or **Guest IPv4**, the address the guest reports through the QEMU guest agent (VMs) or its interface list (LXC). Guest IPv4 takes an optional preferred subnet (CIDR); with one, only an address inside it is used, without one the first IPv4 (loopback, link-local and container bridges such as `docker0` are skipped). It costs one extra API call per running guest on each refresh; VMs need `qemu-guest-agent` running with the agent enabled in the VM options, and the token needs `VM.GuestAgent.Audit` (PVE 9) or `VM.Monitor` (older). A guest that does not answer (stopped, no agent, missing privilege) keeps its name. Nodes always use their name.
 
 **Hetzner Cloud.** Config: API token credential, hostname source
 (name / public IPv4 / private IPv4 - pick what reaches the server
