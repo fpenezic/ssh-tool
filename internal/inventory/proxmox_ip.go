@@ -152,10 +152,12 @@ func skipProxmoxIface(name string) bool {
 // pickProxmoxGuestIP returns the address to connect to: with a subnet, the
 // first IPv4 inside it (empty when none is); without, the first usable IPv4
 // in the order the guest lists its interfaces. IPv6 is not picked: a guest
-// with only IPv6 keeps its name.
+// with only IPv6 keeps its name. The interface-name heuristic only applies
+// without a subnet: an explicit subnet is the user's own answer, and a LAN
+// bridge in the guest (br-lan, say) can carry exactly that address.
 func pickProxmoxGuestIP(ifaces []proxmoxIface, subnet *net.IPNet) string {
 	for _, ifc := range ifaces {
-		if skipProxmoxIface(ifc.Name) {
+		if subnet == nil && skipProxmoxIface(ifc.Name) {
 			continue
 		}
 		var cands []string

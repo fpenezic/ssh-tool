@@ -718,7 +718,7 @@
             <label>
               <span class="lbl">Preferred subnet (optional)</span>
               <input bind:value={ipSubnet} placeholder="10.0.0.0/24" />
-              <span class="hint">With a subnet, only an address inside it is used. Without one, the first IPv4 the guest reports (loopback, link-local and container bridges skipped).</span>
+              <span class="hint">With a subnet, the first address inside it is used, on any interface. Without one, the first IPv4 the guest reports (loopback, link-local and bridges such as <code>docker0</code> or <code>br-*</code> skipped).</span>
             </label>
             <span class="hint">
               One extra API call per running guest on each refresh. VMs need <code>qemu-guest-agent</code> running and the agent enabled in the VM options; the token needs <code>VM.GuestAgent.Audit</code> (PVE 9) or <code>VM.Monitor</code> (older). A guest that does not answer keeps its name. Nodes always use their name.

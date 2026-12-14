@@ -34,6 +34,18 @@ func TestPickProxmoxGuestIP(t *testing.T) {
 		t.Fatalf("no match in subnet: got %q", got)
 	}
 
+	bridged := `{"data":{"result":[
+		{"name":"docker0","ip-addresses":[{"ip-address":"172.17.0.1","ip-address-type":"ipv4"}]},
+		{"name":"br-lan","ip-addresses":[{"ip-address":"10.0.0.10","ip-address-type":"ipv4"}]}]}}`
+	bi, _ := parseProxmoxIfaces("qemu", strings.NewReader(bridged))
+	if got := pickProxmoxGuestIP(bi, nil); got != "" {
+		t.Fatalf("bridges without subnet: got %q", got)
+	}
+	lan, _ := ParseProxmoxSubnet("10.0.0.0/24")
+	if got := pickProxmoxGuestIP(bi, lan); got != "10.0.0.10" {
+		t.Fatalf("subnet on a LAN bridge: got %q", got)
+	}
+
 	lxc := `{"data":[{"name":"lo","inet":"127.0.0.1/8"},{"name":"eth0","inet":"10.1.1.9/24","inet6":"fd00::9/64"}]}`
 	li, err := parseProxmoxIfaces("lxc", strings.NewReader(lxc))
 	if err != nil {
