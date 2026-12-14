@@ -78,6 +78,47 @@
     void inFlight;
     if (!inFlight) untrack(() => void loadPref());
   });
+  // Opening the override panel shows what is remembered for this host in its
+  // fields, so the panel reads as "these are the settings" and Save can edit
+  // them. Only empty fields are filled (a pref that loads late never
+  // overwrites typing); once per opening and host.
+  let prefilledFor = "";
+  $effect(() => {
+    if (!showOverride) { prefilledFor = ""; return; }
+    const p = pref;
+    const id = entryId;
+    untrack(() => {
+      if (!p || prefilledFor === id) return;
+      prefilledFor = id;
+      if (!overrideCredId && p.credential_id) overrideCredId = p.credential_id;
+      if (!overrideUsername.trim() && p.username) overrideUsername = p.username;
+    });
+  });
+  // The fields differ from what is remembered: Save has something to do and
+  // Connect is a real override.
+  const overrideDiffers = $derived(
+    (overrideCredId || "") !== (pref?.credential_id || "") || overrideUsername.trim() !== (pref?.username || ""),
+  );
+  let savingPref = $state(false);
+  // Store the credential + username shown now, without connecting. Empty
+  // fields clear that part (= inherit from the folder). A saved password is
+  // left alone; Forget clears that.
+  async function savePref() {
+    const id = entryId;
+    const user = overrideUsername.trim();
+    const cid = overrideCredId;
+    prefGen++;
+    savingPref = true;
+    try {
+      await api.dynamicEntryPrefSet(id, user, cid);
+      toast.ok(user || cid ? "Saved for this host" : "Cleared the remembered credential and username");
+    } catch (e) {
+      toast.err("Could not save: " + errMsg(e));
+    } finally {
+      savingPref = false;
+      if (id === entryId) await loadPref();
+    }
+  }
   const prefCredName = $derived(
     pref?.credential_id ? (credentials.list.find((c) => c.id === pref!.credential_id)?.name ?? "(deleted credential)") : "",
   );
@@ -539,7 +580,7 @@
       <button class="primary" onclick={connect} disabled={inFlight || ownOff || folderOff}>
         {inFlight
           ? (storeStage ? storeStage : "Connecting…")
-          : overrideCredId ? "Connect (override)" : "Connect"}
+          : overrideCredId && overrideDiffers ? "Connect (override)" : "Connect"}
       </button>
       {#if inFlight}
         <!-- Abort a connect stuck on opkssh OIDC login (closed browser /
@@ -634,15 +675,21 @@
           {/each}
         </select>
       </label>
-      <label class="cred-row remember-row">
-        <input type="checkbox" bind:checked={rememberOverride} disabled={!overrideCredId && !overrideUsername.trim()} />
-        <span>Remember the credential and username for this host</span>
-      </label>
+      <div class="cred-row remember-row">
+        <label class="remember-check">
+          <input type="checkbox" bind:checked={rememberOverride} disabled={!overrideCredId && !overrideUsername.trim()} />
+          <span>Remember the credential and username after the connect works</span>
+        </label>
+        <button type="button" class="save-pref" onclick={savePref} disabled={savingPref || !overrideDiffers}
+          title="Remember this credential and username for this host now, without connecting">
+          {savingPref ? "Saving…" : "Save for this host"}
+        </button>
+      </div>
       <p class="hint inline">
-        All fields are independent and reset after the next
-        Connect press. Only the credential and username can be
-        remembered, and only after the connect works; the rest is
-        never saved. Jump host accepts
+        The credential and username start from what is remembered
+        for this host. <strong>Save for this host</strong> stores them
+        now; an emptied field goes back to the folder's. The other
+        fields are for the next Connect only and are never saved. Jump host accepts
         <code>[user@]host[:port]</code> and replaces the entire
         chain parsed from Ansible vars.
       </p>
@@ -965,10 +1012,16 @@
   }
   .hint.inline { display: inline; padding: 0; margin: 0.3rem 0 0; font-size: var(--fs-sm); color: var(--subtext0); }
   .cred-override .remember-row input { min-width: 0; }
+  .cred-override .remember-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  .cred-override .remember-check { display: flex; align-items: center; gap: 0.4rem; }
+  .cred-override .save-pref { font-size: var(--fs-sm); padding: 0.2rem 0.7rem; }
   .remembered {
     display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;
-    margin-bottom: 0.5rem; font-size: var(--fs-sm); color: var(--subtext0);
+    margin-bottom: 0.5rem; font-size: var(--fs-sm); color: var(--subtext1);
+    padding: 0.35rem 0.6rem; border: 1px solid var(--surface1); border-left: 3px solid var(--accent);
+    border-radius: var(--r-sm); background: var(--mantle);
   }
+  .remembered > span:first-child { color: var(--text); font-weight: 600; }
   .remembered code { color: var(--text); }
   .remembered .forget {
     background: none; border: 1px solid var(--surface1); border-radius: var(--r-sm);

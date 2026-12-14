@@ -12,6 +12,7 @@ while Wails v3 was a prerelease upstream.
 ### Dynamic inventory
 
 - **Proxmox guests by IP address.** A Proxmox dynamic folder can now connect to the address a guest reports instead of its name, for guests without a DNS record: **Hostname source** > **IPv4 address**, read from the QEMU guest agent for VMs and from the interface list for containers. An optional preferred subnet picks the right address when a guest has several. Proxmox nodes take their address from the cluster status. A guest that does not answer keeps its name, as before.
+- **Remembered credential and username can be edited without connecting.** **Use different credential...** now opens with the remembered credential and username already in the fields, and **Save for this host** stores what you set there at once; before, they were only saved after a connect that worked. The remembered line above the panel stands out more.
 
 ### Catalogs
 
