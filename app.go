@@ -980,7 +980,10 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	// its own. A running tmux session is not carried over (its name is
 	// built from the owner).
 	if n, serr := a.db.CopyDynSessionsToConnection(in.FolderID, entry.ExternalID, conn.ID); serr != nil {
-		log.Printf("pin %s: copy sessions: %v", conn.ID, serr)
+		// All or nothing, like the pin itself: the host stays as it was.
+		_ = a.db.DeletePinByConnection(conn.ID)
+		_ = a.db.DeleteConnection(conn.ID)
+		return nil, fmt.Errorf("pin: copy the host's sessions: %w", serr)
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d session rows", conn.ID, n)
 	}
@@ -1239,13 +1242,14 @@ func (a *App) SshConnectDynamicWithJumpOverride(folderID, entryID, overrideCrede
 }
 
 func (a *App) sshConnectDynamicInternal(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride string) (*SshConnectResult, error) {
-	return a.sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride, launchOpts{})
+	return a.sshConnectDynamicLaunch(context.Background(), folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride, launchOpts{})
 }
 
 // sshConnectDynamicLaunch is sshConnectDynamicInternal for a row under the
 // host (a persistent session or a launcher): launch carries its tmux name
-// and settings, as on the saved-connection path.
-func (a *App) sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride string, launch launchOpts) (*SshConnectResult, error) {
+// and settings, as on the saved-connection path. parent bounds the connect
+// (the reconnect loop cancels it, and holds the row's lock meanwhile).
+func (a *App) sshConnectDynamicLaunch(parent context.Context, folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride string, launch launchOpts) (*SshConnectResult, error) {
 	entry, err := a.db.GetDynamicEntry(entryID)
 	if err != nil {
 		return nil, err
@@ -1313,7 +1317,7 @@ func (a *App) sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, o
 		name: entry.Name, dyn: entry,
 		offerSave: dynPassAcct != "" && !hasSavedPass && overrideCredentialID == "" && overridePassword == "",
 	})
-	res, err := a.connectSynthetic(syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword, launch,
+	res, err := a.connectSynthetic(parent, syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword, launch,
 		func(sessionID string, settings *store.ResolvedSettings) {
 			dynUser := ""
 			if settings.Username != nil {
@@ -1348,7 +1352,7 @@ func (a *App) sshConnectDynamicLaunch(folderID, entryID, overrideCredentialID, o
 // carries the id the frontend and reconnect key on ("dyn:<entry>",
 // "quick:<uuid>") and the folder it inherits from. audit writes the
 // kind-specific connect record.
-func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.Folder, name, hostname, overrideCredentialID, overrideUsername, overridePassword string, launch launchOpts, audit func(sessionID string, settings *store.ResolvedSettings)) (*SshConnectResult, error) {
+func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Connection, folders []store.Folder, name, hostname, overrideCredentialID, overrideUsername, overridePassword string, launch launchOpts, audit func(sessionID string, settings *store.ResolvedSettings)) (*SshConnectResult, error) {
 	settings, err := resolver.ResolveWithRefs(a.db, syntheticConn, folders)
 	if err != nil {
 		return nil, err
@@ -1398,7 +1402,7 @@ func (a *App) connectSynthetic(syntheticConn store.Connection, folders []store.F
 	// Cancelable connect context (opkssh login hang). Keyed on the synthetic
 	// connectionID, which the frontend learns from the connect_progress
 	// event, so SshCancelConnect can abort this dynamic connect too.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	deregister := a.registerConnectCancel(connectionID, cancel)
 	defer deregister()
 	defer cancel()
@@ -7023,7 +7027,7 @@ func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch 
 		// host (VM deleted, filtered out). Say so rather than "not found".
 		return nil, fmt.Errorf("dynamic entry is gone from the inventory - refresh the folder and connect again")
 	}
-	return a.sshConnectDynamicLaunch(entry.FolderID, entryID, "", "", "", "", "", launch)
+	return a.sshConnectDynamicLaunch(parent, entry.FolderID, entryID, "", "", "", "", "", launch)
 }
 
 // SshReopen opens another session against whatever an existing session is

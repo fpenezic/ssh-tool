@@ -83,7 +83,7 @@ func TestDynSessionsCRUD(t *testing.T) {
 	}
 
 	// A refresh that keeps the host keeps the rows, under its entry id.
-	if err := db.ReplaceDynamicEntries(folder, []DynamicEntry{{ID: "e1", ExternalID: "k1", Name: "web1", Hostname: "10.0.0.1", Kind: "host"}}); err != nil {
+	if err := db.ReplaceDynamicEntries(folder, []DynamicEntry{{ID: "e1", ExternalID: "k1", Name: "web1", Hostname: "web1-new.example.com", Kind: "host"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sessionNames(t, db, key); got != "deploy" {
