@@ -8,6 +8,12 @@ package inventory
 // without the privilege, stopped, timeout) keeps its name as the hostname -
 // the same thing the "name" source does - so turning the option on never
 // loses an entry.
+//
+// Nodes take the address /cluster/status reports for them (one request for
+// the whole cluster): the node's own address from /etc/hosts on a single
+// node, the corosync ring address on a cluster. On a cluster with a separate
+// corosync network that is not the management address; the preferred subnet
+// then keeps the name instead.
 
 import (
 	"context"
@@ -88,6 +94,58 @@ func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth
 	close(jobs)
 	wg.Wait()
 	return ctx.Err()
+}
+
+// fetchProxmoxNodeIPs returns node name -> address from /cluster/status.
+// Any failure returns an empty map: nodes keep their names.
+func fetchProxmoxNodeIPs(ctx context.Context, client *http.Client, base, auth string) map[string]string {
+	out := map[string]string{}
+	cctx, cancel := context.WithTimeout(ctx, proxmoxIPTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, "GET", base+"/api2/json/cluster/status", nil)
+	if err != nil {
+		return out
+	}
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return out
+	}
+	var p struct {
+		Data []struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+			IP   string `json:"ip"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&p) != nil {
+		return out
+	}
+	for _, d := range p.Data {
+		if d.Type == "node" && d.Name != "" && d.IP != "" {
+			out[d.Name] = d.IP
+		}
+	}
+	return out
+}
+
+// usableProxmoxNodeIP applies the guest rules to a node address: IPv4,
+// not loopback / link-local, inside the subnet when one is set. Empty when
+// the node should keep its name.
+func usableProxmoxNodeIP(s string, subnet *net.IPNet) string {
+	ip := net.ParseIP(strings.TrimSpace(s)).To4()
+	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+		return ""
+	}
+	if subnet != nil && !subnet.Contains(ip) {
+		return ""
+	}
+	return ip.String()
 }
 
 func fetchProxmoxIfaces(ctx context.Context, client *http.Client, base, auth string, ref proxmoxGuestRef) ([]proxmoxIface, error) {
