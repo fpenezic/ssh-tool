@@ -879,6 +879,7 @@
   // The connect behind a prompt was cancelled or the prompt timed out.
   EventsOn("auth_prompt_gone", (data: any) => {
     if (data?.prompt_id) authPromptStore.remove(data.prompt_id);
+    if (authPromptStore.queue.length === 0) api.clearAttention().catch(() => {});
   });
 
   // Interactive keyboard-interactive / password prompt (server 2FA or a
