@@ -294,7 +294,7 @@
   // item; the backend keeps the binding when the item cannot be read.
   async function useExternal(c: CatalogInfo, s: CatalogSlotInfo) {
     await run(c.id, "Use the catalog's item", () => api.catalogUseExternal(c.id, s.uuid));
-    await Promise.all([catalogs.loadSlots(c.id), tree.load()]);
+    await Promise.all([catalogs.loadSlots(c.id), tree.load(), credentials.load()]);
   }
 
   function netName(id: string): string {

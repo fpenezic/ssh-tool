@@ -1489,7 +1489,7 @@
     slotBinding = true;
     try {
       await api.catalogUseExternal(catalogId, uuid);
-      await Promise.all([tree.load(), catalogs.load(), catalogs.loadSlots(catalogId)]);
+      await Promise.all([tree.load(), credentials.load(), catalogs.load(), catalogs.loadSlots(catalogId)]);
       toast.ok("Using the catalog's item");
     } catch (e) {
       toast.err(errMsg(e), 8000);
@@ -2521,7 +2521,9 @@
         </div>
       </label>
       {@render slotBind(parseMarker(editingFolder.authRef), true)}
-      {@render slotOverride(folder?.catalog_id, editingFolder.authRef || (folder ? String(tree.inheritedFieldForFolder(folder.id, "auth_ref").value ?? "") : ""))}
+      {#if folder && (editingFolder.authRef ?? "") === (folder.settings?.auth_ref ?? "")}
+        {@render slotOverride(folder.catalog_id, editingFolder.authRef || String(tree.inheritedFieldForFolder(folder.id, "auth_ref").value ?? ""))}
+      {/if}
       {#if otpCredOptions.length > 0 || editingFolder.otpRef || hasKeepass || hasBitwarden}
         <label>One-time code from
           <div class="cred-picker-row">
@@ -3045,7 +3047,11 @@
         </div>
       </label>
       {@render slotBind(parseMarker(editing.authRef) ?? (!editing.authRef && inhAuth.from ? parseMarker(String(inhAuth.value ?? "")) : null))}
-      {@render slotOverride(conn.catalog_id, editing.authRef || (inhAuth.from ? String(inhAuth.value ?? "") : ""))}
+      {#if (editing.authRef ?? "") === (conn.overrides?.auth_ref ?? "")}
+        <!-- Saved values only: a switch with an unsaved Credential choice
+             would leave that choice to be saved over the placeholder. -->
+        {@render slotOverride(conn.catalog_id, editing.authRef || (inhAuth.from ? String(inhAuth.value ?? "") : ""))}
+      {/if}
       {#if otpCredOptions.length > 0 || editing.otpRef || hasKeepass || hasBitwarden}
         {@const inhOtp = tree.inheritedFieldForConnection(conn.id, "otp_ref")}
         <label>One-time code from
