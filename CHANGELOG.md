@@ -13,6 +13,7 @@ while Wails v3 was a prerelease upstream.
 
 - **Proxmox guests by IP address.** A Proxmox dynamic folder can now connect to the address a guest reports instead of its name, for guests without a DNS record: **Hostname source** > **IPv4 address**, read from the QEMU guest agent for VMs and from the interface list for containers. An optional preferred subnet picks the right address when a guest has several. Proxmox nodes take their address from the cluster status. A guest that does not answer keeps its name, as before.
 - **Sessions and launchers on inventory hosts.** A host in a dynamic folder (Proxmox, Hetzner, Ansible and the rest) now takes persistent sessions and launchers like a saved connection: **New session...** in its right-click menu, the same editor and status dot, and they connect the way the host does. They are kept per host across refreshes and sync with the profile; **Pin as connection** brings them along.
+- **Icons for sessions and launchers.** A row under a connection or an inventory host can have its own icon and colour (**Icon** in its editor). It shows in front of the name, and a small mark after the name still tells a persistent session from a launcher.
 - **Remembered credential and username can be edited without connecting.** **Use different credential...** now opens with the remembered credential and username already in the fields, and **Save for this host** stores what you set there at once; before, they were only saved after a connect that worked. The remembered line above the panel stands out more.
 
 ### Catalogs

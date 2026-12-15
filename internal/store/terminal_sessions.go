@@ -31,13 +31,13 @@ func ValidTerminalSessionName(name string) (string, error) {
 }
 
 const terminalSessionCols = `id, connection_id, name, sort_order, created_at, updated_at,
-	persistent, become_user, become_method, become_auth_ref, start_dir, command`
+	persistent, become_user, become_method, become_auth_ref, start_dir, command, icon_name, icon_color`
 
 func scanTerminalSession(row interface{ Scan(...any) error }) (TerminalSession, error) {
 	var s TerminalSession
 	var persistent int64
 	err := row.Scan(&s.ID, &s.ConnectionID, &s.Name, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt,
-		&persistent, &s.BecomeUser, &s.BecomeMethod, &s.BecomeAuthRef, &s.StartDir, &s.Command)
+		&persistent, &s.BecomeUser, &s.BecomeMethod, &s.BecomeAuthRef, &s.StartDir, &s.Command, &s.IconName, &s.IconColor)
 	s.Persistent = persistent != 0
 	return s, err
 }
@@ -75,6 +75,14 @@ func cleanTerminalSessionInput(in TerminalSessionInput) (TerminalSessionInput, e
 		return in, errors.New("Start directory: one line")
 	}
 	in.Command = strings.TrimSpace(in.Command)
+	in.IconName = strings.TrimSpace(in.IconName)
+	in.IconColor = strings.TrimSpace(in.IconColor)
+	if in.IconName == "" {
+		in.IconColor = ""
+	}
+	if len(in.IconName) > 64 || len(in.IconColor) > 64 {
+		return in, errors.New("Icon: name or colour too long")
+	}
 	if in.BecomeMethod != nil && *in.BecomeMethod != "sudo" && *in.BecomeMethod != "su" {
 		in.BecomeMethod = nil
 	}
@@ -144,8 +152,9 @@ func (d *DB) CreateTerminalSessionWith(connectionID string, in TerminalSessionIn
 		INSERT INTO terminal_sessions (`+terminalSessionCols+`)
 		VALUES (?1, ?2, ?3,
 		        (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM terminal_sessions WHERE connection_id = ?2),
-		        ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-	`, id, connectionID, in.Name, now, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command)
+		        ?4, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+	`, id, connectionID, in.Name, now, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
+		in.IconName, in.IconColor)
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
@@ -159,9 +168,9 @@ func (d *DB) UpdateTerminalSession(id string, in TerminalSessionInput) (*Termina
 		return nil, err
 	}
 	res, err := d.conn.Exec(`UPDATE terminal_sessions SET name = ?, persistent = ?, become_user = ?, become_method = ?,
-		become_auth_ref = ?, start_dir = ?, command = ?, updated_at = ? WHERE id = ?`,
+		become_auth_ref = ?, start_dir = ?, command = ?, icon_name = ?, icon_color = ?, updated_at = ? WHERE id = ?`,
 		in.Name, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
-		time.Now().Unix(), id)
+		in.IconName, in.IconColor, time.Now().Unix(), id)
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
@@ -213,7 +222,8 @@ func (d *DB) RenameTerminalSession(id, name string) (*TerminalSession, error) {
 // Input is the row's settings as an input, with another name.
 func (s TerminalSession) Input(name string) TerminalSessionInput {
 	return TerminalSessionInput{Name: name, Persistent: s.Persistent, BecomeUser: s.BecomeUser,
-		BecomeMethod: s.BecomeMethod, BecomeAuthRef: s.BecomeAuthRef, StartDir: s.StartDir, Command: s.Command}
+		BecomeMethod: s.BecomeMethod, BecomeAuthRef: s.BecomeAuthRef, StartDir: s.StartDir, Command: s.Command,
+		IconName: s.IconName, IconColor: s.IconColor}
 }
 
 func boolInt(b bool) int {
@@ -260,7 +270,8 @@ func terminalSessionsSignature(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }) string {
 	rows, err := q.Query(`SELECT id, connection_id, name, sort_order, persistent,
-		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, char(1)), start_dir, command
+		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, char(1)), start_dir, command,
+		icon_name, icon_color
 		FROM terminal_sessions ORDER BY id`)
 	if err != nil {
 		log.Printf("store: fingerprint terminal_sessions: %v", err)
@@ -270,9 +281,9 @@ func terminalSessionsSignature(q interface {
 	h := sha256.New()
 	n := 0
 	for rows.Next() {
-		var id, conn, name, bu, bm, ba, dir, cmd string
+		var id, conn, name, bu, bm, ba, dir, cmd, iname, icolor string
 		var order, persistent int64
-		if err := rows.Scan(&id, &conn, &name, &order, &persistent, &bu, &bm, &ba, &dir, &cmd); err != nil {
+		if err := rows.Scan(&id, &conn, &name, &order, &persistent, &bu, &bm, &ba, &dir, &cmd, &iname, &icolor); err != nil {
 			log.Printf("store: fingerprint terminal_sessions: %v", err)
 			return "terminal_sessions=error;"
 		}
@@ -283,6 +294,10 @@ func terminalSessionsSignature(q interface {
 		// the connection's own), so both use the char(1) sentinel.
 		if persistent == 0 || bu != "\x01" || bm != "" || ba != "\x01" || dir != "" || cmd != "" {
 			fmt.Fprintf(h, " %d %q %q %q %q %q", persistent, bu, bm, ba, dir, cmd)
+		}
+		// Likewise the icon (schema v38).
+		if iname != "" || icolor != "" {
+			fmt.Fprintf(h, " icon %q %q", iname, icolor)
 		}
 		h.Write([]byte{'\n'})
 		n++

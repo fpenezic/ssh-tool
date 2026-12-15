@@ -595,6 +595,10 @@ type TerminalSession struct {
 	// command); in a persistent session only when the session starts.
 	StartDir string `json:"start_dir"`
 	Command  string `json:"command"`
+	// IconName / IconColor: a built-in icon and palette colour for the
+	// row ("" = the type icon).
+	IconName  string `json:"icon_name"`
+	IconColor string `json:"icon_color"`
 }
 
 // TerminalSessionInput is what create / update take for a row.
@@ -606,4 +610,6 @@ type TerminalSessionInput struct {
 	BecomeAuthRef *string `json:"become_auth_ref,omitempty"`
 	StartDir      string  `json:"start_dir"`
 	Command       string  `json:"command"`
+	IconName      string  `json:"icon_name"`
+	IconColor     string  `json:"icon_color"`
 }

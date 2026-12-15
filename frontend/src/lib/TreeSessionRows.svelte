@@ -9,6 +9,7 @@
   import { dbTabs } from "./dbState.svelte";
   import { selection, sessions, tree, view } from "./stores.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
+  import Icon from "./Icon.svelte";
   import { IconTerminal, IconPlay, IconPencil, IconStop, IconX, IconRefresh, IconPlus } from "./iconMap";
   import type { TerminalSession } from "./api";
 
@@ -139,8 +140,15 @@
     }}
   >
     <span class="chev"></span>
-    <span class="icon">{#if r.persistent}<IconTerminal size={12} />{:else}<IconPlay size={12} />{/if}</span>
-    <span class="name">{r.name}</span>
+    {#if r.icon_name}
+      <!-- Own icon in front; the type as a small mark after the name. -->
+      <span class="icon"><Icon imageId={null} iconName={r.icon_name} iconColor={r.icon_color} size={12} /></span>
+      <span class="name">{r.name}</span>
+      <span class="kind" aria-label={r.persistent ? "persistent session" : "launcher"}>{#if r.persistent}<IconTerminal size={10} />{:else}<IconPlay size={10} />{/if}</span>
+    {:else}
+      <span class="icon">{#if r.persistent}<IconTerminal size={12} />{:else}<IconPlay size={12} />{/if}</span>
+      <span class="name">{r.name}</span>
+    {/if}
     {#if r.persistent}<span class="dot" aria-label={hint(st.state)}></span>{/if}
   </div>
 {/each}
@@ -183,6 +191,7 @@
   .row.extra { opacity: 0.6; }
   .chev { width: 1rem; flex-shrink: 0; }
   .icon { width: 1.2rem; display: inline-flex; justify-content: center; flex-shrink: 0; color: var(--blue); }
+  .kind { display: inline-flex; flex-shrink: 0; margin: 0 0.35rem 0 0.3rem; color: var(--overlay1); }
   .name {
     flex: 1; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--subtext1); font-size: 0.92em;

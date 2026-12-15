@@ -3576,6 +3576,22 @@ export class TerminalSession {
              */
             this["command"] = "";
         }
+        if (!("icon_name" in $$source)) {
+            /**
+             * IconName / IconColor: a built-in icon and palette colour for the
+             * row ("" = the type icon).
+             * @member
+             * @type {string}
+             */
+            this["icon_name"] = "";
+        }
+        if (!("icon_color" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["icon_color"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -3648,6 +3664,20 @@ export class TerminalSessionInput {
              * @type {string}
              */
             this["command"] = "";
+        }
+        if (!("icon_name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["icon_name"] = "";
+        }
+        if (!("icon_color" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["icon_color"] = "";
         }
 
         Object.assign(this, $$source);

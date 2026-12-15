@@ -18,7 +18,8 @@
 
   type Props = {
     // "credentialFolder" is named-icon only (no uploaded-image column).
-    kind: "folder" | "connection" | "credential" | "credentialFolder";
+    // "session" (a session row) is deferred only: its editor saves it.
+    kind: "folder" | "connection" | "credential" | "credentialFolder" | "session";
     targetId: string;
     // Credential folders have no uploaded image; pass null.
     currentIconId?: string | null;
@@ -40,7 +41,7 @@
   };
 
   async function setIcon(imageId: string) {
-    if (deferred) return;
+    if (deferred || kind === "session") return;
     if (kind === "folder") {
       await api.imagesSetFolder(targetId, imageId);
     } else if (kind === "connection") {
@@ -88,7 +89,7 @@
   });
 
   async function setNamed(name: string, color: string) {
-    if (deferred) return;
+    if (deferred || kind === "session") return;
     if (kind === "folder") {
       await api.iconSetFolderNamed(targetId, name, color);
     } else if (kind === "connection") {

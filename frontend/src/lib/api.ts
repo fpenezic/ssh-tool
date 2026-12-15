@@ -2963,6 +2963,9 @@ export interface TerminalSession {
   become_auth_ref?: string | null;
   start_dir: string;
   command: string;
+  /** A built-in icon and palette colour ("" = the type icon). */
+  icon_name?: string;
+  icon_color?: string;
 }
 
 export interface TerminalSessionInput {
@@ -2973,6 +2976,8 @@ export interface TerminalSessionInput {
   become_auth_ref?: string;
   start_dir: string;
   command: string;
+  icon_name?: string;
+  icon_color?: string;
 }
 
 export type TerminalSessionStateName = "here" | "attached" | "running" | "absent";

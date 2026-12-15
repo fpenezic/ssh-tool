@@ -1252,6 +1252,7 @@ A connection can have rows of its own under it in the tree, each with a name you
 
 - **Name** - for a persistent session letters, digits, `-` and `_` (up to 40); for a launcher any label up to 60 characters.
 - **Keep running on the server (tmux)** - off by default.
+- **Icon** - a built-in icon and colour for the row, as connections have. The row then shows it in front of the name, with a small mark after the name for its type (a terminal for a persistent session, a play sign for a launcher). Blank keeps the type icon in front.
 - **Switch user** - **Become user**, **Method** and **Become password** for this row. Blank means the connection's setting; Method **Off** stays your login user even when the connection switches. See [Become user](#become-user).
 - **Start directory** - where the shell starts; blank is the home directory, `~` is the home of the user the row runs as. A directory that does not exist is reported at the top of the tab (after the notice that tmux is missing, on a host without it) and the shell starts in the home directory.
 - **Command** - run when the row opens, in place of the connection's initial command; blank keeps the connection's. One command per line.

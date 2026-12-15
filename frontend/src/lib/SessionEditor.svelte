@@ -11,6 +11,8 @@
   import { errMsg } from "./connectErrors";
   import type { TerminalSession, TerminalSessionInput } from "./api";
   import BecomeFields from "./BecomeFields.svelte";
+  import Icon from "./Icon.svelte";
+  import IconPicker from "./IconPicker.svelte";
   import { IconTerminal, IconPlay, IconStop, IconX } from "./iconMap";
 
   let { row }: { row: TerminalSession } = $props();
@@ -23,6 +25,8 @@
     becomeAuthRef: string;
     startDir: string;
     command: string;
+    iconName: string;
+    iconColor: string;
   }
   const formOf = (r: TerminalSession): Form => ({
     name: r.name,
@@ -32,6 +36,8 @@
     becomeAuthRef: encodeBecomeAuth(r),
     startDir: r.start_dir,
     command: r.command,
+    iconName: r.icon_name ?? "",
+    iconColor: r.icon_color ?? "",
   });
 
   let form = $state<Form>(untrack(() => formOf(row)));
@@ -99,6 +105,8 @@
       persistent: form.persistent,
       start_dir: form.startDir.trim(),
       command: form.command.trim(),
+      icon_name: form.iconName,
+      icon_color: form.iconName ? form.iconColor : "",
     };
     saveBecome(input, form);
     const sent = { name: form.name, startDir: form.startDir, command: form.command };
@@ -164,7 +172,7 @@
 <div class="session-editor" onkeydown={onKey}>
   <header>
     <div class="title">
-      <span class="icon">{#if row.persistent}<IconTerminal size={16} />{:else}<IconPlay size={16} />{/if}</span>
+      <span class="icon"><Icon imageId={null} iconName={form.iconName} iconColor={form.iconColor} size={16}>{#if form.persistent}<IconTerminal size={16} />{:else}<IconPlay size={16} />{/if}</Icon></span>
       <div class="names">
         <h2>{row.name}</h2>
         <div class="crumb">
@@ -194,6 +202,17 @@
         <span class="note">Survives disconnects, and opening it again attaches to it. The start directory and command apply when it starts.</span>
       </span>
     </label>
+
+    <div class="span-2"><IconPicker
+      kind="session"
+      targetId={row.id}
+      deferred
+      allowImages={false}
+      currentIconName={form.iconName || null}
+      currentIconColor={form.iconColor || null}
+      fallbackEmoji=""
+      onNamedChange={(name, color) => { form.iconName = name; form.iconColor = name ? color : ""; }}
+    /></div>
 
     <p class="section span-2">Switch user</p>
     <BecomeFields bind:f={form} {inh} note={`Blank = ${owner || "the connection"}'s setting.`} />

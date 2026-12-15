@@ -690,6 +690,16 @@ var migrations = []struct {
 		    UNIQUE (folder_id, external_id, name)
 		);`,
 	},
+	{
+		38,
+		// A row's own icon: a built-in (lucide) icon name and a palette
+		// colour, as connections have; "" = the type icon. No uploaded
+		// image: rows sync, and an image would drag the image table along.
+		`ALTER TABLE terminal_sessions ADD COLUMN icon_name TEXT NOT NULL DEFAULT '';
+		 ALTER TABLE terminal_sessions ADD COLUMN icon_color TEXT NOT NULL DEFAULT '';
+		 ALTER TABLE dynamic_entry_sessions ADD COLUMN icon_name TEXT NOT NULL DEFAULT '';
+		 ALTER TABLE dynamic_entry_sessions ADD COLUMN icon_color TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app
