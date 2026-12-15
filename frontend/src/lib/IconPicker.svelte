@@ -104,8 +104,10 @@
   async function pickBuiltin(name: string) {
     err = null;
     try {
-      await setNamed(name, namedColor);
-      onNamedChange?.(name, namedColor);
+      // One value for both: a reopen while the save runs resets the swatch.
+      const color = namedColor;
+      await setNamed(name, color);
+      onNamedChange?.(name, color);
       pickerOpen = false;
     } catch (e: any) {
       err = errMsg(e);
@@ -138,7 +140,7 @@
     // The swatch starts from the target's colour on every open: one
     // picker serves the next row of an editor, and a colour left from the
     // last one would tint the icon chosen for this one.
-    if (currentIconColor) namedColor = currentIconColor;
+    namedColor = currentIconColor || palette[0].name;
     // Always open in pick mode: delete mode left on from last time made a
     // plain click ask to delete the icon you meant to choose.
     deleteMode = false;
