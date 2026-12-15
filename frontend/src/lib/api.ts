@@ -1457,6 +1457,8 @@ export interface CatalogRecordInfo {
   layer: Record<string, unknown>;
   suggested_auto_start?: boolean;
   suggested_tunnel_autostart?: boolean;
+  /** The credential slot the record's auth_ref names (own or from its catalog folders). */
+  auth_slot?: string;
   /** Record mode: this user may change the record itself. */
   can_write: boolean;
   /** Read-only record: this user may suggest a change (writers decide). */

@@ -2779,6 +2779,16 @@ export class CatalogRecordInfo {
         }
         if (/** @type {any} */(false)) {
             /**
+             * AuthSlot: the credential slot the record's auth_ref names, its own
+             * or inherited from its catalog folders ("" = none): the editor tells
+             * the user which placeholder their credential stands in for.
+             * @member
+             * @type {string | undefined}
+             */
+            this["auth_slot"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * Images: the catalog takes icon images (record mode offers the
              * image library).
              * @member
