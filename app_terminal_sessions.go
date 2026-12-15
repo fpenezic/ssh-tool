@@ -123,10 +123,12 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 		back := row.Input(old.Name)
 		// Under the owner it had before the edit: the host may have left
 		// the inventory meanwhile, and the rollback must still land.
-		if _, rerr := a.db.UpdateTerminalSessionOwned(id, back, row.ConnectionID); rerr != nil {
+		// The row the rollback wrote, not a fresh read: that read refuses a
+		// host that left the inventory.
+		kept, rerr := a.db.UpdateTerminalSessionOwned(id, back, row.ConnectionID)
+		if rerr != nil {
 			return row, fmt.Errorf("renamed in the tree, but not on the server (%v): the running session keeps its old name", err)
 		}
-		kept, _ := a.db.GetTerminalSession(id)
 		return kept, fmt.Errorf("not renamed: the running session could not be renamed on the server (%v)", err)
 	}
 	// Renamed on the server (or not running there): open tabs reconnect
@@ -584,14 +586,21 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 	}
 	a.metaMu.Lock()
 	var ids []string
+	logins := map[string]bool{}
 	for id, m := range a.sessionMeta {
 		// The login only: a launcher's tab switches to its own user over
 		// the same SSH client.
 		if m.connectionID == connectionID && m.endpoint != "" && sameLogin(m.endpoint, want) {
 			ids = append(ids, id)
+			logins[endpointLogin(m.endpoint)] = true
 		}
 	}
 	a.metaMu.Unlock()
+	// No configured user, and tabs logged in as different typed users: any
+	// pick could act on another user's tmux session of the same name.
+	if len(logins) > 1 {
+		return nil
+	}
 	for _, id := range ids {
 		if s, ok := a.pool.Get(id); ok && s.TargetClient() != nil {
 			return s
