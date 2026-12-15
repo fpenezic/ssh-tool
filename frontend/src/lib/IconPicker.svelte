@@ -376,7 +376,7 @@
     >
       <header>
         <strong>Choose icon</strong>
-        <button type="button" class="close" onclick={() => (pickerOpen = false)}>✕</button>
+        <button type="button" class="close" aria-label="Close icon picker" title="Close" onclick={() => (pickerOpen = false)}>✕</button>
       </header>
 
       {#if supportsUpload}
@@ -421,6 +421,7 @@
               class="cell"
               class:current={bi.name === currentIconName}
               title={bi.label}
+              aria-label={bi.label}
               onclick={() => pickBuiltin(bi.name)}
             >
               <span class="bi" style={`color:${resolveColorTag(namedColor)}`}><BI size={20} /></span>
@@ -460,6 +461,9 @@
               title={deleteMode
                 ? `Delete (${img.use_count} use${img.use_count === 1 ? "" : "s"})`
                 : `${img.use_count} use${img.use_count === 1 ? "" : "s"}`}
+              aria-label={deleteMode
+                ? `Delete icon (${img.use_count} use${img.use_count === 1 ? "" : "s"})`
+                : `Icon (${img.use_count} use${img.use_count === 1 ? "" : "s"})`}
               onclick={(e) => onLibraryClick(e, img)}
             >
               {#if url}
