@@ -879,7 +879,6 @@ export function CatalogPublishTargets(catalogID) {
 }
 
 /**
- * CatalogRecord describes a catalog row for its editor.
  * @param {string} kind
  * @param {string} id
  * @returns {$CancellablePromise<$models.CatalogRecordInfo | null>}

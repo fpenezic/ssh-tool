@@ -1155,26 +1155,39 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 		}
 		return fmt.Errorf("none of your Bitwarden / Vaultwarden servers has this item (no access to its collection?); your own credential stays bound")
 	}
+	bs, err := a.db.ListCatalogBindings(catalogID)
+	if err != nil {
+		return err
+	}
 	prev := ""
-	if bs, err := a.db.ListCatalogBindings(catalogID); err == nil {
-		for _, b := range bs {
-			if b.SlotUUID == slotUUID {
-				prev = b.TargetID
-			}
+	for _, b := range bs {
+		if b.SlotUUID == slotUUID {
+			prev = b.TargetID
 		}
+	}
+	if prev == "" {
+		return fmt.Errorf("this placeholder is not bound here")
 	}
 	if err := a.db.DeleteCatalogBinding(catalogID, slotUUID); err != nil {
 		return err
 	}
 	a.rematerialiseCatalogsWith(a.catalogBitwardenProbe)
-	if _, err := a.db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID)); err != nil {
+	// The credential this pass made for the slot, for the item the
+	// catalog names now (not one left from an earlier reference).
+	made, err := a.db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID))
+	if err == nil {
+		if bw := store.ParseBitwardenRef(made.Config); bw == nil || bw.CipherID != ref.CipherID {
+			err = fmt.Errorf("stale")
+		}
+	}
+	if err != nil {
 		// Found, yet not picked (the item sits in several of the
 		// registered vaults): put the user's binding back.
-		if prev != "" {
-			_ = a.db.SetCatalogBinding(catalogID, slotUUID, "cred", prev)
-			a.rematerialiseCatalogs()
+		if err := a.db.SetCatalogBinding(catalogID, slotUUID, "cred", prev); err != nil {
+			return fmt.Errorf("the catalog's item could not be used, and putting your own credential back failed (%v): bind the placeholder again in Settings -> Catalogs", err)
 		}
-		return fmt.Errorf("the item is in more than one of your Bitwarden / Vaultwarden servers; bind it by hand to pick one")
+		a.rematerialiseCatalogs()
+		return fmt.Errorf("the item could not be picked (it may sit in more than one of your Bitwarden / Vaultwarden servers); your own credential stays bound")
 	}
 	a.recordAudit("catalog.use_external", catalogID, map[string]string{"slot": s.Name})
 	return nil
@@ -1212,6 +1225,10 @@ type CatalogRecordInfo struct {
 	FolderName string            `json:"folder_name"`
 	Rev        int64             `json:"rev"`
 	Form       *catalog.EditForm `json:"form,omitempty"`
+	// AuthSlot: the credential slot the record's auth_ref names, its own
+	// or inherited from its catalog folders ("" = none): the editor tells
+	// the user which placeholder their credential stands in for.
+	AuthSlot string `json:"auth_slot,omitempty"`
 	// Images: the catalog takes icon images (record mode offers the
 	// image library).
 	Images bool `json:"images,omitempty"`
@@ -1234,6 +1251,50 @@ func (a *App) catalogRow(kind, id string) (catID, uuid, state, raw string, err e
 }
 
 // CatalogRecord describes a catalog row for its editor.
+// catalogAuthSlot: the auth_ref the catalog gives a record, read from its
+// own catalog_json and then its catalog folders upwards; a slot uuid, or
+// "" when the chain sets none (or sets "" on purpose).
+func (a *App) catalogAuthSlot(kind, id, raw string) string {
+	authOf := func(raw string) (string, bool) {
+		var rec struct {
+			Settings map[string]json.RawMessage `json:"settings"`
+		}
+		if json.Unmarshal([]byte(raw), &rec) != nil {
+			return "", false
+		}
+		v, ok := rec.Settings["auth_ref"]
+		if !ok || string(v) == "null" {
+			return "", false
+		}
+		var ref string
+		_ = json.Unmarshal(v, &ref)
+		return ref, true
+	}
+	if ref, ok := authOf(raw); ok {
+		return ref
+	}
+	var parent sql.NullString
+	q := `SELECT folder_id FROM connections WHERE id = ?`
+	if kind == "folders" {
+		q = `SELECT parent_id FROM folders WHERE id = ?`
+	}
+	if a.db.Conn().QueryRow(q, id).Scan(&parent) != nil {
+		return ""
+	}
+	for i := 0; parent.Valid && parent.String != "" && i < 1000; i++ {
+		var next sql.NullString
+		var fraw string
+		if a.db.Conn().QueryRow(`SELECT parent_id, COALESCE(catalog_json, '') FROM folders WHERE id = ?`, parent.String).Scan(&next, &fraw) != nil || fraw == "" {
+			return ""
+		}
+		if ref, ok := authOf(fraw); ok {
+			return ref
+		}
+		parent = next
+	}
+	return ""
+}
+
 func (a *App) CatalogRecord(kind, id string) (*CatalogRecordInfo, error) {
 	catID, uuid, state, raw, err := a.catalogRow(kind, id)
 	if err != nil {
@@ -1278,6 +1339,9 @@ func (a *App) CatalogRecord(kind, id string) (*CatalogRecordInfo, error) {
 		}
 	}
 	info.Rev = recordRev(raw)
+	if kind != "forwards" {
+		info.AuthSlot = a.catalogAuthSlot(kind, id, raw)
+	}
 	if fid, _, fraw, err := a.db.CatalogFolderOf(kind, id); err == nil {
 		info.CanWrite = state == "" && a.catalogRecordEditable(kind, id, fraw) && runtime.GOOS != "android" && runtime.GOOS != "ios"
 		// Suggesting goes through the same folder lookup (suggestTarget).

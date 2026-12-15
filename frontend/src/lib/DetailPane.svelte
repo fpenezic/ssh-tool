@@ -2323,8 +2323,10 @@
      that the catalog now backs with a Bitwarden / Vaultwarden item: say so,
      and offer to follow the catalog's item. -->
 {#snippet slotOverride(catalogId: string | null | undefined, credId: string)}
-  {#if catalogId && credId}
-    {@const ov = catalogs.slots[catalogId]?.find((x) => x.type === "cred" && x.state === "bound" && x.overrides_external && x.target_id === credId)}
+  {#if catalogId && credId && catRec?.auth_slot}
+    <!-- The record's own placeholder (from the catalog chain), and only
+         while the credential in use is the one bound to it. -->
+    {@const ov = catalogs.slots[catalogId]?.find((x) => x.uuid === catRec?.auth_slot && x.type === "cred" && x.state === "bound" && x.overrides_external && x.target_id === credId)}
     {#if ov}
       <div class="slot-inline">
         <span class="inh-hint">This is your own credential for the catalog's placeholder <strong>"{ov.name}"</strong>; the catalog now names a shared Bitwarden / Vaultwarden item for it.{ov.vault_servers ? "" : " Add your team's server under Settings -> External secrets to use it."}</span>

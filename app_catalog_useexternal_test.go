@@ -55,3 +55,16 @@ func TestCatalogUseExternalKeepsBindingUntilReadable(t *testing.T) {
 		t.Fatalf("binding lost: %v", f.Settings.AuthRef)
 	}
 }
+
+// The record's own placeholder comes from its catalog chain: inherited
+// from the folder here.
+func TestCatalogRecordAuthSlot(t *testing.T) {
+	ca := newCatalogApp(t)
+	info, err := ca.a.CatalogRecord("connections", ca.connID)
+	if err != nil || info.AuthSlot != "s1" {
+		t.Fatalf("connection: %+v %v", info, err)
+	}
+	if info, err = ca.a.CatalogRecord("folders", ca.folderID); err != nil || info.AuthSlot != "s1" {
+		t.Fatalf("folder: %+v %v", info, err)
+	}
+}
