@@ -73,10 +73,12 @@ func (a *abortConn) Read(p []byte) (int, error) {
 		n := copy(p, r.b)
 		a.rest = r.b[n:]
 		if r.err != nil {
+			// Kept: the pump has stopped, so later reads get it from here
+			// (after the rest, when there is one).
+			a.rerr = r.err
 			if n == 0 {
 				return 0, r.err
 			}
-			a.rerr = r.err // after the rest is read
 		}
 		return n, nil
 	case <-a.done:
@@ -95,8 +97,11 @@ func (a *abortConn) Write(p []byte) (int, error) {
 		err error
 	}
 	ch := make(chan res, 1)
+	// A copy: after an abort Write returns while the inner write may still
+	// be running, and the caller owns p again.
+	buf := append([]byte(nil), p...)
 	go func() {
-		n, err := a.Conn.Write(p)
+		n, err := a.Conn.Write(buf)
 		ch <- res{n, err}
 	}()
 	select {
