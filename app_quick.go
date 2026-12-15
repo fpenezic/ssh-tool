@@ -154,6 +154,12 @@ func (a *App) SshQuickConnect(in QuickConnectInput) (*QuickConnectResult, error)
 }
 
 func (a *App) connectQuick(c store.Connection) (*SshConnectResult, error) {
+	return a.connectQuickCtx(context.Background(), c)
+}
+
+// connectQuickCtx is connectQuick under a parent context (a reconnect
+// attempt, which Cancel ends).
+func (a *App) connectQuickCtx(parent context.Context, c store.Connection) (*SshConnectResult, error) {
 	folders, err := a.db.ListFolders()
 	if err != nil {
 		return nil, err
@@ -163,7 +169,7 @@ func (a *App) connectQuick(c store.Connection) (*SshConnectResult, error) {
 	// two apart. A quick connect saves nothing itself.
 	endPrompt := beginPromptTarget(c.Hostname, &promptTarget{name: c.Name})
 	defer func() { _, _ = endPrompt() }()
-	return a.connectSynthetic(context.Background(), c, folders, c.Name, c.Hostname, "", "", "", launchOpts{},
+	return a.connectSynthetic(parent, c, folders, c.Name, c.Hostname, "", "", "", launchOpts{},
 		func(sessionID string, settings *store.ResolvedSettings) {
 			u := ""
 			if settings.Username != nil {
