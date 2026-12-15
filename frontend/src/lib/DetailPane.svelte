@@ -1480,6 +1480,19 @@
   // A credential made from the placeholder row, then bound to it.
   let slotCreate = $state<{ catalogId: string; uuid: string; name: string } | null>(null);
 
+  async function useCatalogItem(catalogId: string, uuid: string) {
+    if (slotBinding) return;
+    slotBinding = true;
+    try {
+      await api.catalogUseExternal(catalogId, uuid);
+      await Promise.all([tree.load(), catalogs.load(), catalogs.loadSlots(catalogId)]);
+      toast.ok("Using the catalog's item");
+    } catch (e) {
+      toast.err(errMsg(e), 8000);
+    } finally {
+      slotBinding = false;
+    }
+  }
   async function bindSlotFromEditor(catalogId: string, uuid: string, target: string) {
     if (!target) return;
     if (slotBinding) {
@@ -2306,6 +2319,25 @@
   {/if}
 {/snippet}
 
+<!-- The credential here is the user's own binding of a catalog placeholder
+     that the catalog now backs with a Bitwarden / Vaultwarden item: say so,
+     and offer to follow the catalog's item. -->
+{#snippet slotOverride(catalogId: string | null | undefined, credId: string)}
+  {#if catalogId && credId}
+    {@const ov = catalogs.slots[catalogId]?.find((x) => x.type === "cred" && x.state === "bound" && x.overrides_external && x.target_id === credId)}
+    {#if ov}
+      <div class="slot-inline">
+        <span class="inh-hint">This is your own credential for the catalog's placeholder <strong>"{ov.name}"</strong>; the catalog now names a shared Bitwarden / Vaultwarden item for it.{ov.vault_servers ? "" : " Add your team's server under Settings -> External secrets to use it."}</span>
+        {#if ov.vault_servers}
+          <button type="button" class="kp-btn" disabled={slotBinding} onclick={() => void useCatalogItem(catalogId, ov.uuid)}
+            title="Drop your own credential for this placeholder (every connection that uses it) and use the catalog's item. If your servers cannot read it, your credential stays.">Use the catalog's item</button>
+        {/if}
+        <button type="button" class="linklike bind-link" onclick={() => catalogs.open(catalogId, "slots", ov.uuid)}>placeholder in Settings</button>
+      </div>
+    {/if}
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- Ctrl+S is handled by the window listener in $effect; binding it
@@ -2483,6 +2515,7 @@
         </div>
       </label>
       {@render slotBind(parseMarker(editingFolder.authRef), true)}
+      {@render slotOverride(folder?.catalog_id, editingFolder.authRef)}
       {#if otpCredOptions.length > 0 || editingFolder.otpRef || hasKeepass || hasBitwarden}
         <label>One-time code from
           <div class="cred-picker-row">
@@ -3006,6 +3039,7 @@
         </div>
       </label>
       {@render slotBind(parseMarker(editing.authRef) ?? (!editing.authRef && inhAuth.from ? parseMarker(String(inhAuth.value ?? "")) : null))}
+      {@render slotOverride(conn.catalog_id, editing.authRef || (inhAuth.from ? String(inhAuth.value ?? "") : ""))}
       {#if otpCredOptions.length > 0 || editing.otpRef || hasKeepass || hasBitwarden}
         {@const inhOtp = tree.inheritedFieldForConnection(conn.id, "otp_ref")}
         <label>One-time code from

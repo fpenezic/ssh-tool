@@ -3059,6 +3059,26 @@ export class CatalogSlotInfo {
              */
             this["open_url"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * OverridesExternal: bound by this user, while the catalog names a
+             * Bitwarden / Vaultwarden item for it (the slot became external after
+             * the user bound it, or was bound by hand anyway). The binding wins;
+             * CatalogUseExternal drops it. VaultServers: how many Bitwarden /
+             * Vaultwarden servers are registered here (0 = the item cannot be
+             * reached until one is added).
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["overrides_external"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["vault_servers"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

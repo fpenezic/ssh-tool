@@ -855,6 +855,14 @@ type CatalogSlotInfo struct {
 	// OpenURL: the item in the backend's web vault, from the catalog's
 	// external_links (https only); "" when the catalog has no link for it.
 	OpenURL string `json:"open_url,omitempty"`
+	// OverridesExternal: bound by this user, while the catalog names a
+	// Bitwarden / Vaultwarden item for it (the slot became external after
+	// the user bound it, or was bound by hand anyway). The binding wins;
+	// CatalogUseExternal drops it. VaultServers: how many Bitwarden /
+	// Vaultwarden servers are registered here (0 = the item cannot be
+	// reached until one is added).
+	OverridesExternal bool `json:"overrides_external,omitempty"`
+	VaultServers      int  `json:"vault_servers,omitempty"`
 }
 
 // refreshCatalogLinks reads the catalog's external_links after a pass. A
@@ -941,6 +949,10 @@ func (a *App) catalogSlotInfos(catalogID string, slots []store.CatalogSlot) []Ca
 	}
 	skipped := a.otpSkipped()
 	needed := a.catalogSlotsInUse(catalogID)
+	vaultServers := 0
+	if servers, err := a.db.ListBitwardenServers(); err == nil {
+		vaultServers = len(servers)
+	}
 	out := make([]CatalogSlotInfo, 0, len(slots))
 	for _, s := range slots {
 		info := CatalogSlotInfo{CatalogSlot: s, State: "unbound", Skipped: skipped[catalogID+"/"+s.UUID], OpenURL: a.catalogSlotLink(catalogID, s)}
@@ -959,6 +971,9 @@ func (a *App) catalogSlotInfos(catalogID string, slots []store.CatalogSlot) []Ca
 				info.State, info.TargetName = "bound", name
 			} else {
 				info.TargetGone = true
+			}
+			if s.Type == "cred" && s.Kind == "external" && strings.EqualFold(s.Backend, catalog.BackendBitwarden) {
+				info.OverridesExternal, info.VaultServers = true, vaultServers
 			}
 		} else if s.Kind == "external" {
 			id := store.CatalogCredentialID(catalogID, s.UUID)
@@ -1079,12 +1094,89 @@ func (a *App) CatalogBind(catalogID, slotUUID, targetID string) error {
 	return nil
 }
 
-// CatalogUnbind removes a slot's binding.
+// CatalogUnbind removes a slot's binding. An external slot then resolves
+// through the Bitwarden / Vaultwarden servers registered here; with more
+// than one, finding the item needs a probe, which runs in the background
+// so the click does not wait on the network.
 func (a *App) CatalogUnbind(catalogID, slotUUID string) error {
 	if err := a.db.DeleteCatalogBinding(catalogID, slotUUID); err != nil {
 		return err
 	}
 	a.rematerialiseCatalogs()
+	if s, err := a.catalogSlot(catalogID, slotUUID); err == nil && s.Type == "cred" && s.Kind == "external" {
+		go a.catalogBitwardenChanged()
+	}
+	return nil
+}
+
+// CatalogUseExternal drops this user's own binding of a credential slot
+// that the catalog now backs with a Bitwarden / Vaultwarden item, so the
+// slot follows the catalog's item. It checks first that one of the
+// servers registered here can read the item; when none can, the binding
+// stays and the error says why, so the connections never lose their
+// credential on the click.
+func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
+	s, err := a.catalogSlot(catalogID, slotUUID)
+	if err != nil {
+		return err
+	}
+	if s.Type != "cred" || s.Kind != "external" || !strings.EqualFold(s.Backend, catalog.BackendBitwarden) {
+		return fmt.Errorf("the catalog does not name a Bitwarden / Vaultwarden item for this placeholder")
+	}
+	var ref struct {
+		CipherID string `json:"cipher_id"`
+	}
+	if err := json.Unmarshal([]byte(s.ExternalRefJSON), &ref); err != nil || ref.CipherID == "" {
+		return fmt.Errorf("the catalog's item reference is unreadable")
+	}
+	servers, err := a.db.ListBitwardenServers()
+	if err != nil {
+		return err
+	}
+	if len(servers) == 0 {
+		return fmt.Errorf("add your team's Bitwarden / Vaultwarden server under Settings -> External secrets first; your own credential stays bound")
+	}
+	found := false
+	var lastErr error
+	for _, srv := range servers {
+		ok, err := a.catalogBitwardenProbe(srv.ID, ref.CipherID)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if ok {
+			found = true
+			break
+		}
+	}
+	if !found {
+		if lastErr != nil {
+			return fmt.Errorf("could not look the item up (%v); your own credential stays bound", lastErr)
+		}
+		return fmt.Errorf("none of your Bitwarden / Vaultwarden servers has this item (no access to its collection?); your own credential stays bound")
+	}
+	prev := ""
+	if bs, err := a.db.ListCatalogBindings(catalogID); err == nil {
+		for _, b := range bs {
+			if b.SlotUUID == slotUUID {
+				prev = b.TargetID
+			}
+		}
+	}
+	if err := a.db.DeleteCatalogBinding(catalogID, slotUUID); err != nil {
+		return err
+	}
+	a.rematerialiseCatalogsWith(a.catalogBitwardenProbe)
+	if _, err := a.db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID)); err != nil {
+		// Found, yet not picked (the item sits in several of the
+		// registered vaults): put the user's binding back.
+		if prev != "" {
+			_ = a.db.SetCatalogBinding(catalogID, slotUUID, "cred", prev)
+			a.rematerialiseCatalogs()
+		}
+		return fmt.Errorf("the item is in more than one of your Bitwarden / Vaultwarden servers; bind it by hand to pick one")
+	}
+	a.recordAudit("catalog.use_external", catalogID, map[string]string{"slot": s.Name})
 	return nil
 }
 

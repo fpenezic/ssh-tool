@@ -279,6 +279,12 @@
     await run(c.id, "Unbind", () => api.catalogUnbind(c.id, s.uuid));
     await catalogs.loadSlots(c.id);
   }
+  // Drop the own binding and follow the catalog's Bitwarden / Vaultwarden
+  // item; the backend keeps the binding when the item cannot be read.
+  async function useExternal(c: CatalogInfo, s: CatalogSlotInfo) {
+    await run(c.id, "Use the catalog's item", () => api.catalogUseExternal(c.id, s.uuid));
+    await Promise.all([catalogs.loadSlots(c.id), tree.load()]);
+  }
 
   function netName(id: string): string {
     return networkProfiles.list.find((p) => p.id === id)?.name ?? "a VPN profile";
@@ -337,6 +343,8 @@
         {/if}
       {:else if s.state === "external"}
         <span class="chip tone-ok" title="Found in your Bitwarden / Vaultwarden">from {s.target_name}</span>
+      {:else if s.overrides_external}
+        <span class="chip tone-warn" title="The catalog names a shared Bitwarden / Vaultwarden item for this placeholder; your own credential is used instead until you switch">your own, catalog has a {externalBackendLabel(s.backend)} item</span>
       {/if}
       <span class="slot-used">{s.used_by} {s.used_by === 1 ? "record" : "records"}{#if s.folder_name}{" - on " + s.folder_name}{/if}</span>
       {#if s.open_url}
@@ -388,10 +396,15 @@
       {:else if s.type === "jump" && !isMobile}
         <button onclick={() => (createFor = { c, s })} title="Add a bastion of your own (a connection in your tree) for this placeholder and bind it">New jump host...</button>
       {/if}
-      {#if s.state === "bound"}
+      {#if s.state === "bound" && s.overrides_external && s.vault_servers}
+        <button onclick={() => useExternal(c, s)} disabled={busy[c.id]} title="Drop your own credential here and use the catalog's item through your Bitwarden / Vaultwarden. If none of your servers can read the item, your credential stays.">Use the catalog's item</button>
+      {:else if s.state === "bound"}
         <button onclick={() => unbind(c, s)}>Unbind</button>
       {/if}
     </div>
+    {#if s.state === "bound" && s.overrides_external && !s.vault_servers}
+      <p class="hint sub">The catalog now names a shared {externalBackendLabel(s.backend)} item for this placeholder; you use your own credential. To switch to the shared item, add your team's server under <button class="linklike" onclick={() => view.setTabSettingsSection("external")}>External secrets</button>.</p>
+    {/if}
   </div>
 {/snippet}
 
