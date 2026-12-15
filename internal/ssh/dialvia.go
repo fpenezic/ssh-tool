@@ -82,8 +82,19 @@ func DialVia(
 // on Linux) - so without this a stopped host behind a bastion sat on
 // "connecting" long past the user's connect timeout.
 func dialThrough(client *ssh.Client, addr string, timeout time.Duration) (net.Conn, error) {
-	if timeout <= 0 {
+	return dialThroughCtx(context.Background(), client, addr, timeout)
+}
+
+// dialThroughCtx is dialThrough that also gives up when ctx is cancelled.
+func dialThroughCtx(ctx context.Context, client *ssh.Client, addr string, timeout time.Duration) (net.Conn, error) {
+	if timeout <= 0 && ctx.Done() == nil {
 		return client.Dial("tcp", addr)
+	}
+	var expire <-chan time.Time
+	if timeout > 0 {
+		t := time.NewTimer(timeout)
+		defer t.Stop()
+		expire = t.C
 	}
 	type res struct {
 		c   net.Conn
@@ -94,16 +105,22 @@ func dialThrough(client *ssh.Client, addr string, timeout time.Duration) (net.Co
 		c, err := client.Dial("tcp", addr)
 		ch <- res{c, err}
 	}()
-	select {
-	case r := <-ch:
-		return r.c, r.err
-	case <-time.After(timeout):
-		// The late result, if any, is closed when it arrives.
+	// The late result, if any, is closed when it arrives.
+	drop := func() {
 		go func() {
 			if r := <-ch; r.c != nil {
 				_ = r.c.Close()
 			}
 		}()
+	}
+	select {
+	case r := <-ch:
+		return r.c, r.err
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
+	case <-expire:
+		drop()
 		return nil, fmt.Errorf("no answer within %s", timeout)
 	}
 }

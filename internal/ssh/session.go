@@ -658,12 +658,20 @@ func Connect(
 	// fails and the attempt unwinds. Disarmed once the Session is built.
 	var ownMu sync.Mutex
 	var owned []*ssh.Client
+	var ownedConns []*abortConn
 	cancelled := false
 	stopCancel := context.AfterFunc(ctx, func() {
 		ownMu.Lock()
 		cancelled = true
 		list := append([]*ssh.Client(nil), owned...)
+		conns := append([]*abortConn(nil), ownedConns...)
 		ownMu.Unlock()
+		// A hop tunneled through another client ends locally first: its
+		// close would otherwise wait on the hop before it (a stalled
+		// bastion, maybe a shared prefix this attempt must leave open).
+		for _, c := range conns {
+			c.abort()
+		}
 		// Each on its own: closing an inner hop sends through the hop
 		// before it, and a stalled outer link must not keep the outer
 		// client (whose close is what unblocks everything) from closing.
@@ -681,13 +689,25 @@ func Connect(
 			_ = c.Close()
 		}
 	}
-	// disarm ends the watch; an error means ctx already fired and the
-	// clients are closed.
+	ownConn := func(c *abortConn) {
+		ownMu.Lock()
+		ownedConns = append(ownedConns, c)
+		late := cancelled
+		ownMu.Unlock()
+		if late {
+			c.abort()
+		}
+	}
+	// disarm ends the watch. An error means the attempt was cancelled and
+	// must not hand out a session; the caller closes what it opened. ctx is
+	// checked even when the watch had not fired yet: a context records its
+	// error before it runs its AfterFunc callbacks.
 	disarm := func() error {
-		if !stopCancel() {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		fired := !stopCancel()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if fired {
 			return context.Canceled
 		}
 		return nil
@@ -889,13 +909,16 @@ func Connect(
 			progress("Tunnel dial " + h.Label)
 			debug("%s: dial %s through previous hop", h.Label, addr)
 			t0 := time.Now()
-			netConn, err := dialThrough(prev, addr, connectTimeout)
+			netConn, err := dialThroughCtx(ctx, prev, addr, connectTimeout)
 			if err != nil {
 				debug("%s: jump dial failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
 				cleanup(clients)
 				log.Printf("ssh: %s dial through jump failed: %v", h.Label, err)
 				return nil, fmt.Errorf("%s: dial through jump: %w", h.Label, setupErr(err))
 			}
+			ac := newAbortConn(netConn)
+			ownConn(ac)
+			netConn = ac
 			debug("%s: tunnel up in %s, starting SSH handshake", h.Label, time.Since(t0).Round(time.Millisecond))
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
