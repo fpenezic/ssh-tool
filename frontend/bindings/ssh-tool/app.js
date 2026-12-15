@@ -1120,7 +1120,10 @@ export function CatalogSyncNow(id) {
 }
 
 /**
- * CatalogUnbind removes a slot's binding.
+ * CatalogUnbind removes a slot's binding. An external slot then resolves
+ * through the Bitwarden / Vaultwarden servers registered here; with more
+ * than one, finding the item needs a probe, which runs in the background
+ * so the click does not wait on the network.
  * @param {string} catalogID
  * @param {string} slotUUID
  * @returns {$CancellablePromise<void>}
@@ -1143,6 +1146,21 @@ export function CatalogUnboundFor(connIDs, purpose) {
     return $Call.ByID(2615436572, connIDs, purpose).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType66($result);
     }));
+}
+
+/**
+ * CatalogUseExternal drops this user's own binding of a credential slot
+ * that the catalog now backs with a Bitwarden / Vaultwarden item, so the
+ * slot follows the catalog's item. It checks first that one of the
+ * servers registered here can read the item; when none can, the binding
+ * stays and the error says why, so the connections never lose their
+ * credential on the click.
+ * @param {string} catalogID
+ * @param {string} slotUUID
+ * @returns {$CancellablePromise<void>}
+ */
+export function CatalogUseExternal(catalogID, slotUUID) {
+    return $Call.ByID(104172400, catalogID, slotUUID);
 }
 
 /**

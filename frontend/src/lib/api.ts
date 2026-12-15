@@ -1419,6 +1419,11 @@ export interface CatalogSlotInfo {
   covered?: boolean;
   /** The item in its backend's web vault (catalog external_links, https only). */
   open_url?: string;
+  /** Bound by this user while the catalog names a Bitwarden / Vaultwarden
+   *  item for it: the user's own credential wins until they drop it. */
+  overrides_external?: boolean;
+  /** Bitwarden / Vaultwarden servers registered here (with overrides_external). */
+  vault_servers?: number;
 }
 
 // An unbound slot a connect needs (CatalogUnboundFor), in connect order.
@@ -1949,6 +1954,7 @@ export const api = {
   catalogSlots: (id: string) => G.CatalogSlots(id) as unknown as Promise<CatalogSlotInfo[]>,
   catalogBind: (id: string, slot: string, target: string) => G.CatalogBind(id, slot, target) as unknown as Promise<void>,
   catalogUnbind: (id: string, slot: string) => G.CatalogUnbind(id, slot) as unknown as Promise<void>,
+  catalogUseExternal: (id: string, slot: string) => G.CatalogUseExternal(id, slot) as unknown as Promise<void>,
   catalogUnboundFor: (ids: string[], purpose: string) => G.CatalogUnboundFor(ids, purpose) as unknown as Promise<CatalogPendingSlot[]>,
   catalogSkipOTP: (id: string, slot: string) => G.CatalogSkipOTP(id, slot) as unknown as Promise<void>,
   catalogRecord: (kind: "folders" | "connections" | "forwards", id: string) =>

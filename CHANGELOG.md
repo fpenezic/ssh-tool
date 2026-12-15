@@ -18,6 +18,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Catalogs
 
+- **Follow the catalog's Vaultwarden item when you are ready.** When a catalog moves a placeholder you bound yourself to a shared Bitwarden / Vaultwarden item, your own credential keeps working; the placeholder now says the catalog has an item for it, and **Use the catalog's item** switches you over once your Bitwarden / Vaultwarden server can read it (in Settings -> Catalogs and under the Credential field). Unbinding such a placeholder finds the item at once, also with several servers registered.
 - **Dismiss a catalog that cannot sync.** The issue in the status bar and on Home has a **Dismiss** button, for a catalog that is out of reach on purpose (off the VPN, at home). It stays hidden until that catalog has synced again; its folder in the tree still says the sync failed.
 
 ### LLM (MCP)
