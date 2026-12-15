@@ -68,3 +68,40 @@ func TestCatalogRecordAuthSlot(t *testing.T) {
 		t.Fatalf("folder: %+v %v", info, err)
 	}
 }
+
+// A credential set in the user's own layer is theirs, not the
+// placeholder's: no slot to switch for that record.
+func TestCatalogRecordAuthSlotOwnLayer(t *testing.T) {
+	ca := newCatalogApp(t)
+	if err := ca.a.db.SetCatalogOverride(ca.cat.ID, "c-uuid", "connections", `{"auth_ref":"local-cred"}`); err != nil {
+		t.Fatal(err)
+	}
+	info, err := ca.a.CatalogRecord("connections", ca.connID)
+	if err != nil || info.AuthSlot != "" {
+		t.Fatalf("own layer: %+v %v", info, err)
+	}
+	if info, err = ca.a.CatalogRecord("folders", ca.folderID); err != nil || info.AuthSlot != "s1" {
+		t.Fatalf("folder keeps the slot: %+v %v", info, err)
+	}
+}
+
+// Conditional binding writes leave a binding made meanwhile alone.
+func TestCatalogBindingConditionalWrites(t *testing.T) {
+	ca := newCatalogApp(t)
+	db, cat := ca.a.db, ca.cat.ID
+	if err := db.SetCatalogBinding(cat, "s1", "cred", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.DeleteCatalogBindingIf(cat, "s1", "old"); err != nil || ok {
+		t.Fatalf("delete of a changed binding: %v %v", ok, err)
+	}
+	if ok, err := db.SetCatalogBindingIfAbsent(cat, "s1", "cred", "old"); err != nil || ok {
+		t.Fatalf("restore over a newer binding: %v %v", ok, err)
+	}
+	if ok, err := db.DeleteCatalogBindingIf(cat, "s1", "new"); err != nil || !ok {
+		t.Fatalf("delete of the read binding: %v %v", ok, err)
+	}
+	if ok, err := db.SetCatalogBindingIfAbsent(cat, "s1", "cred", "old"); err != nil || !ok {
+		t.Fatalf("restore into a free slot: %v %v", ok, err)
+	}
+}
