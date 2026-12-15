@@ -661,10 +661,14 @@ func Connect(
 	cancelled := false
 	stopCancel := context.AfterFunc(ctx, func() {
 		ownMu.Lock()
-		defer ownMu.Unlock()
 		cancelled = true
-		for i := len(owned) - 1; i >= 0; i-- {
-			_ = owned[i].Close()
+		list := append([]*ssh.Client(nil), owned...)
+		ownMu.Unlock()
+		// Each on its own: closing an inner hop sends through the hop
+		// before it, and a stalled outer link must not keep the outer
+		// client (whose close is what unblocks everything) from closing.
+		for _, c := range list {
+			go func() { _ = c.Close() }()
 		}
 	})
 	defer stopCancel()
@@ -1026,6 +1030,15 @@ func Connect(
 	if cmd := strings.TrimSpace(settings.InitialCommand); cmd != "" {
 		sendInitial = func() { sendInitialCommand(s, stdin, cmd, settings.InitialCommandLineDelayMs) }
 	}
+	// The connect goroutine writes the command itself (no line delay), after
+	// the attempt's cancel watch was disarmed: a server that never opens its
+	// receive window would hold that write. Cancel closes the channel then,
+	// and the session ends as if the shell had exited.
+	sendInitialNow := func() {
+		stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+		defer stop()
+		sendInitial()
+	}
 	if shellCmd != "" {
 		s.wrapped = true
 		named := settings.TmuxSession != ""
@@ -1058,12 +1071,12 @@ func Connect(
 				// the lines once it runs, they wait in the terminal till then.
 				w.onFresh = sendInitial
 			} else {
-				sendInitial()
+				sendInitialNow()
 			}
 		}
 		s.watcher = w
 	} else {
-		sendInitial()
+		sendInitialNow()
 	}
 	// Output pump. We ALWAYS allocate a PTY (RequestPty above), and a PTY
 	// merges the remote's stdout + stderr onto the single channel master -
