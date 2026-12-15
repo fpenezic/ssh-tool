@@ -273,7 +273,11 @@
   async function bind(c: CatalogInfo, s: CatalogSlotInfo, target: string) {
     // Not while another change of this catalog runs (a switch to the
     // catalog's item would drop the binding made meanwhile).
-    if (!target || target === s.target_id || busy[c.id]) return;
+    if (!target || target === s.target_id) return;
+    if (busy[c.id]) {
+      toast.info(`${s.name}: another change of this catalog is still running; bind it again when it is done`, 6000);
+      return;
+    }
     await run(c.id, "Bind", () => api.catalogBind(c.id, s.uuid, target));
     await catalogs.loadSlots(c.id);
   }

@@ -154,6 +154,9 @@
   // locks what the catalog owns, marks the fields the user changed (their
   // local layer) and keeps a refused save's message on screen.
   let catRec = $state<CatalogRecordInfo | null>(null);
+  // The row catRec was read for: a slower answer for another row must not
+  // drive what this row's editor offers.
+  let catRecFor = $state("");
   let saveError = $state<string | null>(null);
   const isCatalogConn = $derived(!!conn?.catalog_id);
   const isCatalogFolder = $derived(!!folder?.catalog_id && !!folder?.remote_uuid);
@@ -472,13 +475,14 @@
   async function loadCatRec() {
     const kind = conn?.catalog_id ? "connections" : isCatalogFolder ? "folders" : null;
     const id = conn?.catalog_id ? conn.id : folder?.id;
-    if (!kind || !id) { catRec = null; return; }
+    if (!kind || !id) { catRec = null; catRecFor = ""; return; }
     // A slower answer for an earlier selection must not land here.
     const gen = ++catRecGen;
     let r: CatalogRecordInfo | null = null;
     try { r = await api.catalogRecord(kind, id); } catch { r = null; }
     if (gen !== catRecGen) return;
     catRec = r;
+    catRecFor = id;
     mySuggestions = [];
     suggestionsErr = "";
     if (r?.can_suggest && !r.can_write) loadSuggestions(kind, id, gen);
@@ -2323,7 +2327,7 @@
      that the catalog now backs with a Bitwarden / Vaultwarden item: say so,
      and offer to follow the catalog's item. -->
 {#snippet slotOverride(catalogId: string | null | undefined, credId: string)}
-  {#if catalogId && credId && catRec?.auth_slot}
+  {#if catalogId && credId && catRec?.auth_slot && catRecFor === (conn?.catalog_id ? conn.id : folder?.id)}
     <!-- The record's own placeholder (from the catalog chain), and only
          while the credential in use is the one bound to it. -->
     {@const ov = catalogs.slots[catalogId]?.find((x) => x.uuid === catRec?.auth_slot && x.type === "cred" && x.state === "bound" && x.overrides_external && x.target_id === credId)}
