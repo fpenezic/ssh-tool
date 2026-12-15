@@ -7031,7 +7031,7 @@ func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch 
 		if !ok {
 			return nil, fmt.Errorf("quick connection not found")
 		}
-		return a.connectQuick(c)
+		return a.connectQuickCtx(parent, c)
 	}
 	entryID, isDyn := strings.CutPrefix(connID, "dyn:")
 	if !isDyn {
@@ -7077,6 +7077,31 @@ func reconnectDelays(attempts, maxDelay int) []int64 {
 		d *= 2
 	}
 	return out
+}
+
+// reconnectAttemptCtx is the context of one reconnect attempt: cancelled
+// when the reconnect is (cancel closes) and, with timeout > 0, after it.
+// done releases it.
+func reconnectAttemptCtx(cancel <-chan struct{}, timeout time.Duration) (context.Context, func()) {
+	var ctx context.Context
+	var cancelCtx context.CancelFunc
+	if timeout > 0 {
+		ctx, cancelCtx = context.WithTimeout(context.Background(), timeout)
+	} else {
+		ctx, cancelCtx = context.WithCancel(context.Background())
+	}
+	stop := make(chan struct{})
+	go func() {
+		select {
+		case <-cancel:
+			cancelCtx()
+		case <-stop:
+		}
+	}()
+	return ctx, func() {
+		close(stop)
+		cancelCtx()
+	}
 }
 
 func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan struct{}) {
@@ -7139,21 +7164,16 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			// stalls must not keep a Rename of the row waiting forever. The
 			// attempt's own context: cancelling by connection id could hit
 			// another tab's connect on the same connection.
-			actx, acancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			stop := make(chan struct{})
-			go func() {
-				select {
-				case <-cancel:
-					acancel()
-				case <-stop:
-				}
-			}()
+			actx, done := reconnectAttemptCtx(cancel, 2*time.Minute)
 			res, err = a.reconnectConnectCtx(actx, connID, launch)
-			close(stop)
-			acancel()
+			done()
 			mu.RUnlock()
 		} else {
-			res, err = a.reconnectConnect(connID)
+			// Cancel ends the attempt in flight too, not only the wait
+			// before the next one.
+			actx, done := reconnectAttemptCtx(cancel, 0)
+			res, err = a.reconnectConnectCtx(actx, connID, launchOpts{})
+			done()
 		}
 		if err == nil {
 			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)
