@@ -876,6 +876,11 @@
     });
   });
 
+  // The connect behind a prompt was cancelled or the prompt timed out.
+  EventsOn("auth_prompt_gone", (data: any) => {
+    if (data?.prompt_id) authPromptStore.remove(data.prompt_id);
+  });
+
   // Interactive keyboard-interactive / password prompt (server 2FA or a
   // rejected key falling back to a live password).
   EventsOn("auth_prompt", (data: any) => {

@@ -649,6 +649,54 @@ func Connect(
 		}
 	}()
 
+	// Cancelling ctx aborts the whole attempt, not only a handshake:
+	// boundedHandshake stops watching ctx when it returns, and the dial
+	// through a jump, the session channel, the PTY and the shell request
+	// after it would otherwise wait on a server that authenticated but
+	// never answers. On cancel every client this attempt opened is closed
+	// (never the shared jump prefix, which is not ours); the pending call
+	// fails and the attempt unwinds. Disarmed once the Session is built.
+	var ownMu sync.Mutex
+	var owned []*ssh.Client
+	cancelled := false
+	stopCancel := context.AfterFunc(ctx, func() {
+		ownMu.Lock()
+		defer ownMu.Unlock()
+		cancelled = true
+		for i := len(owned) - 1; i >= 0; i-- {
+			_ = owned[i].Close()
+		}
+	})
+	defer stopCancel()
+	own := func(c *ssh.Client) {
+		ownMu.Lock()
+		owned = append(owned, c)
+		late := cancelled
+		ownMu.Unlock()
+		if late {
+			_ = c.Close()
+		}
+	}
+	// disarm ends the watch; an error means ctx already fired and the
+	// clients are closed.
+	disarm := func() error {
+		if !stopCancel() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return context.Canceled
+		}
+		return nil
+	}
+	// setupErr reports a step that failed because the attempt was
+	// cancelled as the cancellation, not as the EOF it caused.
+	setupErr := func(err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+
 	for i, h := range chain {
 		if i < startHop {
 			continue // covered by the shared jump-prefix client
@@ -733,7 +781,7 @@ func Connect(
 			// connection can be left user-less (e.g. one key across several
 			// accounts) and the user picks at connect time.
 			if UsernamePromptHook != nil {
-				user, perr := UsernamePromptHook(h.Label, h.Hostname, int(h.Port))
+				user, perr := UsernamePromptHook(ctx, h.Label, h.Hostname, int(h.Port))
 				if perr != nil {
 					cleanup(clients)
 					return nil, fmt.Errorf("%s: %w", h.Label, perr)
@@ -842,7 +890,7 @@ func Connect(
 				debug("%s: jump dial failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
 				cleanup(clients)
 				log.Printf("ssh: %s dial through jump failed: %v", h.Label, err)
-				return nil, fmt.Errorf("%s: dial through jump: %w", h.Label, err)
+				return nil, fmt.Errorf("%s: dial through jump: %w", h.Label, setupErr(err))
 			}
 			debug("%s: tunnel up in %s, starting SSH handshake", h.Label, time.Since(t0).Round(time.Millisecond))
 			progress("SSH handshake " + h.Label)
@@ -865,6 +913,7 @@ func Connect(
 			}
 		}
 		clients = append(clients, client)
+		own(client)
 		prev = client
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
 		debug("%s: authenticated", h.Label)
@@ -873,6 +922,10 @@ func Connect(
 
 	if settings.TunnelOnly {
 		debug("all hops up, tunnel only: no shell on target")
+		if err := disarm(); err != nil {
+			cleanup(clients)
+			return nil, err
+		}
 		s := &Session{
 			ID:            sessionID,
 			conn:          rawConn,
@@ -895,7 +948,7 @@ func Connect(
 	sess, err := target.NewSession()
 	if err != nil {
 		cleanup(clients)
-		return nil, fmt.Errorf("new session: %w", err)
+		return nil, fmt.Errorf("new session: %w", setupErr(err))
 	}
 
 	// Set env vars (best effort).
@@ -910,7 +963,7 @@ func Connect(
 	}); err != nil {
 		_ = sess.Close()
 		cleanup(clients)
-		return nil, fmt.Errorf("request pty: %w", err)
+		return nil, fmt.Errorf("request pty: %w", setupErr(err))
 	}
 
 	stdin, err := sess.StdinPipe()
@@ -947,7 +1000,12 @@ func Connect(
 	if err != nil {
 		_ = sess.Close()
 		cleanup(clients)
-		return nil, fmt.Errorf("start shell: %w", err)
+		return nil, fmt.Errorf("start shell: %w", setupErr(err))
+	}
+	if err := disarm(); err != nil {
+		_ = sess.Close()
+		cleanup(clients)
+		return nil, err
 	}
 
 	s := &Session{

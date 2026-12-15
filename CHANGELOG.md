@@ -37,6 +37,8 @@ while Wails v3 was a prerelease upstream.
 
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.
 
+- **Cancelling a connect or reconnect stops it.** A server that accepted the login and then never opened the shell could keep a cancelled connect (and the automatic reconnect's timeout) waiting; it now ends at once. A username prompt left open by a cancelled or timed-out connect closes by itself instead of waiting for an answer.
+
 ### Under the hood
 
 - **Wails v3.1.0.** The desktop shell moves to the latest stable Wails: on Windows a request body is kept when WebView2 leaves out its length, each Go event listener gets its events one at a time in the order they were sent, the tray keeps its icon when Explorer restarts, a dismissed notification no longer counts as a click, and Linux reads dark mode from the desktop settings portal.

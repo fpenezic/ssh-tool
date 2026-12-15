@@ -9,6 +9,7 @@ package main
 // InteractiveAuthHook) so it stays decoupled from the IPC.
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"regexp"
@@ -92,9 +93,13 @@ func (a *App) unregisterPrompt(id string) {
 	a.pendingAuthPromptsMu.Unlock()
 }
 
-// waitPrompt blocks for the frontend reply, the app shutting down, or the
-// timeout. The last two abort the connect.
-func (a *App) waitPrompt(id string, ch chan authPromptReply) (authPromptReply, error) {
+// waitPrompt blocks for the frontend reply, the app shutting down, the
+// connect attempt being cancelled (ctx), or the timeout. All but the first
+// abort the connect; a prompt given up on is taken off the screen.
+func (a *App) waitPrompt(ctx context.Context, id string, ch chan authPromptReply) (authPromptReply, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	select {
 	case r := <-ch:
 		if r.cancelled {
@@ -103,14 +108,18 @@ func (a *App) waitPrompt(id string, ch chan authPromptReply) (authPromptReply, e
 		return r, nil
 	case <-a.ctx.Done():
 		return authPromptReply{}, fmt.Errorf("app is shutting down")
+	case <-ctx.Done():
+		EventsEmit("auth_prompt_gone", map[string]string{"prompt_id": id})
+		return authPromptReply{}, ctx.Err()
 	case <-time.After(promptTimeout):
 		log.Printf("auth prompt %s timed out after %s; aborting", id, promptTimeout)
+		EventsEmit("auth_prompt_gone", map[string]string{"prompt_id": id})
 		return authPromptReply{}, fmt.Errorf("prompt timed out")
 	}
 }
 
 // promptUsername backs sshlayer.UsernamePromptHook.
-func (a *App) promptUsername(label, host string, port int) (string, error) {
+func (a *App) promptUsername(ctx context.Context, label, host string, port int) (string, error) {
 	id, ch := a.registerPrompt()
 	defer a.unregisterPrompt(id)
 
@@ -122,7 +131,7 @@ func (a *App) promptUsername(label, host string, port int) (string, error) {
 	EventsEmit("username_prompt", ev)
 	a.RequestAttention()
 
-	r, err := a.waitPrompt(id, ch)
+	r, err := a.waitPrompt(ctx, id, ch)
 	if err != nil {
 		return "", err
 	}
@@ -157,7 +166,8 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 	EventsEmit("auth_prompt", ev)
 	a.RequestAttention()
 
-	r, err := a.waitPrompt(id, ch)
+	// Asked inside the SSH handshake, which has no context to hand down.
+	r, err := a.waitPrompt(context.Background(), id, ch)
 	if err != nil {
 		return nil, err
 	}

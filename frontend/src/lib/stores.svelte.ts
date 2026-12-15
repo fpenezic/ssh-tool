@@ -2928,6 +2928,10 @@ class AuthPromptStore {
     if (this.queue.some((q) => q.promptId === p.promptId)) return;
     this.queue = [...this.queue, p];
   }
+  // The backend gave up on a prompt (connect cancelled, timed out).
+  remove(promptId: string) {
+    this.queue = this.queue.filter((q) => q.promptId !== promptId);
+  }
   shift() {
     if (this.queue.length === 0) return;
     this.queue = this.queue.slice(1);
