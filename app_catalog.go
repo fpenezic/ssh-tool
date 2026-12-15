@@ -827,6 +827,20 @@ func (a *App) rematerialiseCatalogsWith(probe catalog.ItemProbe) {
 	EventsEmit("catalog_changed", map[string]any{})
 }
 
+// rematerialiseCatalog redoes one catalog with the probe and returns what
+// went wrong, for a caller that must undo its own change on failure.
+func (a *App) rematerialiseCatalog(cat *store.Catalog, probe catalog.ItemProbe) error {
+	rt := a.catRT()
+	rt.apply.Lock()
+	defer rt.apply.Unlock()
+	defer EventsEmit("catalog_changed", map[string]any{})
+	ext, err := catalog.PrepareExternal(a.db, cat, probe)
+	if err != nil {
+		return err
+	}
+	return catalog.Materialise(a.db, cat.ID, ext)
+}
+
 // Slots ------------------------------------------------------------------
 
 // CatalogSlotInfo is a slot with what it is bound to on this machine.
@@ -1168,10 +1182,18 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 	if prev == "" {
 		return fmt.Errorf("this placeholder is not bound here")
 	}
-	if err := a.db.DeleteCatalogBinding(catalogID, slotUUID); err != nil {
+	cat, err := a.db.GetCatalog(catalogID)
+	if err != nil {
 		return err
 	}
-	a.rematerialiseCatalogsWith(a.catalogBitwardenProbe)
+	// Only the binding read above: one made meanwhile (another window)
+	// is the user's newer choice and stays.
+	if ok, err := a.db.DeleteCatalogBindingIf(catalogID, slotUUID, prev); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("the placeholder's binding changed meanwhile; nothing was switched")
+	}
+	merr := a.rematerialiseCatalog(cat, a.catalogBitwardenProbe)
 	// The credential this pass made for the slot, for the item the
 	// catalog names now (not one left from an earlier reference).
 	made, err := a.db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID))
@@ -1180,13 +1202,16 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 			err = fmt.Errorf("stale")
 		}
 	}
-	if err != nil {
-		// Found, yet not picked (the item sits in several of the
-		// registered vaults): put the user's binding back.
-		if err := a.db.SetCatalogBinding(catalogID, slotUUID, "cred", prev); err != nil {
-			return fmt.Errorf("the catalog's item could not be used, and putting your own credential back failed (%v): bind the placeholder again in Settings -> Catalogs", err)
+	if merr != nil || err != nil {
+		// Put the user's binding back, unless they bound something else
+		// meanwhile.
+		if _, rerr := a.db.SetCatalogBindingIfAbsent(catalogID, slotUUID, "cred", prev); rerr != nil {
+			return fmt.Errorf("the catalog's item could not be used, and putting your own credential back failed (%v): bind the placeholder again in Settings -> Catalogs", rerr)
 		}
 		a.rematerialiseCatalogs()
+		if merr != nil {
+			return fmt.Errorf("the catalog's item could not be applied (%v); your own credential stays bound", merr)
+		}
 		return fmt.Errorf("the item could not be picked (it may sit in more than one of your Bitwarden / Vaultwarden servers); your own credential stays bound")
 	}
 	a.recordAudit("catalog.use_external", catalogID, map[string]string{"slot": s.Name})
@@ -1253,8 +1278,28 @@ func (a *App) catalogRow(kind, id string) (catID, uuid, state, raw string, err e
 // CatalogRecord describes a catalog row for its editor.
 // catalogAuthSlot: the auth_ref the catalog gives a record, read from its
 // own catalog_json and then its catalog folders upwards; a slot uuid, or
-// "" when the chain sets none (or sets "" on purpose).
-func (a *App) catalogAuthSlot(kind, id, raw string) string {
+// "" when the chain sets none (or sets "" on purpose). "" too when the
+// user's own layer (My settings) sets auth_ref first on the way up: the
+// credential in use is then theirs, not the placeholder's.
+func (a *App) catalogAuthSlot(catID, kind, id, raw string) string {
+	layers := map[string]bool{}
+	if ovs, err := a.db.ListCatalogOverrides(catID); err == nil {
+		for _, o := range ovs {
+			var m map[string]json.RawMessage
+			if json.Unmarshal([]byte(o.JSON), &m) == nil {
+				if v, ok := m["auth_ref"]; ok && string(v) != "null" {
+					layers[o.RemoteUUID] = true
+				}
+			}
+		}
+	}
+	uuidOf := func(raw string) string {
+		var r struct {
+			UUID string `json:"uuid"`
+		}
+		_ = json.Unmarshal([]byte(raw), &r)
+		return r.UUID
+	}
 	authOf := func(raw string) (string, bool) {
 		var rec struct {
 			Settings map[string]json.RawMessage `json:"settings"`
@@ -1269,6 +1314,9 @@ func (a *App) catalogAuthSlot(kind, id, raw string) string {
 		var ref string
 		_ = json.Unmarshal(v, &ref)
 		return ref, true
+	}
+	if layers[uuidOf(raw)] {
+		return ""
 	}
 	if ref, ok := authOf(raw); ok {
 		return ref
@@ -1285,6 +1333,9 @@ func (a *App) catalogAuthSlot(kind, id, raw string) string {
 		var next sql.NullString
 		var fraw string
 		if a.db.Conn().QueryRow(`SELECT parent_id, COALESCE(catalog_json, '') FROM folders WHERE id = ?`, parent.String).Scan(&next, &fraw) != nil || fraw == "" {
+			return ""
+		}
+		if layers[uuidOf(fraw)] {
 			return ""
 		}
 		if ref, ok := authOf(fraw); ok {
@@ -1340,7 +1391,7 @@ func (a *App) CatalogRecord(kind, id string) (*CatalogRecordInfo, error) {
 	}
 	info.Rev = recordRev(raw)
 	if kind != "forwards" {
-		info.AuthSlot = a.catalogAuthSlot(kind, id, raw)
+		info.AuthSlot = a.catalogAuthSlot(catID, kind, id, raw)
 	}
 	if fid, _, fraw, err := a.db.CatalogFolderOf(kind, id); err == nil {
 		info.CanWrite = state == "" && a.catalogRecordEditable(kind, id, fraw) && runtime.GOOS != "android" && runtime.GOOS != "ios"

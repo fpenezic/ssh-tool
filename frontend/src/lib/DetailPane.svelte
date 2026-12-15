@@ -2521,7 +2521,7 @@
         </div>
       </label>
       {@render slotBind(parseMarker(editingFolder.authRef), true)}
-      {@render slotOverride(folder?.catalog_id, editingFolder.authRef)}
+      {@render slotOverride(folder?.catalog_id, editingFolder.authRef || (folder ? String(tree.inheritedFieldForFolder(folder.id, "auth_ref").value ?? "") : ""))}
       {#if otpCredOptions.length > 0 || editingFolder.otpRef || hasKeepass || hasBitwarden}
         <label>One-time code from
           <div class="cred-picker-row">

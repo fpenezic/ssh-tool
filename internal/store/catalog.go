@@ -344,6 +344,35 @@ func (d *DB) DeleteCatalogBinding(catalogID, slotUUID string) error {
 	return err
 }
 
+// DeleteCatalogBindingIf removes a slot's binding only while it still names
+// targetID; false when it had changed (or was gone) meanwhile.
+func (d *DB) DeleteCatalogBindingIf(catalogID, slotUUID, targetID string) (bool, error) {
+	res, err := d.conn.Exec(`DELETE FROM catalog_bindings WHERE catalog_id = ? AND slot_uuid = ? AND target_id = ?`,
+		catalogID, slotUUID, targetID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// SetCatalogBindingIfAbsent binds a slot only when it has no binding (one
+// made meanwhile wins); false when it was already bound.
+func (d *DB) SetCatalogBindingIfAbsent(catalogID, slotUUID, kind, targetID string) (bool, error) {
+	if !validBindingKind(kind) {
+		return false, fmt.Errorf("validation: binding kind must be cred, net or jump, got %q", kind)
+	}
+	res, err := d.conn.Exec(
+		`INSERT INTO catalog_bindings (catalog_id, slot_uuid, kind, target_id, updated_at) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT (catalog_id, slot_uuid) DO NOTHING`,
+		catalogID, slotUUID, kind, targetID, now())
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // Overrides ------------------------------------------------------------
 
 func validOverrideKind(k string) bool { return k == "folders" || k == "connections" || k == "forwards" }
