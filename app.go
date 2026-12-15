@@ -7181,6 +7181,13 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			return
 		}
 		log.Printf("reconnect attempt %d for conn %s failed: %v", attempt, connID, err)
+		select {
+		case <-cancel:
+			// Cancelled during the attempt: say so, also after the last one.
+			EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})
+			return
+		default:
+		}
 	}
 	EventsEmit(failedEvent, ReconnectFailed{Reason: "max attempts exceeded"})
 }
