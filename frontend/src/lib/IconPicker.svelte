@@ -135,6 +135,10 @@
 
   async function openPicker() {
     pickerOpen = true;
+    // The swatch starts from the target's colour on every open: one
+    // picker serves the next row of an editor, and a colour left from the
+    // last one would tint the icon chosen for this one.
+    if (currentIconColor) namedColor = currentIconColor;
     // Always open in pick mode: delete mode left on from last time made a
     // plain click ask to delete the icon you meant to choose.
     deleteMode = false;
