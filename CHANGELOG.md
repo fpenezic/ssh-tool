@@ -37,6 +37,8 @@ while Wails v3 was a prerelease upstream.
 
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.
 
+- **One closing line for an inventory host's tab.** When a session on a dynamic inventory host ended, its terminal printed `[session closed: undefined]` before the line with the real reason. Only the real one is left.
+
 - **Cancelling a connect or reconnect stops it.** A server that accepted the login and then never opened the shell could keep a cancelled connect (and the automatic reconnect's timeout) waiting; it now ends at once. A username prompt left open by a cancelled or timed-out connect closes by itself instead of waiting for an answer.
 
 ### Under the hood

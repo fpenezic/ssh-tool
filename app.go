@@ -1495,7 +1495,9 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 		// kept counting it and the manager showed "N of 1 selected"
 		// with N ghost ids that fan-out could never reach.
 		a.evictFromBroadcastGroups(sessionID)
-		EventsEmit("session_state:"+sessionID, sshlayer.SessionState{State: "disconnected"})
+		// No session_state here: the ssh layer emits "disconnected" with
+		// its reason right after this hook. A second one without a reason
+		// printed "[session closed: undefined]" first.
 		if dynAutoReconnect && !userInit && !exited {
 			a.spawnReconnect(sessionID, connectionID, curTmux, launcherID)
 		}

@@ -15,6 +15,7 @@ import { toast } from "./toast.svelte.ts";
 import { kafkaTabs } from "./kafkaState.svelte";
 import { dbTabs } from "./dbState.svelte";
 import type { SessionSpec } from "./paneSpec";
+import { terminalSessionRow } from "./treeSessions.svelte";
 
 // Opens another local shell like `sess`: a saved local connection re-runs
 // its command, an ad-hoc shell re-spawns the same shell kind. Registers the
@@ -137,6 +138,7 @@ export function specForSession(sessionId: string): SessionSpec | null {
       folderId: dyn?.folderId ?? "",
       entryName: dyn?.entry.name ?? sess.name,
       hostname: dyn?.entry.hostname ?? sess.hostname,
+      ...(sess.terminalSessionId ? { terminalSessionId: sess.terminalSessionId } : {}),
     };
   }
   if (sess.connectionId) {
@@ -218,19 +220,26 @@ export async function connectSpec(spec: SessionSpec): Promise<string | null> {
     // without a retry that host is simply missing after a restart. Auth and
     // host-key failures are NOT retried - see isTransientConnectError.
     try {
+      // A tab of a session row under the host reopens as that row (its
+      // tmux session, or the launcher's user and command). Row ids stay
+      // the same across refreshes; one removed meanwhile gives a plain
+      // shell on the host.
+      const row = spec.terminalSessionId ? await terminalSessionRow("dyn:" + entry.id, spec.terminalSessionId) : null;
+      const dial = () => (row ? api.sshConnectTerminalSession(row.id) : api.sshConnectDynamic(folderId, entry!.id));
       let res;
       try {
-        res = await api.sshConnectDynamic(folderId, entry.id);
+        res = await dial();
       } catch (e) {
         if (!isTransientConnectError(e)) throw e;
         await new Promise((r) => setTimeout(r, 800));
-        res = await api.sshConnectDynamic(folderId, entry.id);
+        res = await dial();
       }
       sessions.add({
         sessionId: res.session_id,
         connectionId: "dyn:" + entry.id,
-        name: entry.name,
+        name: row ? `${entry.name} - ${row.name}` : entry.name,
         hostname: entry.hostname,
+        terminalSessionId: row?.id,
         status: "connected",
       });
       return res.session_id;
