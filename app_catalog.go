@@ -1283,7 +1283,12 @@ func (a *App) catalogRow(kind, id string) (catID, uuid, state, raw string, err e
 // credential in use is then theirs, not the placeholder's.
 func (a *App) catalogAuthSlot(catID, kind, id, raw string) string {
 	layers := map[string]bool{}
-	if ovs, err := a.db.ListCatalogOverrides(catID); err == nil {
+	ovs, err := a.db.ListCatalogOverrides(catID)
+	if err != nil {
+		// Unknown whether My settings sets it: offer no switch.
+		return ""
+	}
+	{
 		for _, o := range ovs {
 			var m map[string]json.RawMessage
 			if json.Unmarshal([]byte(o.JSON), &m) == nil {
