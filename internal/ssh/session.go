@@ -1006,12 +1006,6 @@ func Connect(
 		cleanup(clients)
 		return nil, fmt.Errorf("start shell: %w", setupErr(err))
 	}
-	if err := disarm(); err != nil {
-		_ = sess.Close()
-		cleanup(clients)
-		return nil, err
-	}
-
 	s := &Session{
 		ID:            sessionID,
 		conn:          rawConn,
@@ -1030,15 +1024,7 @@ func Connect(
 	if cmd := strings.TrimSpace(settings.InitialCommand); cmd != "" {
 		sendInitial = func() { sendInitialCommand(s, stdin, cmd, settings.InitialCommandLineDelayMs) }
 	}
-	// The connect goroutine writes the command itself (no line delay), after
-	// the attempt's cancel watch was disarmed: a server that never opens its
-	// receive window would hold that write. Cancel closes the channel then,
-	// and the session ends as if the shell had exited.
-	sendInitialNow := func() {
-		stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
-		defer stop()
-		sendInitial()
-	}
+
 	if shellCmd != "" {
 		s.wrapped = true
 		named := settings.TmuxSession != ""
@@ -1071,13 +1057,25 @@ func Connect(
 				// the lines once it runs, they wait in the terminal till then.
 				w.onFresh = sendInitial
 			} else {
-				sendInitialNow()
+				sendInitial()
 			}
 		}
 		s.watcher = w
 	} else {
-		sendInitialNow()
+		sendInitial()
 	}
+	// The cancel watch covers the initial command too: with no line delay
+	// the connect goroutine writes it itself, and a server that never opens
+	// its receive window would hold that write. Closing the clients fails
+	// the write. Still before any goroutine of the Session runs, so a
+	// cancelled attempt returns an error, never a session that reconnects.
+	if err := disarm(); err != nil {
+		s.closedOnce.Do(func() { close(s.closed) })
+		_ = sess.Close()
+		cleanup(clients)
+		return nil, err
+	}
+
 	// Output pump. We ALWAYS allocate a PTY (RequestPty above), and a PTY
 	// merges the remote's stdout + stderr onto the single channel master -
 	// the SSH extended-data (stderr) stream carries nothing for a shell
