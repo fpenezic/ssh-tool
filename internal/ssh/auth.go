@@ -73,9 +73,10 @@ func ContainsVaultLocked(err error) bool {
 // be left without a fixed user (e.g. one key shared across several server
 // accounts) and the user is prompted at connect time instead of failing.
 // label identifies the hop. An error (or empty username) aborts the connect.
+// ctx is the connect attempt: the prompt gives up when it is cancelled.
 // Wired as a package var like the host-key challenge, so the ssh layer stays
 // decoupled from the event/IPC plumbing.
-var UsernamePromptHook func(label, host string, port int) (string, error)
+var UsernamePromptHook func(ctx context.Context, label, host string, port int) (string, error)
 
 // TargetAuthHook, when set by the host (app.go), may supply an auth method
 // tried before the configured ones on a direct (single-hop) connect: the
