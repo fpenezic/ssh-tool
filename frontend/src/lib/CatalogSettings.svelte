@@ -112,9 +112,14 @@
       .sort(([a, sa], [b, sb]) => (level(sa) ? -1 : level(sb) ? 1 : a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
       .map(([folder, slots]) => ({ folder, slots }));
   }
+  // Bound by the user while the catalog now names a shared item for it:
+  // listed in the open, not behind "Show bound", so the choice is seen.
+  function overridesShared(s: CatalogSlotInfo): boolean {
+    return s.state === "bound" && !!s.overrides_external;
+  }
   function boundShown(c: CatalogInfo): CatalogSlotInfo[] {
     const q = (boundFilter[c.id] ?? "").trim().toLowerCase();
-    return (catalogs.slots[c.id] ?? []).filter((s) => !needsBinding(s) &&
+    return (catalogs.slots[c.id] ?? []).filter((s) => !needsBinding(s) && !overridesShared(s) &&
       (!q || s.name.toLowerCase().includes(q) || (s.target_name ?? "").toLowerCase().includes(q) || (s.folder_name ?? "").toLowerCase().includes(q)));
   }
   // Open on one slot: the bound list is shown filtered to it when it is
@@ -499,7 +504,8 @@
       {#if open === c.id}
         {@const all = catalogs.slots[c.id] ?? []}
         {@const todo = all.filter(needsBinding)}
-        {@const bound = all.length - todo.length}
+        {@const overriding = all.filter(overridesShared)}
+        {@const bound = all.length - todo.length - overriding.length}
         {@const shared = catalogCounts(c)}
         {#if c.state === "ok" && shared.conns === 0 && shared.folders === 0}
           <div class="start">
@@ -527,7 +533,7 @@
         </div>
         {/if}
         <div class="slots">
-          <h3>Placeholders <span class="hint-inline">{all.length === 0 ? "" : `${all.length} - ${todo.length === 0 ? "all bound" : `${todo.length} to bind`}`}</span></h3>
+          <h3>Placeholders <span class="hint-inline">{all.length === 0 ? "" : `${all.length} - ${todo.length === 0 ? "all bound" : `${todo.length} to bind`}${overriding.length ? `, ${overriding.length} with a shared item you do not use` : ""}`}</span></h3>
           {#if all.length === 0}
             <p class="hint">This catalog asks for nothing.</p>
           {:else if todo.length > 0}
@@ -537,6 +543,10 @@
             {#if g.folder}<div class="slot-group">{g.folder}</div>{/if}
             {#each g.slots as s (s.uuid)}{@render slotRow(c, s)}{/each}
           {/each}
+          {#if overriding.length > 0}
+            <p class="hint sub">The catalog names a shared Bitwarden / Vaultwarden item for {overriding.length === 1 ? "this placeholder" : "these placeholders"}; you still use your own credential. Switch when you like.</p>
+            {#each overriding as s (s.uuid)}{@render slotRow(c, s)}{/each}
+          {/if}
           {#if bound > 0}
             <button class="slot-toggle" onclick={() => (showBound = { ...showBound, [c.id]: !showBound[c.id] })} aria-expanded={!!showBound[c.id]}>
               {showBound[c.id] ? "Hide" : "Show"} {bound} bound {bound === 1 ? "placeholder" : "placeholders"}
