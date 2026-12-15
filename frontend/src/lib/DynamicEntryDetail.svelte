@@ -116,8 +116,8 @@
   );
   let savingPref = $state(false);
   // Store the credential + username shown now, without connecting. Empty
-  // fields clear that part (= inherit from the folder). A saved password is
-  // left alone; Forget clears that.
+  // fields clear that part (normal resolution: Ansible vars, then the
+  // folder). A saved password is left alone; Forget clears that.
   async function savePref() {
     const id = entryId;
     const user = overrideUsername.trim();
@@ -714,7 +714,8 @@
       <p class="hint inline">
         The credential and username start from what is remembered
         for this host. <strong>Save for this host</strong> stores them
-        now; an emptied field goes back to the folder's. The other
+        now; an emptied field goes back to normal resolution (Ansible
+        vars, then the folder). The other
         fields are for the next Connect only and are never saved. Jump host accepts
         <code>[user@]host[:port]</code> and replaces the entire
         chain parsed from Ansible vars.

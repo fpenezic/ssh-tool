@@ -143,4 +143,10 @@ func TestSameLogin(t *testing.T) {
 	if !sameLogin("alice@h.example.com:22||||root", "alice@h.example.com:22||||") {
 		t.Fatal("the Become user is not part of the login")
 	}
+	if !sameLogin("bob@example.com@h.example.com:22||||", "@h.example.com:22||||") {
+		t.Fatal("a typed user may contain '@'")
+	}
+	if sameLogin("bob@h2.example.com:22||||", "@h.example.com:22||||") {
+		t.Fatal("another host must not match")
+	}
 }

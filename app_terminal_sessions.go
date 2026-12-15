@@ -107,8 +107,9 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	// The running session belongs to the user the row switched to before
 	// this edit.
 	settings, err := a.becomeSettings(row.ConnectionID, old)
+	login := ""
 	if err == nil {
-		err = a.withTargetClient(row.ConnectionID, func(c *gossh.Client) error {
+		login, err = a.withTargetClientLogin(row.ConnectionID, func(c *gossh.Client) error {
 			return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
 		})
 	}
@@ -136,8 +137,9 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	a.metaMu.Lock()
 	for sid, m := range a.sessionMeta {
 		// Only tabs on the session that was renamed: the same name under
-		// another user (the row's user before an earlier edit) kept its name.
-		if m.connectionID == row.ConnectionID && m.tmux == from && settings != nil && endpointBecome(m.endpoint) == settings.BecomeUser {
+		// another user (the row's user before an earlier edit, or another
+		// typed login) kept its name.
+		if m.connectionID == row.ConnectionID && m.tmux == from && settings != nil && endpointBecome(m.endpoint) == settings.BecomeUser && endpointLogin(m.endpoint) == login {
 			m.tmux = to
 			a.sessionMeta[sid] = m
 		}
@@ -574,6 +576,13 @@ func (a *App) terminalSessionRow(connectionID, tmux string) *store.TerminalSessi
 // the old one, and a tmux command there would act on someone else's
 // session of the same name.
 func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
+	s, _ := a.openSessionLogin(connectionID)
+	return s
+}
+
+// openSessionLogin is openSessionOf plus the login (endpointLogin) that
+// session was opened with.
+func (a *App) openSessionLogin(connectionID string) (*sshlayer.Session, string) {
 	want := ""
 	if s, err := a.resolveAnyConnection(connectionID); err == nil {
 		// The same username fill as the connect path.
@@ -587,26 +596,28 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 	a.metaMu.Lock()
 	var ids []string
 	logins := map[string]bool{}
+	login := ""
 	for id, m := range a.sessionMeta {
 		// The login only: a launcher's tab switches to its own user over
 		// the same SSH client.
 		if m.connectionID == connectionID && m.endpoint != "" && sameLogin(m.endpoint, want) {
 			ids = append(ids, id)
-			logins[endpointLogin(m.endpoint)] = true
+			login = endpointLogin(m.endpoint)
+			logins[login] = true
 		}
 	}
 	a.metaMu.Unlock()
 	// No configured user, and tabs logged in as different typed users: any
 	// pick could act on another user's tmux session of the same name.
 	if len(logins) > 1 {
-		return nil
+		return nil, ""
 	}
 	for _, id := range ids {
 		if s, ok := a.pool.Get(id); ok && s.TargetClient() != nil {
-			return s
+			return s, login
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 // sessionEndpoint is the login a session was opened with: user, host, port,
@@ -635,9 +646,9 @@ func endpointLogin(e string) string {
 func sameLogin(have, want string) bool {
 	h, w := endpointLogin(have), endpointLogin(want)
 	if strings.HasPrefix(w, "@") {
-		if i := strings.IndexByte(h, '@'); i >= 0 {
-			h = h[i:]
-		}
+		// No configured user: the address part only. A suffix match, as a
+		// typed user may contain '@' itself (user@example.com).
+		return strings.HasSuffix(h, w)
 	}
 	return h == w
 }
@@ -678,17 +689,24 @@ func (a *App) attachedTmuxNames() map[string]bool {
 // withTargetClient runs fn on an SSH client to the connection's host: one
 // this app already has, else a short shell-less connect closed afterwards.
 func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error) error {
-	if s := a.openSessionOf(connectionID); s != nil {
+	_, err := a.withTargetClientLogin(connectionID, fn)
+	return err
+}
+
+// withTargetClientLogin is withTargetClient plus the login (endpointLogin)
+// of the client fn ran on, "" when none was reached.
+func (a *App) withTargetClientLogin(connectionID string, fn func(*gossh.Client) error) (string, error) {
+	if s, login := a.openSessionLogin(connectionID); s != nil {
 		if c := s.TargetClient(); c != nil {
-			return fn(c)
+			return login, fn(c)
 		}
 	}
 	settings, err := a.resolveAnyConnection(connectionID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := disabledRefusal(settings); err != nil {
-		return err
+		return "", err
 	}
 	settings.TunnelOnly = true
 	if p := a.savedLoginPassword(connectionID); p != "" {
@@ -704,12 +722,12 @@ func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sshChanNullSink{},
 		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer sess.Disconnect()
 	c := sess.TargetClient()
 	if c == nil {
-		return fmt.Errorf("no live ssh client")
+		return "", fmt.Errorf("no live ssh client")
 	}
-	return fn(c)
+	return endpointLogin(sessionEndpoint(endpointSettings(settings, sess))), fn(c)
 }
