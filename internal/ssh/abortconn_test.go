@@ -95,5 +95,18 @@ func TestAbortConnPassesDataThrough(t *testing.T) {
 	if err != nil || string(got) != "hello" {
 		t.Fatalf("read %q %v", got, err)
 	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ac.Read(make([]byte, 8))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != io.EOF {
+			t.Fatalf("read after EOF: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("read after EOF blocks")
+	}
 	go func() { _, _ = io.Copy(io.Discard, b) }()
 }
