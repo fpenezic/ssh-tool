@@ -1198,17 +1198,26 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 	// catalog names now (not one left from an earlier reference).
 	made, err := a.db.GetCredential(store.CatalogCredentialID(catalogID, slotUUID))
 	if err == nil {
-		if bw := store.ParseBitwardenRef(made.Config); bw == nil || bw.CipherID != ref.CipherID {
+		bw := store.ParseBitwardenRef(made.Config)
+		if bw == nil || bw.CipherID != ref.CipherID {
 			err = fmt.Errorf("stale")
+		} else if ok, perr := a.catalogBitwardenProbe(bw.ServerID, bw.CipherID); perr != nil || !ok {
+			// The pass picked a server without asking it (one left
+			// registered); it must really hold the item.
+			err = fmt.Errorf("item not on the picked server")
 		}
 	}
 	if merr != nil || err != nil {
 		// Put the user's binding back, unless they bound something else
 		// meanwhile.
-		if _, rerr := a.db.SetCatalogBindingIfAbsent(catalogID, slotUUID, "cred", prev); rerr != nil {
+		restored, rerr := a.db.SetCatalogBindingIfAbsent(catalogID, slotUUID, "cred", prev)
+		if rerr != nil {
 			return fmt.Errorf("the catalog's item could not be used, and putting your own credential back failed (%v): bind the placeholder again in Settings -> Catalogs", rerr)
 		}
 		a.rematerialiseCatalogs()
+		if !restored {
+			return fmt.Errorf("the catalog's item could not be used; the credential you bound meanwhile stays")
+		}
 		if merr != nil {
 			return fmt.Errorf("the catalog's item could not be applied (%v); your own credential stays bound", merr)
 		}
@@ -1298,12 +1307,15 @@ func (a *App) catalogAuthSlot(catID, kind, id, raw string) string {
 			}
 		}
 	}
-	uuidOf := func(raw string) string {
+	// A layer applies where materialise applies it: not on a skeleton
+	// folder (materialise.go skips layers there).
+	layered := func(raw string) bool {
 		var r struct {
-			UUID string `json:"uuid"`
+			UUID   string `json:"uuid"`
+			Access string `json:"access"`
 		}
 		_ = json.Unmarshal([]byte(raw), &r)
-		return r.UUID
+		return layers[r.UUID] && r.Access != "skeleton"
 	}
 	authOf := func(raw string) (string, bool) {
 		var rec struct {
@@ -1320,7 +1332,7 @@ func (a *App) catalogAuthSlot(catID, kind, id, raw string) string {
 		_ = json.Unmarshal(v, &ref)
 		return ref, true
 	}
-	if layers[uuidOf(raw)] {
+	if layered(raw) {
 		return ""
 	}
 	if ref, ok := authOf(raw); ok {
@@ -1340,7 +1352,7 @@ func (a *App) catalogAuthSlot(catID, kind, id, raw string) string {
 		if a.db.Conn().QueryRow(`SELECT parent_id, COALESCE(catalog_json, '') FROM folders WHERE id = ?`, parent.String).Scan(&next, &fraw) != nil || fraw == "" {
 			return ""
 		}
-		if layers[uuidOf(fraw)] {
+		if layered(fraw) {
 			return ""
 		}
 		if ref, ok := authOf(fraw); ok {
