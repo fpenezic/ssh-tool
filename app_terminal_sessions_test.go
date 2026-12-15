@@ -150,3 +150,20 @@ func TestSameLogin(t *testing.T) {
 		t.Fatal("another host must not match")
 	}
 }
+
+func TestSameTmuxOwner(t *testing.T) {
+	alice := "alice@h.example.com:22||"
+	bob := "bob@example.com@h.example.com:22||"
+	if !sameTmuxOwner(alice+"|root", bob, "root") {
+		t.Fatal("logins switching to the same Become user share its tmux sessions")
+	}
+	if sameTmuxOwner(alice+"|", bob, "") {
+		t.Fatal("without Become the login user owns the session")
+	}
+	if !sameTmuxOwner(alice+"|", alice, "") {
+		t.Fatal("same login must match")
+	}
+	if sameTmuxOwner("alice@h2.example.com:22|||root", bob, "root") {
+		t.Fatal("another host must not match")
+	}
+}

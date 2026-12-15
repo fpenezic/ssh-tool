@@ -138,8 +138,10 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	for sid, m := range a.sessionMeta {
 		// Only tabs on the session that was renamed: the same name under
 		// another user (the row's user before an earlier edit, or another
-		// typed login) kept its name.
-		if m.connectionID == row.ConnectionID && m.tmux == from && settings != nil && endpointBecome(m.endpoint) == settings.BecomeUser && endpointLogin(m.endpoint) == login {
+		// typed login) kept its name. With Become the tmux session belongs
+		// to the Become user, whichever login switched to it: the address
+		// is compared then, not the login user.
+		if m.connectionID == row.ConnectionID && m.tmux == from && settings != nil && endpointBecome(m.endpoint) == settings.BecomeUser && sameTmuxOwner(m.endpoint, login, settings.BecomeUser) {
 			m.tmux = to
 			a.sessionMeta[sid] = m
 		}
@@ -651,6 +653,29 @@ func sameLogin(have, want string) bool {
 		return strings.HasSuffix(h, w)
 	}
 	return h == w
+}
+
+// sameTmuxOwner reports whether a tab's endpoint reaches the tmux server a
+// command ran on over login: the same login, or with a Become user the
+// same address (any login switching to that user shares its sessions).
+func sameTmuxOwner(endpoint, login, become string) bool {
+	if become == "" {
+		return endpointLogin(endpoint) == login
+	}
+	return loginAddress(endpointLogin(endpoint)) == loginAddress(login)
+}
+
+// loginAddress is a login without its user: host, port, jump chain and
+// network profile. The user may itself contain '@', the host never does.
+func loginAddress(login string) string {
+	head, rest := login, ""
+	if i := strings.IndexByte(login, '|'); i >= 0 {
+		head, rest = login[:i], login[i:]
+	}
+	if i := strings.LastIndexByte(head, '@'); i >= 0 {
+		head = head[i+1:]
+	}
+	return head + rest
 }
 
 func sessionEndpoint(s *store.ResolvedSettings) string {
