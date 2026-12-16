@@ -143,4 +143,13 @@ describe("pathSteps", () => {
     const [t] = pathSteps(env, null, "", target({ become_user: "root", become_auth_ref: "cat-unbound:c1/u3" }), null);
     expect(t.extra[0].value.marker).toBe("cat-unbound:c1/u3");
   });
+
+  it("a hop takes the target's effective user, its credential's default included", () => {
+    const e = { ...env, layers: () => [] };
+    // Target: no user, credential k2 (default user "deployer"); the hop has
+    // its own credential k1 (no default) but no user.
+    const [h] = pathSteps(e, { hostname: "hop.example.com", auth_ref: "k1" }, "on this connection", target({ auth_ref: "k2" }), null);
+    expect(h.address?.text).toBe("deployer@hop.example.com:22");
+    expect(h.signIn?.text).toBe("ops key");
+  });
 });
