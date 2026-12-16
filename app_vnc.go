@@ -137,9 +137,11 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		// The folder's saved setting now (Network for API access may have
 		// changed since the console opened), not the one read at open.
-		cur, err := a.inventory.ResolveConfig(folderID)
+		// Routing fields only: the endpoint and token captured at open stay,
+		// so a vault locked since then does not break a reconnect.
+		cur, err := a.inventory.RoutingConfig(folderID)
 		if err != nil {
-			return nil, fmt.Errorf("resolve proxmox config: %w", err)
+			return nil, fmt.Errorf("read proxmox config: %w", err)
 		}
 		d, pid, err := a.inventory.APIDialer(folderID, cur)
 		if err != nil {

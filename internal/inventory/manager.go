@@ -476,6 +476,26 @@ func (m *Manager) ResolveConfig(folderID string) (map[string]any, error) {
 	return m.resolveSecrets(df.Config)
 }
 
+// RoutingConfig returns the folder's saved provider config as stored, with
+// no secret resolved: enough to pick the API route (APIDialer reads only
+// network_profile_id), and it works with the vault locked. A caller that
+// re-picks the route on every dial (the Proxmox console) uses this and
+// keeps the credentials it resolved once at open.
+func (m *Manager) RoutingConfig(folderID string) (map[string]any, error) {
+	df, err := m.db.GetDynamicFolder(folderID)
+	if err != nil {
+		return nil, err
+	}
+	if df == nil {
+		return nil, fmt.Errorf("dynamic folder %s not found", folderID)
+	}
+	out := make(map[string]any, len(df.Config))
+	for k, v := range df.Config {
+		out[k] = v
+	}
+	return out, nil
+}
+
 // filterFromConfig pulls the include/exclude lists out of the same
 // config blob the provider reads. Keeps everything in one map for
 // the UI; the provider ignores filter keys, the filter ignores
