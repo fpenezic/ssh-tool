@@ -1205,6 +1205,12 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 			// The pass picked a server without asking it (one left
 			// registered); it must really hold the item.
 			err = fmt.Errorf("item not on the picked server")
+		} else if a.bitwarden == nil {
+			err = fmt.Errorf("bitwarden not ready")
+		} else if _, _, rerr := a.bitwarden.Resolve(store.BitwardenRef{ServerID: bw.ServerID, CipherID: bw.CipherID, Field: bw.Field}); rerr != nil {
+			// The field the connections will read (password or private
+			// key) must hold something, not only the item exist.
+			err = fmt.Errorf("the item has no usable %s: %v", bw.Field, rerr)
 		}
 	}
 	if merr != nil || err != nil {
@@ -1214,7 +1220,9 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 		if rerr != nil {
 			return fmt.Errorf("the catalog's item could not be used, and putting your own credential back failed (%v): bind the placeholder again in Settings -> Catalogs", rerr)
 		}
-		a.rematerialiseCatalogs()
+		if rmerr := a.rematerialiseCatalog(cat, nil); rmerr != nil {
+			return fmt.Errorf("the catalog's item could not be used, and applying your own credential again failed (%v): open Settings -> Catalogs and bind the placeholder again", rmerr)
+		}
 		if !restored {
 			return fmt.Errorf("the catalog's item could not be used; the credential you bound meanwhile stays")
 		}
