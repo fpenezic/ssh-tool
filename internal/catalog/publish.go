@@ -1254,8 +1254,10 @@ func (c *pubCtx) layer(kind, u string, layer map[string]any) {
 	c.plan.Layers[u] = PlanLayer{Kind: kind, JSON: string(b)}
 }
 
-// freeKeys are the settings shown for review.
-var freeKeys = []string{"initial_command", "env_vars", "ssh_options", "kafka_bootstrap", "db_addr", "db_name", "db_label"}
+// freeKeys are the settings shown for review. The username too: which
+// login goes where is worth a look before everyone gets it (on a folder
+// it reaches every record below that sets none).
+var freeKeys = []string{"username", "initial_command", "env_vars", "ssh_options", "kafka_bootstrap", "db_addr", "db_name", "db_label"}
 
 // settings translates one settings object to catalog references. It
 // returns the catalog value and what stays local for the publisher.
