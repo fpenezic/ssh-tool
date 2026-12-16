@@ -1440,18 +1440,28 @@
   }
   // What is remembered for an inventory hop (user / credential), fetched
   // once per entry while the steps are shown; the row follows when it lands.
+  // Read again whenever the steps open or another connection is shown, so a
+  // change made in the host's own editor meanwhile shows. A failed read is
+  // not cached as "nothing remembered": it is asked again next time.
   let dynPrefs = $state<Record<string, { username: string; credential_id: string } | null>>({});
-  const dynPrefsAsked = new Set<string>();
+  let dynPrefsAsked = new Set<string>();
   function dynPrefFor(entryId: string) {
     if (!(entryId in dynPrefs) && !dynPrefsAsked.has(entryId)) {
       dynPrefsAsked.add(entryId);
+      const asked = dynPrefsAsked;
       // Not from inside a derived: that may not write state.
       queueMicrotask(() => void api.dynamicEntryPrefGet(entryId)
-        .then((p) => { dynPrefs = { ...dynPrefs, [entryId]: p }; })
-        .catch(() => { dynPrefs = { ...dynPrefs, [entryId]: null }; }));
+        .then((p) => { if (asked === dynPrefsAsked) dynPrefs = { ...dynPrefs, [entryId]: p }; })
+        .catch(() => { asked.delete(entryId); }));
     }
     return dynPrefs[entryId] ?? null;
   }
+  const dynPrefsEpoch = $derived(stepsOpen ? (conn?.id ?? "") : "");
+  $effect(() => {
+    void dynPrefsEpoch;
+    dynPrefsAsked = new Set();
+    dynPrefs = {};
+  });
   const pathEnv: PathEnv = {
     connection: (id) => tree.connectionById(id),
     layers: (folderId) => {
