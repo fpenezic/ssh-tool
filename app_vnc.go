@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"strconv"
 	"strings"
 
@@ -124,9 +125,23 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 
 	// The same route as the folder's inventory fetch: through its network
 	// profile when the Proxmox is only reachable over a VPN.
-	dial, profileID, err := a.inventory.APIDialer(folderID, cfg)
+	_, profileID, err := a.inventory.APIDialer(folderID, cfg)
 	if err != nil {
 		return nil, err
+	}
+	// The route is chosen again on every dial (the websocket opens later,
+	// and on Reconnect): a profile paused or changed meanwhile is followed,
+	// not the one captured at open.
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		d, _, err := a.inventory.APIDialer(folderID, cfg)
+		if err != nil {
+			return nil, err
+		}
+		if d == nil {
+			var nd net.Dialer
+			return nd.DialContext(ctx, network, addr)
+		}
+		return d(ctx, network, addr)
 	}
 	open, password, err := sshlayer.NewProxmoxVncUpstream(sshlayer.ProxmoxVncTarget{
 		BaseURL:     baseURL,

@@ -1441,11 +1441,9 @@ local clipboard to the remote), and **Reconnect**.
 
 ### Proxmox VM / LXC console
 
-On a Proxmox dynamic-inventory entry (a VM or container), the detail
-pane shows **Open console**. It reuses the dynamic folder's API token -
-the app calls Proxmox's `vncproxy` + `vncwebsocket` for you and honours
-the folder's `insecure_skip_verify` for self-signed clusters. Works for
-QEMU VMs and LXC containers.
+On a Proxmox dynamic-inventory entry (a VM or container), the detail pane shows **Open console**. It reuses the dynamic folder's API token - the app calls Proxmox's `vncproxy` + `vncwebsocket` for you and honours the folder's `insecure_skip_verify` for self-signed clusters. Works for QEMU VMs and LXC containers.
+
+The console takes the same route as the folder's inventory refresh: the network profile set for the provider API, else the folder's own **Network** setting; **Direct** goes out directly. Opening a console may start that tunnel, and the tunnel stays up while the console is open.
 
 ### Generic VNC (your own hosts)
 
@@ -2469,9 +2467,7 @@ tunnel** (under General) sets how long they linger: right away,
 1 minute to 4 hours, or never (default 2 minutes). A profile's Overview
 has **Stop when idle** to override it for that profile; **Global** follows
 the General setting. A change applies to idle tunnels at once.
-Dynamic-inventory folders can fetch their provider API through a
-profile too (for a Proxmox reachable only over the VPN); a background
-refresh never starts a tunnel by itself.
+Dynamic-inventory folders can fetch their provider API through a profile too (for a Proxmox reachable only over the VPN); a background refresh never starts a tunnel by itself. A Proxmox console you open goes the same way and counts as a session: its tunnel does not idle-stop while the console is open.
 
 ### Connect policy
 
