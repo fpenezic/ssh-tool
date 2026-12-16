@@ -44,8 +44,9 @@ export interface PathEnv {
   connection(id: string): { name: string; hostname: string; folder_id: string | null; overrides?: InheritableSettings | null } | null;
   /** Folder layers from folderId upwards, nearest first. */
   layers(folderId: string | null): Layer[];
-  /** An inventory host a "dyn:" reference points at, when loaded. */
-  dynEntry(ref: string): { name: string; hostname: string } | null;
+  /** An inventory host a "dyn:" reference points at, when loaded, with
+   *  the username / credential remembered for it ("" = none). */
+  dynEntry(ref: string): { name: string; hostname: string; pref?: { username: string; credential_id: string } | null } | null;
   refLabel(ref: string): string;
   credential(id: string): { name: string; kind?: string; default_username: string | null } | null;
   /** Label of a catalog placeholder marker ("deploy key (not bound)"). */
@@ -60,6 +61,9 @@ export interface TargetInput {
   own: Pick<InheritableSettings, "username" | "port" | "auth_ref" | "otp_ref" | "become_user" | "become_method" | "become_auth_ref">;
   /** A password is stored on the connection itself. */
   hasPassword?: boolean;
+  /** Ids a chain may name this connection by: a chain stops at its own
+   *  owner (resolver.expandChain). */
+  selfIds?: string[];
 }
 
 export interface NetworkInput {
@@ -73,20 +77,22 @@ export interface NetworkInput {
 
 type Key = "username" | "port" | "auth_ref" | "otp_ref";
 
-// The nearest value of key: own first, then the folders. Folders skip ""
-// as tree.inheritedFieldForConnection does; own "" counts (it is an
-// explicit "none" for auth_ref / otp_ref).
+// The nearest value of key: own first, then the folders, as the resolver
+// merges them (firstNonNil). For auth_ref / otp_ref an explicit "" is a
+// value ("none", it stops inheritance), at any level; for the others ""
+// is unset.
 function pick(own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], key: Key): { value: any; from: string } | undefined {
+  const counts = (v: unknown) => v !== undefined && v !== null && (v !== "" || key === "auth_ref" || key === "otp_ref");
   const o = own?.[key];
-  if (o !== undefined && o !== null) {
-    if (key !== "auth_ref" && key !== "otp_ref" && o === "") { /* unset */ } else return { value: o, from: ownFrom };
-  }
+  if (counts(o)) return { value: o, from: ownFrom };
   for (const l of layers) {
     const v = l.settings?.[key];
-    if (v !== undefined && v !== null && v !== "") return { value: v, from: `from ${l.name}` };
+    if (counts(v)) return { value: v, from: `from ${l.name}` };
   }
   return undefined;
 }
+
+type Picked = { value: any; from: string } | undefined;
 
 function credValue(env: PathEnv, ref: string | undefined, from: string): StepValue {
   if (ref === undefined) return { text: "none", from: "password or asked at connect", tone: "muted" };
@@ -97,10 +103,12 @@ function credValue(env: PathEnv, ref: string | undefined, from: string): StepVal
   return c ? { text: c.name, from, tone: "" } : { text: "missing credential", from, tone: "warn" };
 }
 
-function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[]): { address: StepValue; signIn: StepValue } {
-  const u = pick(own, ownFrom, layers, "username");
+// fallback: what a jump hop takes when it sets no user / credential of its
+// own - the target's (internal/ssh buildChain).
+function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: { user: Picked; auth: Picked }): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
+  const u = pick(own, ownFrom, layers, "username") ?? (fallback?.user ? { value: fallback.user.value, from: "as the target" } : undefined);
   const p = pick(own, ownFrom, layers, "port");
-  const a = pick(own, ownFrom, layers, "auth_ref");
+  const a = pick(own, ownFrom, layers, "auth_ref") ?? (fallback?.auth ? { value: fallback.auth.value, from: "as the target" } : undefined);
   const signIn = credValue(env, a?.value, a?.from ?? "");
   let user: string = u?.value ?? "";
   // "user, port on this connection" rather than naming the source twice.
@@ -112,13 +120,13 @@ function addressValue(env: PathEnv, host: string, own: InheritableSettings | nul
   }
   if (p) froms.push({ what: "port", src: p.from });
   const port = p?.value ?? 22;
-  if (!host) return { address: { text: "no host", from: "", tone: "warn" }, signIn };
+  if (!host) return { address: { text: "no host", from: "", tone: "warn" }, signIn, user: u, auth: a };
   const text = `${user ? user + "@" : ""}${host}:${port}`;
   const from = froms.length === 2 && froms[0].src === froms[1].src
     ? `user, port ${froms[0].src}`
     : froms.map((f) => `${f.what} ${f.src}`).join(", ");
   // No user anywhere: the connect asks for one.
-  return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn };
+  return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn, user: u, auth: a };
 }
 
 export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
@@ -132,8 +140,16 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
       marker: net.marker,
     });
   }
+  // The target first: a hop that sets no user / credential uses its.
+  const tLayers = env.layers(target.folderId);
+  const tv = addressValue(env, target.hostname, target.own, "on this connection", tLayers);
+  const fb = { user: tv.user, auth: tv.auth };
+  const self = new Set(target.selfIds ?? []);
   let i = 0;
   for (let cur = chain ?? null; cur && i < 100; cur = cur.via ?? null, i++) {
+    // A chain that reaches this connection itself ends there: what it
+    // needs are the hops before it (a bastion in the folder it serves).
+    if (cur.connection_id && self.has(cur.connection_id)) break;
     if (isEmptyHop(cur)) {
       out.push({ kind: "jump", name: "empty hop", address: { text: "no host", from: chainFrom, tone: "warn" }, extra: [] });
       continue;
@@ -157,7 +173,8 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         out.push({ kind: "jump", name: env.refLabel(ref), address: { text: "not loaded", from: "expand its inventory folder to see it", tone: "muted" }, extra: [] });
         continue;
       }
-      const v = addressValue(env, e.hostname, null, "", env.layers(folderId));
+      const pref = e.pref ? { username: e.pref.username || undefined, auth_ref: e.pref.credential_id || undefined } : null;
+      const v = addressValue(env, e.hostname, pref, "remembered for this host", env.layers(folderId), fb);
       out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host" });
       continue;
     }
@@ -168,7 +185,7 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         continue;
       }
       const layers = env.layers(c.folder_id);
-      const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers);
+      const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers, fb);
       // The bastion's own route counts only when it is the first hop
       // (resolver.expandChain); later hops are reached through this chain.
       let note = "saved connection";
@@ -180,13 +197,13 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
       continue;
     }
     // A hand-typed hop: its own fields only, nothing inherited.
-    const v = addressValue(env, cur.hostname, { username: cur.username, port: cur.port, auth_ref: cur.auth_ref ?? undefined }, chainFrom, []);
+    const v = addressValue(env, cur.hostname, { username: cur.username, port: cur.port, auth_ref: cur.auth_ref ?? undefined }, chainFrom, [], fb);
     out.push({ kind: "jump", name: cur.hostname, address: v.address, signIn: v.signIn, extra: [] });
   }
 
-  const layers = env.layers(target.folderId);
+  const layers = tLayers;
   const own = target.own;
-  const v = addressValue(env, target.hostname, own, "on this connection", layers);
+  const v = tv;
   // The connection's own password: tried first with a password credential
   // (or none), and after a key / agent / certificate credential fails.
   if (target.hasPassword && !v.signIn.marker) {
@@ -207,7 +224,8 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
     const method = own.become_method ?? inh.method ?? "sudo";
     const authRef = own.become_auth_ref !== undefined ? own.become_auth_ref : inh.auth;
     const pw = authRef ? (env.credential(authRef)?.name ?? env.markerLabel(authRef) ?? "missing credential") : "the login password";
-    extra.push({ label: "Become", value: { text: `${user} via ${method === "su" ? "su -" : "sudo -iu"}, password: ${pw}`, from: userFrom, tone: authRef && !env.credential(authRef) ? "warn" : "" } });
+    const marker = authRef && parseMarker(authRef) ? authRef : undefined;
+    extra.push({ label: "Become", value: { text: `${user} via ${method === "su" ? "su -" : "sudo -iu"}, password: ${pw}`, from: userFrom, tone: authRef && !env.credential(authRef) ? "warn" : "", marker } });
   }
   out.push({ kind: "target", name: target.name, address: v.address, signIn: v.signIn, extra });
   return out;

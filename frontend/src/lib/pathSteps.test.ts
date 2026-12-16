@@ -22,7 +22,10 @@ const env: PathEnv = {
     for (let f = fid; f; f = folders[f]?.parent ?? null) out.push({ name: folders[f].name, settings: folders[f].settings });
     return out;
   },
-  dynEntry: (ref) => (ref === "dyn:sub/42" ? { name: "vm-42", hostname: "vm-42.example.com" } : null),
+  dynEntry: (ref) =>
+    ref === "dyn:sub/42" ? { name: "vm-42", hostname: "vm-42.example.com" }
+    : ref === "dyn:sub/43" ? { name: "vm-43", hostname: "vm-43.example.com", pref: { username: "admin", credential_id: "k2" } }
+    : null,
   refLabel: (ref) => (ref.startsWith("cat-unbound:") ? "your bastion (not bound)" : ref),
   credential: (id) => creds[id] ?? null,
   markerLabel: (ref) => (ref.startsWith("cat-unbound:") ? "deploy key (not bound)" : null),
@@ -60,7 +63,8 @@ describe("pathSteps", () => {
     expect(h.name).toBe("bastion");
     expect(h.address?.text).toBe("jump@bastion.example.com:2200");
     expect(h.address?.from).toBe("user from Edge, port on bastion");
-    expect(h.signIn?.text).toBe("none");
+    // The bastion sets no credential: the target's is used for it.
+    expect(h.signIn).toMatchObject({ text: "ops key", from: "as the target" });
     expect(h.note).toContain("its own jump chain");
   });
 
@@ -109,5 +113,34 @@ describe("pathSteps", () => {
   it("a placeholder credential carries its marker", () => {
     const [t] = pathSteps(env, null, "", target({ auth_ref: "cat-unbound:c1/u2" }), null);
     expect(t.signIn?.marker).toBe("cat-unbound:c1/u2");
+  });
+
+  it("a hop without user or credential takes the target's", () => {
+    const [h] = pathSteps(env, { hostname: "hop.example.com" }, "on this connection", target({ username: "me" }), null);
+    expect(h.address?.text).toBe("me@hop.example.com:22");
+    expect(h.address?.from).toBe("user as the target");
+    expect(h.signIn?.text).toBe("ops key");
+  });
+
+  it("an inventory hop uses what is remembered for that host", () => {
+    const [h] = pathSteps(env, { hostname: "", connection_id: "dyn:sub/43" }, "", target(), null);
+    expect(h.address?.text).toBe("admin@vm-43.example.com:2222");
+    expect(h.signIn).toMatchObject({ text: "deploy", from: "remembered for this host" });
+  });
+
+  it("a chain stops at the connection itself", () => {
+    const steps = pathSteps(env, { hostname: "first.example.com", via: { hostname: "", connection_id: "self", via: { hostname: "after.example.com" } } }, "", { ...target(), selfIds: ["self"] }, null);
+    expect(steps.map((s) => s.name)).toEqual(["first.example.com", "app"]);
+  });
+
+  it("a folder's empty credential stops inheritance", () => {
+    const e = { ...env, layers: () => [{ name: "Web", settings: { auth_ref: "" } }, { name: "Prod", settings: { auth_ref: "k1" } }] };
+    const [t] = pathSteps(e, null, "", target(), null);
+    expect(t.signIn?.text).toBe("none");
+  });
+
+  it("a placeholder Become password links to its slot", () => {
+    const [t] = pathSteps(env, null, "", target({ become_user: "root", become_auth_ref: "cat-unbound:c1/u3" }), null);
+    expect(t.extra[0].value.marker).toBe("cat-unbound:c1/u3");
   });
 });

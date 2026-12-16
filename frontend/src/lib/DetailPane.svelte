@@ -1438,6 +1438,20 @@
     stepsOpen = !stepsOpen;
     try { localStorage.setItem(STEPS_KEY, stepsOpen ? "1" : "0"); } catch { /* private window */ }
   }
+  // What is remembered for an inventory hop (user / credential), fetched
+  // once per entry while the steps are shown; the row follows when it lands.
+  let dynPrefs = $state<Record<string, { username: string; credential_id: string } | null>>({});
+  const dynPrefsAsked = new Set<string>();
+  function dynPrefFor(entryId: string) {
+    if (!(entryId in dynPrefs) && !dynPrefsAsked.has(entryId)) {
+      dynPrefsAsked.add(entryId);
+      // Not from inside a derived: that may not write state.
+      queueMicrotask(() => void api.dynamicEntryPrefGet(entryId)
+        .then((p) => { dynPrefs = { ...dynPrefs, [entryId]: p }; })
+        .catch(() => { dynPrefs = { ...dynPrefs, [entryId]: null }; }));
+    }
+    return dynPrefs[entryId] ?? null;
+  }
   const pathEnv: PathEnv = {
     connection: (id) => tree.connectionById(id),
     layers: (folderId) => {
@@ -1446,7 +1460,10 @@
       for (let i = 0; f && i < 10000; i++) { out.push({ name: f.name, settings: f.settings }); f = tree.folderById(f.parent_id ?? null); }
       return out;
     },
-    dynEntry: (ref) => tree.jumpRefEntry(ref),
+    dynEntry: (ref) => {
+      const e = tree.jumpRefEntry(ref);
+      return e ? { name: e.name, hostname: e.hostname, pref: dynPrefFor(e.id) } : null;
+    },
     refLabel: (ref) => tree.jumpRefLabel(ref),
     credential: (id) => credentials.byId(id),
     markerLabel: (ref) => catalogs.markerShort(ref),
@@ -1484,6 +1501,7 @@
         ...bec,
       },
       hasPassword: passwordHasValue,
+      selfIds: [conn.id],
     }, net);
   });
 
