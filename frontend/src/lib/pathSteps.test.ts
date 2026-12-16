@@ -12,6 +12,7 @@ const conns: Record<string, any> = {
 const creds: Record<string, any> = {
   k1: { name: "ops key", default_username: null },
   k2: { name: "deploy", default_username: "deployer" },
+  pw: { name: "ops password", kind: "password", default_username: null },
 };
 
 const env: PathEnv = {
@@ -21,7 +22,7 @@ const env: PathEnv = {
     for (let f = fid; f; f = folders[f]?.parent ?? null) out.push({ name: folders[f].name, settings: folders[f].settings });
     return out;
   },
-  dynEntry: (ref) => (ref === "dyn:sub/42" ? { name: "vm-42", hostname: "10.0.0.42" } : null),
+  dynEntry: (ref) => (ref === "dyn:sub/42" ? { name: "vm-42", hostname: "vm-42.example.com" } : null),
   refLabel: (ref) => (ref.startsWith("cat-unbound:") ? "your bastion (not bound)" : ref),
   credential: (id) => creds[id] ?? null,
   markerLabel: (ref) => (ref.startsWith("cat-unbound:") ? "deploy key (not bound)" : null),
@@ -78,7 +79,7 @@ describe("pathSteps", () => {
   it("inventory hops take their folder's settings", () => {
     const [h] = pathSteps(env, { hostname: "", connection_id: "dyn:sub/42" }, "", target(), null);
     expect(h.name).toBe("vm-42");
-    expect(h.address?.text).toBe("ops@10.0.0.42:2222");
+    expect(h.address?.text).toBe("ops@vm-42.example.com:2222");
   });
 
   it("placeholders and empty hops are flagged", () => {
@@ -96,5 +97,17 @@ describe("pathSteps", () => {
     const t = steps[1];
     expect(t.extra[0].label).toBe("Become");
     expect(t.extra[0].value.text).toBe("root via su -, password: the login password");
+  });
+
+  it("a password stored on the connection shows with its order", () => {
+    const own = (auth_ref?: string) => pathSteps(env, null, "", { ...target(auth_ref === undefined ? {} : { auth_ref }), hasPassword: true }, null)[0].signIn?.text;
+    expect(own("")).toBe("this connection's password");
+    expect(own("pw")).toBe("this connection's password, then ops password");
+    expect(own()).toBe("ops key, then this connection's password");
+  });
+
+  it("a placeholder credential carries its marker", () => {
+    const [t] = pathSteps(env, null, "", target({ auth_ref: "cat-unbound:c1/u2" }), null);
+    expect(t.signIn?.marker).toBe("cat-unbound:c1/u2");
   });
 });

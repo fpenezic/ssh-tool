@@ -24,7 +24,7 @@
   import { showPrompt } from "./promptModal.svelte.ts";
   import JumpChainEditor from "./JumpChainEditor.svelte";
   import { emptyHopMessage, firstEmptyHop, isEmptyHop } from "./jumpChain";
-  import { pathSteps, type PathEnv, type PathStep } from "./pathSteps";
+  import { pathSteps, type PathEnv, type PathStep, type StepValue } from "./pathSteps";
   import PortForwards from "./PortForwards.svelte";
   import BatchPanel from "./BatchPanel.svelte";
   import FleetBar from "./FleetBar.svelte";
@@ -1483,6 +1483,7 @@
         otp_ref: decodeAuthRef(editing.otpRef),
         ...bec,
       },
+      hasPassword: passwordHasValue,
     }, net);
   });
 
@@ -2405,6 +2406,15 @@
 
 <!-- A catalog slot behind a credential field: bind it here (for every
      record that uses it) or open it in Settings. -->
+{#snippet stepVal(v: StepValue)}
+  {#if v.marker}
+    {@const m = parseMarker(v.marker)}
+    <button type="button" class="linklike ps-warn" title="Bind this placeholder in Settings -> Catalogs" onclick={() => m && catalogs.open(m.catalogId, "slots", m.uuid)}>{v.text}</button>
+  {:else}
+    <span class={v.tone ? `ps-${v.tone}` : ""}>{v.text}</span>
+  {/if}
+{/snippet}
+
 {#snippet slotBind(m: ReturnType<typeof parseMarker>, onFolder = false)}
   {#if m && m.uuid}
     {@const slotInfo = catalogs.slots[m.catalogId]?.find((x) => x.uuid === m.uuid)}
@@ -3435,11 +3445,11 @@
                   </td>
                   <td class="ps-auth">
                     {#if st.signIn}
-                      <span><span class="ps-sub">signs in with</span> <span class={st.signIn.tone ? `ps-${st.signIn.tone}` : ""}>{st.signIn.text}</span></span>
+                      <span><span class="ps-sub">signs in with</span> {@render stepVal(st.signIn)}</span>
                       {#if st.signIn.from}<span class="ps-sub">{st.signIn.from}</span>{/if}
                     {/if}
                     {#each st.extra as x (x.label)}
-                      <span><span class="ps-sub">{x.label}</span> <span class={x.value.tone ? `ps-${x.value.tone}` : ""}>{x.value.text}</span></span>
+                      <span><span class="ps-sub">{x.label}</span> {@render stepVal(x.value)}</span>
                       {#if x.value.from}<span class="ps-sub">{x.value.from}</span>{/if}
                     {/each}
                   </td>
