@@ -1,0 +1,200 @@
+// The steps table under a connection's Path: one row per step (network,
+// each jump hop, the target) with the address it dials, what it signs in
+// with and where each value comes from. Display only; mirrors what the
+// backend resolver does at connect (resolver.ResolveWith for a bastion,
+// the hop's own fields for a hand-typed hop) so "why does this not
+// connect" can be answered without opening every hop's editor.
+
+import type { InheritableSettings, JumpHostSpec } from "./api";
+import { becomeInheritedFrom } from "./becomeForm";
+import { isEmptyHop } from "./jumpChain";
+import { parseMarker } from "./catalogMarks";
+
+export type StepTone = "" | "warn" | "muted";
+
+export interface StepValue {
+  text: string;
+  /** Where the value comes from: "on this connection", "from Prod", ... */
+  from: string;
+  tone: StepTone;
+}
+
+export interface PathStep {
+  kind: "network" | "jump" | "target";
+  name: string;
+  address?: StepValue;
+  signIn?: StepValue;
+  /** Target only: TOTP and Become user. */
+  extra: { label: string; value: StepValue }[];
+  /** A short remark under the name (a bastion reached through its own chain). */
+  note?: string;
+  /** A catalog placeholder: the row offers binding it. */
+  marker?: string;
+}
+
+/** A folder layer, nearest first. */
+export interface Layer {
+  name: string;
+  settings?: InheritableSettings | null;
+}
+
+export interface PathEnv {
+  connection(id: string): { name: string; hostname: string; folder_id: string | null; overrides?: InheritableSettings | null } | null;
+  /** Folder layers from folderId upwards, nearest first. */
+  layers(folderId: string | null): Layer[];
+  /** An inventory host a "dyn:" reference points at, when loaded. */
+  dynEntry(ref: string): { name: string; hostname: string } | null;
+  refLabel(ref: string): string;
+  credential(id: string): { name: string; default_username: string | null } | null;
+  /** Label of a catalog placeholder marker ("deploy key (not bound)"). */
+  markerLabel(ref: string): string | null;
+}
+
+export interface TargetInput {
+  name: string;
+  hostname: string;
+  folderId: string | null;
+  /** The connection's own values, as they would be saved (undefined = inherit). */
+  own: Pick<InheritableSettings, "username" | "port" | "auth_ref" | "otp_ref" | "become_user" | "become_method" | "become_auth_ref">;
+}
+
+export interface NetworkInput {
+  name: string;
+  detail: string;
+  /** "" when set on the connection itself. */
+  from: string;
+  tone: StepTone;
+  marker?: string;
+}
+
+type Key = "username" | "port" | "auth_ref" | "otp_ref";
+
+// The nearest value of key: own first, then the folders. Folders skip ""
+// as tree.inheritedFieldForConnection does; own "" counts (it is an
+// explicit "none" for auth_ref / otp_ref).
+function pick(own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], key: Key): { value: any; from: string } | undefined {
+  const o = own?.[key];
+  if (o !== undefined && o !== null) {
+    if (key !== "auth_ref" && key !== "otp_ref" && o === "") { /* unset */ } else return { value: o, from: ownFrom };
+  }
+  for (const l of layers) {
+    const v = l.settings?.[key];
+    if (v !== undefined && v !== null && v !== "") return { value: v, from: `from ${l.name}` };
+  }
+  return undefined;
+}
+
+function credValue(env: PathEnv, ref: string | undefined, from: string): StepValue {
+  if (ref === undefined) return { text: "none", from: "password or asked at connect", tone: "muted" };
+  if (ref === "") return { text: "none", from: from ? `${from}, password or asked at connect` : "password or asked at connect", tone: "muted" };
+  const m = parseMarker(ref);
+  if (m) return { text: env.markerLabel(ref) ?? (m.unbound ? "placeholder (not bound)" : "not available to you"), from, tone: "warn" };
+  const c = env.credential(ref);
+  return c ? { text: c.name, from, tone: "" } : { text: "missing credential", from, tone: "warn" };
+}
+
+function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[]): { address: StepValue; signIn: StepValue } {
+  const u = pick(own, ownFrom, layers, "username");
+  const p = pick(own, ownFrom, layers, "port");
+  const a = pick(own, ownFrom, layers, "auth_ref");
+  const signIn = credValue(env, a?.value, a?.from ?? "");
+  let user: string = u?.value ?? "";
+  // "user, port on this connection" rather than naming the source twice.
+  const froms: { what: string; src: string }[] = [];
+  if (u) froms.push({ what: "user", src: u.from });
+  else {
+    const def = a?.value ? env.credential(a.value)?.default_username : null;
+    if (def) { user = def; froms.push({ what: "user", src: "from the credential" }); }
+  }
+  if (p) froms.push({ what: "port", src: p.from });
+  const port = p?.value ?? 22;
+  if (!host) return { address: { text: "no host", from: "", tone: "warn" }, signIn };
+  const text = `${user ? user + "@" : ""}${host}:${port}`;
+  const from = froms.length === 2 && froms[0].src === froms[1].src
+    ? `user, port ${froms[0].src}`
+    : froms.map((f) => `${f.what} ${f.src}`).join(", ");
+  // No user anywhere: the connect asks for one.
+  return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn };
+}
+
+export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
+  const out: PathStep[] = [];
+  if (net) {
+    out.push({
+      kind: "network",
+      name: net.name,
+      address: { text: net.detail, from: net.from ? `from ${net.from}` : "on this connection", tone: net.tone },
+      extra: [],
+      marker: net.marker,
+    });
+  }
+  let i = 0;
+  for (let cur = chain ?? null; cur && i < 100; cur = cur.via ?? null, i++) {
+    if (isEmptyHop(cur)) {
+      out.push({ kind: "jump", name: "empty hop", address: { text: "no host", from: chainFrom, tone: "warn" }, extra: [] });
+      continue;
+    }
+    const ref = cur.connection_id;
+    if (ref && parseMarker(ref)) {
+      out.push({
+        kind: "jump",
+        name: env.refLabel(ref),
+        address: { text: "not bound", from: "a catalog placeholder for a jump host of your own", tone: "warn" },
+        extra: [],
+        marker: ref,
+      });
+      continue;
+    }
+    if (ref && ref.startsWith("dyn:")) {
+      const rest = ref.slice(4);
+      const folderId = rest.slice(0, rest.indexOf("/"));
+      const e = env.dynEntry(ref);
+      if (!e) {
+        out.push({ kind: "jump", name: env.refLabel(ref), address: { text: "not loaded", from: "expand its inventory folder to see it", tone: "muted" }, extra: [] });
+        continue;
+      }
+      const v = addressValue(env, e.hostname, null, "", env.layers(folderId));
+      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host" });
+      continue;
+    }
+    if (ref) {
+      const c = env.connection(ref);
+      if (!c) {
+        out.push({ kind: "jump", name: "(deleted connection)", address: { text: "missing", from: chainFrom, tone: "warn" }, extra: [] });
+        continue;
+      }
+      const layers = env.layers(c.folder_id);
+      const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers);
+      // The bastion's own route counts only when it is the first hop
+      // (resolver.expandChain); later hops are reached through this chain.
+      let note = "saved connection";
+      if (i === 0) {
+        const jh = c.overrides?.jump_host ?? layers.map((l) => l.settings?.jump_host).find((x) => x != null);
+        if (jh?.kind === "chain" && jh.chain) note = "saved connection, reached through its own jump chain";
+      }
+      out.push({ kind: "jump", name: c.name, address: v.address, signIn: v.signIn, extra: [], note });
+      continue;
+    }
+    // A hand-typed hop: its own fields only, nothing inherited.
+    const v = addressValue(env, cur.hostname, { username: cur.username, port: cur.port, auth_ref: cur.auth_ref ?? undefined }, chainFrom, []);
+    out.push({ kind: "jump", name: cur.hostname, address: v.address, signIn: v.signIn, extra: [] });
+  }
+
+  const layers = env.layers(target.folderId);
+  const own = target.own;
+  const v = addressValue(env, target.hostname, own, "on this connection", layers);
+  const extra: PathStep["extra"] = [];
+  const otp = pick(own, "on this connection", layers, "otp_ref");
+  if (otp && otp.value) extra.push({ label: "TOTP", value: credValue(env, otp.value, otp.from) });
+  const inh = becomeInheritedFrom(layers);
+  const user = own.become_user !== undefined ? own.become_user : inh.user;
+  if (user) {
+    const userFrom = own.become_user !== undefined ? "on this connection" : `from ${inh.from}`;
+    const method = own.become_method ?? inh.method ?? "sudo";
+    const authRef = own.become_auth_ref !== undefined ? own.become_auth_ref : inh.auth;
+    const pw = authRef ? (env.credential(authRef)?.name ?? env.markerLabel(authRef) ?? "missing credential") : "the login password";
+    extra.push({ label: "Become", value: { text: `${user} via ${method === "su" ? "su -" : "sudo -iu"}, password: ${pw}`, from: userFrom, tone: authRef && !env.credential(authRef) ? "warn" : "" } });
+  }
+  out.push({ kind: "target", name: target.name, address: v.address, signIn: v.signIn, extra });
+  return out;
+}
