@@ -44,7 +44,7 @@ func TestAPIDialerFollowsFolderNetwork(t *testing.T) {
 		{map[string]any{"network_profile_id": networkDirectSentinel}, ""},
 	} {
 		asked = nil
-		dial, err := m.APIDialer(f.ID, tc.cfg)
+		dial, pid, err := m.APIDialer(f.ID, tc.cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +54,7 @@ func TestAPIDialerFollowsFolderNetwork(t *testing.T) {
 			}
 			continue
 		}
-		if dial == nil || len(asked) != 1 || asked[0] != tc.want {
+		if dial == nil || pid != tc.want || len(asked) != 1 || asked[0] != tc.want {
 			t.Fatalf("cfg %v: want %s, asked %v", tc.cfg, tc.want, asked)
 		}
 	}
