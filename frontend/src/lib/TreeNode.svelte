@@ -1,3 +1,10 @@
+<script module lang="ts">
+  // The refresh error already toasted per dynamic folder, for the whole
+  // app: a TreeNode is re-created by tree reloads (a delete, a move), and
+  // per-instance state toasted the same stale error again each time.
+  const toastedDynErrors = new Map<string, string>();
+</script>
+
 <script lang="ts">
   import { fleet, folderHostIds, folderHostIdsLoaded, unloadedDynamicUnder, TLS_WARN_DAYS, type FleetTool } from "./fleetStore.svelte";
   import { IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
@@ -315,13 +322,16 @@
   // user expands a broken dynamic folder. The red dot stays visible
   // afterwards for the click-to-retry path; the toast just makes
   // sure the user doesn't miss the dot when expanding.
-  let toastedErrorFor = $state<string>("");
   $effect(() => {
     if (!expanded || !isDynamicFolder) return;
     const err = dynamicMeta?.last_error;
-    if (!err) return;
-    if (toastedErrorFor === err) return;
-    toastedErrorFor = err;
+    if (!err) {
+      // Recovered: a later failure toasts again.
+      toastedDynErrors.delete(folder.id);
+      return;
+    }
+    if (toastedDynErrors.get(folder.id) === err) return;
+    toastedDynErrors.set(folder.id, err);
     toast.err(`${folder.name}: refresh failed - ${err}`);
   });
 
