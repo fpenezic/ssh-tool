@@ -17,6 +17,8 @@ export interface StepValue {
   /** Where the value comes from: "on this connection", "from Prod", ... */
   from: string;
   tone: StepTone;
+  /** A catalog placeholder: the value offers binding it. */
+  marker?: string;
 }
 
 export interface PathStep {
@@ -45,7 +47,7 @@ export interface PathEnv {
   /** An inventory host a "dyn:" reference points at, when loaded. */
   dynEntry(ref: string): { name: string; hostname: string } | null;
   refLabel(ref: string): string;
-  credential(id: string): { name: string; default_username: string | null } | null;
+  credential(id: string): { name: string; kind?: string; default_username: string | null } | null;
   /** Label of a catalog placeholder marker ("deploy key (not bound)"). */
   markerLabel(ref: string): string | null;
 }
@@ -56,6 +58,8 @@ export interface TargetInput {
   folderId: string | null;
   /** The connection's own values, as they would be saved (undefined = inherit). */
   own: Pick<InheritableSettings, "username" | "port" | "auth_ref" | "otp_ref" | "become_user" | "become_method" | "become_auth_ref">;
+  /** A password is stored on the connection itself. */
+  hasPassword?: boolean;
 }
 
 export interface NetworkInput {
@@ -88,7 +92,7 @@ function credValue(env: PathEnv, ref: string | undefined, from: string): StepVal
   if (ref === undefined) return { text: "none", from: "password or asked at connect", tone: "muted" };
   if (ref === "") return { text: "none", from: from ? `${from}, password or asked at connect` : "password or asked at connect", tone: "muted" };
   const m = parseMarker(ref);
-  if (m) return { text: env.markerLabel(ref) ?? (m.unbound ? "placeholder (not bound)" : "not available to you"), from, tone: "warn" };
+  if (m) return { text: env.markerLabel(ref) ?? (m.unbound ? "placeholder (not bound)" : "not available to you"), from, tone: "warn", marker: ref };
   const c = env.credential(ref);
   return c ? { text: c.name, from, tone: "" } : { text: "missing credential", from, tone: "warn" };
 }
@@ -183,6 +187,16 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   const layers = env.layers(target.folderId);
   const own = target.own;
   const v = addressValue(env, target.hostname, own, "on this connection", layers);
+  // The connection's own password: tried first with a password credential
+  // (or none), and after a key / agent / certificate credential fails.
+  if (target.hasPassword && !v.signIn.marker) {
+    const a = pick(own, "on this connection", layers, "auth_ref");
+    const c = a?.value ? env.credential(a.value) : null;
+    const pw = "this connection's password";
+    if (!c) v.signIn = { text: pw, from: "on this connection", tone: "" };
+    else if (c.kind === "password") v.signIn = { text: `${pw}, then ${c.name}`, from: `password on this connection, credential ${a!.from}`, tone: "" };
+    else v.signIn = { text: `${c.name}, then ${pw}`, from: `credential ${a!.from}, password on this connection`, tone: "" };
+  }
   const extra: PathStep["extra"] = [];
   const otp = pick(own, "on this connection", layers, "otp_ref");
   if (otp && otp.value) extra.push({ label: "TOTP", value: credValue(env, otp.value, otp.from) });
