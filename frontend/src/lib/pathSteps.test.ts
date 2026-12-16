@@ -8,6 +8,7 @@ const folders: Record<string, { name: string; parent: string | null; settings: a
 };
 const conns: Record<string, any> = {
   b1: { name: "bastion", hostname: "bastion.example.com", folder_id: "bast", overrides: { port: 2200 } },
+  b3: { name: "self-bastion", hostname: "b3.example.com", folder_id: "root", overrides: { jump_host: { kind: "chain", chain: { hostname: "", connection_id: "b3" } } } },
   b2: { name: "bastion-none", hostname: "b2.example.com", folder_id: "root", overrides: { auth_ref: "" } },
 };
 const creds: Record<string, any> = {
@@ -107,9 +108,9 @@ describe("pathSteps", () => {
 
   it("a password stored on the connection shows with its order", () => {
     const own = (auth_ref?: string) => pathSteps(env, null, "", { ...target(auth_ref === undefined ? {} : { auth_ref }), hasPassword: true }, null)[0].signIn?.text;
-    expect(own("")).toBe("this connection's password");
-    expect(own("pw")).toBe("this connection's password, then ops password");
-    expect(own()).toBe("ops key, then this connection's password");
+    expect(own("")).toBe("this connection's password (from the vault)");
+    expect(own("pw")).toBe("this connection's password (from the vault), then ops password");
+    expect(own()).toBe("ops key, then this connection's password (from the vault)");
   });
 
   it("a placeholder credential carries its marker", () => {
@@ -164,5 +165,10 @@ describe("pathSteps", () => {
     const [h] = pathSteps(env, { hostname: "", connection_id: "dyn:sub/44" }, "", target(), null);
     expect(h.address?.text).toBe("admin@vm-44.example.com:2222");
     expect(h.signIn).toMatchObject({ text: "ops key", from: "from Prod" });
+  });
+
+  it("a bastion whose chain starts at itself has no own-chain remark", () => {
+    const [h] = pathSteps(env, { hostname: "", connection_id: "b3" }, "", target(), null);
+    expect(h.note).toBe("saved connection");
   });
 });

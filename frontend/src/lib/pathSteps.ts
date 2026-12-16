@@ -205,7 +205,9 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
       let note = "saved connection";
       if (i === 0) {
         const jh = c.overrides?.jump_host ?? layers.map((l) => l.settings?.jump_host).find((x) => x != null);
-        if (jh?.kind === "chain" && jh.chain) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
+        // A chain that starts at the bastion itself (it sits in the folder
+        // it serves) is cut there by the resolver: no hops of its own.
+        if (jh?.kind === "chain" && jh.chain && jh.chain.connection_id !== ref) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
       }
       out.push({ kind: "jump", name: c.name, address: v.address, signIn: v.signIn, extra: [], note });
       continue;
@@ -223,7 +225,8 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   if (target.hasPassword && !v.signIn.marker) {
     const a = pick(own, "on this connection", layers, "auth_ref");
     const c = a?.value ? env.credential(a.value) : null;
-    const pw = "this connection's password";
+    // Only used when the vault can read it at connect.
+    const pw = "this connection's password (from the vault)";
     if (!c) v.signIn = { text: pw, from: "on this connection", tone: "" };
     else if (c.kind === "password") v.signIn = { text: `${pw}, then ${c.name}`, from: `password on this connection, credential ${a!.from}`, tone: "" };
     else v.signIn = { text: `${c.name}, then ${pw}`, from: `credential ${a!.from}, password on this connection`, tone: "" };
