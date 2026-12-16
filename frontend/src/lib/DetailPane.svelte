@@ -946,7 +946,9 @@
 
   let folderSaving = $state(false);
   async function saveFolder(): Promise<boolean> {
-    if (!folder || !editingFolder || folderSaving) return false;
+    // Not while a placeholder switch runs: the field still shows the old
+    // credential and would be saved over the catalog's item.
+    if (!folder || !editingFolder || folderSaving || slotBinding) return false;
     const dbErr = dbDraftError(editingFolder.db);
     if (dbErr) {
       toast.err(dbErr);
@@ -1711,7 +1713,7 @@
   // as the folder editor already does.
   let connSaving = $state(false);
   async function saveConn(): Promise<boolean> {
-    if (!conn || !editing || connSaving) return false;
+    if (!conn || !editing || connSaving || slotBinding) return false;
     connSaving = true;
     draftConnSent = snapDraft(editing);
     let ok = false;
