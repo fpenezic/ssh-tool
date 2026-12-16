@@ -10,6 +10,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 
@@ -124,12 +125,18 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	}
 
 	// The same route as the folder's inventory fetch: through its network
-	// profile when the Proxmox is only reachable over a VPN.
-	_, profileID, err := a.inventory.APIDialer(folderID, cfg)
+	// profile when the Proxmox is only reachable over a VPN. Only the
+	// route is picked here; the tunnel starts on the first dial, with that
+	// dial's context, not inside this call.
+	profileID, err := a.inventory.APIProfile(folderID, cfg)
 	if err != nil {
 		return nil, err
 	}
 	sessionID := "vnc:" + uuid.New().String()
+	// Set once the session is registered. The ticket is fetched while
+	// opening, before that: those dials neither move a hold (the open takes
+	// it) nor count as "closed".
+	var registered atomic.Bool
 	// The route is chosen again on every dial (the websocket opens later,
 	// and on Reconnect) from the folder's saved setting: a profile paused,
 	// or a Network for API access changed meanwhile, is followed, not the
@@ -143,14 +150,29 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		if err != nil {
 			return nil, fmt.Errorf("read proxmox config: %w", err)
 		}
-		d, pid, err := a.inventory.APIDialer(folderID, cur)
+		pid, err := a.inventory.APIProfile(folderID, cur)
 		if err != nil {
 			return nil, err
 		}
-		a.moveVncTunnelHold(sessionID, pid)
-		if d == nil {
+		// The token and the console ticket were issued over the route of
+		// the open. Without certificate checks nothing ties another route's
+		// peer to the same host, so they are not sent down a new one: the
+		// console has to be opened again.
+		if insecure && pid != profileID {
+			return nil, fmt.Errorf("the network for this Proxmox changed since the console opened; close the console and open it again")
+		}
+		// A closed console's websocket URL must not dial (or start a
+		// tunnel) any more.
+		if registered.Load() && !a.moveVncTunnelHold(sessionID, pid) {
+			return nil, fmt.Errorf("console closed")
+		}
+		if pid == "" {
 			var nd net.Dialer
 			return nd.DialContext(ctx, network, addr)
+		}
+		d, err := a.wgDialerForCtx(ctx, pid)
+		if err != nil {
+			return nil, fmt.Errorf("network profile: %w", err)
 		}
 		return d(ctx, network, addr)
 	}
@@ -171,7 +193,11 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	}
 	// Through a network profile the console holds its tunnel until it
 	// closes, so the idle stop cannot cut it off mid-session.
-	return a.registerVncFor(sessionID, "", open, "", password, title, "proxmox", profileID)
+	vs, err := a.registerVncFor(sessionID, "", open, "", password, title, "proxmox", profileID)
+	if err == nil {
+		registered.Store(true)
+	}
+	return vs, err
 }
 
 // VncOpenPinnedProxmox opens a Proxmox console for a PINNED connection -
@@ -221,9 +247,21 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	if baseURL == "" || tokenID == "" || tokenSecret == "" {
 		return nil, fmt.Errorf("proxmox folder is missing its URL or API token")
 	}
-	dial, _, err := a.inventory.APIDialer(pin.FolderID, cfg)
+	// The node lookup goes the folder's route too; a tunnel it needs starts
+	// on the dial, with the lookup's context.
+	pid, err := a.inventory.APIProfile(pin.FolderID, cfg)
 	if err != nil {
 		return nil, err
+	}
+	var dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	if pid != "" {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			d, err := a.wgDialerForCtx(ctx, pid)
+			if err != nil {
+				return nil, fmt.Errorf("network profile: %w", err)
+			}
+			return d(ctx, network, addr)
+		}
 	}
 	node, err := sshlayer.ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret, vmid,
 		boolOf(cfg["insecure_skip_verify"]), dial)
@@ -518,10 +556,10 @@ func (a *App) registerVncFor(sessionID, connectionID string, open func(ctx conte
 	// its whole lifetime, so the idle-stop can't tear it down mid-session
 	// (the 30s wgTouch from the dial alone is not enough). Released in
 	// VncClose.
+	a.vncMu.Lock()
 	if wgProfileID != "" {
 		a.wgAcquire(wgProfileID, sessionID)
 	}
-	a.vncMu.Lock()
 	a.vncSessions[sessionID] = &vncSessionMeta{
 		title:        title,
 		username:     username,
@@ -546,6 +584,11 @@ func (a *App) VncClose(sessionID string) {
 	a.vncMu.Lock()
 	m := a.vncSessions[sessionID]
 	delete(a.vncSessions, sessionID)
+	// Under vncMu, as moveVncTunnelHold changes it: a hold moved by a dial
+	// racing this close is either released here or never taken.
+	if m != nil && m.wgProfileID != "" {
+		a.wgRelease(sessionID)
+	}
 	a.vncMu.Unlock()
 	if m != nil {
 		if m.ownedSession != nil {
@@ -553,11 +596,6 @@ func (a *App) VncClose(sessionID string) {
 		}
 		if m.ownedCleanup != nil {
 			m.ownedCleanup()
-		}
-		// Drop the tunnel hold this console held (no-op if it dialed
-		// directly). Last release arms the profile's normal idle linger.
-		if m.wgProfileID != "" {
-			a.wgRelease(sessionID)
 		}
 	}
 }
@@ -653,20 +691,26 @@ func (a *App) ClipboardSetText(text string) bool {
 // through now: when the folder's route changed since the console opened
 // (profile A to B, none to B, or to Direct), the hold moves with it, so B
 // does not idle-stop under an open console and A is not held for nothing.
-func (a *App) moveVncTunnelHold(sessionID, profileID string) {
+//
+// The whole move runs under vncMu, as VncClose's release does, so a close
+// racing a dial either releases the moved hold or the move finds the
+// session gone and takes none. False when the console is closed.
+func (a *App) moveVncTunnelHold(sessionID, profileID string) bool {
 	a.vncMu.Lock()
+	defer a.vncMu.Unlock()
 	m := a.vncSessions[sessionID]
-	if m == nil || m.wgProfileID == profileID {
-		a.vncMu.Unlock()
-		return
+	if m == nil {
+		return false
 	}
-	old := m.wgProfileID
-	m.wgProfileID = profileID
-	a.vncMu.Unlock()
-	if old != "" {
+	if m.wgProfileID == profileID {
+		return true
+	}
+	if m.wgProfileID != "" {
 		a.wgRelease(sessionID)
 	}
+	m.wgProfileID = profileID
 	if profileID != "" {
 		a.wgAcquire(profileID, sessionID)
 	}
+	return true
 }

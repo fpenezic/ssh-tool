@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"sort"
 	"strings"
 	"sync"
@@ -577,29 +576,19 @@ func (m *Manager) resolveAPINetwork(folderID string, cfg map[string]any) error {
 	return nil
 }
 
-// APIDialer is the dialer for other calls to a folder's provider API (a
-// Proxmox console's vncproxy and websocket): the same route its inventory
-// fetch takes, through the folder's network profile when it has one, and
-// that profile's id (the caller holds its tunnel while it uses it). nil
-// and "" mean direct. A user action, so it may bring the tunnel up.
-func (m *Manager) APIDialer(folderID string, cfg map[string]any) (func(ctx context.Context, network, addr string) (net.Conn, error), string, error) {
+// APIProfile is the network profile a provider API call for folderID goes
+// through ("" = direct), without building a dialer: building one for an
+// always-on profile starts its tunnel. A caller that dials later (the
+// Proxmox console) picks the route here and starts the tunnel on its own
+// dial, with that dial's context.
+func (m *Manager) APIProfile(folderID string, cfg map[string]any) (string, error) {
 	c := make(map[string]any, len(cfg))
 	for k, v := range cfg {
 		c[k] = v
 	}
 	if err := m.resolveAPINetwork(folderID, c); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	id, _ := c["network_profile_id"].(string)
-	if id == "" {
-		return nil, "", nil
-	}
-	if TunnelDialContext == nil {
-		return nil, "", fmt.Errorf("network profile configured but tunnel support not wired")
-	}
-	dial, err := TunnelDialContext(id, false)
-	if err != nil {
-		return nil, "", fmt.Errorf("network profile: %w", err)
-	}
-	return dial, id, nil
+	return id, nil
 }
