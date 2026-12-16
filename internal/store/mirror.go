@@ -306,6 +306,12 @@ var machineLocalSettings = []string{
 	"network_shared_proxy_listen",
 	"catalog_otp_skipped", // a catalog one-time code slot the user types on this machine
 	"audit_keep_days",     // audit.db is per machine; a pulled profile must not delete this one's history
+	// The tree's open folders and folded rows: each machine keeps its own.
+	"tree_expanded_connections",
+	"tree_expanded_credentials",
+	"tree_collapsed_bookmarks",
+	"tree_collapsed_dbs",
+	"tree_collapsed_sessions",
 }
 
 func machineLocalSettingsPlaceholders() string {

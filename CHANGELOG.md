@@ -35,6 +35,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Fixes
 
+- **Each machine keeps its own tree.** Which folders are open in the connection and credential trees, and which bookmarks, databases and sessions are folded under a connection, no longer travel with profile sync: a pull used to reopen this machine's tree the way the other machine had it. The first change after updating moves the state out of the synced profile.
 - **Every connect shows its progress.** Opening a tree bookmark, **Connect & start** on a forward, dropping a connection into a split and reopening a closed tab now turn the Connect button and the tree row into "Connecting..." with the stage (VPN, TCP dial, handshake), as a double-click does; before, nothing showed until the tab appeared. A starting tunnel shows its stage in the header too.
 - **A pull that restarts the app keeps this machine's own settings.** When a sync pull needed a restart to apply, the restart brought along the other machine's per-machine settings (window layout, CI runner, app proxy address), which a pull without a restart already kept. Both now keep them.
 

@@ -31,3 +31,20 @@ func TestMirrorExclusionsMatchLocalStateKeys(t *testing.T) {
 		}
 	}
 }
+
+// The tree's expanded / folded state is per machine: routed to local state,
+// and kept out of a pulled profile. A key the frontend writes but neither
+// list names would travel with sync again.
+func TestTreeStateIsMachineLocal(t *testing.T) {
+	for _, k := range []string{
+		"tree_expanded_connections", "tree_expanded_credentials",
+		"tree_collapsed_bookmarks", "tree_collapsed_dbs", "tree_collapsed_sessions",
+	} {
+		if !localStateKeys[k] {
+			t.Errorf("%s is not routed to local state", k)
+		}
+		if !store.IsMachineLocalSetting(k) {
+			t.Errorf("%s would be imported from a pulled profile", k)
+		}
+	}
+}

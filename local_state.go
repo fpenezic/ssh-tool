@@ -54,6 +54,15 @@ var localStateKeys = map[string]bool{
 	// value: not a live pull, not one applied at the next restart after the
 	// user changed it again. Read only from this file (auditKeepDays).
 	"audit_keep_days": true,
+	// Which tree folders are open and which rows under a connection are
+	// folded (treeState.svelte.ts): written on every click, and the two
+	// machines usually work in different corners of the tree. A pull used
+	// to reopen this machine's tree the way the other one had it.
+	"tree_expanded_connections": true,
+	"tree_expanded_credentials": true,
+	"tree_collapsed_bookmarks":  true,
+	"tree_collapsed_dbs":        true,
+	"tree_collapsed_sessions":   true,
 }
 
 type localState struct {
