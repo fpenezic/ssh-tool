@@ -124,7 +124,7 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 
 	// The same route as the folder's inventory fetch: through its network
 	// profile when the Proxmox is only reachable over a VPN.
-	dial, err := a.inventory.APIDialer(folderID, cfg)
+	dial, profileID, err := a.inventory.APIDialer(folderID, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,9 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	if err != nil {
 		return nil, err
 	}
-	return a.registerVnc(open, "", password, title)
+	// Through a network profile the console holds its tunnel until it
+	// closes, so the idle stop cannot cut it off mid-session.
+	return a.registerVncFor("vnc:"+uuid.New().String(), "", open, "", password, title, "proxmox", profileID)
 }
 
 // VncOpenPinnedProxmox opens a Proxmox console for a PINNED connection -
@@ -193,7 +195,7 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	if baseURL == "" || tokenID == "" || tokenSecret == "" {
 		return nil, fmt.Errorf("proxmox folder is missing its URL or API token")
 	}
-	dial, err := a.inventory.APIDialer(pin.FolderID, cfg)
+	dial, _, err := a.inventory.APIDialer(pin.FolderID, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -476,19 +478,11 @@ func (a *App) setVncOwned(sessionID string, sess *sshlayer.Session, cleanup func
 	}
 }
 
-// registerVnc stores the upstream factory under a new session id, mints
-// the first ws token, and returns the payload. Shared by both open paths.
-func (a *App) registerVnc(open func(ctx context.Context) (sshlayer.VncUpstream, error), username, password, title string) (*VncSession, error) {
-	// Proxmox consoles reach the API (and its VNC websocket) through the
-	// inventory tunnel path, which holds its own WG claim - no per-console
-	// hold here.
-	return a.registerVncFor("vnc:"+uuid.New().String(), "", open, username, password, title, "proxmox", "")
-}
-
-// registerVncFor is registerVnc with the owning connectionID, used by the
-// generic-connection path so its lazy upstream factory can attach the
-// session / cleanup it creates (see setVncOwned). Proxmox goes through
-// registerVnc with an empty id.
+// registerVncFor stores the upstream factory under sessionID, mints the
+// first ws token and returns the payload. connectionID is the owning
+// connection on the generic path, so its lazy upstream factory can attach
+// the session / cleanup it creates (see setVncOwned); a Proxmox console
+// passes "" and, when it goes through a network profile, wgProfileID.
 func (a *App) registerVncFor(sessionID, connectionID string, open func(ctx context.Context) (sshlayer.VncUpstream, error), username, password, title, transport, wgProfileID string) (*VncSession, error) {
 	wsURL, err := a.vncBridge.Mint(open)
 	if err != nil {
