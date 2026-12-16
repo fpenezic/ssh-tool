@@ -8,6 +8,7 @@ const folders: Record<string, { name: string; parent: string | null; settings: a
 };
 const conns: Record<string, any> = {
   b1: { name: "bastion", hostname: "bastion.example.com", folder_id: "bast", overrides: { port: 2200 } },
+  b2: { name: "bastion-none", hostname: "b2.example.com", folder_id: "root", overrides: { auth_ref: "" } },
 };
 const creds: Record<string, any> = {
   k1: { name: "ops key", default_username: null },
@@ -25,6 +26,7 @@ const env: PathEnv = {
   dynEntry: (ref) =>
     ref === "dyn:sub/42" ? { name: "vm-42", hostname: "vm-42.example.com" }
     : ref === "dyn:sub/43" ? { name: "vm-43", hostname: "vm-43.example.com", pref: { username: "admin", credential_id: "k2" } }
+    : ref === "dyn:sub/44" ? { name: "vm-44", hostname: "vm-44.example.com", pref: { username: "admin", credential_id: "deleted" } }
     : null,
   refLabel: (ref) => (ref.startsWith("cat-unbound:") ? "your bastion (not bound)" : ref),
   credential: (id) => creds[id] ?? null,
@@ -151,5 +153,16 @@ describe("pathSteps", () => {
     const [h] = pathSteps(e, { hostname: "hop.example.com", auth_ref: "k1" }, "on this connection", target({ auth_ref: "k2" }), null);
     expect(h.address?.text).toBe("deployer@hop.example.com:22");
     expect(h.signIn?.text).toBe("ops key");
+  });
+
+  it("a bastion's explicit None stops its folders, then the target's credential applies", () => {
+    const [h] = pathSteps(env, { hostname: "", connection_id: "b2" }, "", target({ auth_ref: "k2" }), null);
+    expect(h.signIn).toMatchObject({ text: "deploy", from: "as the target" });
+  });
+
+  it("a remembered credential that no longer exists is not used", () => {
+    const [h] = pathSteps(env, { hostname: "", connection_id: "dyn:sub/44" }, "", target(), null);
+    expect(h.address?.text).toBe("admin@vm-44.example.com:2222");
+    expect(h.signIn).toMatchObject({ text: "ops key", from: "from Prod" });
   });
 });

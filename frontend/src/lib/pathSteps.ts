@@ -105,10 +105,15 @@ function credValue(env: PathEnv, ref: string | undefined, from: string): StepVal
 
 // fallback: what a jump hop takes when it sets no user / credential of its
 // own - the target's (internal/ssh buildChain).
-function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: { user: Picked; auth: Picked }): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
+// resolved: the step is a connection the resolver resolves (a saved or an
+// inventory bastion), whose explicit "" credential stops its folders but
+// then counts as unset (finalize), so the target's applies to it.
+function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: { user: Picked; auth: Picked }, resolved = false): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
   const u = pick(own, ownFrom, layers, "username") ?? (fallback?.user ? { value: fallback.user.value, from: "as the target" } : undefined);
   const p = pick(own, ownFrom, layers, "port");
-  const a = pick(own, ownFrom, layers, "auth_ref") ?? (fallback?.auth ? { value: fallback.auth.value, from: "as the target" } : undefined);
+  let a = pick(own, ownFrom, layers, "auth_ref");
+  if (resolved && a?.value === "") a = undefined;
+  a = a ?? (fallback?.auth ? { value: fallback.auth.value, from: "as the target" } : undefined);
   const signIn = credValue(env, a?.value, a?.from ?? "");
   let user: string = u?.value ?? "";
   // The user this step really logs in as: with none set, the credential's
@@ -177,9 +182,14 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         out.push({ kind: "jump", name: env.refLabel(ref), address: { text: "not loaded", from: "expand its inventory folder to see it", tone: "muted" }, extra: [] });
         continue;
       }
-      const pref = e.pref ? { username: e.pref.username || undefined, auth_ref: e.pref.credential_id || undefined } : null;
-      const v = addressValue(env, e.hostname, pref, "remembered for this host", env.layers(folderId), fb);
-      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host" });
+      // A remembered credential counts only while it exists
+      // (applyDynamicEntryPref); the remembered user counts on its own.
+      const prefCred = e.pref?.credential_id && env.credential(e.pref.credential_id) ? e.pref.credential_id : undefined;
+      const pref = e.pref ? { username: e.pref.username || undefined, auth_ref: prefCred } : null;
+      const v = addressValue(env, e.hostname, pref, "remembered for this host", env.layers(folderId), fb, true);
+      // The provider's own host settings (Ansible host vars) are applied by
+      // the backend only.
+      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host; its provider's host settings apply at connect" });
       continue;
     }
     if (ref) {
@@ -189,13 +199,13 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         continue;
       }
       const layers = env.layers(c.folder_id);
-      const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers, fb);
+      const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers, fb, true);
       // The bastion's own route counts only when it is the first hop
       // (resolver.expandChain); later hops are reached through this chain.
       let note = "saved connection";
       if (i === 0) {
         const jh = c.overrides?.jump_host ?? layers.map((l) => l.settings?.jump_host).find((x) => x != null);
-        if (jh?.kind === "chain" && jh.chain) note = "saved connection, reached through its own jump chain";
+        if (jh?.kind === "chain" && jh.chain) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
       }
       out.push({ kind: "jump", name: c.name, address: v.address, signIn: v.signIn, extra: [], note });
       continue;
