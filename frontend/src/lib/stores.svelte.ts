@@ -606,7 +606,14 @@ class CredentialStore {
       .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
   }
 
+  // Loads overlap (a picker creating a credential reloads while another
+  // reload runs): an answer is applied only when no later load has been
+  // applied already, so an older list never replaces a newer one, and a
+  // failed newer load does not throw away an older good answer.
+  private loadSeq = 0;
+  private appliedSeq = 0;
   async load() {
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.error = null;
     try {
@@ -614,6 +621,8 @@ class CredentialStore {
         api.credentialFoldersList(),
         api.credentialsList(),
       ]);
+      if (seq < this.appliedSeq) return;
+      this.appliedSeq = seq;
       this.folders = folders ?? [];
       this.list = creds ?? [];
       void this.refreshStoreIssues();
