@@ -1073,3 +1073,37 @@ func TestPublishBecomeCredential(t *testing.T) {
 		}
 	}
 }
+
+// A username set inside the published folder is listed for review where
+// it is set (folder level on a folder), and not at all when unticked.
+func TestPublishListsOwnUsernames(t *testing.T) {
+	e := newSyncEnv(t)
+	x := publishFixture(t, e.db)
+	if _, err := e.db.CreateConnection(store.NewConnection{Name: "app-1", Hostname: "app-1.example.com", FolderID: &x.sub,
+		Overrides: store.InheritableSettings{Username: ptr("admin")}}); err != nil {
+		t.Fatal(err)
+	}
+	usernames := func(opts PublishOptions) map[string]FreeText {
+		plan, err := BuildPublish(e.db, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]FreeText{}
+		for _, f := range plan.FreeText {
+			if f.Field == "username" {
+				out[f.Name] = f
+			}
+		}
+		return out
+	}
+	got := usernames(PublishOptions{CatalogID: e.cat.ID, RootID: x.root})
+	if f, ok := got["app-1"]; !ok || f.Value != "admin" || f.FolderLevel {
+		t.Fatalf("connection username: %+v", got)
+	}
+	if f, ok := got["Mine"]; !ok || f.Value != "deploy" || !f.FolderLevel {
+		t.Fatalf("root username (folded from Outer): %+v", got)
+	}
+	if got = usernames(PublishOptions{CatalogID: e.cat.ID, RootID: x.root, Unsent: map[string]bool{"username": true}}); len(got) != 0 {
+		t.Fatalf("unsent usernames listed: %+v", got)
+	}
+}
