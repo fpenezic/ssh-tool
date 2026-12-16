@@ -130,10 +130,17 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		return nil, err
 	}
 	// The route is chosen again on every dial (the websocket opens later,
-	// and on Reconnect): a profile paused or changed meanwhile is followed,
-	// not the one captured at open.
+	// and on Reconnect) from the folder's saved setting: a profile paused,
+	// or a Network for API access changed meanwhile, is followed, not the
+	// one captured at open.
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		d, _, err := a.inventory.APIDialer(folderID, cfg)
+		// The folder's saved setting now (Network for API access may have
+		// changed since the console opened), not the one read at open.
+		cur, err := a.inventory.ResolveConfig(folderID)
+		if err != nil {
+			return nil, fmt.Errorf("resolve proxmox config: %w", err)
+		}
+		d, _, err := a.inventory.APIDialer(folderID, cur)
 		if err != nil {
 			return nil, err
 		}
