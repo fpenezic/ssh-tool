@@ -2115,9 +2115,14 @@
     passwordSaving = true;
     try {
       const id = conn.id;
-      await api.setConnectionPassword(id, passwordInput);
-      if (conn?.id === id) passwordState = { id, has: true };
-      passwordInput = "";
+      const sent = passwordInput;
+      await api.setConnectionPassword(id, sent);
+      // Only for the connection still shown, and only if nothing was typed
+      // meanwhile: the field may already belong to the next connection.
+      if (conn?.id === id) {
+        passwordState = { id, has: true };
+        if (passwordInput === sent) passwordInput = "";
+      }
     } finally {
       passwordSaving = false;
     }
