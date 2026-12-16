@@ -129,6 +129,7 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	if err != nil {
 		return nil, err
 	}
+	sessionID := "vnc:" + uuid.New().String()
 	// The route is chosen again on every dial (the websocket opens later,
 	// and on Reconnect) from the folder's saved setting: a profile paused,
 	// or a Network for API access changed meanwhile, is followed, not the
@@ -140,10 +141,11 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		if err != nil {
 			return nil, fmt.Errorf("resolve proxmox config: %w", err)
 		}
-		d, _, err := a.inventory.APIDialer(folderID, cur)
+		d, pid, err := a.inventory.APIDialer(folderID, cur)
 		if err != nil {
 			return nil, err
 		}
+		a.moveVncTunnelHold(sessionID, pid)
 		if d == nil {
 			var nd net.Dialer
 			return nd.DialContext(ctx, network, addr)
@@ -167,7 +169,7 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	}
 	// Through a network profile the console holds its tunnel until it
 	// closes, so the idle stop cannot cut it off mid-session.
-	return a.registerVncFor("vnc:"+uuid.New().String(), "", open, "", password, title, "proxmox", profileID)
+	return a.registerVncFor(sessionID, "", open, "", password, title, "proxmox", profileID)
 }
 
 // VncOpenPinnedProxmox opens a Proxmox console for a PINNED connection -
@@ -643,4 +645,26 @@ func (a *App) ClipboardSetText(text string) bool {
 		return false
 	}
 	return a.app.Clipboard.SetText(text)
+}
+
+// moveVncTunnelHold keeps a console's tunnel hold on the profile it dials
+// through now: when the folder's route changed since the console opened
+// (profile A to B, none to B, or to Direct), the hold moves with it, so B
+// does not idle-stop under an open console and A is not held for nothing.
+func (a *App) moveVncTunnelHold(sessionID, profileID string) {
+	a.vncMu.Lock()
+	m := a.vncSessions[sessionID]
+	if m == nil || m.wgProfileID == profileID {
+		a.vncMu.Unlock()
+		return
+	}
+	old := m.wgProfileID
+	m.wgProfileID = profileID
+	a.vncMu.Unlock()
+	if old != "" {
+		a.wgRelease(sessionID)
+	}
+	if profileID != "" {
+		a.wgAcquire(profileID, sessionID)
+	}
 }
