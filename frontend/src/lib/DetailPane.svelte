@@ -24,6 +24,7 @@
   import { showPrompt } from "./promptModal.svelte.ts";
   import JumpChainEditor from "./JumpChainEditor.svelte";
   import { emptyHopMessage, firstEmptyHop, isEmptyHop } from "./jumpChain";
+  import { pathSteps, type PathEnv, type PathStep } from "./pathSteps";
   import PortForwards from "./PortForwards.svelte";
   import BatchPanel from "./BatchPanel.svelte";
   import FleetBar from "./FleetBar.svelte";
@@ -1428,6 +1429,62 @@
   }
   const connChain = $derived(connChainState.hops);
   const connChainNote = $derived(connChainState.note);
+
+  // The steps table under the Path (pathSteps.ts): folded by default, the
+  // choice kept per viewer. It reads the draft, so an unsaved edit shows.
+  const STEPS_KEY = "ssh-tool.path.steps";
+  let stepsOpen = $state((() => { try { return localStorage.getItem(STEPS_KEY) === "1"; } catch { return false; } })());
+  function toggleSteps() {
+    stepsOpen = !stepsOpen;
+    try { localStorage.setItem(STEPS_KEY, stepsOpen ? "1" : "0"); } catch { /* private window */ }
+  }
+  const pathEnv: PathEnv = {
+    connection: (id) => tree.connectionById(id),
+    layers: (folderId) => {
+      const out: { name: string; settings?: InheritableSettings }[] = [];
+      let f = tree.folderById(folderId);
+      for (let i = 0; f && i < 10000; i++) { out.push({ name: f.name, settings: f.settings }); f = tree.folderById(f.parent_id ?? null); }
+      return out;
+    },
+    dynEntry: (ref) => tree.jumpRefEntry(ref),
+    refLabel: (ref) => tree.jumpRefLabel(ref),
+    credential: (id) => credentials.byId(id),
+    markerLabel: (ref) => catalogs.markerShort(ref),
+  };
+  const connSteps = $derived.by((): PathStep[] => {
+    if (!conn || !editing || !stepsOpen) return [];
+    let chain: any = null;
+    let chainFrom = "on this connection";
+    const own = editing.jumpHost;
+    if (own) chain = own.kind === "chain" ? (own as any).chain : null;
+    else {
+      const inh = tree.inheritedFieldForConnection(conn.id, "jump_host");
+      const v = inh.value as any;
+      if (inh.from && v?.kind === "chain") { chain = v.chain; chainFrom = `from ${inh.from.name}`; }
+    }
+    const portNum = parseInt(editing.port, 10);
+    const bec: Pick<InheritableSettings, "become_user" | "become_method" | "become_auth_ref"> = {};
+    saveBecome(bec, editing);
+    const net = connNet
+      ? connNet.np
+        ? { name: connNet.np.name, detail: `${profileKindTitle(connNet.np)}${connNet.np.mode === "auto" ? ", only when not reachable directly" : ""}`, from: connNet.from, tone: "" as const }
+        : parseMarker(connNet.id)
+          ? { name: catalogs.markerShort(connNet.id) ?? "placeholder (not bound)", detail: "not bound", from: connNet.from, tone: "warn" as const, marker: connNet.id }
+          : { name: "missing profile", detail: "this network profile no longer exists", from: connNet.from, tone: "warn" as const }
+      : null;
+    return pathSteps(pathEnv, chain, chainFrom, {
+      name: editing.name || conn.name,
+      hostname: editing.hostname,
+      folderId: conn.folder_id ?? null,
+      own: {
+        username: editing.username.trim() || undefined,
+        port: Number.isFinite(portNum) && portNum > 0 ? portNum : undefined,
+        auth_ref: decodeAuthRef(editing.authRef),
+        otp_ref: decodeAuthRef(editing.otpRef),
+        ...bec,
+      },
+    }, net);
+  });
 
   // The folder editor's tabs: no VNC (its settings live on connections);
   // Kafka is inherited, so a folder can set it for everything below.
@@ -3349,7 +3406,48 @@
           <span class="chain-spacer"></span>
           <button type="button" class="chain-edit" onclick={() => (chainEditOpen = !chainEditOpen)}>{chainEditOpen ? "Done" : "Edit chain"}</button>
         </div>
-        <span class="inh-hint">{connChainNote}{connNet?.from ? ` Network from ${connNet.from}.` : ""}</span>
+        <span class="inh-hint path-hint">{connChainNote}{connNet?.from ? ` Network from ${connNet.from}.` : ""}
+          <button type="button" class="linklike steps-toggle" aria-expanded={stepsOpen} onclick={toggleSteps}
+            title="Each step's address, what it signs in with, and where each value comes from">{stepsOpen ? "Hide steps" : "Show steps"}</button>
+        </span>
+        {#if stepsOpen}
+          <table class="path-steps">
+            <tbody>
+              {#each connSteps as st, i (i)}
+                <tr class:target={st.kind === "target"}>
+                  <td class="ps-step">
+                    <span class="ps-name">
+                      {#if st.kind === "network"}<IconVpn size={13} />{:else if st.kind === "jump"}<IconBastion size={13} />{:else}<IconHost size={13} />{/if}
+                      {#if st.marker}
+                        {@const m = parseMarker(st.marker)}
+                        <button type="button" class="linklike ps-warn" title="Bind this placeholder" onclick={() => m && catalogs.open(m.catalogId, "slots", m.uuid)}>{st.name}</button>
+                      {:else}
+                        <span>{st.name}</span>
+                      {/if}
+                    </span>
+                    <span class="ps-sub">{st.kind === "network" ? "network" : st.kind === "jump" ? (st.note ?? "jump host") : "target"}</span>
+                  </td>
+                  <td class="ps-addr">
+                    {#if st.address}
+                      <span class={st.address.tone ? `ps-${st.address.tone}` : ""}>{st.address.text}</span>
+                      {#if st.address.from}<span class="ps-sub">{st.address.from}</span>{/if}
+                    {/if}
+                  </td>
+                  <td class="ps-auth">
+                    {#if st.signIn}
+                      <span><span class="ps-sub">signs in with</span> <span class={st.signIn.tone ? `ps-${st.signIn.tone}` : ""}>{st.signIn.text}</span></span>
+                      {#if st.signIn.from}<span class="ps-sub">{st.signIn.from}</span>{/if}
+                    {/if}
+                    {#each st.extra as x (x.label)}
+                      <span><span class="ps-sub">{x.label}</span> <span class={x.value.tone ? `ps-${x.value.tone}` : ""}>{x.value.text}</span></span>
+                      {#if x.value.from}<span class="ps-sub">{x.value.from}</span>{/if}
+                    {/each}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
         {#if chainEditOpen}
           <div class="chain-editor">
             <JumpChainEditor selfId={conn?.id} value={editing.jumpHost} onChange={(v) => { if (editing) editing = { ...editing, jumpHost: v }; }} />
@@ -3901,6 +3999,18 @@
   }
   /* Jump chain as cards: this computer -> hops -> this host. */
   .chain-field { display: flex; flex-direction: column; gap: 0.3rem; }
+  .path-hint .steps-toggle { margin-left: 0.4rem; }
+  .path-steps { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .path-steps td { vertical-align: top; padding: 0.3rem 0.5rem; border-top: 1px solid var(--surface0); }
+  .path-steps td > span { display: block; }
+  .path-steps tr.target td { border-top-color: var(--surface1); }
+  .path-steps .ps-step { width: 30%; }
+  .path-steps .ps-addr { width: 35%; font-family: ui-monospace, monospace; word-break: break-all; }
+  .path-steps .ps-addr .ps-sub { font-family: inherit; }
+  .path-steps .ps-name { display: inline-flex !important; align-items: center; gap: 0.35rem; }
+  .path-steps .ps-sub { color: var(--overlay1); font-size: var(--fs-xs, 0.75rem); }
+  .path-steps .ps-warn { color: var(--peach); }
+  .path-steps .ps-muted { color: var(--overlay1); }
   .chain-label { font-size: var(--fs-sm); color: var(--subtext0); }
   .chain-view {
     display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem;

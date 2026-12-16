@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { pathSteps, type PathEnv, type Layer } from "./pathSteps";
+
+const folders: Record<string, { name: string; parent: string | null; settings: any }> = {
+  root: { name: "Prod", parent: null, settings: { username: "ops", auth_ref: "k1" } },
+  sub: { name: "Web", parent: "root", settings: { port: 2222 } },
+  bast: { name: "Edge", parent: null, settings: { username: "jump", jump_host: { kind: "chain", chain: { hostname: "outer.example.com" } } } },
+};
+const conns: Record<string, any> = {
+  b1: { name: "bastion", hostname: "bastion.example.com", folder_id: "bast", overrides: { port: 2200 } },
+};
+const creds: Record<string, any> = {
+  k1: { name: "ops key", default_username: null },
+  k2: { name: "deploy", default_username: "deployer" },
+};
+
+const env: PathEnv = {
+  connection: (id) => conns[id] ?? null,
+  layers: (fid) => {
+    const out: Layer[] = [];
+    for (let f = fid; f; f = folders[f]?.parent ?? null) out.push({ name: folders[f].name, settings: folders[f].settings });
+    return out;
+  },
+  dynEntry: (ref) => (ref === "dyn:sub/42" ? { name: "vm-42", hostname: "10.0.0.42" } : null),
+  refLabel: (ref) => (ref.startsWith("cat-unbound:") ? "your bastion (not bound)" : ref),
+  credential: (id) => creds[id] ?? null,
+  markerLabel: (ref) => (ref.startsWith("cat-unbound:") ? "deploy key (not bound)" : null),
+};
+
+const target = (own: any = {}) => ({ name: "app", hostname: "app.example.com", folderId: "sub", own });
+
+describe("pathSteps", () => {
+  it("target values inherited from the folders, with their source", () => {
+    const [t] = pathSteps(env, null, "", target(), null);
+    expect(t.kind).toBe("target");
+    expect(t.address?.text).toBe("ops@app.example.com:2222");
+    expect(t.address?.from).toBe("user from Prod, port from Web");
+    expect(t.signIn).toEqual({ text: "ops key", from: "from Prod", tone: "" });
+  });
+
+  it("own values win; an own empty credential is none", () => {
+    const [t] = pathSteps(env, null, "", target({ username: "me", auth_ref: "" }), null);
+    expect(t.address?.text).toBe("me@app.example.com:2222");
+    expect(t.signIn?.text).toBe("none");
+    expect(t.signIn?.tone).toBe("muted");
+  });
+
+  it("no user anywhere falls back to the credential's default user", () => {
+    const e = { ...env, layers: () => [] };
+    const [t] = pathSteps(e, null, "", target({ auth_ref: "k2" }), null);
+    expect(t.address?.text).toBe("deployer@app.example.com:22");
+    expect(t.address?.from).toBe("user from the credential");
+  });
+
+  it("a saved-connection hop shows the bastion's effective values", () => {
+    const steps = pathSteps(env, { hostname: "", connection_id: "b1" }, "from Web", target(), null);
+    expect(steps).toHaveLength(2);
+    const h = steps[0];
+    expect(h.name).toBe("bastion");
+    expect(h.address?.text).toBe("jump@bastion.example.com:2200");
+    expect(h.address?.from).toBe("user from Edge, port on bastion");
+    expect(h.signIn?.text).toBe("none");
+    expect(h.note).toContain("its own jump chain");
+  });
+
+  it("only the first hop is reached through its own chain", () => {
+    const steps = pathSteps(env, { hostname: "first.example.com", via: { hostname: "", connection_id: "b1" } }, "", target(), null);
+    expect(steps[1].note).toBe("saved connection");
+  });
+
+  it("a hand-typed hop uses its own fields only", () => {
+    const [h] = pathSteps(env, { hostname: "hop.example.com", username: "u", port: 2022, auth_ref: "k1" }, "on this connection", target(), null);
+    expect(h.address?.text).toBe("u@hop.example.com:2022");
+    expect(h.signIn?.text).toBe("ops key");
+    expect(h.address?.from).toBe("user, port on this connection");
+  });
+
+  it("inventory hops take their folder's settings", () => {
+    const [h] = pathSteps(env, { hostname: "", connection_id: "dyn:sub/42" }, "", target(), null);
+    expect(h.name).toBe("vm-42");
+    expect(h.address?.text).toBe("ops@10.0.0.42:2222");
+  });
+
+  it("placeholders and empty hops are flagged", () => {
+    const steps = pathSteps(env, { hostname: "", connection_id: "cat-unbound:c1/u1", via: { hostname: "" } }, "", target({ auth_ref: "cat-unbound:c1/u2" }), null);
+    expect(steps[0].marker).toBe("cat-unbound:c1/u1");
+    expect(steps[0].address?.tone).toBe("warn");
+    expect(steps[1].name).toBe("empty hop");
+    expect(steps[2].signIn).toMatchObject({ text: "deploy key (not bound)", tone: "warn" });
+  });
+
+  it("network row and become", () => {
+    const steps = pathSteps(env, null, "", target({ become_user: "root", become_method: "su" }), { name: "office", detail: "WireGuard", from: "Prod", tone: "" });
+    expect(steps[0]).toMatchObject({ kind: "network", name: "office" });
+    expect(steps[0].address?.from).toBe("from Prod");
+    const t = steps[1];
+    expect(t.extra[0].label).toBe("Become");
+    expect(t.extra[0].value.text).toBe("root via su -, password: the login password");
+  });
+});
