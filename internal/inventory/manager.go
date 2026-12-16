@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"sort"
 	"strings"
 	"sync"
@@ -234,22 +235,9 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// API does too, without a second knob. The editor's explicit
 	// "Direct" choice is stored as networkDirectSentinel and strips
 	// an inherited profile here.
-	switch cfg["network_profile_id"] {
-	case nil, "":
-		// Unknown folder network: fail rather than send the API token
-		// out directly when the folder may go through a VPN.
-		folders, ferr := m.db.ListFolders()
-		if ferr != nil {
-			setError("resolve folder network: " + ferr.Error())
-			return fmt.Errorf("resolve folder network: %w", ferr)
-		}
-		fid := folderID
-		rs := resolver.ResolveWith(store.Connection{FolderID: &fid}, folders)
-		if rs.NetworkProfileID != nil {
-			cfg["network_profile_id"] = *rs.NetworkProfileID
-		}
-	case networkDirectSentinel:
-		cfg["network_profile_id"] = ""
+	if err := m.resolveAPINetwork(folderID, cfg); err != nil {
+		setError(err.Error())
+		return err
 	}
 	// Timer refreshes must not start a VPN tunnel for a profile-routed
 	// provider API; force=true (user action) may. See TunnelDialContext.
@@ -544,4 +532,53 @@ func (m *Manager) Preview(ctx context.Context, provider string, cfg map[string]a
 		return nil, err
 	}
 	return filterFromConfig(cfg).Apply(entries), nil
+}
+
+// resolveAPINetwork settles cfg["network_profile_id"] for a provider API
+// call: an explicit profile stays, the editor's "Direct" choice becomes
+// "", and no choice follows the folder's own Network setting. Unknown
+// folder network fails rather than send the API token out directly when
+// the folder may go through a VPN.
+func (m *Manager) resolveAPINetwork(folderID string, cfg map[string]any) error {
+	switch cfg["network_profile_id"] {
+	case nil, "":
+		folders, err := m.db.ListFolders()
+		if err != nil {
+			return fmt.Errorf("resolve folder network: %w", err)
+		}
+		fid := folderID
+		rs := resolver.ResolveWith(store.Connection{FolderID: &fid}, folders)
+		if rs.NetworkProfileID != nil {
+			cfg["network_profile_id"] = *rs.NetworkProfileID
+		}
+	case networkDirectSentinel:
+		cfg["network_profile_id"] = ""
+	}
+	return nil
+}
+
+// APIDialer is the dialer for other calls to a folder's provider API (a
+// Proxmox console's vncproxy and websocket): the same route its inventory
+// fetch takes, through the folder's network profile when it has one. nil
+// means direct. A user action, so it may bring the tunnel up.
+func (m *Manager) APIDialer(folderID string, cfg map[string]any) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
+	c := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		c[k] = v
+	}
+	if err := m.resolveAPINetwork(folderID, c); err != nil {
+		return nil, err
+	}
+	id, _ := c["network_profile_id"].(string)
+	if id == "" {
+		return nil, nil
+	}
+	if TunnelDialContext == nil {
+		return nil, fmt.Errorf("network profile configured but tunnel support not wired")
+	}
+	dial, err := TunnelDialContext(id, false)
+	if err != nil {
+		return nil, fmt.Errorf("network profile: %w", err)
+	}
+	return dial, nil
 }

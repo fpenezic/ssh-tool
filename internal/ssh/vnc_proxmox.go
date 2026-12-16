@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -48,6 +49,10 @@ type ProxmoxVncTarget struct {
 	// and use the token. Empty Username => node consoles unavailable.
 	Username string // user@realm (e.g. alice@ldap)
 	Password string
+	// Dial routes the API calls and the console websocket (nil = direct):
+	// the folder's network profile when its Proxmox is only reachable
+	// through a VPN, the same route its inventory fetch takes.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // proxmoxTicketResp is the /access/ticket reply.
@@ -99,6 +104,9 @@ func NewProxmoxVncUpstream(t ProxmoxVncTarget) (open func(ctx context.Context) (
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: t.Insecure},
 		ForceAttemptHTTP2: false,
 		TLSNextProto:      map[string]func(string, *tls.Conn) http.RoundTripper{},
+	}
+	if t.Dial != nil {
+		tr.DialContext = t.Dial
 	}
 	httpClient := &http.Client{Timeout: 15 * time.Second, Transport: tr}
 	base := strings.TrimRight(t.BaseURL, "/")
@@ -210,11 +218,14 @@ func NewProxmoxVncUpstream(t ProxmoxVncTarget) (open func(ctx context.Context) (
 // ProxmoxNodeForVMID finds which node currently hosts a guest, by vmid,
 // via /cluster/resources. Used for pinned connections, which lost the
 // cached node when they were promoted out of the inventory.
-func ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret string, vmid int64, insecure bool) (string, error) {
+func ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret string, vmid int64, insecure bool, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (string, error) {
 	if baseURL == "" || tokenID == "" || tokenSecret == "" {
 		return "", fmt.Errorf("proxmox: base_url + api token required to locate the guest's node")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: insecure}}
+	if dial != nil {
+		tr.DialContext = dial
+	}
 	client := &http.Client{Timeout: 15 * time.Second, Transport: tr}
 	u := strings.TrimRight(baseURL, "/") + "/api2/json/cluster/resources?type=vm"
 	req, err := http.NewRequest("GET", u, nil)
