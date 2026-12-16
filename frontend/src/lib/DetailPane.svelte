@@ -948,7 +948,11 @@
   async function saveFolder(): Promise<boolean> {
     // Not while a placeholder switch runs: the field still shows the old
     // credential and would be saved over the catalog's item.
-    if (!folder || !editingFolder || folderSaving || slotBinding) return false;
+    if (!folder || !editingFolder || folderSaving) return false;
+    if (slotBinding) {
+      toast.info("A placeholder is being switched to the catalog's item; save again when it is done");
+      return false;
+    }
     const dbErr = dbDraftError(editingFolder.db);
     if (dbErr) {
       toast.err(dbErr);
@@ -1488,6 +1492,11 @@
 
   async function useCatalogItem(catalogId: string, uuid: string) {
     if (slotBinding) return;
+    // A save in flight would store the old credential after the switch.
+    if (connSaving || folderSaving) {
+      toast.info("Saving; switch again when the save is done");
+      return;
+    }
     slotBinding = true;
     try {
       await api.catalogUseExternal(catalogId, uuid);
@@ -1713,7 +1722,11 @@
   // as the folder editor already does.
   let connSaving = $state(false);
   async function saveConn(): Promise<boolean> {
-    if (!conn || !editing || connSaving || slotBinding) return false;
+    if (!conn || !editing || connSaving) return false;
+    if (slotBinding) {
+      toast.info("A placeholder is being switched to the catalog's item; save again when it is done");
+      return false;
+    }
     connSaving = true;
     draftConnSent = snapDraft(editing);
     let ok = false;
