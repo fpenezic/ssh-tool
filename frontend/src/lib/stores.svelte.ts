@@ -132,7 +132,9 @@ class TreeStore {
     return this.recentTimes[c.id] ?? c.last_used_at ?? null;
   }
 
-  async load() {
+  /** Resolves true when this call loaded the tree (false: it failed;
+   *  `error` is shared with every other load). */
+  async load(): Promise<boolean> {
     void this.loadRecent();
     this.loading = true;
     this.error = null;
@@ -175,8 +177,10 @@ class TreeStore {
       // is shown again; a deleted one is pruned.
       expandedConnections.prune(new Set(this.allFolders.map((f) => f.id)));
       await tagFilter.load();
+      return true;
     } catch (e) {
       this.error = String(e);
+      return false;
     } finally {
       this.loading = false;
     }

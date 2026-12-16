@@ -492,6 +492,26 @@ func (a *App) CatalogSyncNow(id string) error {
 
 // catalogBitwardenProbe asks a registered Bitwarden server's vault whether
 // it holds an item.
+// catalogFieldReadable: the item is on the server and the field a
+// catalog-made credential would read (password unless the slot names
+// another) holds something.
+func (a *App) catalogFieldReadable(serverID, cipherID, field string) (bool, error) {
+	if a.bitwarden == nil {
+		return false, fmt.Errorf("bitwarden not ready")
+	}
+	if field == "" {
+		field = "password"
+	}
+	_, _, err := a.bitwarden.Resolve(store.BitwardenRef{ServerID: serverID, CipherID: cipherID, Field: field})
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, bitwarden.ErrCipherNotFound) || errors.Is(err, bitwarden.ErrFieldEmpty) {
+		return false, nil
+	}
+	return false, err
+}
+
 func (a *App) catalogBitwardenProbe(serverID, cipherID string) (bool, error) {
 	if a.bitwarden == nil {
 		return false, fmt.Errorf("bitwarden not ready")
@@ -1139,6 +1159,7 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 	}
 	var ref struct {
 		CipherID string `json:"cipher_id"`
+		Field    string `json:"field"`
 	}
 	if err := json.Unmarshal([]byte(s.ExternalRefJSON), &ref); err != nil || ref.CipherID == "" {
 		return fmt.Errorf("the catalog's item reference is unreadable")
@@ -1153,7 +1174,9 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 	found := false
 	var lastErr error
 	for _, srv := range servers {
-		ok, err := a.catalogBitwardenProbe(srv.ID, ref.CipherID)
+		// The field the connections will read, before anything changes:
+		// an item without it must not be put in front of live connects.
+		ok, err := a.catalogFieldReadable(srv.ID, ref.CipherID, ref.Field)
 		if err != nil {
 			lastErr = err
 			continue
@@ -1167,7 +1190,7 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 		if lastErr != nil {
 			return fmt.Errorf("could not look the item up (%v); your own credential stays bound", lastErr)
 		}
-		return fmt.Errorf("none of your Bitwarden / Vaultwarden servers has this item (no access to its collection?); your own credential stays bound")
+		return fmt.Errorf("none of your Bitwarden / Vaultwarden servers has this item with a usable value (no access to its collection, or the field is empty?); your own credential stays bound")
 	}
 	bs, err := a.db.ListCatalogBindings(catalogID)
 	if err != nil {
