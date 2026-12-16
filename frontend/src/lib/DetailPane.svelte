@@ -2067,7 +2067,11 @@
 
   // ----- Per-connection password -----
 
-  let passwordHasValue = $state(false);
+  // Owned by a connection id: a probe or save that finishes after the
+  // selection moved on must not report the previous connection's password
+  // for this one (the Credential hint and the Path steps read it).
+  let passwordState = $state<{ id: string; has: boolean }>({ id: "", has: false });
+  const passwordHasValue = $derived(!!conn && passwordState.id === conn.id && passwordState.has);
   // A saved password alongside key-based auth is offered to the server as a
   // FALLBACK: x/crypto/ssh tries the key first, and if the server rejects it,
   // sends the password. A malicious or impersonated host can therefore fail
@@ -2098,21 +2102,21 @@
   let passwordSaving = $state(false);
 
   $effect(() => {
-    if (conn) {
-      api.getConnectionHasPassword(conn.id).then((v) => (passwordHasValue = v));
-      passwordInput = "";
-    } else {
-      passwordHasValue = false;
-      passwordInput = "";
-    }
+    const id = conn?.id;
+    passwordInput = "";
+    if (!id) return;
+    void api.getConnectionHasPassword(id).then((v) => {
+      if (conn?.id === id) passwordState = { id, has: v };
+    });
   });
 
   async function savePassword() {
     if (!conn || !passwordInput) return;
     passwordSaving = true;
     try {
-      await api.setConnectionPassword(conn.id, passwordInput);
-      passwordHasValue = true;
+      const id = conn.id;
+      await api.setConnectionPassword(id, passwordInput);
+      if (conn?.id === id) passwordState = { id, has: true };
       passwordInput = "";
     } finally {
       passwordSaving = false;
@@ -2121,8 +2125,9 @@
 
   async function clearPassword() {
     if (!conn) return;
-    await api.clearConnectionPassword(conn.id);
-    passwordHasValue = false;
+    const id = conn.id;
+    await api.clearConnectionPassword(id);
+    if (conn?.id === id) passwordState = { id, has: false };
   }
 
   // ----- Per-connection VNC password (RFB auth) -----
