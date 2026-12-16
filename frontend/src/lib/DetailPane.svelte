@@ -1501,6 +1501,12 @@
     try {
       await api.catalogUseExternal(catalogId, uuid);
       await Promise.all([tree.load(), credentials.load(), catalogs.load(), catalogs.loadSlots(catalogId)]);
+      if (tree.error) {
+        // The editor may still show the old credential; a save now would
+        // store it as the user's own over the catalog's item.
+        toast.err("Switched, but the tree did not reload (" + tree.error + "). Reload before saving this editor.", 10000);
+        return;
+      }
       toast.ok("Using the catalog's item");
     } catch (e) {
       toast.err(errMsg(e), 8000);
