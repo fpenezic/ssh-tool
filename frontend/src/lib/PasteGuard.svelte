@@ -51,7 +51,12 @@
 
 <div class="overlay" role="dialog" aria-modal="true" onkeydown={(e) => { if (e.key === "Escape") onCancel(); }} tabindex="-1">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="modal" role="document" use:clickOutside={{ onOutside: onCancel }} onkeydown={(e) => e.stopPropagation()}>
+  <div class="modal" role="document" use:clickOutside={{ onOutside: onCancel }} onkeydown={(e) => {
+    // Focus sits on the Paste button inside here, and the propagation stop
+    // below keeps keys from the window listener: Escape is taken first.
+    if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+    e.stopPropagation();
+  }}>
     <header>
       <h1>⚠ Paste {lineCount} lines?</h1>
     </header>
