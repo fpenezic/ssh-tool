@@ -606,7 +606,10 @@ class CredentialStore {
       .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
   }
 
+  // A slower answer from an earlier load must not replace a newer one.
+  private loadGen = 0;
   async load() {
+    const gen = ++this.loadGen;
     this.loading = true;
     this.error = null;
     try {
@@ -614,15 +617,16 @@ class CredentialStore {
         api.credentialFoldersList(),
         api.credentialsList(),
       ]);
+      if (gen !== this.loadGen) return;
       this.folders = folders ?? [];
       this.list = creds ?? [];
       void this.refreshStoreIssues();
       await expandedCredentials.load();
       expandedCredentials.prune(new Set(this.folders.map((f) => f.id)));
     } catch (e) {
-      this.error = String(e);
+      if (gen === this.loadGen) this.error = String(e);
     } finally {
-      this.loading = false;
+      if (gen === this.loadGen) this.loading = false;
     }
   }
 

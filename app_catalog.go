@@ -503,7 +503,7 @@ func (a *App) catalogBitwardenProbe(serverID, cipherID string) (bool, error) {
 	if errors.Is(err, bitwarden.ErrCipherNotFound) {
 		return false, nil
 	}
-	if strings.Contains(err.Error(), "field") {
+	if errors.Is(err, bitwarden.ErrFieldEmpty) {
 		return true, nil // the item is there, it just has no password
 	}
 	return false, err
