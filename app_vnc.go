@@ -122,6 +122,12 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		}
 	}
 
+	// The same route as the folder's inventory fetch: through its network
+	// profile when the Proxmox is only reachable over a VPN.
+	dial, err := a.inventory.APIDialer(folderID, cfg)
+	if err != nil {
+		return nil, err
+	}
 	open, password, err := sshlayer.NewProxmoxVncUpstream(sshlayer.ProxmoxVncTarget{
 		BaseURL:     baseURL,
 		Node:        node,
@@ -132,6 +138,7 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		Insecure:    insecure,
 		Username:    vncUser,
 		Password:    vncPass,
+		Dial:        dial,
 	})
 	if err != nil {
 		return nil, err
@@ -186,8 +193,12 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	if baseURL == "" || tokenID == "" || tokenSecret == "" {
 		return nil, fmt.Errorf("proxmox folder is missing its URL or API token")
 	}
+	dial, err := a.inventory.APIDialer(pin.FolderID, cfg)
+	if err != nil {
+		return nil, err
+	}
 	node, err := sshlayer.ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret, vmid,
-		boolOf(cfg["insecure_skip_verify"]))
+		boolOf(cfg["insecure_skip_verify"]), dial)
 	if err != nil {
 		return nil, err
 	}

@@ -42,6 +42,7 @@ while Wails v3 was a prerelease upstream.
 
 - **Esc cancels a multi-line paste.** The paste confirmation took Enter but ignored Esc; Esc now cancels it.
 - **A dynamic folder's refresh error shows once.** With an unreachable provider, every change in the tree (deleting a few connections, say) showed its refresh error again, which looked like a refresh each time; it now shows once until the error changes.
+- **Proxmox console through the folder's VPN.** The console of a Proxmox VM, container or node now goes through the WireGuard (or other) network profile the folder's inventory uses, like its refresh and SSH do. Before, it went out directly and timed out when the Proxmox is only reachable over that VPN.
 - **One closing line for an inventory host's tab.** When a session on a dynamic inventory host ended, its terminal printed `[session closed: undefined]` before the line with the real reason. Only the real one is left.
 
 - **Cancelling a connect or reconnect stops it.** A server that accepted the login and then never opened the shell could keep a cancelled connect (and the automatic reconnect's timeout) waiting; it now ends at once. A username prompt left open by a cancelled or timed-out connect closes by itself instead of waiting for an answer.
