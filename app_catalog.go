@@ -1229,6 +1229,9 @@ func (a *App) CatalogUseExternal(catalogID, slotUUID string) error {
 		if merr != nil {
 			return fmt.Errorf("the catalog's item could not be applied (%v); your own credential stays bound", merr)
 		}
+		if err != nil && err.Error() != "stale" {
+			return fmt.Errorf("the catalog's item cannot be used here (%v); your own credential stays bound", err)
+		}
 		return fmt.Errorf("the item could not be picked (it may sit in more than one of your Bitwarden / Vaultwarden servers); your own credential stays bound")
 	}
 	a.recordAudit("catalog.use_external", catalogID, map[string]string{"slot": s.Name})
