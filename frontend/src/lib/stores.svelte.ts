@@ -132,10 +132,17 @@ class TreeStore {
     return this.recentTimes[c.id] ?? c.last_used_at ?? null;
   }
 
-  /** Resolves true when this call loaded the tree (false: it failed;
-   *  `error` is shared with every other load). */
+  // Loads overlap (events, saves, refreshes): an answer is published only
+  // when no later load has been published, so an older snapshot never
+  // replaces a newer one.
+  private loadSeq = 0;
+  private publishedSeq = 0;
+  /** Resolves true when the tree shown is at least as new as this call's
+   *  snapshot (its own, or a later load's); false when this call failed
+   *  (`error` is shared with every other load). */
   async load(): Promise<boolean> {
     void this.loadRecent();
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.error = null;
     try {
@@ -144,6 +151,8 @@ class TreeStore {
         api.connectionsList(),
         catalogVisibility.load(),
       ]);
+      if (seq < this.publishedSeq) return true; // a later load is shown
+      this.publishedSeq = seq;
       // Catalog folders the user keeps out of their tree (a preference;
       // they still sync): gone from the tree, search and Quick Connect.
       this.allFolders = folders ?? [];
