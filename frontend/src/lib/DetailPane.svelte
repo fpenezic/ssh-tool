@@ -1276,9 +1276,29 @@
     }
     return path ? `${target} - ${path}` : target;
   });
+  // The stage a tunnel's connect is at (VPN, TCP dial, handshake), from
+  // the same connect_progress events a terminal connect shows on its
+  // button. Subscribed for as long as the connection has a tunnel, not
+  // only once the list says "connecting": the first stage is sent right
+  // at the start, before the tunnel list is refreshed. Keyed on the id (a
+  // tree reload hands out a new conn object); shown only while dialing.
+  let tunnelStage = $state("");
+  const tunnelDialing = $derived(!!connTunnel && (connTunnel.state === "connecting" || connTunnel.state === "reconnecting"));
+  const tunnelWatchId = $derived(connTunnel ? (conn?.id ?? "") : "");
+  $effect(() => {
+    const id = tunnelWatchId;
+    tunnelStage = "";
+    if (!id) return;
+    return EventsOn(`connect_progress:${id}`, (stage: string) => { tunnelStage = stage; });
+  });
+  // A finished attempt leaves no stale stage for the next one.
+  $effect(() => { if (!tunnelDialing) tunnelStage = ""; });
   const headPill = $derived.by((): { tone: string; text: string; title: string } | null => {
     if (!conn || isWeb) return null;
-    if (connTunnel) return { tone: tunnelTone(connTunnel), text: tunnelText(connTunnel), title: connTunnel.error ?? "" };
+    if (connTunnel) {
+      const text = tunnelText(connTunnel);
+      return { tone: tunnelTone(connTunnel), text: tunnelDialing && tunnelStage ? `${text}: ${tunnelStage}` : text, title: connTunnel.error ?? "" };
+    }
     const open = sessions.tabs.filter((t) => t.connectionId === conn.id && t.status === "connected").length;
     if (open > 0) return { tone: "ok", text: open === 1 ? "connected" : `${open} sessions`, title: "Open terminal sessions on this connection" };
     return null;

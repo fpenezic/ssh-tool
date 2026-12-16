@@ -330,7 +330,8 @@
         // reopens as a plain shell.
         const tsId = entry.terminalSessionIds?.[i] ?? "";
         const row = tsId ? await terminalSessionRow(connId, tsId) : null;
-        const r = row ? await api.sshConnectTerminalSession(row.id) : await api.sshConnect(connId);
+        const untrack = connectionActions.trackConnect(connId);
+        const r = await (row ? api.sshConnectTerminalSession(row.id) : api.sshConnect(connId)).finally(untrack);
         const name = row ? `${c.name} - ${row.name}` : c.name;
         sessions.add({
           sessionId: r.session_id,

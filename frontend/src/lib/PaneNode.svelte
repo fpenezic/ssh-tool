@@ -205,6 +205,7 @@
     const targetWasBroadcasting =
       node.kind === "pane" && broadcast.hasInAnyGroup(node.sessionId);
 
+    const untrack = connectionActions.trackConnect(connId);
     try {
       const r = await api.sshConnect(connId);
       sessions.add({
@@ -222,6 +223,8 @@
       }
     } catch (err) {
       console.error("drop connect failed", err);
+    } finally {
+      untrack();
     }
   }
 

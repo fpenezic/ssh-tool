@@ -35,6 +35,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Fixes
 
+- **Every connect shows its progress.** Opening a tree bookmark, **Connect & start** on a forward, dropping a connection into a split and reopening a closed tab now turn the Connect button and the tree row into "Connecting..." with the stage (VPN, TCP dial, handshake), as a double-click does; before, nothing showed until the tab appeared. A starting tunnel shows its stage in the header too.
 - **A pull that restarts the app keeps this machine's own settings.** When a sync pull needed a restart to apply, the restart brought along the other machine's per-machine settings (window layout, CI runner, app proxy address), which a pull without a restart already kept. Both now keep them.
 
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.

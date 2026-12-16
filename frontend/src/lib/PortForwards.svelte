@@ -22,6 +22,7 @@
   import { sharedBookmarks } from "./forwardBookmarks";
   import { treeBookmarks } from "./treeBookmarks.svelte";
   import { errMsg } from "./connectErrors";
+  import { connectionActions } from "./connectionActions.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
 
   interface Props {
@@ -501,6 +502,8 @@
     if (activeSession) return activeSession.sessionId;
     connecting = true;
     err = null;
+    // Tracked in the store too: the Connect button and the tree row show it.
+    const untrack = connectionActions.trackConnect(connection.id);
     try {
       const res = await api.sshConnect(connection.id);
       sessions.add({
@@ -517,6 +520,7 @@
       return null;
     } finally {
       connecting = false;
+      untrack();
     }
   }
 

@@ -9,6 +9,7 @@ import { sessions, paneTabs, tree, selection } from "./stores.svelte";
 import { collapsedBookmarks } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
+import { connectionActions } from "./connectionActions.svelte";
 
 export interface TreeBookmark {
   /** Stable row key: forward id + index in its bookmark list. */
@@ -91,6 +92,9 @@ export async function sessionFor(connectionId: string): Promise<string | null> {
     toast.err(`Connection not found.`);
     return null;
   }
+  // Tracked in the store, so the Connect button and the tree row show the
+  // attempt and its stages (VPN dial, handshake) like any other connect.
+  const untrack = connectionActions.trackConnect(connectionId);
   try {
     const res = await api.sshConnect(connectionId);
     sessions.add({
@@ -105,6 +109,8 @@ export async function sessionFor(connectionId: string): Promise<string | null> {
   } catch (e) {
     toast.err(`Connect failed: ${errMsg(e)}`);
     return null;
+  } finally {
+    untrack();
   }
 }
 
