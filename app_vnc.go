@@ -132,6 +132,11 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	if err != nil {
 		return nil, err
 	}
+	// Only verified HTTPS ties a new route's peer to the configured host.
+	// Without it the console stays on the route it opened on (the profile
+	// and whether it was paused, which sends the dial direct).
+	peerVerified := !insecure && strings.HasPrefix(strings.ToLower(baseURL), "https://")
+	routeAtOpen := a.vncRouteKey(profileID)
 	sessionID := "vnc:" + uuid.New().String()
 	// Set once the session is registered. The ticket is fetched while
 	// opening, before that: those dials neither move a hold (the open takes
@@ -158,7 +163,7 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 		// the open. Without certificate checks nothing ties another route's
 		// peer to the same host, so they are not sent down a new one: the
 		// console has to be opened again.
-		if insecure && pid != profileID {
+		if !peerVerified && a.vncRouteKey(pid) != routeAtOpen {
 			return nil, fmt.Errorf("the network for this Proxmox changed since the console opened; close the console and open it again")
 		}
 		// A closed console's websocket URL must not dial (or start a
@@ -193,7 +198,16 @@ func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title 
 	}
 	// Through a network profile the console holds its tunnel until it
 	// closes, so the idle stop cannot cut it off mid-session.
-	vs, err := a.registerVncFor(sessionID, "", open, "", password, title, "proxmox", profileID)
+	// Reconnect failures (route read, tunnel start, websocket) reach the
+	// frontend's error line like the generic console's do.
+	recordedOpen := func(ctx context.Context) (sshlayer.VncUpstream, error) {
+		up, err := open(ctx)
+		if err != nil {
+			a.setVncError(sessionID, err)
+		}
+		return up, err
+	}
+	vs, err := a.registerVncFor(sessionID, "", recordedOpen, "", password, title, "proxmox", profileID)
 	if err == nil {
 		registered.Store(true)
 	}
@@ -695,6 +709,19 @@ func (a *App) ClipboardSetText(text string) bool {
 // The whole move runs under vncMu, as VncClose's release does, so a close
 // racing a dial either releases the moved hold or the move finds the
 // session gone and takes none. False when the console is closed.
+// vncRouteKey names the route a Proxmox console dial takes on a profile:
+// "" direct, the id, or the id marked paused (a paused profile dials
+// directly under the same id).
+func (a *App) vncRouteKey(profileID string) string {
+	if profileID == "" {
+		return ""
+	}
+	if row, err := a.db.GetNetworkProfile(profileID); err == nil && parsePolicy(row.ConfigJSON).Paused {
+		return profileID + ":paused"
+	}
+	return profileID
+}
+
 func (a *App) moveVncTunnelHold(sessionID, profileID string) bool {
 	a.vncMu.Lock()
 	defer a.vncMu.Unlock()

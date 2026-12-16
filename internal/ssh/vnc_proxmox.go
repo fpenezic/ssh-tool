@@ -108,7 +108,7 @@ func NewProxmoxVncUpstream(t ProxmoxVncTarget) (open func(ctx context.Context) (
 	if t.Dial != nil {
 		tr.DialContext = t.Dial
 	}
-	httpClient := &http.Client{Timeout: 15 * time.Second, Transport: tr}
+	httpClient := &http.Client{Timeout: 15 * time.Second, Transport: tr, CheckRedirect: noRedirect}
 	base := strings.TrimRight(t.BaseURL, "/")
 
 	// Auth headers differ by console type:
@@ -215,6 +215,12 @@ func NewProxmoxVncUpstream(t ProxmoxVncTarget) (open func(ctx context.Context) (
 	return open, pr.Data.Ticket, nil
 }
 
+// noRedirect keeps the console's requests on the configured Proxmox: its
+// API answers in place, and a redirect would carry the token, the login
+// body or the ticket to wherever it points, over the folder's network
+// profile too. The 3xx comes back as the response and fails as non-200.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // ProxmoxNodeForVMID finds which node currently hosts a guest, by vmid,
 // via /cluster/resources. Used for pinned connections, which lost the
 // cached node when they were promoted out of the inventory.
@@ -226,7 +232,7 @@ func ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret string, vmid int64, insecu
 	if dial != nil {
 		tr.DialContext = dial
 	}
-	client := &http.Client{Timeout: 15 * time.Second, Transport: tr}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: tr, CheckRedirect: noRedirect}
 	u := strings.TrimRight(baseURL, "/") + "/api2/json/cluster/resources?type=vm"
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
