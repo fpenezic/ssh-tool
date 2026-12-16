@@ -175,10 +175,11 @@ class TreeStore {
             config: d.config ?? {},
           };
         }
-        this.dynamicFolders = m;
+        // Still the newest published load: a later one's metadata wins.
+        if (seq === this.publishedSeq) this.dynamicFolders = m;
       } catch (e) {
         console.warn("dynamic folders load:", e);
-        this.dynamicFolders = {};
+        if (seq === this.publishedSeq) this.dynamicFolders = {};
       }
       this.version++;
       await expandedConnections.load();
