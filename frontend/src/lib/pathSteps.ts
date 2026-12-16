@@ -111,22 +111,26 @@ function addressValue(env: PathEnv, host: string, own: InheritableSettings | nul
   const a = pick(own, ownFrom, layers, "auth_ref") ?? (fallback?.auth ? { value: fallback.auth.value, from: "as the target" } : undefined);
   const signIn = credValue(env, a?.value, a?.from ?? "");
   let user: string = u?.value ?? "";
+  // The user this step really logs in as: with none set, the credential's
+  // default (the backend fills the target's in before building the chain,
+  // so a hop without a user of its own gets that one too).
+  let eff: Picked = u;
   // "user, port on this connection" rather than naming the source twice.
   const froms: { what: string; src: string }[] = [];
   if (u) froms.push({ what: "user", src: u.from });
   else {
     const def = a?.value ? env.credential(a.value)?.default_username : null;
-    if (def) { user = def; froms.push({ what: "user", src: "from the credential" }); }
+    if (def) { user = def; eff = { value: def, from: "from the credential" }; froms.push({ what: "user", src: "from the credential" }); }
   }
   if (p) froms.push({ what: "port", src: p.from });
   const port = p?.value ?? 22;
-  if (!host) return { address: { text: "no host", from: "", tone: "warn" }, signIn, user: u, auth: a };
+  if (!host) return { address: { text: "no host", from: "", tone: "warn" }, signIn, user: eff, auth: a };
   const text = `${user ? user + "@" : ""}${host}:${port}`;
   const from = froms.length === 2 && froms[0].src === froms[1].src
     ? `user, port ${froms[0].src}`
     : froms.map((f) => `${f.what} ${f.src}`).join(", ");
   // No user anywhere: the connect asks for one.
-  return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn, user: u, auth: a };
+  return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn, user: eff, auth: a };
 }
 
 export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
