@@ -191,3 +191,28 @@ func TestLinkedBastionBeatsNameTwin(t *testing.T) {
 		t.Fatalf("monitoring hop: %+v", mon.JumpHost)
 	}
 }
+
+// A linked bastion whose cached row came back (a refresh that read the
+// links before the link) still routes through the saved connection.
+func TestLinkedBastionWithCachedRowStillUsesTheLink(t *testing.T) {
+	for _, tc := range []struct{ name, id, byName string }{
+		{"by id", "droplet:1", ""},
+		{"by name", "droplet:999", "bastion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newResolveTestApp(t)
+			fid, e := newBastionFolder(t, a, map[string]any{"bastion_external_id": tc.id, "bastion_name": tc.byName})
+			conn, err := a.db.CreateConnection(store.NewConnection{Name: "bastion", Hostname: "bastion.example.com"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.db.LinkDynamicEntry(fid, "droplet:1", "bastion", conn.ID); err != nil {
+				t.Fatal(err)
+			}
+			mon := resolveDyn(t, a, e["monitoring"])
+			if mon.JumpHost == nil || mon.JumpHost.ConnectionID == nil || *mon.JumpHost.ConnectionID != conn.ID {
+				t.Fatalf("monitoring hop: %+v", mon.JumpHost)
+			}
+		})
+	}
+}

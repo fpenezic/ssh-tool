@@ -100,15 +100,22 @@ func (a *App) applyBastion(c *store.Connection, entry *store.DynamicEntry, df *s
 	// The exact external id wins over a name match in either place: a
 	// linked (or pinned) bastion has no cached row, and a cached host that
 	// only shares its name must not stand in for it.
+	// A cached row of a linked host can also be back for a while (a
+	// refresh that read the links before the host was linked), so a
+	// cached match still goes through its link.
 	var bastion *store.DynamicEntry
 	connID := ""
 	if bastionID != "" {
-		if bastion = a.findBastion(df, bastionID, ""); bastion == nil {
-			connID = a.savedBastion(df.FolderID, bastionID, "")
+		if connID = a.savedBastion(df.FolderID, bastionID, ""); connID == "" {
+			bastion = a.findBastion(df, bastionID, "")
 		}
 	}
 	if bastion == nil && connID == "" && bastionName != "" {
-		if bastion = a.findBastion(df, "", bastionName); bastion == nil {
+		if bastion = a.findBastion(df, "", bastionName); bastion != nil {
+			if connID = a.savedBastion(df.FolderID, bastion.ExternalID, ""); connID != "" {
+				bastion = nil
+			}
+		} else {
 			connID = a.savedBastion(df.FolderID, "", bastionName)
 		}
 	}
