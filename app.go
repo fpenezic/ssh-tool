@@ -5644,6 +5644,15 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 	if !ok {
 		return nil, fmt.Errorf("session not connected")
 	}
+	// Already listening (an auto-start on the connect that the caller made
+	// just before, or another session of the same owner): the pool keys
+	// listeners by spec id, so a second start would replace the entry and
+	// orphan the first listener.
+	for _, st := range a.forwards.List("") {
+		if st.ID == forwardID && st.State == sshlayer.StateListening {
+			return &st, nil
+		}
+	}
 	st, err := a.startForwardFor(sess, spec, false)
 	// Started by hand: no longer "stopped by you" either way; a failure is
 	// a fault the panel shows (tunnelForwardHandStopped no-ops without a
@@ -5920,11 +5929,9 @@ func (a *App) forwardBrowserMode(forwardID string) string {
 	if a.db == nil {
 		return ""
 	}
-	f, err := a.db.GetPortForward(forwardID)
-	if err != nil || f == nil {
-		return ""
-	}
-	return strings.TrimSpace(f.BrowserMode)
+	// Read by id, also for a running forward whose inventory host dropped
+	// out of the list meanwhile (GetPortForward refuses those).
+	return strings.TrimSpace(a.db.PortForwardBrowserMode(forwardID))
 }
 
 // ----- Settings -----
@@ -7259,8 +7266,8 @@ func (a *App) restoreForwardsOnReconnect(oldID, connID, newID string) map[string
 			continue
 		}
 		spec, ok := byID[id]
-		if !ok {
-			continue // spec deleted since the drop
+		if !ok || spec.Disabled {
+			continue // deleted or switched off since the drop
 		}
 		if _, err := a.startForwardFor(sess, &spec, true); err != nil {
 			failed[id] = err

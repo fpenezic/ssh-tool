@@ -233,7 +233,16 @@
       selection.toggleDynamic(folderId, entryId);
       return;
     }
-    selection.selectDynamicEntry(folderId, entryId);
+    void selectDynRow(folderId, entryId);
+  }
+
+  // Selecting the host row itself: a session or bookmark row under it
+  // stops holding the selection, as on a saved connection's row.
+  async function selectDynRow(folderId: string, entryId: string) {
+    if (!(await selection.selectDynamicEntry(folderId, entryId))) return;
+    if (!(await treeSessions.release())) return;
+    treeBookmarks.selected = null;
+    treeSessions.selected = null;
   }
 
   async function handleConnClick(e: MouseEvent, connId: string, name: string, hostname: string) {
@@ -1281,7 +1290,7 @@
                     connectDynamic(folder.id, e);
                   }
                 }
-                else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
+                else if (ev.key === " ") { ev.preventDefault(); void selectDynRow(folder.id, e.id); }
               }}
               title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `${tree.dynamicDisabledTitle(folder.id)} (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >
@@ -1341,7 +1350,7 @@
                     connectDynamic(folder.id, e);
                   }
                 }
-                else if (ev.key === " ") { ev.preventDefault(); selection.selectDynamicEntry(folder.id, e.id); }
+                else if (ev.key === " ") { ev.preventDefault(); void selectDynRow(folder.id, e.id); }
               }}
               title={tree.isDynamicEntryDisabled(folder.id, e.id) ? `${tree.dynamicDisabledTitle(folder.id)} (${e.hostname})` : `Click to inspect, double-click to connect (${e.hostname})`}
             >

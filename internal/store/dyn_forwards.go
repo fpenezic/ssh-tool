@@ -292,3 +292,16 @@ func marshalBookmarks(bookmarks []ProxyBookmark) (string, error) {
 	}
 	return string(b), nil
 }
+
+// PortForwardBrowserMode reads a forward's saved browser mode by id, from
+// either table, without the owner checks of GetPortForward: a forward that
+// is already running keeps its mode even when its inventory host is no
+// longer listed. "" when there is no such forward.
+func (d *DB) PortForwardBrowserMode(id string) string {
+	var mode string
+	if err := d.conn.QueryRow(`SELECT browser_mode FROM port_forwards WHERE id = ?
+		UNION ALL SELECT browser_mode FROM dynamic_entry_forwards WHERE id = ? LIMIT 1`, id, id).Scan(&mode); err != nil {
+		return ""
+	}
+	return mode
+}
