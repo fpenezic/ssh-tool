@@ -172,3 +172,20 @@ func TestDynLinksSync(t *testing.T) {
 		t.Fatal("staged restore loses the link")
 	}
 }
+
+// Converting the folder to static drops the dynamic side (entries, the
+// dynamic_folders row) but not the folder: a link keeps resolving, so a
+// jump chain naming the host still reaches its connection.
+func TestDynLinkOutlivesConvertToStatic(t *testing.T) {
+	db, folder, _ := dynSessionFixture(t)
+	c, _ := db.CreateConnection(NewConnection{Name: "gw", Hostname: "web1.example.com"})
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteDynamicFolder(folder); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := db.LinkedConnectionFor(folder, "k1"); err != nil || id != c.ID {
+		t.Fatalf("after convert: %q, %v", id, err)
+	}
+}
