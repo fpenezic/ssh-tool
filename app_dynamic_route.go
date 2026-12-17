@@ -97,11 +97,24 @@ func (a *App) applyBastion(c *store.Connection, entry *store.DynamicEntry, df *s
 		return
 	}
 	bastionCred, _ := df.Config["bastion_credential_id"].(string)
-	bastion := a.findBastion(df, bastionID, bastionName)
+	// The exact external id wins over a name match in either place: a
+	// linked (or pinned) bastion has no cached row, and a cached host that
+	// only shares its name must not stand in for it.
+	var bastion *store.DynamicEntry
+	connID := ""
+	if bastionID != "" {
+		if bastion = a.findBastion(df, bastionID, ""); bastion == nil {
+			connID = a.savedBastion(df.FolderID, bastionID, "")
+		}
+	}
+	if bastion == nil && connID == "" && bastionName != "" {
+		if bastion = a.findBastion(df, "", bastionName); bastion == nil {
+			connID = a.savedBastion(df.FolderID, "", bastionName)
+		}
+	}
 	if bastion == nil {
-		// A bastion linked (or pinned) to a saved connection has no cached
-		// row any more; the sibling hops through that connection instead.
-		if connID := a.savedBastion(df.FolderID, bastionID, bastionName); connID != "" {
+		// The sibling hops through the saved connection, with its own login.
+		if connID != "" {
 			pub, priv := inventory.Addresses(df.Provider, entry.Raw)
 			if pub == "" && priv != "" && c.Overrides.JumpHost == nil {
 				c.Hostname = priv
@@ -183,14 +196,16 @@ func (a *App) savedBastion(folderID, id, name string) string {
 	}
 	byName := ""
 	for _, l := range append(links, pins...) {
-		if l.FolderID != folderID || l.ConnectionID == "" {
+		// LocalID: a catalog link names its connection by catalog record
+		// (ConnectionID empty); LocalID is the row it resolves to now.
+		if l.FolderID != folderID || l.LocalID == "" {
 			continue
 		}
 		if id != "" && l.ExternalID == id {
-			return l.ConnectionID
+			return l.LocalID
 		}
 		if name != "" && l.Name == name && byName == "" {
-			byName = l.ConnectionID
+			byName = l.LocalID
 		}
 	}
 	return byName

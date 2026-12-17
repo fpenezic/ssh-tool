@@ -240,3 +240,31 @@ func TestDynLinkOneHostPerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Unlink removes only the link it read: one replaced meanwhile (a sync
+// pull naming another connection) stays.
+func TestUnlinkExactLeavesAReplacedLink(t *testing.T) {
+	db, folder, _ := dynSessionFixture(t)
+	a, _ := db.CreateConnection(NewConnection{Name: "a", Hostname: "a.example.com"})
+	b, _ := db.CreateConnection(NewConnection{Name: "b", Hostname: "b.example.com"})
+	read, err := db.LinkDynamicEntry(folder, "k1", "web1", a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UnlinkExact(*read); err != ErrLinkChanged {
+		t.Fatalf("unlink of a replaced link = %v", err)
+	}
+	if id, _ := db.LinkedConnectionFor(folder, "k1"); id != b.ID {
+		t.Fatalf("successor link gone: %q", id)
+	}
+	cur, _ := db.GetLinkForConnection(b.ID)
+	if err := db.UnlinkExact(*cur); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := db.LinkedConnectionFor(folder, "k1"); id != "" {
+		t.Fatalf("still linked: %q", id)
+	}
+}

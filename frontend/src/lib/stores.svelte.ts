@@ -241,9 +241,16 @@ class TreeStore {
   // dot disappears after a successful refresh - previously only
   // the entries array updated and the stale error sat there until
   // the next full tree.load().
+  // Per-folder load sequence: two overlapping loads (an unlink notifies
+  // before and after its refresh) must not let the older answer land last.
+  private entriesSeq: Record<string, number> = {};
+
   async loadDynamicEntries(folderId: string) {
+    const seq = (this.entriesSeq[folderId] ?? 0) + 1;
+    this.entriesSeq[folderId] = seq;
     try {
       const list = (await api.dynamicEntriesList(folderId)) ?? [];
+      if (seq !== this.entriesSeq[folderId]) return; // a later load owns it
       this.dynamicEntries = { ...this.dynamicEntries, [folderId]: list };
       // Re-pull folder meta so last_error clears after a successful
       // refresh and last_pulled_at moves forward.

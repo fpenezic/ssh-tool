@@ -84,6 +84,25 @@ func (d *DB) LinkDynamicEntry(folderID, externalID, name, connectionID string) (
 }
 
 // UnlinkDynamicEntry drops the host's link (no error when there is none).
+// ErrLinkChanged: the link was replaced (a sync pull) between reading it
+// and removing it; nothing was removed.
+var ErrLinkChanged = errors.New("the link changed meanwhile (a sync pull?); nothing was removed")
+
+// UnlinkExact removes the link only while it still is the one read: same
+// host, same connection or catalog record.
+func (d *DB) UnlinkExact(l DynamicEntryLink) error {
+	res, err := d.conn.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ? AND external_id = ?
+		AND connection_id = ? AND catalog_id = ? AND remote_uuid = ?`,
+		l.FolderID, l.ExternalID, l.ConnectionID, l.CatalogID, l.RemoteUUID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrLinkChanged
+	}
+	return nil
+}
+
 func (d *DB) UnlinkDynamicEntry(folderID, externalID string) error {
 	_, err := d.conn.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ? AND external_id = ?`, folderID, externalID)
 	return err
@@ -196,7 +215,6 @@ func (d *DB) pruneDynLinks(folderID string, keep map[string]bool) error {
 	}
 	return nil
 }
-
 
 // dynLinksMetaTable marks a snapshot written by an app that knows
 // dynamic_entry_links (see dynForwardsMetaTable).
