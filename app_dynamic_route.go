@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/resolver"
@@ -169,11 +170,17 @@ func (a *App) findBastion(df *store.DynamicFolder, id, name string) *store.Dynam
 // when the bastion host was linked or pinned: by external id, else (links
 // only, they keep the host name) by name. "" when there is none.
 func (a *App) savedBastion(folderID, id, name string) string {
+	// A failed read leaves the sibling dialling directly, which fails
+	// visibly; the log says why the hop was missing.
 	links, err := a.db.ListDynamicEntryLinks()
 	if err != nil {
+		log.Printf("dynamic bastion: links: %v", err)
 		return ""
 	}
-	pins, _ := a.db.ListPinsAsLinks()
+	pins, err := a.db.ListPinsAsLinks()
+	if err != nil {
+		log.Printf("dynamic bastion: pins: %v", err)
+	}
 	byName := ""
 	for _, l := range append(links, pins...) {
 		if l.FolderID != folderID || l.ConnectionID == "" {
