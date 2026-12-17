@@ -21,12 +21,12 @@ export type SessionRowState = TerminalSessionStateName | "unknown";
 // below do what differs between the two owners.
 
 /** The inventory host behind a "dyn:<entry id>" owner, as listed now. */
-export function dynOwner(connId: string): { folderId: string; entryId: string; name: string; hostname: string } | null {
+export function dynOwner(connId: string): { folderId: string; entryId: string; name: string; hostname: string; status: string } | null {
   if (!connId.startsWith("dyn:")) return null;
   const entryId = connId.slice(4);
   for (const [folderId, list] of Object.entries(tree.dynamicEntries)) {
     const e = list.find((x) => x.id === entryId);
-    if (e) return { folderId, entryId, name: e.name, hostname: e.hostname };
+    if (e) return { folderId, entryId, name: e.name, hostname: e.hostname, status: e.status };
   }
   return null;
 }
