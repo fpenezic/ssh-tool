@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,7 +200,10 @@ func TestDynLinkFollowsCatalogConnectionKeptLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, _ := db.CreateConnection(NewConnection{Name: "gw", Hostname: "web1.example.com"})
+	c, err := db.CreateConnection(NewConnection{Name: "gw", Hostname: "web1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	asCatalog(t, db, `UPDATE connections SET catalog_id = ?, remote_uuid = 'u-1' WHERE id = ?`, cat.ID, c.ID)
 	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
 		t.Fatal(err)
@@ -208,8 +212,31 @@ func TestDynLinkFollowsCatalogConnectionKeptLocal(t *testing.T) {
 	if err := db.KeepRemovedConnectionLocal(c.ID, InheritableSettings{}); err != nil {
 		t.Fatal(err)
 	}
-	ls, _ := db.ListDynamicEntryLinks()
+	ls, err := db.ListDynamicEntryLinks()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(ls) != 1 || ls[0].LocalID != c.ID || ls[0].ConnectionID != c.ID || ls[0].RemoteUUID != "" {
 		t.Fatalf("link after keep-local = %+v", ls)
+	}
+}
+
+// The store holds one host per connection whatever the caller checked: a
+// second host linked to the same connection is refused.
+func TestDynLinkOneHostPerConnection(t *testing.T) {
+	db, folder, _ := dynSessionFixture(t)
+	c, err := db.CreateConnection(NewConnection{Name: "gw", Hostname: "web1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.LinkDynamicEntry(folder, "k2", "web2", c.ID); !errors.Is(err, ErrConnectionLinked) {
+		t.Fatalf("second host on the same connection: %v", err)
+	}
+	// Relinking the same host to the same connection is fine.
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
+		t.Fatal(err)
 	}
 }
