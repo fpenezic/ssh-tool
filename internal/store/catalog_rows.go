@@ -450,6 +450,9 @@ func (d *DB) KeepRemovedConnectionLocal(id string, settings InheritableSettings)
 		return err
 	}
 	return d.WithCatalogWriter(func(tx *sql.Tx) error {
+		if err := relinkToLocalTx(tx, `SELECT ?`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE connections SET folder_id = NULL, overrides_json = ?, catalog_id = NULL, remote_uuid = NULL,
 			remote_rev = 0, catalog_json = '', catalog_state = '', updated_at = ? WHERE id = ?`, string(ov), now(), id); err != nil {
 			return err
@@ -753,6 +756,9 @@ func (d *DB) KeepRemovedFolderLocal(id string, settings InheritableSettings) err
 		}
 		if _, err := tx.Exec(`UPDATE port_forwards SET catalog_id = NULL, remote_uuid = NULL, remote_rev = 0, catalog_json = '', catalog_state = ''
 			WHERE connection_id IN (SELECT id FROM connections WHERE folder_id IN (`+in+`))`, ids...); err != nil {
+			return err
+		}
+		if err := relinkToLocalTx(tx, `SELECT id FROM connections WHERE folder_id IN (`+in+`)`, ids...); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE connections SET catalog_id = NULL, remote_uuid = NULL, remote_rev = 0, catalog_json = '', catalog_state = ''

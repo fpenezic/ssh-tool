@@ -258,3 +258,27 @@ func (d *DB) ListPinsAsLinks() ([]DynamicEntryLink, error) {
 	}
 	return out, rows.Err()
 }
+
+// relinkToLocalTx turns the links that name catalog connections by catalog
+// + remote uuid into links by local id, for the connections in idsQuery (a
+// SELECT of connection ids, with its args): called before those rows lose
+// their catalog identity (kept local, detached), so the links keep
+// resolving to the same connection.
+func relinkToLocalTx(x execer, idsQuery string, args ...any) error {
+	_, err := x.Exec(`UPDATE dynamic_entry_links SET
+		connection_id = (SELECT c.id FROM connections c
+			WHERE c.catalog_id = dynamic_entry_links.catalog_id AND c.remote_uuid = dynamic_entry_links.remote_uuid),
+		catalog_id = '', remote_uuid = ''
+		WHERE remote_uuid <> '' AND EXISTS (SELECT 1 FROM connections c
+			WHERE c.catalog_id = dynamic_entry_links.catalog_id AND c.remote_uuid = dynamic_entry_links.remote_uuid
+			AND c.id IN (`+idsQuery+`))`, args...)
+	return err
+}
+
+// DeleteCachedDynamicEntry drops one host from a folder's cached entries,
+// leaving the folder's refresh status (last_error, last_pulled_at) alone:
+// no provider was asked.
+func (d *DB) DeleteCachedDynamicEntry(folderID, externalID string) error {
+	_, err := d.conn.Exec(`DELETE FROM dynamic_entries WHERE folder_id = ? AND external_id = ?`, folderID, externalID)
+	return err
+}

@@ -189,3 +189,27 @@ func TestDynLinkOutlivesConvertToStatic(t *testing.T) {
 		t.Fatalf("after convert: %q, %v", id, err)
 	}
 }
+
+// A catalog connection kept as the user's own (removed from the catalog,
+// or the whole catalog kept local) loses its catalog identity: its links
+// move to its local id and keep resolving.
+func TestDynLinkFollowsCatalogConnectionKeptLocal(t *testing.T) {
+	db, folder, _ := dynSessionFixture(t)
+	cat, err := db.CreateCatalog(NewCatalog{Name: "Team", BaseURL: "https://catalog.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := db.CreateConnection(NewConnection{Name: "gw", Hostname: "web1.example.com"})
+	asCatalog(t, db, `UPDATE connections SET catalog_id = ?, remote_uuid = 'u-1' WHERE id = ?`, cat.ID, c.ID)
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	asCatalog(t, db, `UPDATE connections SET catalog_state = 'removed' WHERE id = ?`, c.ID)
+	if err := db.KeepRemovedConnectionLocal(c.ID, InheritableSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	ls, _ := db.ListDynamicEntryLinks()
+	if len(ls) != 1 || ls[0].LocalID != c.ID || ls[0].ConnectionID != c.ID || ls[0].RemoteUUID != "" {
+		t.Fatalf("link after keep-local = %+v", ls)
+	}
+}

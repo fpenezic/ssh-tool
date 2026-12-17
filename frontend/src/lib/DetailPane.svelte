@@ -1363,7 +1363,7 @@
     const own = editing.jumpHost;
     if (own) {
       if (own.kind === "none") return { hops: [], note: "No jump host: the folder's chain is cleared for this connection." };
-      const hops = chainHops((own as any).chain);
+      const hops = chainHops((own as any).chain, conn.id);
       return { hops, note: hops.length ? "Set on this connection." : "Direct, no jump host." };
     }
     const inh = tree.inheritedFieldForConnection(conn.id, "jump_host");
@@ -1394,9 +1394,14 @@
   }
   // The network a chain's first hop adopts from the connection (or
   // inventory host) it references, recursing through that one's chain.
-  function bastionNet(spec: any, depth = 0): { id: string; from: string } | undefined {
-    const ref: string | undefined = spec?.connection_id;
-    if (!ref || depth > 16) return undefined;
+  // selfId: a chain that starts at the connection itself supplies no
+  // first hop (the resolver cuts it), so no network either.
+  function bastionNet(spec: any, depth = 0, selfId?: string): { id: string; from: string } | undefined {
+    const raw: string | undefined = spec?.connection_id;
+    if (!raw || depth > 16) return undefined;
+    // A linked or pinned inventory host is its connection (canonicalHop).
+    const ref = tree.canonicalHop(raw);
+    if (selfId && ref === selfId) return undefined;
     const name = tree.jumpRefLabel(ref);
     let own: any;
     let folderId: string | null;
@@ -1425,7 +1430,7 @@
       if (inh) { id = inh.v; from = inh.from; }
       else {
         const jh = editing.jumpHost ?? folderSetting(conn.folder_id ?? null, "jump_host")?.v;
-        const b = jh?.kind === "chain" ? bastionNet((jh as any).chain) : undefined;
+        const b = jh?.kind === "chain" ? bastionNet((jh as any).chain, 0, conn.id) : undefined;
         if (b) { id = b.id; from = b.from; }
       }
     }

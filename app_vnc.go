@@ -238,6 +238,10 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 			return nil, err
 		}
 		if l != nil {
+			// The guest's own Disabled (or its folder's) still decides.
+			if err := a.linkedHostRefusal(l); err != nil {
+				return nil, err
+			}
 			pin = &store.PinnedDynamicEntry{FolderID: l.FolderID, ExternalID: l.ExternalID, ConnectionID: connectionID}
 		}
 	}

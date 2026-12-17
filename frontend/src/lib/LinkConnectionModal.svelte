@@ -4,6 +4,7 @@
   import { tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import SearchableSelect from "./SearchableSelect.svelte";
+  import { modalKeys } from "./modalKeys";
 
   let value = $state("");
 
@@ -23,26 +24,25 @@
     return [...out, ...rest];
   });
 
+  // Chosen for the user only when one connection has the address (several:
+  // two services on one host, the user's call), and only when a host
+  // opens the dialog: a reload of the tree (a catalog sync) keeps what the
+  // user picked.
+  let openedFor: object | null = null;
   $effect(() => {
-    // Chosen for the user only when one connection has the address;
-    // several (two services on one host) are the user's call.
-    if (linkModal.pending) {
-      const same = options.filter((o) => o.group === "Same address");
-      value = same.length === 1 ? same[0].value : "";
-    }
+    const p = linkModal.pending;
+    if (!p) { openedFor = null; return; }
+    if (openedFor === p) return;
+    openedFor = p;
+    const same = options.filter((o) => o.group === "Same address");
+    value = same.length === 1 ? same[0].value : "";
   });
-
-  function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); linkModal.cancel(); }
-  }
 </script>
 
 {#if linkModal.pending}
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="overlay" onkeydown={onKey} role="dialog" aria-modal="true" tabindex="-1">
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="modal" role="document" use:clickOutside={{ onOutside: () => linkModal.cancel() }} onkeydown={(e) => { onKey(e); e.stopPropagation(); }}>
-    <h3>Link {linkModal.pending.name} to a connection</h3>
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="link-conn-title" tabindex="-1">
+  <div class="modal" use:clickOutside={{ onOutside: () => linkModal.cancel() }} use:modalKeys={{ onEscape: () => linkModal.cancel() }}>
+    <h3 id="link-conn-title">Link {linkModal.pending.name} to a connection</h3>
     <p class="msg">
       Pick the connection that is this host (a catalog copy of it, say). The host is then no longer listed in its
       inventory folder, and jump chains through it use the connection. Unlink on the connection brings it back.
