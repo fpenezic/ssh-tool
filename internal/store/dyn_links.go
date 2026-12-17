@@ -189,11 +189,6 @@ func (d *DB) pruneDynLinks(folderID string, keep map[string]bool) error {
 	return nil
 }
 
-// DeleteLinksByFolder drops every link of a folder (converted to static).
-func (d *DB) DeleteLinksByFolder(folderID string) error {
-	_, err := d.conn.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ?`, folderID)
-	return err
-}
 
 // dynLinksMetaTable marks a snapshot written by an app that knows
 // dynamic_entry_links (see dynForwardsMetaTable).

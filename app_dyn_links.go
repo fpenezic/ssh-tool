@@ -58,15 +58,20 @@ func (a *App) DynamicEntryLink(folderID, entryID, connectionID string) (*store.D
 	if err != nil {
 		return nil, err
 	}
-	// Leave the host out now, as a pin does, rather than at the next refresh.
-	if remaining, lerr := a.db.ListDynamicEntries(folderID); lerr == nil {
+	// Leave the host out now, as a pin does, rather than at the next
+	// refresh (which leaves it out anyway, so a failure here only delays it).
+	if remaining, lerr := a.db.ListDynamicEntries(folderID); lerr != nil {
+		log.Printf("link %s: list cached entries: %v", entry.ExternalID, lerr)
+	} else {
 		filtered := remaining[:0]
 		for _, e := range remaining {
 			if e.ExternalID != entry.ExternalID {
 				filtered = append(filtered, e)
 			}
 		}
-		_ = a.db.ReplaceDynamicEntries(folderID, filtered)
+		if rerr := a.db.ReplaceDynamicEntries(folderID, filtered); rerr != nil {
+			log.Printf("link %s: drop the cached entry: %v", entry.ExternalID, rerr)
+		}
 	}
 	EventsEmit("dynamic_folder_refreshed", folderID)
 	a.recordAudit("dynamic.link", connectionID, map[string]string{
