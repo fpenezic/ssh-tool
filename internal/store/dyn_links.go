@@ -23,8 +23,10 @@ package store
 import (
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -48,6 +50,9 @@ type DynamicEntryLink struct {
 	Pinned bool `json:"pinned,omitempty"`
 }
 
+// ErrConnectionLinked: the connection stands for another inventory host.
+var ErrConnectionLinked = errors.New("the connection stands for another inventory host already; unlink it first")
+
 // LinkDynamicEntry links an inventory host to an existing connection,
 // replacing any link the host had.
 func (d *DB) LinkDynamicEntry(folderID, externalID, name, connectionID string) (*DynamicEntryLink, error) {
@@ -70,6 +75,9 @@ func (d *DB) LinkDynamicEntry(folderID, externalID, name, connectionID string) (
 			catalog_id = excluded.catalog_id, remote_uuid = excluded.remote_uuid, name = excluded.name, linked_at = excluded.linked_at`,
 		l.FolderID, l.ExternalID, l.ConnectionID, l.CatalogID, l.RemoteUUID, l.Name, l.LinkedAt)
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return nil, ErrConnectionLinked
+		}
 		return nil, err
 	}
 	return &l, nil

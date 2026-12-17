@@ -741,7 +741,11 @@ var migrations = []struct {
 		    name          TEXT NOT NULL DEFAULT '',
 		    linked_at     INTEGER NOT NULL,
 		    PRIMARY KEY (folder_id, external_id)
-		);`,
+		);
+		-- One host per connection, enforced here so two windows linking at
+		-- once cannot both win.
+		CREATE UNIQUE INDEX idx_dynamic_entry_links_conn ON dynamic_entry_links(connection_id) WHERE connection_id <> '';
+		CREATE UNIQUE INDEX idx_dynamic_entry_links_record ON dynamic_entry_links(catalog_id, remote_uuid) WHERE remote_uuid <> '';`,
 	},
 }
 
