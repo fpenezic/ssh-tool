@@ -1,5 +1,6 @@
 <script lang="ts">
   import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
+  import { treeBookmarks } from "./lib/treeBookmarks.svelte";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
   import { networkProfiles } from "./lib/networkProfiles.svelte";
   import { workspaces } from "./lib/workspaces.svelte";
@@ -756,6 +757,8 @@
       // Rows under its hosts are drawn by entry id: a host that just
       // appeared (or was pinned away) changes which rows show.
       await treeSessions.refresh();
+      // The same for the bookmarks pinned under them.
+      await treeBookmarks.refresh();
     }
   });
 

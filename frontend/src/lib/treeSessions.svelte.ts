@@ -45,7 +45,7 @@ export function selectOwner(connId: string): Promise<boolean> {
 }
 
 /** The owner row is the tree's current selection. */
-function ownerSelected(connId: string): boolean {
+export function ownerSelected(connId: string): boolean {
   const cur = selection.current;
   if (connId.startsWith("dyn:")) return cur.kind === "dynamicEntry" && "dyn:" + cur.entryId === connId;
   return cur.kind === "connection" && cur.id === connId;

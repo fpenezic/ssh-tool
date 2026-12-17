@@ -23,7 +23,7 @@
   import { enterSet } from "./paletteMarks";
   import type { Folder, Connection, PortForward, ForwardStatus, ProxyBookmark, TerminalSession } from "./api";
   import { IconFolder, IconHost, IconTunnel, IconExternalLink, IconAction, IconWorkspace, dynamicEntryIcon, IconTerminal, IconPlay } from "./iconMap";
-  import { treeSessions } from "./treeSessions.svelte";
+  import { treeSessions, dynOwner } from "./treeSessions.svelte";
   import Icon from "./Icon.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte.ts";
@@ -296,7 +296,8 @@
     // connection name in the label so the user can disambiguate
     // "Postgres tunnel" rows that exist on multiple bastions.
     for (const f of allForwards) {
-      const conn = tree.connections.find((c) => c.id === f.connection_id);
+      // The owner: a saved connection or an inventory host ("dyn:<entry id>").
+      const conn = tree.connections.find((c) => c.id === f.connection_id) ?? dynOwner(f.connection_id);
       const connName = conn?.name ?? f.connection_id;
       const desc = f.description || forwardSpecSummary(f);
       const label = `${connName} · ${desc}`;
@@ -613,7 +614,7 @@
       const running = r.entry.running;
       if (spec.disabled && !running) {
         chosen = false; // the palette stays open: another pick must work
-        toast.info(`${spec.description || "This forward"} is disabled - enable it in the connection's Forwards tab`, 5000);
+        toast.info(`${spec.description || "This forward"} is disabled - enable it in its Forwards`, 5000);
         return;
       }
       onClose();
@@ -645,7 +646,7 @@
       // A bookmark needs its forward: a disabled one would not start.
       if (spec.disabled && !running) {
         chosen = false;
-        toast.info(`${spec.description || "This forward"} is disabled - enable it in the connection's Forwards tab`, 5000);
+        toast.info(`${spec.description || "This forward"} is disabled - enable it in its Forwards`, 5000);
         return;
       }
       onClose();

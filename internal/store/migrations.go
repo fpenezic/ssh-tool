@@ -700,6 +700,30 @@ var migrations = []struct {
 		 ALTER TABLE dynamic_entry_sessions ADD COLUMN icon_name TEXT NOT NULL DEFAULT '';
 		 ALTER TABLE dynamic_entry_sessions ADD COLUMN icon_color TEXT NOT NULL DEFAULT '';`,
 	},
+	{
+		39,
+		// Port forwards (and their bookmarks) on a dynamic-inventory host:
+		// the port_forwards row keyed like dynamic_entry_sessions by the
+		// folder and the provider's own id, so a refresh keeps them. A table
+		// of its own for the same reason: port_forwards has a foreign key to
+		// connections. No catalog columns: inventory hosts are never shared.
+		`CREATE TABLE dynamic_entry_forwards (
+		    id           TEXT PRIMARY KEY,
+		    folder_id    TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+		    external_id  TEXT NOT NULL,
+		    kind         TEXT NOT NULL,
+		    local_addr   TEXT,
+		    local_port   INTEGER,
+		    remote_host  TEXT,
+		    remote_port  INTEGER,
+		    auto_start   INTEGER NOT NULL DEFAULT 0,
+		    description  TEXT NOT NULL DEFAULT '',
+		    bookmarks    TEXT NOT NULL DEFAULT '[]',
+		    browser_mode TEXT NOT NULL DEFAULT '',
+		    disabled     INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE INDEX idx_dynamic_entry_forwards_host ON dynamic_entry_forwards(folder_id, external_id);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

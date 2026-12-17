@@ -1263,7 +1263,7 @@
               class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
-              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id)}
+              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id) && !treeBookmarks.selectedUnder("dyn:" + e.id)}
               style="--depth: {depth + 2};"
               role="treeitem"
               aria-selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1298,10 +1298,12 @@
                 <span class="jump-mark bastion" title={m.title}><IconBastion size={11} />{m.count}</span>
               {/if}
               <TreeSessionToggle connId={"dyn:" + e.id} />
+              <TreeBookmarkToggle connId={"dyn:" + e.id} />
               <span class="dyn-host mono">{e.hostname}</span>
               {#if e.status === "stopped"}<span class="dyn-status">stopped</span>{/if}
             </div>
             <TreeSessionRows connId={"dyn:" + e.id} depth={depth + 3} />
+            <TreeBookmarkRows connId={"dyn:" + e.id} depth={depth + 3} />
           {/each}
         {/if}
         {#if dynamicBuckets.guests.length > 0}
@@ -1321,7 +1323,7 @@
               class:disabled={tree.isDynamicEntryDisabled(folder.id, e.id)}
               class:live={dynLive}
               class:active-session={appPrefs.activeRowEmphasis && "dyn:" + e.id === activeConnId}
-              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id)}
+              class:selected={selection.isDynamicEntrySelected(folder.id, e.id) && !treeSessions.selectedUnder("dyn:" + e.id) && !treeBookmarks.selectedUnder("dyn:" + e.id)}
               style="--depth: {depth + 2};"
               role="treeitem"
               aria-selected={selection.isDynamicEntrySelected(folder.id, e.id)}
@@ -1357,10 +1359,12 @@
                 <span class="jump-mark bastion" title={m.title}><IconBastion size={11} />{m.count}</span>
               {/if}
               <TreeSessionToggle connId={"dyn:" + e.id} />
+              <TreeBookmarkToggle connId={"dyn:" + e.id} />
               <span class="dyn-host mono">{e.hostname}</span>
               {#if e.status === "stopped"}<span class="dyn-status">stopped</span>{/if}
             </div>
             <TreeSessionRows connId={"dyn:" + e.id} depth={depth + 3} />
+            <TreeBookmarkRows connId={"dyn:" + e.id} depth={depth + 3} />
           {/each}
         {/if}
         {#if !tree.dynamicEntries[folder.id]}

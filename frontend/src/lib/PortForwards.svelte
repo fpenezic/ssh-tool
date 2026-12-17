@@ -13,20 +13,22 @@
     type CatalogSaveResult,
     type ForwardUpdateInput,
   } from "./api";
-  import { sessions, tree, paneTabs } from "./stores.svelte";
+  import { sessions, tree } from "./stores.svelte";
   import { showPrompt } from "./promptModal.svelte.ts";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte";
   import { copyText } from "./clipboard";
   import { IconGlobe, IconBookmark, IconUsers, IconAlertTriangle } from "./iconMap";
   import { sharedBookmarks } from "./forwardBookmarks";
-  import { treeBookmarks } from "./treeBookmarks.svelte";
+  import { treeBookmarks, connectOwner } from "./treeBookmarks.svelte";
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
 
   interface Props {
-    connection: Connection;
+    /** A saved connection, or an inventory host as "dyn:<entry id>" with
+     *  its name and address (no catalog, no tunnel). */
+    connection: Pick<Connection, "id" | "name" | "hostname" | "catalog_id">;
   }
   let { connection }: Props = $props();
 
@@ -502,25 +504,15 @@
     if (activeSession) return activeSession.sessionId;
     connecting = true;
     err = null;
-    // Tracked in the store too: the Connect button and the tree row show it.
-    const untrack = connectionActions.trackConnect(connection.id);
+    // A saved connection or an inventory host, tracked in the store so the
+    // Connect button and the tree row show it.
     try {
-      const res = await api.sshConnect(connection.id);
-      sessions.add({
-        sessionId: res.session_id,
-        connectionId: connection.id,
-        name: connection.name,
-        hostname: connection.hostname,
-        status: "connected",
-      });
-      paneTabs.addTab(res.session_id, connection.name);
-      return res.session_id;
+      return await connectOwner(connection.id);
     } catch (e: any) {
       err = errMsg(e);
       return null;
     } finally {
       connecting = false;
-      untrack();
     }
   }
 

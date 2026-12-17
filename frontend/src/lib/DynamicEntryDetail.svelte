@@ -14,6 +14,7 @@
   import { showPrompt } from "./promptModal.svelte.ts";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import PasswordInput from "./PasswordInput.svelte";
+  import PortForwards from "./PortForwards.svelte";
 
   interface Props {
     folderId: string;
@@ -780,6 +781,12 @@
     {#if actionHint}<div class="ok-hint">{actionHint}</div>{/if}
   </section>
 
+  <!-- Tunnels and SOCKS bookmarks of this host, kept across refreshes by
+       the provider's id. They start on an open session or connect first. -->
+  <section class="forwards">
+    <PortForwards connection={{ id: synthConnId, name: entry.name, hostname: entry.hostname }} />
+  </section>
+
   {#if entry.tags.length > 0}
     <section class="tags">
       <h3>{provider === "hetzner" ? "Labels" : "Tags"}</h3>
@@ -925,6 +932,7 @@
      different ones. Heading matches the .tags/.usage h3 style here
      (DetailPane uses h2 for its sections). */
   .quick-actions { margin-bottom: 1.5rem; }
+  .forwards { margin-bottom: 1.5rem; }
   .quick-actions h3 { margin: 0 0 0.5rem; font-size: var(--fs-sm); text-transform: uppercase; color: var(--subtext0); letter-spacing: 0.05em; }
   .actions-row { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
   .actions-row > button {

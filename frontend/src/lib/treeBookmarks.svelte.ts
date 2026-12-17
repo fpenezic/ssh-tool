@@ -5,11 +5,12 @@
 // after the forwards editor saves; nothing polls.
 
 import { api, type PortForward, type ProxyBookmark } from "./api";
-import { sessions, paneTabs, tree, selection } from "./stores.svelte";
+import { sessions, paneTabs, tree } from "./stores.svelte";
 import { collapsedBookmarks } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
-import { connectionActions } from "./connectionActions.svelte";
+import { connectionActions, withTakeover } from "./connectionActions.svelte";
+import { dynOwner, ownerSelected } from "./treeSessions.svelte";
 
 export interface TreeBookmark {
   /** Stable row key: forward id + index in its bookmark list. */
@@ -49,11 +50,10 @@ class TreeBookmarks {
     return this.byConn.get(connId) ?? [];
   }
 
-  /** A bookmark row under connId holds the selection, so the connection
-   *  row itself should not look selected. */
+  /** A bookmark row under connId (a connection or an inventory host) holds
+   *  the selection, so the owner row itself should not look selected. */
   selectedUnder(connId: string): boolean {
-    return this.selected?.connId === connId
-      && selection.current.kind === "connection" && selection.current.id === connId;
+    return this.selected?.connId === connId && ownerSelected(connId);
   }
 
   isSelected(b: TreeBookmark): boolean {
@@ -79,38 +79,59 @@ class TreeBookmarks {
 
 export const treeBookmarks = new TreeBookmarks();
 
-// sessionFor returns a live session id for the connection, opening one
-// (with a visible tab) when nothing is connected yet. Null on failure,
-// already surfaced as a toast.
+// connectOwner opens a session with a visible tab for the owner of a
+// forward: a saved connection, or an inventory host ("dyn:<entry id>",
+// through the dynamic connect path with its take-over offer). Null when the
+// user declined the take-over; throws on a failed connect. Tracked in the
+// store, so the Connect button and the tree row show the attempt and its
+// stages (VPN dial, handshake) like any other connect.
+export async function connectOwner(connectionId: string): Promise<string | null> {
+  const host = dynOwner(connectionId);
+  if (connectionId.startsWith("dyn:")) {
+    if (!host) throw new Error("The host is no longer in the inventory - refresh the folder.");
+    const off = tree.sessionDisabledHint(connectionId, host.name);
+    if (off) throw new Error(off);
+  }
+  const c = host ? null : tree.connectionById(connectionId);
+  if (!host && !c) throw new Error("Connection not found.");
+  const name = host?.name ?? c!.name;
+  const hostname = host?.hostname ?? c!.hostname;
+  const untrack = connectionActions.trackConnect(connectionId);
+  try {
+    let sid: string;
+    if (host) {
+      connectionActions.clearConnectError(connectionId);
+      const res = await withTakeover(() => api.sshConnectDynamic(host.folderId, host.entryId));
+      if (!res.ok && res.cancelled) return null;
+      if (!res.ok) {
+        connectionActions.recordConnectError(connectionId, res.error);
+        throw res.error;
+      }
+      sid = res.value.session_id;
+    } else {
+      sid = (await api.sshConnect(connectionId)).session_id;
+    }
+    sessions.add({ sessionId: sid, connectionId, name, hostname, status: "connected" });
+    paneTabs.addTab(sid, name);
+    return sid;
+  } finally {
+    untrack();
+  }
+}
+
+// sessionFor returns a live session id for the connection or inventory
+// host, opening one (with a visible tab) when nothing is connected yet.
+// Null on failure, already surfaced as a toast, or a declined take-over.
 export async function sessionFor(connectionId: string): Promise<string | null> {
   const live = sessions.tabs
     .filter((t) => t.connectionId === connectionId && t.status === "connected")
     .at(-1);
   if (live) return live.sessionId;
-  const c = tree.connectionById(connectionId);
-  if (!c) {
-    toast.err(`Connection not found.`);
-    return null;
-  }
-  // Tracked in the store, so the Connect button and the tree row show the
-  // attempt and its stages (VPN dial, handshake) like any other connect.
-  const untrack = connectionActions.trackConnect(connectionId);
   try {
-    const res = await api.sshConnect(connectionId);
-    sessions.add({
-      sessionId: res.session_id,
-      connectionId,
-      name: c.name,
-      hostname: c.hostname,
-      status: "connected",
-    });
-    paneTabs.addTab(res.session_id, c.name);
-    return res.session_id;
+    return await connectOwner(connectionId);
   } catch (e) {
     toast.err(`Connect failed: ${errMsg(e)}`);
     return null;
-  } finally {
-    untrack();
   }
 }
 

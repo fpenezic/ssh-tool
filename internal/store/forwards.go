@@ -76,6 +76,9 @@ func (d *DB) CreatePortForward(in NewPortForward) (*PortForward, error) {
 	if in.Kind != "dynamic" && (in.RemoteHost == nil || in.RemotePort == nil) {
 		return nil, fmt.Errorf("%s forward needs remote_host + remote_port", in.Kind)
 	}
+	if IsDynSessionKey(in.ConnectionID) {
+		return d.createDynForward(in)
+	}
 	id := newID()
 	_, err := d.conn.Exec(
 		`INSERT INTO port_forwards
@@ -99,10 +102,18 @@ func (d *DB) GetPortForward(id string) (*PortForward, error) {
 		        disabled, catalog_id, remote_uuid, remote_rev, catalog_state, COALESCE(catalog_json, '')
 		 FROM port_forwards WHERE id = ?`, id,
 	)
-	return scanPortForward(row)
+	f, err := scanPortForward(row)
+	if errors.Is(err, ErrNotFound) {
+		// Not a connection's: maybe an inventory host's (dyn_forwards.go).
+		return d.getDynForward(id)
+	}
+	return f, err
 }
 
 func (d *DB) ListPortForwards(connectionID string) ([]PortForward, error) {
+	if IsDynSessionKey(connectionID) {
+		return d.listDynForwards(connectionID)
+	}
 	rows, err := d.conn.Query(
 		`SELECT id, connection_id, kind, local_addr, local_port,
 		        remote_host, remote_port, auto_start, description, bookmarks, browser_mode,
@@ -126,7 +137,8 @@ func (d *DB) ListPortForwards(connectionID string) ([]PortForward, error) {
 }
 
 // ListAllPortForwards returns every port-forward in the DB across all
-// connections. Used by the global quick palette so it can offer
+// connections (saved connections only; ListListedDynForwards has the
+// inventory hosts'). Used by the global quick palette so it can offer
 // "start tunnel" / "open bookmark" actions without firing one IPC per
 // connection.
 func (d *DB) ListAllPortForwards() ([]PortForward, error) {
@@ -209,6 +221,9 @@ func (d *DB) UpdatePortForward(in UpdatePortForward) (*PortForward, error) {
 	if in.Description != nil {
 		desc = *in.Description
 	}
+	if IsDynSessionKey(existing.ConnectionID) {
+		return d.updateDynForward(existing, la, lp, rh, rp, auto, desc, browserMode)
+	}
 
 	_, err = d.conn.Exec(
 		`UPDATE port_forwards SET
@@ -227,20 +242,17 @@ func (d *DB) UpdatePortForward(in UpdatePortForward) (*PortForward, error) {
 
 // SetPortForwardBookmarks replaces the bookmarks list on a dynamic forward.
 func (d *DB) SetPortForwardBookmarks(id string, bookmarks []ProxyBookmark) error {
-	if bookmarks == nil {
-		bookmarks = []ProxyBookmark{}
-	}
-	b, err := json.Marshal(bookmarks)
+	b, err := marshalBookmarks(bookmarks)
 	if err != nil {
-		return fmt.Errorf("marshal bookmarks: %w", err)
+		return err
 	}
-	res, err := d.conn.Exec("UPDATE port_forwards SET bookmarks=? WHERE id=?", string(b), id)
+	res, err := d.conn.Exec("UPDATE port_forwards SET bookmarks=? WHERE id=?", b, id)
 	if err != nil {
 		return err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return ErrNotFound
+		return d.execDynForward("UPDATE dynamic_entry_forwards SET bookmarks=? WHERE id=?", b, id)
 	}
 	return nil
 }
@@ -253,7 +265,7 @@ func (d *DB) SetPortForwardDisabled(id string, disabled bool) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+		return d.execDynForward("UPDATE dynamic_entry_forwards SET disabled=? WHERE id=?", boolToInt(disabled), id)
 	}
 	return nil
 }
@@ -265,7 +277,7 @@ func (d *DB) DeletePortForward(id string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return ErrNotFound
+		return d.execDynForward("DELETE FROM dynamic_entry_forwards WHERE id=?", id)
 	}
 	return nil
 }
