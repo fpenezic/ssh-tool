@@ -314,6 +314,13 @@ func TestPublishIncludesABastionCopy(t *testing.T) {
 	if copyRec.FolderUUID != plan.RootUUID || !strings.Contains(string(copyRec.Settings), `"port":2200`) {
 		t.Fatalf("copy not in the root or lost its settings: %+v", copyRec)
 	}
+	// The original sets neither a jump host nor a network profile: the
+	// copy says so, rather than taking the root's (its network profile
+	// here; a chain pointing at the copy would send it through itself).
+	if !strings.Contains(string(copyRec.Settings), `"jump_host":{"kind":"none"}`) ||
+		!strings.Contains(string(copyRec.Settings), `"network_profile_id":""`) {
+		t.Fatalf("copy inherits from its new folder: %s", copyRec.Settings)
+	}
 	if err := CompletePublish(e.db, plan, accept(plan), "bob", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -723,6 +730,41 @@ func TestPublishSendsInventoryBastion(t *testing.T) {
 	}
 	if len(plan2.OutsideJumps) != 1 || plan2.OutsideJumps[0].Include {
 		t.Fatalf("skipped outside jump: %+v", plan2.OutsideJumps)
+	}
+}
+
+// A folder that jumps through an inventory host (a VPN gateway that is the
+// bastion for the hosts in it): the bastion record lands in that folder and
+// must connect directly, not inherit the folder's chain through itself.
+func TestPublishInventoryBastionCopyConnectsDirectly(t *testing.T) {
+	e := newSyncEnv(t)
+	x := publishFixture(t, e.db)
+	dyn := "dyn:pve/101"
+	if _, err := e.db.Conn().Exec(`UPDATE folders SET settings_json = json_set(settings_json, '$.jump_host', json(?)) WHERE id = ?`,
+		`{"kind":"chain","chain":{"connection_id":"`+dyn+`"}}`, x.root); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(id string) (store.Connection, bool) {
+		return store.Connection{Name: "vpn-gw", Hostname: "vpn.example.com"}, id == dyn
+	}
+	plan, err := BuildPublish(e.db, PublishOptions{CatalogID: e.cat.ID, RootID: x.root, AccountName: "bob", ResolveDyn: resolve})
+	if err != nil || len(plan.Refusals) > 0 {
+		t.Fatalf("plan: %v %+v", err, plan.Refusals)
+	}
+	var gw *PublishConnection
+	for i, c := range plan.Request.Connections {
+		if c.Hostname == "vpn.example.com" {
+			gw = &plan.Request.Connections[i]
+		}
+	}
+	if gw == nil || gw.FolderUUID != plan.RootUUID {
+		t.Fatalf("no gateway record in the root: %+v", plan.Request.Connections)
+	}
+	if !strings.Contains(string(gw.Settings), `"jump_host":{"kind":"none"}`) {
+		t.Fatalf("the gateway inherits the folder's chain through itself: %s", gw.Settings)
+	}
+	if !strings.Contains(string(plan.Request.Folders[0].Settings)+mustJSONc(plan.Request.Folders), gw.UUID) {
+		t.Fatalf("the folder does not jump through the gateway record: %s", mustJSONc(plan.Request.Folders))
 	}
 }
 

@@ -1012,6 +1012,20 @@ func (c *pubCtx) connection(conn store.Connection, folderUUID, copyOf string) er
 		// The copy leaves its own folders behind: what it inherited there
 		// goes onto it, so it dials the same way.
 		overrides = resolver.EffectiveOverrides(conn, c.allFolders())
+		// What the original does not set must not come from its new
+		// place either: the copy usually lands in the folder whose chain
+		// points at it, and inheriting that chain sends it through itself
+		// (on the publisher's machine for real, where the folder keeps the
+		// original jump in their own layer and no id matches). The same
+		// for the network profile: the original dials its first hop
+		// directly, not through the root's profile.
+		if overrides.JumpHost == nil {
+			overrides.JumpHost = &store.JumpHostOverride{Kind: "none"}
+		}
+		if overrides.NetworkProfileID == nil {
+			direct := ""
+			overrides.NetworkProfileID = &direct
+		}
 	}
 	raw, layer, err := c.settings(overrides, "connections", u, conn.Name, false)
 	if err != nil {
