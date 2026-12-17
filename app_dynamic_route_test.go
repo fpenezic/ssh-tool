@@ -165,3 +165,29 @@ func TestBastionLinkedToConnection(t *testing.T) {
 		})
 	}
 }
+
+// The linked bastion's exact id wins over a cached host that only shares
+// its name.
+func TestLinkedBastionBeatsNameTwin(t *testing.T) {
+	a := newResolveTestApp(t)
+	fid, e := newBastionFolder(t, a, map[string]any{"bastion_external_id": "droplet:1", "bastion_name": "bastion"})
+	twin := store.DynamicEntry{ID: "e-twin", FolderID: fid, ExternalID: "droplet:4", Name: "bastion", Hostname: "203.0.113.20", Raw: doRaw("203.0.113.20", "10.10.0.5")}
+	all, _ := a.db.ListDynamicEntries(fid)
+	if err := a.db.ReplaceDynamicEntries(fid, append(all, twin)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := a.db.CreateConnection(store.NewConnection{Name: "bastion", Hostname: "bastion.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.LinkDynamicEntry(fid, "droplet:1", "bastion", conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.DeleteCachedDynamicEntry(fid, "droplet:1"); err != nil {
+		t.Fatal(err)
+	}
+	mon := resolveDyn(t, a, e["monitoring"])
+	if mon.JumpHost == nil || mon.JumpHost.ConnectionID == nil || *mon.JumpHost.ConnectionID != conn.ID {
+		t.Fatalf("monitoring hop: %+v", mon.JumpHost)
+	}
+}

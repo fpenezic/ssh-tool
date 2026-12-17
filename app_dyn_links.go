@@ -98,7 +98,7 @@ func (a *App) DynamicEntryUnlink(connectionID string) (string, error) {
 	if l == nil {
 		return "", fmt.Errorf("this connection is not linked to an inventory host")
 	}
-	if err := a.db.UnlinkDynamicEntry(l.FolderID, l.ExternalID); err != nil {
+	if err := a.db.UnlinkExact(*l); err != nil {
 		return "", err
 	}
 	// Other windows drop the link (and its banner) now; the refresh below
