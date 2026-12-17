@@ -452,7 +452,10 @@ func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
 	if err := d.pruneDynSessions(folderID, keepSet); err != nil {
 		return err
 	}
-	return d.pruneDynForwards(folderID, keepSet)
+	if err := d.pruneDynForwards(folderID, keepSet); err != nil {
+		return err
+	}
+	return d.pruneDynLinks(folderID, keepSet)
 }
 
 // dynamicPrefsSignature hashes dynamic_entry_prefs in key order for the

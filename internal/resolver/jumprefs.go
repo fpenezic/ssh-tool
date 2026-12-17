@@ -60,6 +60,24 @@ func ParseDynRef(ref string) (folderID, externalID string, ok bool) {
 // owns the per-provider overrides); unset, inventory references fail.
 var DynamicHostLookup func(ref string) (*store.Connection, error)
 
+// DynamicLinkedConn maps an inventory host reference (DynRef) to the local
+// id of the saved connection that stands for that host now - one it was
+// pinned into, or one the user linked it to - or "" when there is none. A
+// hop naming such a host is that connection: it dials with its settings,
+// and a connection meets itself in its own (inherited) chain. Wired by the
+// app; nil leaves references as they are.
+var DynamicLinkedConn func(ref string) string
+
+// canonicalHop is the id a hop is checked and looked up by.
+func canonicalHop(id string) string {
+	if DynamicLinkedConn != nil && strings.HasPrefix(id, DynRefPrefix) {
+		if c := DynamicLinkedConn(id); c != "" {
+			return c
+		}
+	}
+	return id
+}
+
 // DynamicSelfRef maps a directly connected dynamic host's id
 // ("dyn:<entryId>") to the reference a jump hop would use for it, so a
 // chain through itself is recognised. Wired by the app; "" when unknown.
@@ -192,6 +210,7 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 		if id == "" {
 			return nil, nil, fmt.Errorf("a jump hop is set to a saved connection but none is picked")
 		}
+		id = canonicalHop(id)
 		if owner[id] {
 			break
 		}

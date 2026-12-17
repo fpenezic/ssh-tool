@@ -291,6 +291,14 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	if perr != nil {
 		return perr
 	}
+	// The same for hosts linked to a connection that stands for them.
+	linked, lerr := m.db.ListLinkedExternalIDs(folderID)
+	if lerr != nil {
+		return lerr
+	}
+	for x := range linked {
+		pinned[x] = struct{}{}
+	}
 	if len(pinned) > 0 {
 		filtered := entries[:0]
 		for _, e := range entries {

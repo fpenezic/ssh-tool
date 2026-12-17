@@ -132,6 +132,7 @@ func ShadowSnapshot(path, nonce string) error {
 	for _, m := range []struct{ table, meta string }{
 		{"dynamic_entry_sessions", dynSessionsMetaTable},
 		{"dynamic_entry_forwards", dynForwardsMetaTable},
+		{"dynamic_entry_links", dynLinksMetaTable},
 	} {
 		if !tableExists(tx, m.table) {
 			continue
@@ -340,7 +341,7 @@ func unshadowOnOpen(db *sql.DB) error {
 func dropShadowTables(x interface {
 	Exec(string, ...any) (sql.Result, error)
 }) error {
-	for _, t := range []string{"snippets", "terminal_sessions", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta", "sessions_meta", "dynsessions_meta", "dynforwards_meta"} {
+	for _, t := range []string{"snippets", "terminal_sessions", "port_forwards", "connections", "folders", "credential_refs", "credential_folders", "workspaces", "meta", "sessions_meta", "dynsessions_meta", "dynforwards_meta", "dynlinks_meta"} {
 		if _, err := x.Exec(`DROP TABLE IF EXISTS ` + shadowPrefix + t); err != nil {
 			return err
 		}

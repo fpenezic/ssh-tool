@@ -342,6 +342,8 @@ func (d *DB) ContentFingerprint() string {
 	b.WriteString(dynSessionsSignature(d.conn))
 	// And the forwards under them (dyn_forwards.go).
 	b.WriteString(dynForwardsSignature(d.conn))
+	// And the links of inventory hosts to connections (dyn_links.go).
+	b.WriteString(dynLinksSignature(d.conn))
 	// dynamic_folders config signature: the stable, user-set columns only
 	// (provider, config_json, refresh_seconds), ordered by folder_id - NOT
 	// last_pulled_at / last_error, which are refresh bookkeeping. The row
@@ -531,7 +533,7 @@ var FingerprintKeys = []string{
 	"folders", "connections", "credential_refs", "credential_folders", "port_forwards",
 	"snippets", "workspaces", "dynamic_folders", "dynamic_entries", "images",
 	"pinned_dynamic_entries", "dynamic_entry_prefs", "network_profiles",
-	"terminal_sessions", "dynsessions", "dynforwards", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
+	"terminal_sessions", "dynsessions", "dynforwards", "dynlinks", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
 }
 
 // FingerprintCountKeys are the FingerprintKeys whose value is a row count

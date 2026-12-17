@@ -17,6 +17,7 @@ import (
 	"ssh-tool/internal/creds"
 	"ssh-tool/internal/resolver"
 	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
 )
 
 // VncSession is the IPC payload the frontend needs to open a noVNC RFB
@@ -229,6 +230,16 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	pin, err := a.db.GetPinForConnection(connectionID)
 	if err != nil {
 		return nil, err
+	}
+	if pin == nil {
+		// A connection linked to the guest stands for it the same way.
+		l, err := a.db.GetLinkForConnection(connectionID)
+		if err != nil {
+			return nil, err
+		}
+		if l != nil {
+			pin = &store.PinnedDynamicEntry{FolderID: l.FolderID, ExternalID: l.ExternalID, ConnectionID: connectionID}
+		}
 	}
 	if pin == nil {
 		return nil, fmt.Errorf("connection is not a pinned dynamic entry")

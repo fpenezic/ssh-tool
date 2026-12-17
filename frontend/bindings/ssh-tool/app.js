@@ -2196,6 +2196,31 @@ export function DynamicEntryHasPassword(entryID) {
 }
 
 /**
+ * DynamicEntryLink links an inventory host to an existing connection.
+ * @param {string} folderID
+ * @param {string} entryID
+ * @param {string} connectionID
+ * @returns {$CancellablePromise<store$0.DynamicEntryLink | null>}
+ */
+export function DynamicEntryLink(folderID, entryID, connectionID) {
+    return $Call.ByID(789670646, folderID, entryID, connectionID).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType129($result);
+    }));
+}
+
+/**
+ * DynamicEntryLinksList returns every link, each with the local id of its
+ * connection now ("" when the connection is gone), and the pins (Pinned):
+ * both make a jump hop naming the host resolve to the connection.
+ * @returns {$CancellablePromise<store$0.DynamicEntryLink[]>}
+ */
+export function DynamicEntryLinksList() {
+    return $Call.ByID(1995274055).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType130($result);
+    }));
+}
+
+/**
  * DynamicEntryPrefGet returns what is remembered for a dynamic host (both
  * fields empty when nothing is).
  * @param {string} entryID
@@ -2203,7 +2228,7 @@ export function DynamicEntryHasPassword(entryID) {
  */
 export function DynamicEntryPrefGet(entryID) {
     return $Call.ByID(995841101, entryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType129($result);
+        return $$createType132($result);
     }));
 }
 
@@ -2230,7 +2255,7 @@ export function DynamicEntryPrefSet(entryID, username, credentialID) {
  */
 export function DynamicEntrySaveAsConnection(dynID, folderID, repoint) {
     return $Call.ByID(4009791903, dynID, folderID, repoint).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType131($result);
+        return $$createType134($result);
     }));
 }
 
@@ -2248,12 +2273,23 @@ export function DynamicEntrySetDisabled(entryID, disabled) {
 }
 
 /**
+ * DynamicEntryUnlink drops the link that names this connection; the host is
+ * listed again after its folder refreshes (started here). Returns the
+ * folder id.
+ * @param {string} connectionID
+ * @returns {$CancellablePromise<string>}
+ */
+export function DynamicEntryUnlink(connectionID) {
+    return $Call.ByID(690200817, connectionID);
+}
+
+/**
  * @param {$models.DynamicFolderCreateInput} $in
  * @returns {$CancellablePromise<store$0.Folder | null>}
  */
 export function DynamicFolderCreate($in) {
     return $Call.ByID(906502258, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType133($result);
+        return $$createType136($result);
     }));
 }
 
@@ -2263,7 +2299,7 @@ export function DynamicFolderCreate($in) {
  */
 export function DynamicFolderGet(folderID) {
     return $Call.ByID(2578538674, folderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType135($result);
+        return $$createType138($result);
     }));
 }
 
@@ -2278,7 +2314,7 @@ export function DynamicFolderGet(folderID) {
  */
 export function DynamicFolderPreviewHosts(provider, config) {
     return $Call.ByID(2264984613, provider, config).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType137($result);
+        return $$createType140($result);
     }));
 }
 
@@ -2303,7 +2339,7 @@ export function DynamicFolderUpdate($in) {
  */
 export function DynamicFoldersList() {
     return $Call.ByID(2814506823).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType138($result);
+        return $$createType141($result);
     }));
 }
 
@@ -2313,7 +2349,7 @@ export function DynamicFoldersList() {
  */
 export function ExplorerMenuIntegration() {
     return $Call.ByID(1876718861).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType139($result);
+        return $$createType142($result);
     }));
 }
 
@@ -2350,7 +2386,7 @@ export function ExplorerMenuUnregister() {
  */
 export function ExportSubtree(req) {
     return $Call.ByID(2615218739, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType141($result);
+        return $$createType144($result);
     }));
 }
 
@@ -2360,7 +2396,7 @@ export function ExportSubtree(req) {
  */
 export function FactsCatalog() {
     return $Call.ByID(160449859).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType142($result);
+        return $$createType145($result);
     }));
 }
 
@@ -2383,7 +2419,7 @@ export function FactsDeleteRun(folderID, at) {
  */
 export function FactsHistory(folderID) {
     return $Call.ByID(4101795436, folderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType144($result);
+        return $$createType147($result);
     }));
 }
 
@@ -2396,7 +2432,7 @@ export function FactsHistory(folderID) {
  */
 export function FactsLatest() {
     return $Call.ByID(2483514327).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType145($result);
+        return $$createType148($result);
     }));
 }
 
@@ -2408,7 +2444,7 @@ export function FactsLatest() {
  */
 export function FactsReportSettingsGet(folderID) {
     return $Call.ByID(1270373525, folderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType146($result);
+        return $$createType149($result);
     }));
 }
 
@@ -2459,7 +2495,7 @@ export function FetchArchiveURL(rawURL) {
  */
 export function FetchReleaseNotes(version) {
     return $Call.ByID(835582245, version).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType147($result);
+        return $$createType150($result);
     }));
 }
 
@@ -2477,7 +2513,7 @@ export function FetchReleaseNotes(version) {
  */
 export function FetchReleaseNotesRange(fromVersion, toVersion) {
     return $Call.ByID(342622226, fromVersion, toVersion).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType148($result);
+        return $$createType151($result);
     }));
 }
 
@@ -2490,7 +2526,7 @@ export function FetchReleaseNotesRange(fromVersion, toVersion) {
  */
 export function FleetDownloadScan($in) {
     return $Call.ByID(2186320450, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType150($result);
+        return $$createType153($result);
     }));
 }
 
@@ -2535,7 +2571,7 @@ export function FleetUploadStart(runID, $in) {
  */
 export function FoldersCreate($in) {
     return $Call.ByID(3035981430, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType133($result);
+        return $$createType136($result);
     }));
 }
 
@@ -2553,7 +2589,7 @@ export function FoldersDelete(id) {
  */
 export function FoldersGet(id) {
     return $Call.ByID(1055059758, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType133($result);
+        return $$createType136($result);
     }));
 }
 
@@ -2562,7 +2598,7 @@ export function FoldersGet(id) {
  */
 export function FoldersList() {
     return $Call.ByID(2539786558).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType151($result);
+        return $$createType154($result);
     }));
 }
 
@@ -2572,7 +2608,7 @@ export function FoldersList() {
  */
 export function FoldersUpdate($in) {
     return $Call.ByID(2482282907, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType133($result);
+        return $$createType136($result);
     }));
 }
 
@@ -2583,7 +2619,7 @@ export function FoldersUpdate($in) {
  */
 export function ForwardsActive(sessionID) {
     return $Call.ByID(3377199405, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType153($result);
+        return $$createType156($result);
     }));
 }
 
@@ -2593,7 +2629,7 @@ export function ForwardsActive(sessionID) {
  */
 export function ForwardsCreate($in) {
     return $Call.ByID(169157747, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType155($result);
+        return $$createType158($result);
     }));
 }
 
@@ -2611,7 +2647,7 @@ export function ForwardsDelete(id) {
  */
 export function ForwardsList(connectionID) {
     return $Call.ByID(601298219, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType156($result);
+        return $$createType159($result);
     }));
 }
 
@@ -2623,7 +2659,7 @@ export function ForwardsList(connectionID) {
  */
 export function ForwardsListAll() {
     return $Call.ByID(1758171822).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType156($result);
+        return $$createType159($result);
     }));
 }
 
@@ -2639,7 +2675,7 @@ export function ForwardsListAll() {
  */
 export function ForwardsPortCheck(addr, port, excludeID) {
     return $Call.ByID(704200788, addr, port, excludeID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType157($result);
+        return $$createType160($result);
     }));
 }
 
@@ -2671,7 +2707,7 @@ export function ForwardsSetDisabled(id, disabled) {
  */
 export function ForwardsStart(forwardID, sessionID) {
     return $Call.ByID(720013585, forwardID, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType158($result);
+        return $$createType161($result);
     }));
 }
 
@@ -2684,7 +2720,7 @@ export function ForwardsStart(forwardID, sessionID) {
  */
 export function ForwardsStartFreePort(forwardID, sessionID) {
     return $Call.ByID(2582093672, forwardID, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType158($result);
+        return $$createType161($result);
     }));
 }
 
@@ -2703,7 +2739,7 @@ export function ForwardsStop(forwardID) {
  */
 export function ForwardsUpdate($in) {
     return $Call.ByID(2050473026, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType155($result);
+        return $$createType158($result);
     }));
 }
 
@@ -2758,7 +2794,7 @@ export function GDriveDisconnect() {
  */
 export function GatherFacts($in) {
     return $Call.ByID(287984241, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType160($result);
+        return $$createType163($result);
     }));
 }
 
@@ -2787,7 +2823,7 @@ export function GetConnectionHasVncPassword(connectionID) {
  */
 export function GetInstallState() {
     return $Call.ByID(1901587851).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType161($result);
+        return $$createType164($result);
     }));
 }
 
@@ -2815,7 +2851,7 @@ export function HideToTray() {
  */
 export function HttpDo(req) {
     return $Call.ByID(1818163068, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType163($result);
+        return $$createType166($result);
     }));
 }
 
@@ -2893,7 +2929,7 @@ export function ImagesDeleteUnused() {
  */
 export function ImagesGet(id) {
     return $Call.ByID(628051325, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType165($result);
+        return $$createType168($result);
     }));
 }
 
@@ -2906,7 +2942,7 @@ export function ImagesGet(id) {
  */
 export function ImagesList() {
     return $Call.ByID(2756601723).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType167($result);
+        return $$createType170($result);
     }));
 }
 
@@ -2970,7 +3006,7 @@ export function ImagesUpload(b64Data, mime) {
  */
 export function ImportArchive(req) {
     return $Call.ByID(3382034674, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType169($result);
+        return $$createType172($result);
     }));
 }
 
@@ -2981,7 +3017,7 @@ export function ImportArchive(req) {
  */
 export function InfisicalBrowse(id) {
     return $Call.ByID(3517828303, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType171($result);
+        return $$createType174($result);
     }));
 }
 
@@ -3013,7 +3049,7 @@ export function InfisicalEnsureCredential($in) {
  */
 export function InfisicalList() {
     return $Call.ByID(3969583993).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType173($result);
+        return $$createType176($result);
     }));
 }
 
@@ -3025,7 +3061,7 @@ export function InfisicalList() {
  */
 export function InfisicalSave($in) {
     return $Call.ByID(2411186880, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType174($result);
+        return $$createType177($result);
     }));
 }
 
@@ -3088,7 +3124,7 @@ export function KafkaClose(clusterID) {
  */
 export function KafkaConsumeExport(consumerID, topic, filter) {
     return $Call.ByID(2367584611, consumerID, topic, filter).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType176($result);
+        return $$createType179($result);
     }));
 }
 
@@ -3111,7 +3147,7 @@ export function KafkaConsumeHalt(consumerID) {
  */
 export function KafkaConsumeMessage(consumerID, seq) {
     return $Call.ByID(4125244468, consumerID, seq).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType178($result);
+        return $$createType181($result);
     }));
 }
 
@@ -3127,7 +3163,7 @@ export function KafkaConsumeMessage(consumerID, seq) {
  */
 export function KafkaConsumeSnapshot(consumerID, after, max) {
     return $Call.ByID(246435069, consumerID, after, max).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType180($result);
+        return $$createType183($result);
     }));
 }
 
@@ -3189,7 +3225,7 @@ export function KafkaDeleteTopic(clusterID, topic) {
  */
 export function KafkaGetTabState(clusterID) {
     return $Call.ByID(461430311, clusterID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType182($result);
+        return $$createType185($result);
     }));
 }
 
@@ -3201,7 +3237,7 @@ export function KafkaGetTabState(clusterID) {
  */
 export function KafkaGroup(clusterID, group) {
     return $Call.ByID(2386058416, clusterID, group).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType184($result);
+        return $$createType187($result);
     }));
 }
 
@@ -3212,7 +3248,7 @@ export function KafkaGroup(clusterID, group) {
  */
 export function KafkaGroups(clusterID) {
     return $Call.ByID(2780432121, clusterID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType186($result);
+        return $$createType189($result);
     }));
 }
 
@@ -3223,7 +3259,7 @@ export function KafkaGroups(clusterID) {
  */
 export function KafkaList() {
     return $Call.ByID(2245301765).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType188($result);
+        return $$createType191($result);
     }));
 }
 
@@ -3235,7 +3271,7 @@ export function KafkaList() {
  */
 export function KafkaOpen(connectionID) {
     return $Call.ByID(2667490021, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType189($result);
+        return $$createType192($result);
     }));
 }
 
@@ -3246,7 +3282,7 @@ export function KafkaOpen(connectionID) {
  */
 export function KafkaOverview(clusterID) {
     return $Call.ByID(1817672926, clusterID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType191($result);
+        return $$createType194($result);
     }));
 }
 
@@ -3258,7 +3294,7 @@ export function KafkaOverview(clusterID) {
  */
 export function KafkaProduce(clusterID, req) {
     return $Call.ByID(2041477899, clusterID, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType193($result);
+        return $$createType196($result);
     }));
 }
 
@@ -3312,7 +3348,7 @@ export function KafkaSetReplicationFactor(clusterID, topic, rf) {
  */
 export function KafkaStatus(clusterID) {
     return $Call.ByID(2479638267, clusterID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType189($result);
+        return $$createType192($result);
     }));
 }
 
@@ -3326,7 +3362,7 @@ export function KafkaStatus(clusterID) {
  */
 export function KafkaToolImport(text, rootFolderID) {
     return $Call.ByID(984458930, text, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType195($result);
+        return $$createType198($result);
     }));
 }
 
@@ -3338,7 +3374,7 @@ export function KafkaToolImport(text, rootFolderID) {
  */
 export function KafkaTopicDetail(clusterID, topic) {
     return $Call.ByID(4270508209, clusterID, topic).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType197($result);
+        return $$createType200($result);
     }));
 }
 
@@ -3350,7 +3386,7 @@ export function KafkaTopicDetail(clusterID, topic) {
  */
 export function KafkaTopicMetrics(clusterID, topic) {
     return $Call.ByID(2128252869, clusterID, topic).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType199($result);
+        return $$createType202($result);
     }));
 }
 
@@ -3362,7 +3398,7 @@ export function KafkaTopicMetrics(clusterID, topic) {
  */
 export function KafkaTopics(clusterID, includeInternal) {
     return $Call.ByID(4020257817, clusterID, includeInternal).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType201($result);
+        return $$createType204($result);
     }));
 }
 
@@ -3383,7 +3419,7 @@ export function KafkaTruncate(clusterID, topic) {
  */
 export function KeepassBrowse(id) {
     return $Call.ByID(1156281315, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType203($result);
+        return $$createType206($result);
     }));
 }
 
@@ -3415,7 +3451,7 @@ export function KeepassEnsureCredential($in) {
  */
 export function KeepassList() {
     return $Call.ByID(2818706613).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType205($result);
+        return $$createType208($result);
     }));
 }
 
@@ -3446,7 +3482,7 @@ export function KeepassRefresh(id) {
  */
 export function KeepassSave($in) {
     return $Call.ByID(4289168636, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType206($result);
+        return $$createType209($result);
     }));
 }
 
@@ -3478,7 +3514,7 @@ export function LaunchExternalTerminal(connectionID, kind) {
  */
 export function LoadTextFile(title) {
     return $Call.ByID(2336303364, title).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType208($result);
+        return $$createType211($result);
     }));
 }
 
@@ -3493,7 +3529,7 @@ export function LoadTextFile(title) {
  */
 export function LocalConnect(connectionID) {
     return $Call.ByID(4248307494, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType210($result);
+        return $$createType213($result);
     }));
 }
 
@@ -3506,7 +3542,7 @@ export function LocalConnect(connectionID) {
  */
 export function LocalHostStats(sessionID) {
     return $Call.ByID(3198196689, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType212($result);
+        return $$createType215($result);
     }));
 }
 
@@ -3518,7 +3554,7 @@ export function LocalHostStats(sessionID) {
  */
 export function LocalServices(sessionID, state) {
     return $Call.ByID(1878059504, sessionID, state).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType214($result);
+        return $$createType217($result);
     }));
 }
 
@@ -3536,7 +3572,7 @@ export function LocalShellDisconnect(sessionID) {
  */
 export function LocalShellGetScrollback(sessionID) {
     return $Call.ByID(4083141096, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType215($result);
+        return $$createType218($result);
     }));
 }
 
@@ -3545,7 +3581,7 @@ export function LocalShellGetScrollback(sessionID) {
  */
 export function LocalShellList() {
     return $Call.ByID(401932158).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType217($result);
+        return $$createType220($result);
     }));
 }
 
@@ -3563,7 +3599,7 @@ export function LocalShellList() {
  */
 export function LocalShellOpen(kind, dir, cols, rows) {
     return $Call.ByID(2863600362, kind, dir, cols, rows).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType210($result);
+        return $$createType213($result);
     }));
 }
 
@@ -3616,7 +3652,7 @@ export function LocalSysinfo(sessionID) {
  */
 export function LocalTopProcesses(sessionID, by, limit) {
     return $Call.ByID(3950181860, sessionID, by, limit).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType219($result);
+        return $$createType222($result);
     }));
 }
 
@@ -3648,7 +3684,7 @@ export function LogDir() {
  */
 export function LogTailActiveForSession(sessionID) {
     return $Call.ByID(1174899272, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType221($result);
+        return $$createType224($result);
     }));
 }
 
@@ -3682,7 +3718,7 @@ export function LogTailProvidePassword(tailID, password) {
  */
 export function LogTailSnapshot(tailID) {
     return $Call.ByID(2627600559, tailID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType223($result);
+        return $$createType226($result);
     }));
 }
 
@@ -3712,7 +3748,7 @@ export function LogTailStop(tailID) {
  */
 export function McpActivityList(sessionID) {
     return $Call.ByID(3296548654, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType225($result);
+        return $$createType228($result);
     }));
 }
 
@@ -3754,7 +3790,7 @@ export function McpGetManageStore() {
  */
 export function McpListGrants() {
     return $Call.ByID(4125482104).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType227($result);
+        return $$createType230($result);
     }));
 }
 
@@ -3812,7 +3848,7 @@ export function McpUnshareSession(sessionID) {
  */
 export function MobaXtermImport(text, rootFolderID) {
     return $Call.ByID(753160963, text, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType229($result);
+        return $$createType232($result);
     }));
 }
 
@@ -3837,7 +3873,7 @@ export function NetworkProfileConnectAnyway(profileID) {
  */
 export function NetworkProfileCreate(name, confText) {
     return $Call.ByID(4293406034, name, confText).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3848,7 +3884,7 @@ export function NetworkProfileCreate(name, confText) {
  */
 export function NetworkProfileCreateCheckpoint($in) {
     return $Call.ByID(3876964068, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3861,7 +3897,7 @@ export function NetworkProfileCreateCheckpoint($in) {
  */
 export function NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialID) {
     return $Call.ByID(221245506, name, managementURL, deviceName, setupKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3872,7 +3908,7 @@ export function NetworkProfileCreateNetbird(name, managementURL, deviceName, set
  */
 export function NetworkProfileCreateOpenConnect($in) {
     return $Call.ByID(1859011352, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3883,7 +3919,7 @@ export function NetworkProfileCreateOpenConnect($in) {
  */
 export function NetworkProfileCreateOpenVPN($in) {
     return $Call.ByID(2060198454, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3901,7 +3937,7 @@ export function NetworkProfileCreateOpenVPN($in) {
  */
 export function NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialID) {
     return $Call.ByID(4040170686, name, controlURL, hostname, authKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -3942,7 +3978,7 @@ export function NetworkProfileDisconnectRemote(profileID) {
  */
 export function NetworkProfileLocalProxyDetails(id) {
     return $Call.ByID(742851811, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType233($result);
+        return $$createType236($result);
     }));
 }
 
@@ -3955,7 +3991,7 @@ export function NetworkProfileLocalProxyDetails(id) {
  */
 export function NetworkProfileOpenBrowser(id, url) {
     return $Call.ByID(1567272586, id, url).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType235($result);
+        return $$createType238($result);
     }));
 }
 
@@ -3970,7 +4006,7 @@ export function NetworkProfileOpenBrowser(id, url) {
  */
 export function NetworkProfilePresence(profileID) {
     return $Call.ByID(2437634475, profileID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType236($result);
+        return $$createType239($result);
     }));
 }
 
@@ -3997,7 +4033,7 @@ export function NetworkProfileRenderConf(id) {
  */
 export function NetworkProfileSetIdleStop(id, minutes) {
     return $Call.ByID(3956281184, id, minutes).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4011,7 +4047,7 @@ export function NetworkProfileSetIdleStop(id, minutes) {
  */
 export function NetworkProfileSetLocalProxy(id, cfg) {
     return $Call.ByID(2816601739, id, cfg).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4027,7 +4063,7 @@ export function NetworkProfileSetLocalProxy(id, cfg) {
  */
 export function NetworkProfileSetPolicy(id, mode, paused) {
     return $Call.ByID(783029456, id, mode, paused).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4065,7 +4101,7 @@ export function NetworkProfileTakeOver(profileID) {
  */
 export function NetworkProfileTest(id) {
     return $Call.ByID(3728857406, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType238($result);
+        return $$createType241($result);
     }));
 }
 
@@ -4091,7 +4127,7 @@ export function NetworkProfileTunnelInfo(id) {
  */
 export function NetworkProfileUpdate(id, name, confText) {
     return $Call.ByID(1523773567, id, name, confText).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4105,7 +4141,7 @@ export function NetworkProfileUpdate(id, name, confText) {
  */
 export function NetworkProfileUpdateCheckpoint(id, $in) {
     return $Call.ByID(2048692877, id, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4122,7 +4158,7 @@ export function NetworkProfileUpdateCheckpoint(id, $in) {
  */
 export function NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialID) {
     return $Call.ByID(2424817853, id, name, managementURL, deviceName, setupKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4136,7 +4172,7 @@ export function NetworkProfileUpdateNetbird(id, name, managementURL, deviceName,
  */
 export function NetworkProfileUpdateOpenConnect(id, $in) {
     return $Call.ByID(773295639, id, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4149,7 +4185,7 @@ export function NetworkProfileUpdateOpenConnect(id, $in) {
  */
 export function NetworkProfileUpdateOpenVPN(id, $in) {
     return $Call.ByID(3797875033, id, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4166,7 +4202,7 @@ export function NetworkProfileUpdateOpenVPN(id, $in) {
  */
 export function NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialID) {
     return $Call.ByID(3328904449, id, name, controlURL, hostname, authKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType231($result);
+        return $$createType234($result);
     }));
 }
 
@@ -4176,7 +4212,7 @@ export function NetworkProfileUpdateTailscale(id, name, controlURL, hostname, au
  */
 export function NetworkProfilesList() {
     return $Call.ByID(983369255).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType239($result);
+        return $$createType242($result);
     }));
 }
 
@@ -4185,7 +4221,7 @@ export function NetworkProfilesList() {
  */
 export function NetworkProfilesUsage() {
     return $Call.ByID(3716273070).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType241($result);
+        return $$createType244($result);
     }));
 }
 
@@ -4196,7 +4232,7 @@ export function NetworkProfilesUsage() {
  */
 export function NetworkSharedProxyDetails() {
     return $Call.ByID(2787720090).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType243($result);
+        return $$createType246($result);
     }));
 }
 
@@ -4207,7 +4243,7 @@ export function NetworkSharedProxyDetails() {
  */
 export function NetworkSharedProxyGet() {
     return $Call.ByID(1630362408).then(/** @type {($result: any) => any} */(($result) => {
-        $result[0] = $$createType244($result[0]);
+        $result[0] = $$createType247($result[0]);
         return $result;
     }));
 }
@@ -4229,7 +4265,7 @@ export function NetworkSharedProxySet(c) {
  */
 export function NetworkSharedProxyWhich(host) {
     return $Call.ByID(2539705381, host).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType246($result);
+        return $$createType249($result);
     }));
 }
 
@@ -4320,7 +4356,7 @@ export function OpenURL(url) {
  */
 export function OpksshCertLifetimes() {
     return $Call.ByID(2013056715).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType248($result);
+        return $$createType251($result);
     }));
 }
 
@@ -4334,7 +4370,7 @@ export function OpksshCertLifetimes() {
  */
 export function OpksshCertStatus(credentialID) {
     return $Call.ByID(2850976259, credentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType250($result);
+        return $$createType253($result);
     }));
 }
 
@@ -4465,7 +4501,7 @@ export function PluginRemove(name) {
  */
 export function PluginsStatus() {
     return $Call.ByID(119024773).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType252($result);
+        return $$createType255($result);
     }));
 }
 
@@ -4481,7 +4517,7 @@ export function PluginsStatus() {
  */
 export function ProbeConnections(ids) {
     return $Call.ByID(3620355346, ids).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType254($result);
+        return $$createType257($result);
     }));
 }
 
@@ -4496,7 +4532,7 @@ export function ProbeConnections(ids) {
  */
 export function ProbeDynamicEntries(req) {
     return $Call.ByID(2674547770, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType256($result);
+        return $$createType259($result);
     }));
 }
 
@@ -4509,7 +4545,7 @@ export function ProbeDynamicEntries(req) {
  */
 export function ProfileStats() {
     return $Call.ByID(3283721229).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType258($result);
+        return $$createType261($result);
     }));
 }
 
@@ -4523,7 +4559,7 @@ export function ProfileStats() {
  */
 export function PuttyRegImport(text, rootFolderID) {
     return $Call.ByID(3401251516, text, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType260($result);
+        return $$createType263($result);
     }));
 }
 
@@ -4554,7 +4590,7 @@ export function QuickConnectionSave(quickID, name) {
  */
 export function RdmImport(jsonText, rootFolderID) {
     return $Call.ByID(3457719183, jsonText, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType262($result);
+        return $$createType265($result);
     }));
 }
 
@@ -4567,7 +4603,7 @@ export function RdmImport(jsonText, rootFolderID) {
  */
 export function ReadFileAcross(ids, path) {
     return $Call.ByID(4085167118, ids, path).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType264($result);
+        return $$createType267($result);
     }));
 }
 
@@ -4578,7 +4614,7 @@ export function ReadFileAcross(ids, path) {
  */
 export function RecordingActive() {
     return $Call.ByID(2560532950).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType266($result);
+        return $$createType269($result);
     }));
 }
 
@@ -4613,7 +4649,7 @@ export function RecordingRead(path) {
  */
 export function RecordingStart(sessionID) {
     return $Call.ByID(185130520, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType267($result);
+        return $$createType270($result);
     }));
 }
 
@@ -4625,7 +4661,7 @@ export function RecordingStart(sessionID) {
  */
 export function RecordingStop(sessionID) {
     return $Call.ByID(1444310460, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType267($result);
+        return $$createType270($result);
     }));
 }
 
@@ -4645,7 +4681,7 @@ export function RecordingsDir() {
  */
 export function RecordingsList() {
     return $Call.ByID(103046209).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType269($result);
+        return $$createType272($result);
     }));
 }
 
@@ -4850,7 +4886,7 @@ export function SftpCancelTransfer(transferID) {
  */
 export function SftpList(sessionID, remotePath) {
     return $Call.ByID(1007414552, sessionID, remotePath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType271($result);
+        return $$createType274($result);
     }));
 }
 
@@ -4911,7 +4947,7 @@ export function SftpPickUploadSource() {
  */
 export function SftpReadPreview(sessionID, remotePath, maxBytes) {
     return $Call.ByID(40448224, sessionID, remotePath, maxBytes).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType273($result);
+        return $$createType276($result);
     }));
 }
 
@@ -4995,7 +5031,7 @@ export function SftpStartUploadDir(sessionID, localRoot, remoteRoot) {
  */
 export function SftpStat(sessionID, remotePath) {
     return $Call.ByID(3650982466, sessionID, remotePath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType275($result);
+        return $$createType278($result);
     }));
 }
 
@@ -5021,7 +5057,7 @@ export function SftpWriteFile(sessionID, remotePath, b64, expectedModTime) {
  */
 export function ShareActive() {
     return $Call.ByID(2104562346).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType277($result);
+        return $$createType280($result);
     }));
 }
 
@@ -5042,7 +5078,7 @@ export function ShareApprovalRespond(approvalID, decision) {
  */
 export function ShareFingerprint() {
     return $Call.ByID(3349279764).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType278($result);
+        return $$createType281($result);
     }));
 }
 
@@ -5052,7 +5088,7 @@ export function ShareFingerprint() {
  */
 export function ShareInterfaces() {
     return $Call.ByID(3911313776).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType280($result);
+        return $$createType283($result);
     }));
 }
 
@@ -5072,7 +5108,7 @@ export function ShareKick(shareID, remoteIP) {
  */
 export function ShareRegenerateCert() {
     return $Call.ByID(3609514288).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType278($result);
+        return $$createType281($result);
     }));
 }
 
@@ -5095,7 +5131,7 @@ export function ShareSetActiveTab(shareID, index) {
  */
 export function ShareStart($in) {
     return $Call.ByID(1402532892, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType282($result);
+        return $$createType285($result);
     }));
 }
 
@@ -5149,7 +5185,7 @@ export function ShowFromTray() {
  */
 export function SnippetCreate($in) {
     return $Call.ByID(2046363730, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType284($result);
+        return $$createType287($result);
     }));
 }
 
@@ -5206,7 +5242,7 @@ export function SnippetSendToSessionVars(snippetID, sessionID, vars) {
  */
 export function SnippetUpdate(id, $in) {
     return $Call.ByID(3571698559, id, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType284($result);
+        return $$createType287($result);
     }));
 }
 
@@ -5220,7 +5256,7 @@ export function SnippetUpdate(id, $in) {
  */
 export function SnippetsList(connectionID) {
     return $Call.ByID(285056807, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType285($result);
+        return $$createType288($result);
     }));
 }
 
@@ -5238,7 +5274,7 @@ export function SshActiveSessionCount() {
  */
 export function SshActiveSessions() {
     return $Call.ByID(3292933058).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType287($result);
+        return $$createType290($result);
     }));
 }
 
@@ -5274,7 +5310,7 @@ export function SshCancelReconnect(oldSessionID) {
  */
 export function SshConfigImport(text, rootFolderID) {
     return $Call.ByID(1631847250, text, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType289($result);
+        return $$createType292($result);
     }));
 }
 
@@ -5284,7 +5320,7 @@ export function SshConfigImport(text, rootFolderID) {
  */
 export function SshConnect(connectionID) {
     return $Call.ByID(1360707181, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5304,7 +5340,7 @@ export function SshConnect(connectionID) {
  */
 export function SshConnectAdvanced(connectionID, overrideCredentialID, overrideUsername, overridePassword) {
     return $Call.ByID(2119326771, connectionID, overrideCredentialID, overrideUsername, overridePassword).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5320,7 +5356,7 @@ export function SshConnectAdvanced(connectionID, overrideCredentialID, overrideU
  */
 export function SshConnectDynamic(folderID, entryID) {
     return $Call.ByID(2365660006, folderID, entryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5337,7 +5373,7 @@ export function SshConnectDynamic(folderID, entryID) {
  */
 export function SshConnectDynamicAdvanced(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword) {
     return $Call.ByID(213420756, folderID, entryID, overrideCredentialID, overrideUsername, overridePassword).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5358,7 +5394,7 @@ export function SshConnectDynamicAdvanced(folderID, entryID, overrideCredentialI
  */
 export function SshConnectDynamicWithJumpOverride(folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride) {
     return $Call.ByID(2027454034, folderID, entryID, overrideCredentialID, overrideUsername, overridePassword, jumpHostOverride, jumpCredentialOverride).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5373,7 +5409,7 @@ export function SshConnectDynamicWithJumpOverride(folderID, entryID, overrideCre
  */
 export function SshConnectDynamicWithOverride(folderID, entryID, overrideCredentialID) {
     return $Call.ByID(4083963130, folderID, entryID, overrideCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5386,7 +5422,7 @@ export function SshConnectDynamicWithOverride(folderID, entryID, overrideCredent
  */
 export function SshConnectTerminalSession(terminalSessionID) {
     return $Call.ByID(1548068571, terminalSessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5403,7 +5439,7 @@ export function SshConnectTerminalSession(terminalSessionID) {
  */
 export function SshConnectWithOverride(connectionID, overrideCredentialID) {
     return $Call.ByID(1062713217, connectionID, overrideCredentialID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5426,7 +5462,7 @@ export function SshDisconnect(sessionID) {
  */
 export function SshDiskTopDirs(sessionID, mount) {
     return $Call.ByID(1271408091, sessionID, mount).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType293($result);
+        return $$createType296($result);
     }));
 }
 
@@ -5453,7 +5489,7 @@ export function SshGetConnectDebug(connectionID) {
  */
 export function SshGetScrollback(sessionID) {
     return $Call.ByID(1742244993, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType215($result);
+        return $$createType218($result);
     }));
 }
 
@@ -5477,7 +5513,7 @@ export function SshGetScrollback(sessionID) {
  */
 export function SshGiveInternet(sessionID, remotePort, allowInternal) {
     return $Call.ByID(2637720437, sessionID, remotePort, allowInternal).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType295($result);
+        return $$createType298($result);
     }));
 }
 
@@ -5507,7 +5543,7 @@ export function SshGiveInternet(sessionID, remotePort, allowInternal) {
  */
 export function SshLaunchBrowser(forwardID, url) {
     return $Call.ByID(2568987350, forwardID, url).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType235($result);
+        return $$createType238($result);
     }));
 }
 
@@ -5539,7 +5575,7 @@ export function SshLaunchInSystemTerminal(connectionID) {
  */
 export function SshQuickConnect($in) {
     return $Call.ByID(1431275846, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType297($result);
+        return $$createType300($result);
     }));
 }
 
@@ -5553,7 +5589,7 @@ export function SshQuickConnect($in) {
  */
 export function SshReopen(connectionID) {
     return $Call.ByID(3602849948, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType291($result);
+        return $$createType294($result);
     }));
 }
 
@@ -5610,7 +5646,7 @@ export function SshRespondHostKey(challengeID, accept, remember, hostname, port,
  */
 export function SshServerStats(sessionID) {
     return $Call.ByID(3459360229, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType212($result);
+        return $$createType215($result);
     }));
 }
 
@@ -5622,7 +5658,7 @@ export function SshServerStats(sessionID) {
  */
 export function SshServices(sessionID, state) {
     return $Call.ByID(3306841281, sessionID, state).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType214($result);
+        return $$createType217($result);
     }));
 }
 
@@ -5665,7 +5701,7 @@ export function SshSystemCommand(connectionID) {
  */
 export function SshTopProcesses(sessionID, by, limit) {
     return $Call.ByID(3555526057, sessionID, by, limit).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType219($result);
+        return $$createType222($result);
     }));
 }
 
@@ -5728,7 +5764,7 @@ export function SuggestTailscaleHostname() {
  */
 export function SuperPuttyImport(text, rootFolderID) {
     return $Call.ByID(233399395, text, rootFolderID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType299($result);
+        return $$createType302($result);
     }));
 }
 
@@ -5759,7 +5795,7 @@ export function SyncAutoSet(enabled, checkMinutes) {
  */
 export function SyncConfigGet() {
     return $Call.ByID(2749435992).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType300($result);
+        return $$createType303($result);
     }));
 }
 
@@ -5799,7 +5835,7 @@ export function SyncPassphraseSet(passphrase) {
  */
 export function SyncPull() {
     return $Call.ByID(2202462297).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType302($result);
+        return $$createType305($result);
     }));
 }
 
@@ -5819,7 +5855,7 @@ export function SyncPull() {
  */
 export function SyncPullLive() {
     return $Call.ByID(3365936299).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType304($result);
+        return $$createType307($result);
     }));
 }
 
@@ -5833,7 +5869,7 @@ export function SyncPullLive() {
  */
 export function SyncPush(force) {
     return $Call.ByID(2771076962, force).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType306($result);
+        return $$createType309($result);
     }));
 }
 
@@ -5850,7 +5886,7 @@ export function SyncSftpConfigSet($in) {
  */
 export function SyncStatus() {
     return $Call.ByID(683898348).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType308($result);
+        return $$createType311($result);
     }));
 }
 
@@ -5870,7 +5906,7 @@ export function SyncTransportSet(transport) {
  */
 export function TcpdumpActiveForSession(sessionID) {
     return $Call.ByID(2189909377, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType310($result);
+        return $$createType313($result);
     }));
 }
 
@@ -5888,7 +5924,7 @@ export function TcpdumpActiveForSession(sessionID) {
  */
 export function TcpdumpCheckRoute(sessionID, queries) {
     return $Call.ByID(1969483991, sessionID, queries).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType312($result);
+        return $$createType315($result);
     }));
 }
 
@@ -5908,7 +5944,7 @@ export function TcpdumpListInterfaces(sessionID) {
  */
 export function TcpdumpProbe(sessionID) {
     return $Call.ByID(4172900560, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType314($result);
+        return $$createType317($result);
     }));
 }
 
@@ -5931,7 +5967,7 @@ export function TcpdumpProvidePassword(dumpID, password) {
  */
 export function TcpdumpSnapshot(dumpID) {
     return $Call.ByID(2792891634, dumpID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType316($result);
+        return $$createType319($result);
     }));
 }
 
@@ -5962,7 +5998,7 @@ export function TcpdumpStop(dumpID) {
  */
 export function TerminalSessionCreate(connectionID, name) {
     return $Call.ByID(3073691947, connectionID, name).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType318($result);
+        return $$createType321($result);
     }));
 }
 
@@ -5974,7 +6010,7 @@ export function TerminalSessionCreate(connectionID, name) {
  */
 export function TerminalSessionCreateWith(connectionID, $in) {
     return $Call.ByID(495015443, connectionID, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType318($result);
+        return $$createType321($result);
     }));
 }
 
@@ -6035,7 +6071,7 @@ export function TerminalSessionOpenTab(rowID, sessionIDs) {
  */
 export function TerminalSessionRename(id, name) {
     return $Call.ByID(2053180337, id, name).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType318($result);
+        return $$createType321($result);
     }));
 }
 
@@ -6050,7 +6086,7 @@ export function TerminalSessionRename(id, name) {
  */
 export function TerminalSessionUpdate(id, $in) {
     return $Call.ByID(1094805754, id, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType318($result);
+        return $$createType321($result);
     }));
 }
 
@@ -6063,7 +6099,7 @@ export function TerminalSessionUpdate(id, $in) {
  */
 export function TerminalSessionsList(connectionID) {
     return $Call.ByID(98548544, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType319($result);
+        return $$createType322($result);
     }));
 }
 
@@ -6088,7 +6124,7 @@ export function TerminalSessionsReorder(connectionID, ids) {
  */
 export function TerminalSessionsStatus(connectionID) {
     return $Call.ByID(2391429818, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType321($result);
+        return $$createType324($result);
     }));
 }
 
@@ -6135,7 +6171,7 @@ export function TunnelsAutostart() {
  */
 export function TunnelsList() {
     return $Call.ByID(1051561308).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType323($result);
+        return $$createType326($result);
     }));
 }
 
@@ -6149,7 +6185,7 @@ export function TunnelsList() {
  */
 export function URLSchemeIntegration() {
     return $Call.ByID(744951349).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType139($result);
+        return $$createType142($result);
     }));
 }
 
@@ -6237,7 +6273,7 @@ export function VaultLock(forgetSidecar) {
  */
 export function VaultStatus() {
     return $Call.ByID(704376449).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType324($result);
+        return $$createType327($result);
     }));
 }
 
@@ -6281,7 +6317,7 @@ export function VncLastError(sessionID) {
  */
 export function VncOpenConnection(connectionID) {
     return $Call.ByID(40425702, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType326($result);
+        return $$createType329($result);
     }));
 }
 
@@ -6296,7 +6332,7 @@ export function VncOpenConnection(connectionID) {
  */
 export function VncOpenPinnedProxmox(connectionID) {
     return $Call.ByID(3943515215, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType326($result);
+        return $$createType329($result);
     }));
 }
 
@@ -6311,7 +6347,7 @@ export function VncOpenPinnedProxmox(connectionID) {
  */
 export function VncOpenProxmox(folderID, entryID) {
     return $Call.ByID(2470244949, folderID, entryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType326($result);
+        return $$createType329($result);
     }));
 }
 
@@ -6323,7 +6359,7 @@ export function VncOpenProxmox(folderID, entryID) {
  */
 export function VncSessionList() {
     return $Call.ByID(1649682954).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType327($result);
+        return $$createType330($result);
     }));
 }
 
@@ -6354,7 +6390,7 @@ export function WgBindPhysicalSet(on) {
  */
 export function WindowAcceptTabDrag() {
     return $Call.ByID(1574582034).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType329($result);
+        return $$createType332($result);
     }));
 }
 
@@ -6367,7 +6403,7 @@ export function WindowAcceptTabDrag() {
  */
 export function WindowAcceptTabDragAs(target) {
     return $Call.ByID(1854180398, target).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType329($result);
+        return $$createType332($result);
     }));
 }
 
@@ -6406,7 +6442,7 @@ export function WindowCancelTabDragStatus(dragID) {
  */
 export function WindowChromeGet() {
     return $Call.ByID(2153054477).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType330($result);
+        return $$createType333($result);
     }));
 }
 
@@ -6479,7 +6515,7 @@ export function WindowDetachTabAt(tabID, screenX, screenY, sessions, layout) {
  */
 export function WindowListTargets(callerName) {
     return $Call.ByID(2387681781, callerName).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType332($result);
+        return $$createType335($result);
     }));
 }
 
@@ -6589,7 +6625,7 @@ export function WindowTabDragFailed(dragID) {
  */
 export function WorkspaceCreate(name, layoutJSON) {
     return $Call.ByID(2050853866, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType334($result);
+        return $$createType337($result);
     }));
 }
 
@@ -6619,7 +6655,7 @@ export function WorkspaceTouchLastOpened(id) {
  */
 export function WorkspaceUpdate(id, name, layoutJSON) {
     return $Call.ByID(1777295735, id, name, layoutJSON).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType334($result);
+        return $$createType337($result);
     }));
 }
 
@@ -6630,7 +6666,7 @@ export function WorkspaceUpdate(id, name, layoutJSON) {
  */
 export function WorkspacesList() {
     return $Call.ByID(3941184719).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType335($result);
+        return $$createType338($result);
     }));
 }
 
@@ -6763,211 +6799,214 @@ const $$createType124 = updater$0.DownloadResult.createFrom;
 const $$createType125 = $Create.Nullable($$createType124);
 const $$createType126 = store$0.DynamicEntry.createFrom;
 const $$createType127 = $Create.Array($$createType126);
-const $$createType128 = store$0.DynamicEntryPref.createFrom;
+const $$createType128 = store$0.DynamicEntryLink.createFrom;
 const $$createType129 = $Create.Nullable($$createType128);
-const $$createType130 = $models.DynamicSaveResult.createFrom;
-const $$createType131 = $Create.Nullable($$createType130);
-const $$createType132 = store$0.Folder.createFrom;
-const $$createType133 = $Create.Nullable($$createType132);
-const $$createType134 = store$0.DynamicFolder.createFrom;
-const $$createType135 = $Create.Nullable($$createType134);
-const $$createType136 = $models.DynamicPreviewHost.createFrom;
-const $$createType137 = $Create.Array($$createType136);
-const $$createType138 = $Create.Array($$createType134);
-const $$createType139 = $models.IntegrationStatus.createFrom;
-const $$createType140 = $models.ExportSubtreeResult.createFrom;
-const $$createType141 = $Create.Nullable($$createType140);
-const $$createType142 = $models.FactsCatalogInfo.createFrom;
-const $$createType143 = $models.FactsRun.createFrom;
-const $$createType144 = $Create.Array($$createType143);
-const $$createType145 = $Create.Map($Create.Any, $$createType143);
-const $$createType146 = $models.FactsReportSettings.createFrom;
-const $$createType147 = $models.ReleaseNotes.createFrom;
-const $$createType148 = $Create.Array($$createType147);
-const $$createType149 = ssh$0.FleetTransferHost.createFrom;
-const $$createType150 = $Create.Array($$createType149);
-const $$createType151 = $Create.Array($$createType132);
-const $$createType152 = ssh$0.ForwardStatus.createFrom;
+const $$createType130 = $Create.Array($$createType128);
+const $$createType131 = store$0.DynamicEntryPref.createFrom;
+const $$createType132 = $Create.Nullable($$createType131);
+const $$createType133 = $models.DynamicSaveResult.createFrom;
+const $$createType134 = $Create.Nullable($$createType133);
+const $$createType135 = store$0.Folder.createFrom;
+const $$createType136 = $Create.Nullable($$createType135);
+const $$createType137 = store$0.DynamicFolder.createFrom;
+const $$createType138 = $Create.Nullable($$createType137);
+const $$createType139 = $models.DynamicPreviewHost.createFrom;
+const $$createType140 = $Create.Array($$createType139);
+const $$createType141 = $Create.Array($$createType137);
+const $$createType142 = $models.IntegrationStatus.createFrom;
+const $$createType143 = $models.ExportSubtreeResult.createFrom;
+const $$createType144 = $Create.Nullable($$createType143);
+const $$createType145 = $models.FactsCatalogInfo.createFrom;
+const $$createType146 = $models.FactsRun.createFrom;
+const $$createType147 = $Create.Array($$createType146);
+const $$createType148 = $Create.Map($Create.Any, $$createType146);
+const $$createType149 = $models.FactsReportSettings.createFrom;
+const $$createType150 = $models.ReleaseNotes.createFrom;
+const $$createType151 = $Create.Array($$createType150);
+const $$createType152 = ssh$0.FleetTransferHost.createFrom;
 const $$createType153 = $Create.Array($$createType152);
-const $$createType154 = store$0.PortForward.createFrom;
-const $$createType155 = $Create.Nullable($$createType154);
-const $$createType156 = $Create.Array($$createType154);
-const $$createType157 = $models.PortCheckResult.createFrom;
-const $$createType158 = $Create.Nullable($$createType152);
-const $$createType159 = $models.FactsHostResult.createFrom;
-const $$createType160 = $Create.Array($$createType159);
-const $$createType161 = $models.InstallState.createFrom;
-const $$createType162 = httpc$0.Response.createFrom;
-const $$createType163 = $Create.Nullable($$createType162);
-const $$createType164 = $models.ImagePayload.createFrom;
-const $$createType165 = $Create.Nullable($$createType164);
-const $$createType166 = store$0.ImageSummary.createFrom;
-const $$createType167 = $Create.Array($$createType166);
-const $$createType168 = exporter$0.ImportSummary.createFrom;
-const $$createType169 = $Create.Nullable($$createType168);
-const $$createType170 = infisical$0.GroupInfo.createFrom;
-const $$createType171 = $Create.Array($$createType170);
-const $$createType172 = store$0.InfisicalServer.createFrom;
-const $$createType173 = $Create.Array($$createType172);
-const $$createType174 = $Create.Nullable($$createType172);
-const $$createType175 = $models.KafkaExportResult.createFrom;
-const $$createType176 = $Create.Nullable($$createType175);
-const $$createType177 = kafka$0.Message.createFrom;
-const $$createType178 = $Create.Nullable($$createType177);
-const $$createType179 = kafka$0.ConsumeSnapshot.createFrom;
-const $$createType180 = $Create.Nullable($$createType179);
-const $$createType181 = $models.KafkaTabState.createFrom;
-const $$createType182 = $Create.Nullable($$createType181);
-const $$createType183 = kafka$0.GroupDetail.createFrom;
-const $$createType184 = $Create.Nullable($$createType183);
-const $$createType185 = kafka$0.GroupSummary.createFrom;
-const $$createType186 = $Create.Array($$createType185);
-const $$createType187 = $models.KafkaClusterInfo.createFrom;
-const $$createType188 = $Create.Array($$createType187);
-const $$createType189 = $Create.Nullable($$createType187);
-const $$createType190 = kafka$0.Overview.createFrom;
-const $$createType191 = $Create.Nullable($$createType190);
-const $$createType192 = kafka$0.ProduceResult.createFrom;
-const $$createType193 = $Create.Nullable($$createType192);
-const $$createType194 = kafkatool$0.Summary.createFrom;
-const $$createType195 = $Create.Nullable($$createType194);
-const $$createType196 = kafka$0.TopicDetail.createFrom;
-const $$createType197 = $Create.Nullable($$createType196);
-const $$createType198 = kafka$0.TopicMetrics.createFrom;
-const $$createType199 = $Create.Nullable($$createType198);
-const $$createType200 = kafka$0.TopicSummary.createFrom;
-const $$createType201 = $Create.Array($$createType200);
-const $$createType202 = keepass$0.GroupInfo.createFrom;
-const $$createType203 = $Create.Array($$createType202);
-const $$createType204 = store$0.KeepassDatabase.createFrom;
-const $$createType205 = $Create.Array($$createType204);
-const $$createType206 = $Create.Nullable($$createType204);
-const $$createType207 = $models.LoadTextFileResult.createFrom;
-const $$createType208 = $Create.Nullable($$createType207);
-const $$createType209 = $models.LocalShellOpenResult.createFrom;
-const $$createType210 = $Create.Nullable($$createType209);
-const $$createType211 = ssh$0.ServerStats.createFrom;
-const $$createType212 = $Create.Nullable($$createType211);
-const $$createType213 = ssh$0.UnitInfo.createFrom;
-const $$createType214 = $Create.Array($$createType213);
-const $$createType215 = $models.ScrollbackSnapshot.createFrom;
-const $$createType216 = $models.LocalShellInfo.createFrom;
+const $$createType154 = $Create.Array($$createType135);
+const $$createType155 = ssh$0.ForwardStatus.createFrom;
+const $$createType156 = $Create.Array($$createType155);
+const $$createType157 = store$0.PortForward.createFrom;
+const $$createType158 = $Create.Nullable($$createType157);
+const $$createType159 = $Create.Array($$createType157);
+const $$createType160 = $models.PortCheckResult.createFrom;
+const $$createType161 = $Create.Nullable($$createType155);
+const $$createType162 = $models.FactsHostResult.createFrom;
+const $$createType163 = $Create.Array($$createType162);
+const $$createType164 = $models.InstallState.createFrom;
+const $$createType165 = httpc$0.Response.createFrom;
+const $$createType166 = $Create.Nullable($$createType165);
+const $$createType167 = $models.ImagePayload.createFrom;
+const $$createType168 = $Create.Nullable($$createType167);
+const $$createType169 = store$0.ImageSummary.createFrom;
+const $$createType170 = $Create.Array($$createType169);
+const $$createType171 = exporter$0.ImportSummary.createFrom;
+const $$createType172 = $Create.Nullable($$createType171);
+const $$createType173 = infisical$0.GroupInfo.createFrom;
+const $$createType174 = $Create.Array($$createType173);
+const $$createType175 = store$0.InfisicalServer.createFrom;
+const $$createType176 = $Create.Array($$createType175);
+const $$createType177 = $Create.Nullable($$createType175);
+const $$createType178 = $models.KafkaExportResult.createFrom;
+const $$createType179 = $Create.Nullable($$createType178);
+const $$createType180 = kafka$0.Message.createFrom;
+const $$createType181 = $Create.Nullable($$createType180);
+const $$createType182 = kafka$0.ConsumeSnapshot.createFrom;
+const $$createType183 = $Create.Nullable($$createType182);
+const $$createType184 = $models.KafkaTabState.createFrom;
+const $$createType185 = $Create.Nullable($$createType184);
+const $$createType186 = kafka$0.GroupDetail.createFrom;
+const $$createType187 = $Create.Nullable($$createType186);
+const $$createType188 = kafka$0.GroupSummary.createFrom;
+const $$createType189 = $Create.Array($$createType188);
+const $$createType190 = $models.KafkaClusterInfo.createFrom;
+const $$createType191 = $Create.Array($$createType190);
+const $$createType192 = $Create.Nullable($$createType190);
+const $$createType193 = kafka$0.Overview.createFrom;
+const $$createType194 = $Create.Nullable($$createType193);
+const $$createType195 = kafka$0.ProduceResult.createFrom;
+const $$createType196 = $Create.Nullable($$createType195);
+const $$createType197 = kafkatool$0.Summary.createFrom;
+const $$createType198 = $Create.Nullable($$createType197);
+const $$createType199 = kafka$0.TopicDetail.createFrom;
+const $$createType200 = $Create.Nullable($$createType199);
+const $$createType201 = kafka$0.TopicMetrics.createFrom;
+const $$createType202 = $Create.Nullable($$createType201);
+const $$createType203 = kafka$0.TopicSummary.createFrom;
+const $$createType204 = $Create.Array($$createType203);
+const $$createType205 = keepass$0.GroupInfo.createFrom;
+const $$createType206 = $Create.Array($$createType205);
+const $$createType207 = store$0.KeepassDatabase.createFrom;
+const $$createType208 = $Create.Array($$createType207);
+const $$createType209 = $Create.Nullable($$createType207);
+const $$createType210 = $models.LoadTextFileResult.createFrom;
+const $$createType211 = $Create.Nullable($$createType210);
+const $$createType212 = $models.LocalShellOpenResult.createFrom;
+const $$createType213 = $Create.Nullable($$createType212);
+const $$createType214 = ssh$0.ServerStats.createFrom;
+const $$createType215 = $Create.Nullable($$createType214);
+const $$createType216 = ssh$0.UnitInfo.createFrom;
 const $$createType217 = $Create.Array($$createType216);
-const $$createType218 = ssh$0.ProcInfo.createFrom;
-const $$createType219 = $Create.Array($$createType218);
-const $$createType220 = $models.LogTailActiveInfo.createFrom;
-const $$createType221 = $Create.Nullable($$createType220);
-const $$createType222 = $models.LogTailSnapshotResult.createFrom;
-const $$createType223 = $Create.Nullable($$createType222);
-const $$createType224 = $models.McpActivity.createFrom;
-const $$createType225 = $Create.Array($$createType224);
-const $$createType226 = $models.McpGrantInfo.createFrom;
-const $$createType227 = $Create.Array($$createType226);
-const $$createType228 = mobaxterm$0.Summary.createFrom;
-const $$createType229 = $Create.Nullable($$createType228);
-const $$createType230 = $models.NetworkProfileInfo.createFrom;
-const $$createType231 = $Create.Nullable($$createType230);
-const $$createType232 = $models.LocalProxyDetails.createFrom;
-const $$createType233 = $Create.Nullable($$createType232);
-const $$createType234 = $models.BrowserLaunchResult.createFrom;
-const $$createType235 = $Create.Nullable($$createType234);
-const $$createType236 = $models.RemoteOwner.createFrom;
-const $$createType237 = wg$0.Status.createFrom;
+const $$createType218 = $models.ScrollbackSnapshot.createFrom;
+const $$createType219 = $models.LocalShellInfo.createFrom;
+const $$createType220 = $Create.Array($$createType219);
+const $$createType221 = ssh$0.ProcInfo.createFrom;
+const $$createType222 = $Create.Array($$createType221);
+const $$createType223 = $models.LogTailActiveInfo.createFrom;
+const $$createType224 = $Create.Nullable($$createType223);
+const $$createType225 = $models.LogTailSnapshotResult.createFrom;
+const $$createType226 = $Create.Nullable($$createType225);
+const $$createType227 = $models.McpActivity.createFrom;
+const $$createType228 = $Create.Array($$createType227);
+const $$createType229 = $models.McpGrantInfo.createFrom;
+const $$createType230 = $Create.Array($$createType229);
+const $$createType231 = mobaxterm$0.Summary.createFrom;
+const $$createType232 = $Create.Nullable($$createType231);
+const $$createType233 = $models.NetworkProfileInfo.createFrom;
+const $$createType234 = $Create.Nullable($$createType233);
+const $$createType235 = $models.LocalProxyDetails.createFrom;
+const $$createType236 = $Create.Nullable($$createType235);
+const $$createType237 = $models.BrowserLaunchResult.createFrom;
 const $$createType238 = $Create.Nullable($$createType237);
-const $$createType239 = $Create.Array($$createType230);
-const $$createType240 = $models.NetworkProfileUsage.createFrom;
-const $$createType241 = $Create.Map($Create.Any, $$createType240);
-const $$createType242 = $models.SharedProxyDetails.createFrom;
-const $$createType243 = $Create.Nullable($$createType242);
-const $$createType244 = $models.SharedProxyConfig.createFrom;
-const $$createType245 = $models.SharedProxyWhich.createFrom;
+const $$createType239 = $models.RemoteOwner.createFrom;
+const $$createType240 = wg$0.Status.createFrom;
+const $$createType241 = $Create.Nullable($$createType240);
+const $$createType242 = $Create.Array($$createType233);
+const $$createType243 = $models.NetworkProfileUsage.createFrom;
+const $$createType244 = $Create.Map($Create.Any, $$createType243);
+const $$createType245 = $models.SharedProxyDetails.createFrom;
 const $$createType246 = $Create.Nullable($$createType245);
-const $$createType247 = $models.OpksshCertLifetime.createFrom;
-const $$createType248 = $Create.Array($$createType247);
-const $$createType249 = $models.OpksshCertStatusResult.createFrom;
-const $$createType250 = $Create.Nullable($$createType249);
-const $$createType251 = $models.PluginInfo.createFrom;
-const $$createType252 = $Create.Array($$createType251);
-const $$createType253 = $models.ProbeResult.createFrom;
-const $$createType254 = $Create.Array($$createType253);
-const $$createType255 = $models.DynamicProbeResult.createFrom;
-const $$createType256 = $Create.Array($$createType255);
-const $$createType257 = $models.ProfileStats.createFrom;
-const $$createType258 = $Create.Nullable($$createType257);
-const $$createType259 = puttyreg$0.Summary.createFrom;
-const $$createType260 = $Create.Nullable($$createType259);
-const $$createType261 = rdm$0.Summary.createFrom;
-const $$createType262 = $Create.Nullable($$createType261);
-const $$createType263 = $models.FileReadResult.createFrom;
-const $$createType264 = $Create.Array($$createType263);
-const $$createType265 = $models.RecordingState.createFrom;
-const $$createType266 = $Create.Array($$createType265);
-const $$createType267 = $Create.Nullable($$createType265);
-const $$createType268 = recorder$0.FileInfo.createFrom;
+const $$createType247 = $models.SharedProxyConfig.createFrom;
+const $$createType248 = $models.SharedProxyWhich.createFrom;
+const $$createType249 = $Create.Nullable($$createType248);
+const $$createType250 = $models.OpksshCertLifetime.createFrom;
+const $$createType251 = $Create.Array($$createType250);
+const $$createType252 = $models.OpksshCertStatusResult.createFrom;
+const $$createType253 = $Create.Nullable($$createType252);
+const $$createType254 = $models.PluginInfo.createFrom;
+const $$createType255 = $Create.Array($$createType254);
+const $$createType256 = $models.ProbeResult.createFrom;
+const $$createType257 = $Create.Array($$createType256);
+const $$createType258 = $models.DynamicProbeResult.createFrom;
+const $$createType259 = $Create.Array($$createType258);
+const $$createType260 = $models.ProfileStats.createFrom;
+const $$createType261 = $Create.Nullable($$createType260);
+const $$createType262 = puttyreg$0.Summary.createFrom;
+const $$createType263 = $Create.Nullable($$createType262);
+const $$createType264 = rdm$0.Summary.createFrom;
+const $$createType265 = $Create.Nullable($$createType264);
+const $$createType266 = $models.FileReadResult.createFrom;
+const $$createType267 = $Create.Array($$createType266);
+const $$createType268 = $models.RecordingState.createFrom;
 const $$createType269 = $Create.Array($$createType268);
-const $$createType270 = $models.SftpListResult.createFrom;
-const $$createType271 = $Create.Nullable($$createType270);
-const $$createType272 = $models.SftpPreview.createFrom;
-const $$createType273 = $Create.Nullable($$createType272);
-const $$createType274 = ssh$0.SftpEntry.createFrom;
-const $$createType275 = $Create.Nullable($$createType274);
-const $$createType276 = share$0.ShareStatus.createFrom;
-const $$createType277 = $Create.Array($$createType276);
-const $$createType278 = share$0.Fingerprint.createFrom;
-const $$createType279 = share$0.Interface.createFrom;
+const $$createType270 = $Create.Nullable($$createType268);
+const $$createType271 = recorder$0.FileInfo.createFrom;
+const $$createType272 = $Create.Array($$createType271);
+const $$createType273 = $models.SftpListResult.createFrom;
+const $$createType274 = $Create.Nullable($$createType273);
+const $$createType275 = $models.SftpPreview.createFrom;
+const $$createType276 = $Create.Nullable($$createType275);
+const $$createType277 = ssh$0.SftpEntry.createFrom;
+const $$createType278 = $Create.Nullable($$createType277);
+const $$createType279 = share$0.ShareStatus.createFrom;
 const $$createType280 = $Create.Array($$createType279);
-const $$createType281 = share$0.StartResult.createFrom;
-const $$createType282 = $Create.Nullable($$createType281);
-const $$createType283 = store$0.Snippet.createFrom;
-const $$createType284 = $Create.Nullable($$createType283);
-const $$createType285 = $Create.Array($$createType283);
-const $$createType286 = $models.ActiveSessionInfo.createFrom;
-const $$createType287 = $Create.Array($$createType286);
-const $$createType288 = sshconfig$0.Summary.createFrom;
-const $$createType289 = $Create.Nullable($$createType288);
-const $$createType290 = $models.SshConnectResult.createFrom;
-const $$createType291 = $Create.Nullable($$createType290);
-const $$createType292 = ssh$0.DiskTopResult.createFrom;
-const $$createType293 = $Create.Nullable($$createType292);
-const $$createType294 = $models.GiveInternetResult.createFrom;
-const $$createType295 = $Create.Nullable($$createType294);
-const $$createType296 = $models.QuickConnectResult.createFrom;
-const $$createType297 = $Create.Nullable($$createType296);
-const $$createType298 = superputty$0.Summary.createFrom;
-const $$createType299 = $Create.Nullable($$createType298);
-const $$createType300 = $models.SyncConfig.createFrom;
-const $$createType301 = syncer$0.PullResult.createFrom;
+const $$createType281 = share$0.Fingerprint.createFrom;
+const $$createType282 = share$0.Interface.createFrom;
+const $$createType283 = $Create.Array($$createType282);
+const $$createType284 = share$0.StartResult.createFrom;
+const $$createType285 = $Create.Nullable($$createType284);
+const $$createType286 = store$0.Snippet.createFrom;
+const $$createType287 = $Create.Nullable($$createType286);
+const $$createType288 = $Create.Array($$createType286);
+const $$createType289 = $models.ActiveSessionInfo.createFrom;
+const $$createType290 = $Create.Array($$createType289);
+const $$createType291 = sshconfig$0.Summary.createFrom;
+const $$createType292 = $Create.Nullable($$createType291);
+const $$createType293 = $models.SshConnectResult.createFrom;
+const $$createType294 = $Create.Nullable($$createType293);
+const $$createType295 = ssh$0.DiskTopResult.createFrom;
+const $$createType296 = $Create.Nullable($$createType295);
+const $$createType297 = $models.GiveInternetResult.createFrom;
+const $$createType298 = $Create.Nullable($$createType297);
+const $$createType299 = $models.QuickConnectResult.createFrom;
+const $$createType300 = $Create.Nullable($$createType299);
+const $$createType301 = superputty$0.Summary.createFrom;
 const $$createType302 = $Create.Nullable($$createType301);
-const $$createType303 = $models.SyncPullLiveResult.createFrom;
-const $$createType304 = $Create.Nullable($$createType303);
-const $$createType305 = syncer$0.PushResult.createFrom;
-const $$createType306 = $Create.Nullable($$createType305);
-const $$createType307 = $models.SyncStatusResult.createFrom;
-const $$createType308 = $Create.Nullable($$createType307);
-const $$createType309 = $models.TcpdumpActiveInfo.createFrom;
-const $$createType310 = $Create.Nullable($$createType309);
-const $$createType311 = ssh$0.RouteResult.createFrom;
-const $$createType312 = $Create.Array($$createType311);
-const $$createType313 = $models.TcpdumpProbeResult.createFrom;
-const $$createType314 = $Create.Nullable($$createType313);
-const $$createType315 = $models.TcpdumpSnapshotResult.createFrom;
-const $$createType316 = $Create.Nullable($$createType315);
-const $$createType317 = store$0.TerminalSession.createFrom;
-const $$createType318 = $Create.Nullable($$createType317);
-const $$createType319 = $Create.Array($$createType317);
-const $$createType320 = $models.TerminalSessionsStatusResult.createFrom;
+const $$createType303 = $models.SyncConfig.createFrom;
+const $$createType304 = syncer$0.PullResult.createFrom;
+const $$createType305 = $Create.Nullable($$createType304);
+const $$createType306 = $models.SyncPullLiveResult.createFrom;
+const $$createType307 = $Create.Nullable($$createType306);
+const $$createType308 = syncer$0.PushResult.createFrom;
+const $$createType309 = $Create.Nullable($$createType308);
+const $$createType310 = $models.SyncStatusResult.createFrom;
+const $$createType311 = $Create.Nullable($$createType310);
+const $$createType312 = $models.TcpdumpActiveInfo.createFrom;
+const $$createType313 = $Create.Nullable($$createType312);
+const $$createType314 = ssh$0.RouteResult.createFrom;
+const $$createType315 = $Create.Array($$createType314);
+const $$createType316 = $models.TcpdumpProbeResult.createFrom;
+const $$createType317 = $Create.Nullable($$createType316);
+const $$createType318 = $models.TcpdumpSnapshotResult.createFrom;
+const $$createType319 = $Create.Nullable($$createType318);
+const $$createType320 = store$0.TerminalSession.createFrom;
 const $$createType321 = $Create.Nullable($$createType320);
-const $$createType322 = $models.TunnelInfo.createFrom;
-const $$createType323 = $Create.Array($$createType322);
-const $$createType324 = creds$0.Status.createFrom;
-const $$createType325 = $models.VncSession.createFrom;
-const $$createType326 = $Create.Nullable($$createType325);
-const $$createType327 = $Create.Array($$createType325);
-const $$createType328 = $models.TabDragPayload.createFrom;
+const $$createType322 = $Create.Array($$createType320);
+const $$createType323 = $models.TerminalSessionsStatusResult.createFrom;
+const $$createType324 = $Create.Nullable($$createType323);
+const $$createType325 = $models.TunnelInfo.createFrom;
+const $$createType326 = $Create.Array($$createType325);
+const $$createType327 = creds$0.Status.createFrom;
+const $$createType328 = $models.VncSession.createFrom;
 const $$createType329 = $Create.Nullable($$createType328);
-const $$createType330 = $models.WindowChrome.createFrom;
-const $$createType331 = $models.WindowTarget.createFrom;
-const $$createType332 = $Create.Array($$createType331);
-const $$createType333 = store$0.Workspace.createFrom;
-const $$createType334 = $Create.Nullable($$createType333);
-const $$createType335 = $Create.Array($$createType333);
+const $$createType330 = $Create.Array($$createType328);
+const $$createType331 = $models.TabDragPayload.createFrom;
+const $$createType332 = $Create.Nullable($$createType331);
+const $$createType333 = $models.WindowChrome.createFrom;
+const $$createType334 = $models.WindowTarget.createFrom;
+const $$createType335 = $Create.Array($$createType334);
+const $$createType336 = store$0.Workspace.createFrom;
+const $$createType337 = $Create.Nullable($$createType336);
+const $$createType338 = $Create.Array($$createType336);

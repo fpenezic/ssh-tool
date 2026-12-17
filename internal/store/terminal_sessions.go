@@ -361,7 +361,7 @@ func tableAuthoritative(src *sql.DB, trust ShadowTrust, table, metaTable string)
 // at path does not carry the table authoritatively, so staging it as is
 // would lose them.
 func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, error) {
-	var n, nd, nf int
+	var n, nd, nf, nl int
 	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM terminal_sessions`).Scan(&n); err != nil {
 		return false, fmt.Errorf("count terminal sessions: %w", err)
 	}
@@ -371,7 +371,10 @@ func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, er
 	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM dynamic_entry_forwards`).Scan(&nf); err != nil {
 		return false, fmt.Errorf("count inventory host forwards: %w", err)
 	}
-	if n == 0 && nd == 0 && nf == 0 {
+	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM dynamic_entry_links`).Scan(&nl); err != nil {
+		return false, fmt.Errorf("count inventory host links: %w", err)
+	}
+	if n == 0 && nd == 0 && nf == 0 && nl == 0 {
 		return false, nil
 	}
 	src, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
@@ -380,5 +383,5 @@ func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, er
 	}
 	defer src.Close()
 	return (n > 0 && !sessionsAuthoritative(src, trust)) || (nd > 0 && !dynSessionsAuthoritative(src, trust)) ||
-		(nf > 0 && !dynForwardsAuthoritative(src, trust)), nil
+		(nf > 0 && !dynForwardsAuthoritative(src, trust)) || (nl > 0 && !dynLinksAuthoritative(src, trust)), nil
 }

@@ -48,6 +48,10 @@ export interface PathEnv {
    *  the username / credential remembered for it ("" = none). */
   dynEntry(ref: string): { name: string; hostname: string; pref?: { username: string; credential_id: string } | null } | null;
   refLabel(ref: string): string;
+  /** The saved connection an inventory host stands for now (pinned into
+   *  it, or linked to it), or null: a hop naming the host is that
+   *  connection (resolver.DynamicLinkedConn). */
+  linkedConn?(ref: string): string | null;
   credential(id: string): { name: string; kind?: string; default_username: string | null } | null;
   /** Label of a catalog placeholder marker ("deploy key (not bound)"). */
   markerLabel(ref: string): string | null;
@@ -156,14 +160,17 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   const self = new Set(target.selfIds ?? []);
   let i = 0;
   for (let cur = chain ?? null; cur && i < 100; cur = cur.via ?? null, i++) {
+    // An inventory host that a saved connection stands for is that
+    // connection, before the owner check (resolver.canonicalHop).
+    const hopId = cur.connection_id?.startsWith("dyn:") ? (env.linkedConn?.(cur.connection_id) ?? cur.connection_id) : cur.connection_id;
     // A chain that reaches this connection itself ends there: what it
     // needs are the hops before it (a bastion in the folder it serves).
-    if (cur.connection_id && self.has(cur.connection_id)) break;
+    if (hopId && self.has(hopId)) break;
     if (isEmptyHop(cur)) {
       out.push({ kind: "jump", name: "empty hop", address: { text: "no host", from: chainFrom, tone: "warn" }, extra: [] });
       continue;
     }
-    const ref = cur.connection_id;
+    const ref = hopId;
     if (ref && parseMarker(ref)) {
       out.push({
         kind: "jump",
@@ -207,7 +214,10 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         const jh = c.overrides?.jump_host ?? layers.map((l) => l.settings?.jump_host).find((x) => x != null);
         // A chain that starts at the bastion itself (it sits in the folder
         // it serves) is cut there by the resolver: no hops of its own.
-        if (jh?.kind === "chain" && jh.chain && jh.chain.connection_id !== ref) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
+        const first = jh?.kind === "chain" && jh.chain?.connection_id?.startsWith("dyn:")
+          ? (env.linkedConn?.(jh.chain.connection_id) ?? jh.chain.connection_id)
+          : jh?.chain?.connection_id;
+        if (jh?.kind === "chain" && jh.chain && first !== ref) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
       }
       out.push({ kind: "jump", name: c.name, address: v.address, signIn: v.signIn, extra: [], note });
       continue;

@@ -724,6 +724,25 @@ var migrations = []struct {
 		);
 		CREATE INDEX idx_dynamic_entry_forwards_host ON dynamic_entry_forwards(folder_id, external_id);`,
 	},
+	{
+		40,
+		// An inventory host linked to a connection that already exists
+		// (dyn_links.go): the host is left out of its folder and a jump
+		// hop naming it resolves to the connection. A catalog connection
+		// is named by catalog + remote uuid, one of the user's own by id;
+		// no foreign key to connections (catalog rows leave that table in
+		// a snapshot).
+		`CREATE TABLE dynamic_entry_links (
+		    folder_id     TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+		    external_id   TEXT NOT NULL,
+		    connection_id TEXT NOT NULL DEFAULT '',
+		    catalog_id    TEXT NOT NULL DEFAULT '',
+		    remote_uuid   TEXT NOT NULL DEFAULT '',
+		    name          TEXT NOT NULL DEFAULT '',
+		    linked_at     INTEGER NOT NULL,
+		    PRIMARY KEY (folder_id, external_id)
+		);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app
