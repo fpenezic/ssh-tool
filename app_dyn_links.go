@@ -101,6 +101,9 @@ func (a *App) DynamicEntryUnlink(connectionID string) (string, error) {
 	if err := a.db.UnlinkDynamicEntry(l.FolderID, l.ExternalID); err != nil {
 		return "", err
 	}
+	// Other windows drop the link (and its banner) now; the refresh below
+	// may fail and then never notifies.
+	EventsEmit("dynamic_folder_refreshed", l.FolderID)
 	a.recordAudit("dynamic.unlink", connectionID, map[string]string{
 		"folder_id":   l.FolderID,
 		"external_id": l.ExternalID,

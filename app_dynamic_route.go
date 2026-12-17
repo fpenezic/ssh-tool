@@ -98,7 +98,16 @@ func (a *App) applyBastion(c *store.Connection, entry *store.DynamicEntry, df *s
 	bastionCred, _ := df.Config["bastion_credential_id"].(string)
 	bastion := a.findBastion(df, bastionID, bastionName)
 	if bastion == nil {
-		return // bastion gone from the inventory; the direct dial fails visibly
+		// A bastion linked (or pinned) to a saved connection has no cached
+		// row any more; the sibling hops through that connection instead.
+		if connID := a.savedBastion(df.FolderID, bastionID, bastionName); connID != "" {
+			pub, priv := inventory.Addresses(df.Provider, entry.Raw)
+			if pub == "" && priv != "" && c.Overrides.JumpHost == nil {
+				c.Hostname = priv
+				c.Overrides.JumpHost = &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{ConnectionID: &connID}}
+			}
+		}
+		return // otherwise gone from the inventory; the direct dial fails visibly
 	}
 	if bastion.ID == entry.ID {
 		if bastionCred != "" {
@@ -151,6 +160,30 @@ func (a *App) findBastion(df *store.DynamicFolder, id, name string) *store.Dynam
 		}
 		if name != "" && e.Name == name && byName == nil {
 			byName = e
+		}
+	}
+	return byName
+}
+
+// savedBastion is the saved connection that stands for the folder's bastion
+// when the bastion host was linked or pinned: by external id, else (links
+// only, they keep the host name) by name. "" when there is none.
+func (a *App) savedBastion(folderID, id, name string) string {
+	links, err := a.db.ListDynamicEntryLinks()
+	if err != nil {
+		return ""
+	}
+	pins, _ := a.db.ListPinsAsLinks()
+	byName := ""
+	for _, l := range append(links, pins...) {
+		if l.FolderID != folderID || l.ConnectionID == "" {
+			continue
+		}
+		if id != "" && l.ExternalID == id {
+			return l.ConnectionID
+		}
+		if name != "" && l.Name == name && byName == "" {
+			byName = l.ConnectionID
 		}
 	}
 	return byName
