@@ -2995,6 +2995,8 @@ export interface TerminalSession {
   /** A built-in icon and palette colour ("" = the type icon). */
   icon_name?: string;
   icon_color?: string;
+  /** An uploaded image instead ("" = none). */
+  icon_image_id?: string;
 }
 
 export interface TerminalSessionInput {
@@ -3007,6 +3009,7 @@ export interface TerminalSessionInput {
   command: string;
   icon_name?: string;
   icon_color?: string;
+  icon_image_id?: string;
 }
 
 export type TerminalSessionStateName = "here" | "attached" | "running" | "absent";

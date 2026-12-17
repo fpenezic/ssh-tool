@@ -27,6 +27,7 @@
     command: string;
     iconName: string;
     iconColor: string;
+    iconImageId: string;
   }
   const formOf = (r: TerminalSession): Form => ({
     name: r.name,
@@ -38,6 +39,7 @@
     command: r.command,
     iconName: r.icon_name ?? "",
     iconColor: r.icon_color ?? "",
+    iconImageId: r.icon_image_id ?? "",
   });
 
   let form = $state<Form>(untrack(() => formOf(row)));
@@ -107,6 +109,7 @@
       command: form.command.trim(),
       icon_name: form.iconName,
       icon_color: form.iconName ? form.iconColor : "",
+      icon_image_id: form.iconImageId,
     };
     saveBecome(input, form);
     const sent = { name: form.name, startDir: form.startDir, command: form.command };
@@ -172,7 +175,7 @@
 <div class="session-editor" onkeydown={onKey}>
   <header>
     <div class="title">
-      <span class="icon"><Icon imageId={null} iconName={form.iconName} iconColor={form.iconColor} size={16}>{#if form.persistent}<IconTerminal size={16} />{:else}<IconPlay size={16} />{/if}</Icon></span>
+      <span class="icon"><Icon imageId={form.iconImageId || null} iconName={form.iconName} iconColor={form.iconColor} size={16}>{#if form.persistent}<IconTerminal size={16} />{:else}<IconPlay size={16} />{/if}</Icon></span>
       <div class="names">
         <h2>{row.name}</h2>
         <div class="crumb">
@@ -207,11 +210,12 @@
       kind="session"
       targetId={row.id}
       deferred
-      allowImages={false}
+      currentIconId={form.iconImageId || null}
       currentIconName={form.iconName || null}
       currentIconColor={form.iconColor || null}
       fallbackEmoji=""
-      onNamedChange={(name, color) => { form.iconName = name; form.iconColor = name ? color : ""; }}
+      onChange={(id) => { form.iconImageId = id ?? ""; if (id) { form.iconName = ""; form.iconColor = ""; } }}
+      onNamedChange={(name, color) => { form.iconName = name; form.iconColor = name ? color : ""; form.iconImageId = ""; }}
     /></div>
 
     <p class="section span-2">Switch user</p>

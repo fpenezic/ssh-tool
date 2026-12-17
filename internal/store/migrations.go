@@ -747,6 +747,14 @@ var migrations = []struct {
 		CREATE UNIQUE INDEX idx_dynamic_entry_links_conn ON dynamic_entry_links(connection_id) WHERE connection_id <> '';
 		CREATE UNIQUE INDEX idx_dynamic_entry_links_record ON dynamic_entry_links(catalog_id, remote_uuid) WHERE remote_uuid <> '';`,
 	},
+	{
+		41,
+		// A session / launcher row's uploaded image icon, as folders and
+		// connections have (NULL = none; exclusive with icon_name). The
+		// images table syncs with the profile already.
+		`ALTER TABLE terminal_sessions ADD COLUMN icon_image_id TEXT REFERENCES images(id);
+		 ALTER TABLE dynamic_entry_sessions ADD COLUMN icon_image_id TEXT REFERENCES images(id);`,
+	},
 }
 
 // catalogSchemaSQL is migration 29: a shared connection catalog the app

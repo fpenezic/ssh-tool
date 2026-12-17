@@ -599,6 +599,8 @@ type TerminalSession struct {
 	// row ("" = the type icon).
 	IconName  string `json:"icon_name"`
 	IconColor string `json:"icon_color"`
+	// IconImageID: an uploaded image instead ("" = none, schema v41).
+	IconImageID string `json:"icon_image_id"`
 }
 
 // TerminalSessionInput is what create / update take for a row.
@@ -612,4 +614,5 @@ type TerminalSessionInput struct {
 	Command       string  `json:"command"`
 	IconName      string  `json:"icon_name"`
 	IconColor     string  `json:"icon_color"`
+	IconImageID   string  `json:"icon_image_id"`
 }
