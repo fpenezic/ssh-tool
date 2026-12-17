@@ -8,6 +8,7 @@ import { api, type PortForward, type ProxyBookmark } from "./api";
 import { sessions, paneTabs, tree } from "./stores.svelte";
 import { collapsedBookmarks } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
+import { showConfirm } from "./confirmModal.svelte.ts";
 import { errMsg } from "./connectErrors";
 import { connectionActions, withTakeover } from "./connectionActions.svelte";
 import { dynOwner, ownerSelected } from "./treeSessions.svelte";
@@ -86,11 +87,29 @@ export const treeBookmarks = new TreeBookmarks();
 // store, so the Connect button and the tree row show the attempt and its
 // stages (VPN dial, handshake) like any other connect.
 export async function connectOwner(connectionId: string): Promise<string | null> {
-  const host = dynOwner(connectionId);
+  let host = dynOwner(connectionId);
   if (connectionId.startsWith("dyn:")) {
+    if (!host) {
+      // Inventory folders load their hosts lazily (on expand, or when
+      // Ctrl+K opens): a forward listed before them is not a missing host.
+      await Promise.all(Object.keys(tree.dynamicFolders)
+        .filter((id) => !tree.dynamicEntries[id])
+        .map((id) => tree.loadDynamicEntries(id)));
+      host = dynOwner(connectionId);
+    }
     if (!host) throw new Error("The host is no longer in the inventory - refresh the folder.");
     const off = tree.sessionDisabledHint(connectionId, host.name);
     if (off) throw new Error(off);
+    // As every other connect to an inventory host: a stopped one asks.
+    if (host.status === "stopped") {
+      const ok = await showConfirm({
+        title: "Host is stopped",
+        message: `${host.name} is stopped in the provider.\n\nConnect anyway? ` +
+          `(useful if the VM is reachable on another address or the status is stale.)`,
+        okLabel: "Connect",
+      });
+      if (!ok) return null;
+    }
   }
   const c = host ? null : tree.connectionById(connectionId);
   if (!host && !c) throw new Error("Connection not found.");
