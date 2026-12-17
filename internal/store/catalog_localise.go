@@ -419,6 +419,9 @@ func (d *DB) KeepCatalogLocal(catalogID string) (*LocaliseResult, error) {
 			for _, e := range empt {
 				res.Emptied = append(res.Emptied, EmptiedField{Kind: "connections", ID: r.id, Name: r.name, Field: e[0], Slot: e[1]})
 			}
+			if err := relinkToLocalTx(tx, `SELECT ?`, r.id); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(`UPDATE connections SET overrides_json = ?, notes = ?, `+clear+` WHERE id = ?`,
 				s, appendNote(r.notes, emptiedNote(empt)), r.id); err != nil {
 				return err

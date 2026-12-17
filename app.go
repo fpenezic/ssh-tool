@@ -1012,16 +1012,9 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
 	// Drop the dynamic ghost from the cached entries immediately so the
-	// UI doesn't show the host twice until the next scheduled refresh.
-	if remaining, lerr := a.db.ListDynamicEntries(in.FolderID); lerr == nil {
-		filtered := remaining[:0]
-		for _, e := range remaining {
-			if e.ExternalID == entry.ExternalID {
-				continue
-			}
-			filtered = append(filtered, e)
-		}
-		_ = a.db.ReplaceDynamicEntries(in.FolderID, filtered)
+	// UI doesn't show the host twice until the next scheduled refresh. Only
+	// that row: the folder's refresh status stays (no provider was asked).
+	if derr := a.db.DeleteCachedDynamicEntry(in.FolderID, entry.ExternalID); derr == nil {
 		EventsEmit("dynamic_folder_refreshed", in.FolderID)
 	}
 	a.recordAudit("dynamic.pin", conn.ID, map[string]string{

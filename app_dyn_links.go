@@ -12,6 +12,7 @@ import (
 	"log"
 	"strings"
 
+	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
 )
 
@@ -51,6 +52,19 @@ func (a *App) DynamicEntryLink(folderID, entryID, connectionID string) (*store.D
 	if err != nil || c == nil {
 		return nil, fmt.Errorf("connection not found")
 	}
+	// One host per connection, and a pinned connection stands for its own
+	// host already: the console, the Unlink line and the jump mapping all
+	// read a connection's link back by the connection.
+	if pin, err := a.db.GetPinForConnection(connectionID); err != nil {
+		return nil, err
+	} else if pin != nil {
+		return nil, fmt.Errorf("%s is pinned from an inventory host already", c.Name)
+	}
+	if cur, err := a.db.GetLinkForConnection(connectionID); err != nil {
+		return nil, err
+	} else if cur != nil && (cur.FolderID != folderID || cur.ExternalID != entry.ExternalID) {
+		return nil, fmt.Errorf("%s stands for the inventory host %s already; unlink it first", c.Name, cur.Name)
+	}
 	if strings.EqualFold(strings.TrimSpace(c.Protocol), "local") {
 		return nil, fmt.Errorf("a local shell cannot stand for an inventory host")
 	}
@@ -59,19 +73,10 @@ func (a *App) DynamicEntryLink(folderID, entryID, connectionID string) (*store.D
 		return nil, err
 	}
 	// Leave the host out now, as a pin does, rather than at the next
-	// refresh (which leaves it out anyway, so a failure here only delays it).
-	if remaining, lerr := a.db.ListDynamicEntries(folderID); lerr != nil {
-		log.Printf("link %s: list cached entries: %v", entry.ExternalID, lerr)
-	} else {
-		filtered := remaining[:0]
-		for _, e := range remaining {
-			if e.ExternalID != entry.ExternalID {
-				filtered = append(filtered, e)
-			}
-		}
-		if rerr := a.db.ReplaceDynamicEntries(folderID, filtered); rerr != nil {
-			log.Printf("link %s: drop the cached entry: %v", entry.ExternalID, rerr)
-		}
+	// refresh (which leaves it out anyway, so a failure here only delays
+	// it). Only the cached row: the folder's refresh status stays.
+	if derr := a.db.DeleteCachedDynamicEntry(folderID, entry.ExternalID); derr != nil {
+		log.Printf("link: drop the cached entry: %v", derr)
 	}
 	EventsEmit("dynamic_folder_refreshed", folderID)
 	a.recordAudit("dynamic.link", connectionID, map[string]string{
@@ -101,11 +106,28 @@ func (a *App) DynamicEntryUnlink(connectionID string) (string, error) {
 		"external_id": l.ExternalID,
 	})
 	if a.inventory != nil {
-		go func(folderID string) {
-			if err := a.inventory.Refresh(context.Background(), folderID, true); err != nil {
-				log.Printf("unlink: refresh %s: %v", folderID, err)
-			}
-		}(l.FolderID)
+		// The refresh records its own error on the folder (shown in the
+		// tree); nothing to log here.
+		go func(folderID string) { _ = a.inventory.Refresh(context.Background(), folderID, true) }(l.FolderID)
 	}
 	return l.FolderID, nil
 }
+
+// linkedHostRefusal refuses opening a linked host's provider console when
+// the inventory side says no: the host itself disabled, or its folder
+// (inherited). The connection's own Disabled is checked by the caller.
+func (a *App) linkedHostRefusal(l *store.DynamicEntryLink) error {
+	if p, err := a.db.GetDynamicEntryPref(l.FolderID, l.ExternalID); err != nil {
+		return err
+	} else if p != nil && p.Disabled {
+		return errConnectionDisabled
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return err
+	}
+	fid := l.FolderID
+	return disabledRefusal(ptrResolved(resolver.ResolveWith(store.Connection{FolderID: &fid}, folders)))
+}
+
+func ptrResolved(s store.ResolvedSettings) *store.ResolvedSettings { return &s }

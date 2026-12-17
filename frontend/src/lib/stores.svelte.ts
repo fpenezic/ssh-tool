@@ -209,9 +209,14 @@ class TreeStore {
   dynLinks = $state<Record<string, string>>({});
   dynLinkByConn = $state<Record<string, import("./api").DynamicEntryLink>>({});
 
+  private dynLinksSeq = 0;
   async loadDynLinks() {
+    // Loads can overlap (a refresh event, an unlink): only the newest one
+    // applies, so an older answer cannot bring back a removed link.
+    const seq = ++this.dynLinksSeq;
     try {
       const ls = (await api.dynamicEntryLinksList()) ?? [];
+      if (seq !== this.dynLinksSeq) return;
       const byRef: Record<string, string> = {};
       const byConn: Record<string, import("./api").DynamicEntryLink> = {};
       for (const l of ls) {
@@ -282,10 +287,15 @@ class TreeStore {
     for (const [ref, id] of Object.entries(this.dynLinks)) {
       const users = m.get(ref);
       if (!users) continue;
-      const into = m.get(id) ?? [];
-      for (const u of users) if (!into.some((w) => w.kind === u.kind && w.id === u.id)) into.push(u);
-      m.set(id, into);
       m.delete(ref);
+      // The connection is not its own bastion (its chain through the host
+      // it stands for is cut at itself).
+      const into = m.get(id) ?? [];
+      for (const u of users) {
+        if (u.kind === "connection" && u.id === id) continue;
+        if (!into.some((w) => w.kind === u.kind && w.id === u.id)) into.push(u);
+      }
+      if (into.length) m.set(id, into);
     }
     return m;
   });
