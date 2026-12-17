@@ -96,6 +96,17 @@ func TestDynForwardsCRUD(t *testing.T) {
 	if _, err := db.GetPortForward(countDynForwardID(t, db, "other")); err == nil {
 		t.Fatal("a forward whose host is not listed was returned")
 	}
+	// Its browser mode still reads, for a listener already running.
+	otherID := countDynForwardID(t, db, "other")
+	if err := db.execDynForward(`UPDATE dynamic_entry_forwards SET browser_mode = 'isolated' WHERE id = ?`, otherID); err != nil {
+		t.Fatal(err)
+	}
+	if m := db.PortForwardBrowserMode(otherID); m != "isolated" {
+		t.Fatalf("browser mode of an unlisted host's forward = %q", m)
+	}
+	if m := db.PortForwardBrowserMode("nope"); m != "" {
+		t.Fatalf("browser mode of no forward = %q", m)
+	}
 	// Pruned with the host, gone with the folder.
 	if err := db.PruneDynamicEntryPrefs(folder, []string{"k1"}); err != nil {
 		t.Fatal(err)

@@ -20,6 +20,7 @@
     onclick={(e) => { e.stopPropagation(); collapsedBookmarks.toggle(connId); }}
     ondblclick={(e) => e.stopPropagation()}
     onmousedown={(e) => e.stopPropagation()}
+    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
   ><IconBookmark size={10} fill={folded ? "none" : "currentColor"} />{n}</button>
 {/if}
 
