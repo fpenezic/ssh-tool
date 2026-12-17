@@ -256,6 +256,7 @@ class TreeStore {
       // refresh and last_pulled_at moves forward.
       try {
         const dyn = (await api.dynamicFoldersList()) ?? [];
+        if (seq !== this.entriesSeq[folderId]) return; // stale meta too
         const m: typeof this.dynamicFolders = {};
         for (const d of dyn) {
           m[d.folder_id] = {
