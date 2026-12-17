@@ -136,6 +136,22 @@ describe("pathSteps", () => {
     expect(steps.map((s) => s.name)).toEqual(["first.example.com", "app"]);
   });
 
+  it("an inventory host linked to a connection is that connection", () => {
+    const e: PathEnv = { ...env, linkedConn: (ref) => (ref === "dyn:sub/42" ? "b1" : null) };
+    const chain = { hostname: "", connection_id: "dyn:sub/42" };
+    // The linked connection itself meets itself and dials directly.
+    const own = pathSteps(e, chain, "from Web", { ...target(), selfIds: ["b1"] }, null);
+    expect(own.map((s) => s.kind)).toEqual(["target"]);
+    // A neighbour goes through the connection, with its settings.
+    const [hop] = pathSteps(e, chain, "from Web", target(), null);
+    expect(hop.name).toBe("bastion");
+    expect(hop.address?.text).toBe("jump@bastion.example.com:2200");
+    // Its own chain starts at the host it stands for: no own-chain remark.
+    const e2: PathEnv = { ...e, connection: (id) => (id === "b1" ? { ...conns.b1, overrides: { port: 2200, jump_host: { kind: "chain", chain: { hostname: "", connection_id: "dyn:sub/42" } } } } : env.connection(id)) };
+    const [hop2] = pathSteps(e2, chain, "from Web", target(), null);
+    expect(hop2.note).toBe("saved connection");
+  });
+
   it("a folder's empty credential stops inheritance", () => {
     const e = { ...env, layers: () => [{ name: "Web", settings: { auth_ref: "" } }, { name: "Prod", settings: { auth_ref: "k1" } }] };
     const [t] = pathSteps(e, null, "", target(), null);

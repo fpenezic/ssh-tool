@@ -1334,6 +1334,100 @@ export class DynamicEntry {
 }
 
 /**
+ * DynamicEntryLink is one row of dynamic_entry_links.
+ */
+export class DynamicEntryLink {
+    /**
+     * Creates a new DynamicEntryLink instance.
+     * @param {Partial<DynamicEntryLink>} [$$source = {}] - The source object to create the DynamicEntryLink.
+     */
+    constructor($$source = {}) {
+        if (!("folder_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["folder_id"] = "";
+        }
+        if (!("external_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["external_id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Exactly one of these names the connection: ConnectionID for one of
+             * the user's own, CatalogID + RemoteUUID for a catalog record.
+             * @member
+             * @type {string | undefined}
+             */
+            this["connection_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["catalog_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["remote_uuid"] = undefined;
+        }
+        if (!("name" in $$source)) {
+            /**
+             * Name: the host's name when it was linked (it is not listed after).
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("linked_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["linked_at"] = 0;
+        }
+        if (!("local_id" in $$source)) {
+            /**
+             * Resolved: the connection's local id now ("" when it is gone).
+             * @member
+             * @type {string}
+             */
+            this["local_id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Pinned: a pin (pinned_dynamic_entries) listed with the links, so a
+             * reader maps both the way resolver.DynamicLinkedConn does. Never a row
+             * of this table.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["pinned"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DynamicEntryLink instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DynamicEntryLink}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DynamicEntryLink(/** @type {Partial<DynamicEntryLink>} */($$parsedSource));
+    }
+}
+
+/**
  * DynamicEntryPref is what the user chose to remember for one dynamic
  * host (table dynamic_entry_prefs): "" = not remembered.
  */

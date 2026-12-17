@@ -62,6 +62,7 @@
   import FolderPicker from "./lib/FolderPicker.svelte";
   import DeleteConfirm from "./lib/DeleteConfirm.svelte";
   import PromptModal from "./lib/PromptModal.svelte";
+  import LinkConnectionModal from "./lib/LinkConnectionModal.svelte";
   import LoginModal from "./lib/LoginModal.svelte";
   import QuickConnectModal from "./lib/QuickConnectModal.svelte";
   import ConfirmModal from "./lib/ConfirmModal.svelte";
@@ -1922,6 +1923,7 @@
   {/if}
   <RecordingsModal />
   <PromptModal />
+  <LinkConnectionModal />
   <LoginModal />
   <QuickConnectModal />
   <ConfirmModal />

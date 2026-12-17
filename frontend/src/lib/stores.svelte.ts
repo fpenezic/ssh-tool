@@ -182,6 +182,7 @@ class TreeStore {
         if (seq === this.publishedSeq) this.dynamicFolders = {};
       }
       this.version++;
+      await this.loadDynLinks();
       await expandedConnections.load();
       // Against every folder: a hidden one keeps its expansion for when it
       // is shown again; a deleted one is pruned.
@@ -199,6 +200,30 @@ class TreeStore {
   // Sorted children; a copy, so a caller may sort or splice it.
   childrenOf(parentId: string | null): Folder[] {
     return this.childIdx.get(parentId)?.slice() ?? [];
+  }
+
+  /** Inventory hosts linked to a connection: "dyn:<folder>/<external id>"
+   *  -> the connection's local id (resolver.DynamicLinkedConn), and the
+   *  link by connection id for its banner. Loaded with the tree and after a
+   *  folder refresh. */
+  dynLinks = $state<Record<string, string>>({});
+  dynLinkByConn = $state<Record<string, import("./api").DynamicEntryLink>>({});
+
+  async loadDynLinks() {
+    try {
+      const ls = (await api.dynamicEntryLinksList()) ?? [];
+      const byRef: Record<string, string> = {};
+      const byConn: Record<string, import("./api").DynamicEntryLink> = {};
+      for (const l of ls) {
+        if (!l.local_id) continue;
+        byRef[`dyn:${l.folder_id}/${l.external_id}`] = l.local_id;
+        if (!l.pinned) byConn[l.local_id] = l;
+      }
+      this.dynLinks = byRef;
+      this.dynLinkByConn = byConn;
+    } catch (e) {
+      console.warn("inventory links load:", e);
+    }
   }
 
   isDynamic(folderId: string): boolean {
@@ -231,6 +256,7 @@ class TreeStore {
         }
         this.dynamicFolders = m;
       } catch { /* keep stale meta if reload fails */ }
+      await this.loadDynLinks();
       this.version++;
     } catch (e) {
       console.warn("dynamic entries load:", folderId, e);
@@ -249,9 +275,20 @@ class TreeStore {
   // Who jumps through each host, for the tree's bastion marks. Keyed by
   // connection id or "dyn:<folderId>/<externalId>". Recomputed with the
   // tree; inventory hosts count once their folder's entries are loaded.
-  bastionMap = $derived.by(() =>
-    bastionUsage(this.folders, this.connections as any, this.dynamicEntries, this.dynamicFolders),
-  );
+  // A linked or pinned inventory host is its connection: its users move
+  // onto the connection's key (canonicalHop).
+  bastionMap = $derived.by(() => {
+    const m = bastionUsage(this.folders, this.connections as any, this.dynamicEntries, this.dynamicFolders);
+    for (const [ref, id] of Object.entries(this.dynLinks)) {
+      const users = m.get(ref);
+      if (!users) continue;
+      const into = m.get(id) ?? [];
+      for (const u of users) if (!into.some((w) => w.kind === u.kind && w.id === u.id)) into.push(u);
+      m.set(id, into);
+      m.delete(ref);
+    }
+    return m;
+  });
 
   // Display name for a jump-hop reference: a saved connection by name, an
   // inventory host ("dyn:<folderId>/<externalId>") by its entry name once
@@ -260,10 +297,17 @@ class TreeStore {
   // ("cat-unbound:..."), which is no connection id.
   markerLabel: ((v: string) => string | null) | null = null;
 
+  /** The id a jump hop stands for: an inventory host linked to (or pinned
+   *  into) a saved connection is that connection (resolver.canonicalHop). */
+  canonicalHop(ref: string): string {
+    return ref.startsWith("dyn:") ? (this.dynLinks[ref] ?? ref) : ref;
+  }
+
   jumpRefLabel(ref: string): string {
     if (ref.startsWith("cat-unbound:") || ref.startsWith("cat-missing:")) {
       return this.markerLabel?.(ref) ?? "placeholder (not bound)";
     }
+    ref = this.canonicalHop(ref);
     if (ref.startsWith("dyn:")) {
       const rest = ref.slice(4);
       const i = rest.indexOf("/");

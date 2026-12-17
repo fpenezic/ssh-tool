@@ -59,7 +59,8 @@
   import { dbDefaultFor, dbEnabledFor, dbFolderTargets, dbInheritedFrom } from "./dbState.svelte";
   import CatalogBanner from "./CatalogBanner.svelte";
   import RecordModeBar from "./RecordModeBar.svelte";
-  import { IconUsers } from "./iconMap";
+  import { IconUsers, IconLink } from "./iconMap";
+  import { unlinkConnection } from "./linkModal.svelte.ts";
   import { catalogs, parseMarker } from "./catalog.svelte";
   import type { CatalogRecordInfo, CatalogSaveResult, CatalogEditInput, CatalogEditForm, CatalogFolderOffer, CatalogSuggestion } from "./api";
 
@@ -1334,9 +1335,12 @@
   // icon, then this host. The editor opens on demand.
   let chainEditOpen = $state(false);
   type ChainHop = { label: string; title: string; conn: ReturnType<typeof tree.connectionById> | null; empty?: boolean; marker?: string };
-  function chainHops(spec: any): ChainHop[] {
+  // selfId: a chain that reaches this connection ends there (the resolver
+  // dials it directly; a folder sending its hosts through it, say).
+  function chainHops(spec: any, selfId?: string): ChainHop[] {
     const out: ChainHop[] = [];
     for (let cur = spec, i = 0; cur && i < 100; cur = cur.via, i++) {
+      if (selfId && cur.connection_id && tree.canonicalHop(cur.connection_id) === selfId) break;
       if (isEmptyHop(cur)) {
         // Shown, not skipped: a blank hop still sits in the chain until
         // it is removed, and connecting refuses it.
@@ -1346,7 +1350,7 @@
         // chosen yet (a deleted connection looked the same before).
         out.push({ label: tree.jumpRefLabel(cur.connection_id), title: "A catalog placeholder for a jump host of your own. Click to bind it.", conn: null, marker: cur.connection_id });
       } else if (cur.connection_id) {
-        const c = tree.connectionById(cur.connection_id) ?? null;
+        const c = tree.connectionById(tree.canonicalHop(cur.connection_id)) ?? null;
         out.push({ label: tree.jumpRefLabel(cur.connection_id), title: c?.hostname ?? "", conn: c });
       } else if (cur.hostname) {
         out.push({ label: cur.hostname, title: `${cur.username ? cur.username + "@" : ""}${cur.hostname}${cur.port ? ":" + cur.port : ""}`, conn: null });
@@ -1364,7 +1368,13 @@
     }
     const inh = tree.inheritedFieldForConnection(conn.id, "jump_host");
     const v = inh.value as any;
-    if (inh.from && v?.kind === "chain") return { hops: chainHops(v.chain), note: `From ${inh.from.name}.` };
+    if (inh.from && v?.kind === "chain") {
+      const hops = chainHops(v.chain, conn.id);
+      // The inherited chain runs through this connection itself: it is the
+      // bastion of that folder and is dialled directly.
+      if (!hops.length && v.chain) return { hops, note: `Direct: ${inh.from.name} sends its connections through this one.` };
+      return { hops, note: `From ${inh.from.name}.` };
+    }
     if (inh.from && v?.kind === "none") return { hops: [], note: `Direct: ${inh.from.name} clears the chain.` };
     return { hops: [], note: "Direct, no jump host." };
   });
@@ -1475,6 +1485,7 @@
       return e ? { name: e.name, hostname: e.hostname, pref: dynPrefFor(e.id) } : null;
     },
     refLabel: (ref) => tree.jumpRefLabel(ref),
+    linkedConn: (ref) => tree.dynLinks[ref] ?? null,
     credential: (id) => credentials.byId(id),
     markerLabel: (ref) => catalogs.markerShort(ref),
   };
@@ -3387,6 +3398,14 @@
     {/if}
     {:else if edTab === "connection"}
     <div class="form">
+      {#if conn && tree.dynLinkByConn[conn.id]}
+        {@const lk = tree.dynLinkByConn[conn.id]}
+        <div class="span-2 dyn-link-note">
+          <IconLink size={13} />
+          <span>Stands for the inventory host <strong>{lk.name || lk.external_id}</strong> in {tree.folderById(lk.folder_id)?.name ?? "an inventory folder"}: the host is not listed there, and jump chains through it use this connection.</span>
+          <button type="button" class="link-save" onclick={() => unlinkConnection(conn!.id)}>Unlink</button>
+        </div>
+      {/if}
       <div class="span-2 chain-field">
         <span class="chain-label">Path</span>
         <div class="chain-view">
@@ -4048,6 +4067,13 @@
   /* Jump chain as cards: this computer -> hops -> this host. */
   .chain-field { display: flex; flex-direction: column; gap: 0.3rem; }
   .path-hint .steps-toggle { margin-left: 0.4rem; }
+  .dyn-link-note {
+    display: flex; align-items: center; gap: 0.5rem;
+    font-size: var(--fs-sm); color: var(--subtext0);
+    padding: 0.35rem 0.6rem; border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--blue) 10%, transparent);
+  }
+  .dyn-link-note span { flex: 1; }
   .path-steps { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   .path-steps td { vertical-align: top; padding: 0.3rem 0.5rem; border-top: 1px solid var(--surface0); }
   .path-steps td > span { display: block; }

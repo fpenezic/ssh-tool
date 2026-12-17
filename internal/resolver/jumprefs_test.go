@@ -224,6 +224,55 @@ func TestJumpRefBastionInsideItsFolder(t *testing.T) {
 	}
 }
 
+// The author's layout: a folder jumps through an inventory host (a VPN
+// gateway), and a saved connection in that folder stands for the same
+// machine (a published copy of it, linked to the host). The connection
+// meets itself and dials directly; its neighbours go through it, with its
+// settings; with no link the hop stays the inventory host.
+func TestJumpRefLinkedInventoryHostIsTheConnection(t *testing.T) {
+	ref := DynRef("pxmx", "qemu/101")
+	oldL, oldH := DynamicLinkedConn, DynamicHostLookup
+	defer func() { DynamicLinkedConn, DynamicHostLookup = oldL, oldH }()
+	DynamicHostLookup = func(r string) (*store.Connection, error) {
+		return &store.Connection{ID: r, Name: "vpn (inventory)", Hostname: "192.0.2.7"}, nil
+	}
+	f := folder("f", nil, store.InheritableSettings{JumpHost: refChain(ref)})
+	gw := conn("gw", ptr("f"), "vpn.example.com", store.InheritableSettings{Username: ptr("root")})
+	app := conn("app", ptr("f"), "app.example.com", store.InheritableSettings{})
+	all := LookupFrom([]store.Connection{gw, app})
+	folders := []store.Folder{f}
+
+	DynamicLinkedConn = func(r string) string {
+		if r == ref {
+			return "gw"
+		}
+		return ""
+	}
+	rs := ResolveWith(gw, folders)
+	if err := ExpandJumpRefs(&rs, "gw", folders, all); err != nil {
+		t.Fatal(err)
+	}
+	if rs.JumpHost != nil {
+		t.Errorf("the linked connection must dial directly, got %+v", hopsOf(rs.JumpHost))
+	}
+	rs = ResolveWith(app, folders)
+	if err := ExpandJumpRefs(&rs, "app", folders, all); err != nil {
+		t.Fatal(err)
+	}
+	if h := hopsOf(rs.JumpHost); len(h) != 1 || h[0].Hostname != "vpn.example.com" || *h[0].Username != "root" {
+		t.Errorf("neighbour hops = %+v", h)
+	}
+
+	DynamicLinkedConn = func(string) string { return "" }
+	rs = ResolveWith(gw, folders)
+	if err := ExpandJumpRefs(&rs, "gw", folders, all); err != nil {
+		t.Fatal(err)
+	}
+	if h := hopsOf(rs.JumpHost); len(h) != 1 || h[0].Hostname != "192.0.2.7" {
+		t.Errorf("unlinked: hop = %+v", h)
+	}
+}
+
 // An empty typed hop (an "Add hop" saved blank by an older build) is
 // refused at connect, with or without saved-connection hops in the chain,
 // instead of dialling ":22" on this machine.

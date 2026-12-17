@@ -1,6 +1,6 @@
 # Data Model
 
-The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`, WAL mode, foreign keys on). Schema is versioned in `schema_meta.value` and migrated in order on every startup. Current head: **v39**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`, WAL mode, foreign keys on). Schema is versioned in `schema_meta.value` and migrated in order on every startup. Current head: **v40**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -123,6 +123,10 @@ The same rows under a dynamic-inventory host: `id`, `folder_id` (cascade-delete 
 ### `dynamic_entry_forwards` (v39)
 
 Port forwards on a dynamic-inventory host: the `port_forwards` columns (`id`, `kind`, `local_addr`, `local_port`, `remote_host`, `remote_port`, `auto_start`, `description`, `bookmarks` JSON, `browser_mode`, `disabled`) keyed by `folder_id` (cascade-delete with the folder) and `external_id` (the provider's id) instead of a connection; no catalog columns. The app addresses them as `dyn:<entry id>` like the session rows, and the port-forward store calls route that key (and an id not in `port_forwards`) here. Dropped with the host when a successful refresh no longer lists it; **Pin as connection** copies them. Synced with the profile; a snapshot from an app before v39 (no table, or the table without the `catalog_shadow_dynforwards_meta` mark of the snapshot's nonce) leaves this machine's rows in place.
+
+### `dynamic_entry_links` (v40)
+
+An inventory host that stands for a connection the user already has: `folder_id` (cascade-delete with the folder), `external_id`, then either `connection_id` (one of the user's own) or `catalog_id` + `remote_uuid` (a catalog record, so the link survives the record getting a new local id), `name` (the host's name when linked; it is not listed after), `linked_at`; primary key `(folder_id, external_id)`. No foreign key to `connections`: snapshots move catalog rows out of that table. While the connection exists, the refresh leaves the host out (like a pin) and `resolver.DynamicLinkedConn` makes a jump hop naming the host resolve to the connection. Dropped with the host when a successful refresh no longer lists it. Synced; a snapshot from an app before v40 (no table, or without the `catalog_shadow_dynlinks_meta` mark of its nonce) leaves this machine's rows in place.
 
 ### `workspaces` (v10)
 Named bundles of "these tabs in this layout". `layout_json` is an

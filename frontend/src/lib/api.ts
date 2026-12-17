@@ -1523,6 +1523,21 @@ export interface CatalogSlotInput {
   kind?: string; backend?: string; external_ref?: unknown; doc_md: string;
 }
 
+/** An inventory host that stands for an existing connection. local_id is
+ *  the connection's id now ("" when it is gone). */
+export interface DynamicEntryLink {
+  folder_id: string;
+  external_id: string;
+  connection_id?: string;
+  catalog_id?: string;
+  remote_uuid?: string;
+  name: string;
+  linked_at: number;
+  local_id: string;
+  /** A pin listed with the links (no Unlink: Unpin applies). */
+  pinned?: boolean;
+}
+
 export const api = {
   ping: (name: string) => G.Ping(name),
   setWindowTitle: (title: string) => G.SetWindowTitle(title),
@@ -2535,6 +2550,12 @@ export const api = {
   }) => G.PinDynamicEntry(input as any) as unknown as Promise<any>,
   unpinConnection: (connectionId: string) =>
     G.UnpinConnection(connectionId) as unknown as Promise<string>,
+  // An inventory host linked to an existing connection (dyn_links.go).
+  dynamicEntryLinksList: () => G.DynamicEntryLinksList() as unknown as Promise<DynamicEntryLink[]>,
+  dynamicEntryLink: (folderId: string, entryId: string, connectionId: string) =>
+    G.DynamicEntryLink(folderId, entryId, connectionId) as unknown as Promise<DynamicEntryLink>,
+  dynamicEntryUnlink: (connectionId: string) =>
+    G.DynamicEntryUnlink(connectionId) as unknown as Promise<string>,
   convertDynamicFolderToStatic: (folderId: string) =>
     G.ConvertDynamicFolderToStatic(folderId) as unknown as Promise<number>,
   checkForUpdate: () =>

@@ -47,7 +47,8 @@
   import { dbTabs, dbTreeSelectedUnder } from "./dbState.svelte";
   import { treeBookmarks } from "./treeBookmarks.svelte";
   import { catalogs, catalogStateLabel } from "./catalog.svelte";
-  import { IconUsers, IconAlertTriangle, IconLock } from "./iconMap";
+  import { IconUsers, IconAlertTriangle, IconLock, IconLink } from "./iconMap";
+  import { linkModal } from "./linkModal.svelte.ts";
   import { catalogLocal } from "./catalogLocal.svelte";
   import { IconSave } from "./iconMap";
 
@@ -850,7 +851,7 @@
   // Right-click on a dynamic (inventory) host: connect and the fleet tools,
   // acting on the dynamic multi-selection like the saved-connection menu
   // does on its own. Fleet tools take dynamic hosts as "dyn:<entryId>".
-  async function openDynMenu(e: MouseEvent, folderId: string, entry: { id: string; name: string; hostname: string; status: string }) {
+  async function openDynMenu(e: MouseEvent, folderId: string, entry: { id: string; name: string; hostname: string; status: string; external_id?: string }) {
     e.stopPropagation();
     // The menu acts on the selection: wait for it (an unsaved prompt may
     // stand in between), and keep the browser's own menu away meanwhile.
@@ -896,6 +897,11 @@
         label: "Save as connection…",
         iconComponent: IconSave,
         onSelect: () => catalogLocal.startDynSave("dyn:" + entry.id, entry.name),
+      }] : []),
+      ...(one && entry.external_id ? [{
+        label: "Link to connection…",
+        iconComponent: IconLink,
+        onSelect: () => linkModal.open({ folderId, entryId: entry.id, name: entry.name, hostname: entry.hostname }),
       }] : []),
     ]);
   }

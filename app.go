@@ -634,6 +634,21 @@ func (a *App) initialise() {
 	// Jump hops that reference an inventory host resolve through the same
 	// synthetic connection a direct connect to that host builds.
 	resolver.DynamicHostLookup = a.dynamicHostForRef
+	// A host pinned into a connection, or linked to one, is that
+	// connection when a jump hop names it (dyn_links.go).
+	resolver.DynamicLinkedConn = func(ref string) string {
+		folderID, externalID, ok := resolver.ParseDynRef(ref)
+		if !ok {
+			return ""
+		}
+		if id, err := a.db.LinkedConnectionFor(folderID, externalID); err == nil && id != "" {
+			return id
+		}
+		if id, err := a.db.PinnedConnectionFor(folderID, externalID); err == nil && id != "" {
+			return id
+		}
+		return ""
+	}
 	resolver.DynamicSelfRef = func(connID string) string {
 		entryID, ok := strings.CutPrefix(connID, "dyn:")
 		if !ok || strings.Contains(entryID, "/") {
@@ -1067,6 +1082,14 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// A host linked to a connection has one already too.
+	linked, err := a.db.ListLinkedExternalIDs(folderID)
+	if err != nil {
+		return 0, err
+	}
+	for x := range linked {
+		pinned[x] = struct{}{}
+	}
 
 	created := 0
 	for i, e := range entries {
@@ -1098,6 +1121,9 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	// otherwise UnpinConnection would refresh-now a folder that no
 	// longer pulls anything.
 	if err := a.db.DeletePinsByFolder(folderID); err != nil {
+		return created, err
+	}
+	if err := a.db.DeleteLinksByFolder(folderID); err != nil {
 		return created, err
 	}
 	if err := a.db.DeleteDynamicFolder(folderID); err != nil {

@@ -16,6 +16,7 @@ export {
     CredentialSecretHistoryEntry,
     DbTarget,
     DynamicEntry,
+    DynamicEntryLink,
     DynamicEntryPref,
     DynamicFolder,
     EmptiedField,

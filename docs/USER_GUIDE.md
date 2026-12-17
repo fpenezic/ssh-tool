@@ -3339,6 +3339,12 @@ To **unpin**: just delete the pinned connection like any other.
 The next inventory refresh re-includes the host as a dynamic
 ghost.
 
+A jump chain that names a pinned host (a folder that jumps through it) goes through the pinned connection, with that connection's settings.
+
+### Linking a dynamic host to a connection you already have
+
+When a connection you already have is the same machine as an inventory host - a catalog copy of a VPN gateway that you also see in your Proxmox folder, say - right-click the host and choose **Link to connection...**, then pick the connection (one with the same address is chosen for you when there is exactly one). The host is then no longer listed in its inventory folder or in Ctrl+K, so the machine shows once. A jump chain that names the host goes through the linked connection instead, with its address, user and credential: a folder that sends its hosts through the gateway, with the gateway's connection inside it, now dials the gateway directly and the others through it, instead of the gateway through itself. A Proxmox console opens on the linked connection as on a pinned one. Nothing is copied and nothing is owned: the connection's top line on its **Connection** tab says which host it stands for, and **Unlink** there lists the host again after its folder refreshes. A catalog connection stays linked across a new sign-in to the catalog; the link syncs with the profile, and goes when the provider no longer lists the host or the connection is deleted.
+
 ### Converting a whole dynamic folder to static
 
 When the source of truth stops changing - you got handed a
