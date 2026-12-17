@@ -153,6 +153,12 @@ func TestBastionLinkedToConnection(t *testing.T) {
 			if mon.Hostname != "10.10.0.3" || mon.JumpHost == nil || mon.JumpHost.ConnectionID == nil || *mon.JumpHost.ConnectionID != conn.ID {
 				t.Fatalf("monitoring: host %q jump %+v", mon.Hostname, mon.JumpHost)
 			}
+			// The connect path expands the reference to the saved connection.
+			folders, _ := a.db.ListFolders()
+			full, err := resolver.ResolveWithRefs(a.db, a.dynamicConnectionFor(e["monitoring"], ""), folders)
+			if err != nil || full.Hostname != "10.10.0.3" || full.JumpHost == nil || full.JumpHost.Hostname != "bastion.example.com" {
+				t.Fatalf("expanded: err %v host %q jump %+v", err, full.Hostname, full.JumpHost)
+			}
 			if web := resolveDyn(t, a, e["web"]); web.JumpHost != nil {
 				t.Fatalf("public host must dial directly: %+v", web.JumpHost)
 			}
