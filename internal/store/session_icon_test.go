@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 // A row's icon round-trips in both tables, survives a rename and a pin, is
 // cleared with its name, and signs into the fingerprint only when set.
@@ -44,5 +47,87 @@ func TestSessionRowIcon(t *testing.T) {
 	rows, err := db2.ListTerminalSessions(c.ID)
 	if err != nil || len(rows) != 1 || rows[0].IconName != "bot" || rows[0].IconColor != "mauve" {
 		t.Fatalf("pin lost the icon: %+v %v", rows, err)
+	}
+}
+
+// An uploaded image on a row: replaces the built-in icon, signs into the
+// fingerprint, counts as a use, carries over a pin, and deleting the image
+// clears it from the row.
+func TestSessionRowImage(t *testing.T) {
+	db, folder, key := dynSessionFixture(t)
+	img, err := db.PutImage([]byte("\x89PNG\r\n\x1a\nrow"), "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := db.ContentFingerprint()
+	d, err := db.CreateTerminalSessionWith(key, TerminalSessionInput{Name: "claude", IconName: "bot", IconColor: "teal", IconImageID: img})
+	if err != nil || d.IconImageID != img || d.IconName != "" || d.IconColor != "" {
+		t.Fatalf("dyn create: %+v %v", d, err)
+	}
+	if db.ContentFingerprint() == plain {
+		t.Fatal("an image row must change the fingerprint")
+	}
+	c, err := db.CreateConnection(NewConnection{Name: "web1", Hostname: "web1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CopyDynSessionsToConnection(folder, "k1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListTerminalSessions(c.ID)
+	if err != nil || len(rows) != 1 || rows[0].IconImageID != img {
+		t.Fatalf("pin lost the image: %+v %v", rows, err)
+	}
+	if n, err := db.DeleteUnusedImages(); err != nil || n != 0 {
+		t.Fatalf("an image used only by session rows was deleted: %d %v", n, err)
+	}
+	list, _ := db.ListImageIDs()
+	if len(list) != 1 || list[0].UseCount != 2 {
+		t.Fatalf("use count: %+v", list)
+	}
+	if n, err := db.DeleteImage(img); err != nil || n != 2 {
+		t.Fatalf("delete image cleared %d rows: %v", n, err)
+	}
+	if rows, _ = db.ListTerminalSessions(c.ID); rows[0].IconImageID != "" {
+		t.Fatalf("row kept a deleted image: %+v", rows[0])
+	}
+	// Clearing goes through the input too.
+	in := rows[0].Input(rows[0].Name)
+	in.IconImageID = ""
+	if r, err := db.UpdateTerminalSession(rows[0].ID, in); err != nil || r.IconImageID != "" {
+		t.Fatalf("clear: %+v %v", r, err)
+	}
+}
+
+// A pull from an app before schema 41 (it drops images only session rows
+// use) leaves this machine's kept rows naming a missing image: they fall
+// back to the default icon and the pull still commits.
+func TestMirrorDropsMissingSessionImage(t *testing.T) {
+	src, _, key := dynSessionFixture(t)
+	img, err := src.PutImage([]byte("\x89PNG\r\n\x1a\nrow"), "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.CreateTerminalSessionWith(key, TerminalSessionInput{Name: "claude", IconImageID: img}); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if err := dst.MirrorFrom(vacuumCopy(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`PRAGMA foreign_keys = OFF`, `DELETE FROM images`, `DROP TABLE dynamic_entry_sessions`} {
+		if _, err := src.conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := dst.MirrorFromWith(vacuumCopy(t, src), ShadowTrust{}); err != nil {
+		t.Fatalf("pull failed on the missing image: %v", err)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'claude' AND icon_image_id IS NULL`); n != 1 {
+		t.Fatalf("kept row: %d with no image", n)
 	}
 }

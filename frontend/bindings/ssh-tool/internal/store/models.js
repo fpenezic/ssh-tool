@@ -3686,6 +3686,14 @@ export class TerminalSession {
              */
             this["icon_color"] = "";
         }
+        if (!("icon_image_id" in $$source)) {
+            /**
+             * IconImageID: an uploaded image instead ("" = none, schema v41).
+             * @member
+             * @type {string}
+             */
+            this["icon_image_id"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -3772,6 +3780,13 @@ export class TerminalSessionInput {
              * @type {string}
              */
             this["icon_color"] = "";
+        }
+        if (!("icon_image_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["icon_image_id"] = "";
         }
 
         Object.assign(this, $$source);

@@ -140,9 +140,9 @@
     }}
   >
     <span class="chev"></span>
-    {#if r.icon_name}
+    {#if r.icon_name || r.icon_image_id}
       <!-- Own icon in front; the type as a small mark after the name. -->
-      <span class="icon"><Icon imageId={null} iconName={r.icon_name} iconColor={r.icon_color} size={12} /></span>
+      <span class="icon"><Icon imageId={r.icon_image_id || null} iconName={r.icon_name} iconColor={r.icon_color} size={12} /></span>
       <span class="name">{r.name}</span>
       <span class="kind" aria-label={r.persistent ? "persistent session" : "launcher"}>{#if r.persistent}<IconTerminal size={10} />{:else}<IconPlay size={10} />{/if}</span>
     {:else}

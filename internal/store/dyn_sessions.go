@@ -25,7 +25,7 @@ import (
 )
 
 const dynSessionCols = `id, folder_id, external_id, name, sort_order, created_at, updated_at,
-	persistent, become_user, become_method, become_auth_ref, start_dir, command, icon_name, icon_color`
+	persistent, become_user, become_method, become_auth_ref, start_dir, command, icon_name, icon_color, icon_image_id`
 
 // IsDynSessionKey reports whether a terminal-session owner key names an
 // inventory host ("dyn:<entry id>") rather than a saved connection.
@@ -80,13 +80,15 @@ func scanDynSession(row interface{ Scan(...any) error }, entryID *sql.NullString
 	var s TerminalSession
 	var folderID, externalID string
 	var persistent int64
+	var img sql.NullString
 	dest := []any{&s.ID, &folderID, &externalID, &s.Name, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt,
-		&persistent, &s.BecomeUser, &s.BecomeMethod, &s.BecomeAuthRef, &s.StartDir, &s.Command, &s.IconName, &s.IconColor}
+		&persistent, &s.BecomeUser, &s.BecomeMethod, &s.BecomeAuthRef, &s.StartDir, &s.Command, &s.IconName, &s.IconColor, &img}
 	if entryID != nil {
 		dest = append(dest, entryID)
 	}
 	err := row.Scan(dest...)
 	s.Persistent = persistent != 0
+	s.IconImageID = img.String
 	return s, err
 }
 
@@ -96,7 +98,7 @@ func scanDynSession(row interface{ Scan(...any) error }, entryID *sql.NullString
 func (d *DB) ListListedDynSessions() ([]TerminalSession, error) {
 	rows, err := d.conn.Query(`SELECT s.id, s.folder_id, s.external_id, s.name, s.sort_order,
 		s.created_at, s.updated_at, s.persistent, s.become_user, s.become_method, s.become_auth_ref,
-		s.start_dir, s.command, s.icon_name, s.icon_color, e.id
+		s.start_dir, s.command, s.icon_name, s.icon_color, s.icon_image_id, e.id
 		FROM dynamic_entry_sessions s
 		JOIN dynamic_entries e ON e.folder_id = s.folder_id AND e.external_id = s.external_id
 		ORDER BY e.id, s.sort_order, s.name`)
@@ -147,7 +149,7 @@ func (d *DB) getDynSession(id string) (*TerminalSession, error) {
 	var entryID sql.NullString
 	s, err := scanDynSession(d.conn.QueryRow(`SELECT s.id, s.folder_id, s.external_id, s.name, s.sort_order,
 		s.created_at, s.updated_at, s.persistent, s.become_user, s.become_method, s.become_auth_ref,
-		s.start_dir, s.command, s.icon_name, s.icon_color, e.id
+		s.start_dir, s.command, s.icon_name, s.icon_color, s.icon_image_id, e.id
 		FROM dynamic_entry_sessions s
 		LEFT JOIN dynamic_entries e ON e.folder_id = s.folder_id AND e.external_id = s.external_id
 		WHERE s.id = ?`, id), &entryID)
@@ -191,9 +193,9 @@ func (d *DB) createDynSession(connectionID string, in TerminalSessionInput) (*Te
 		VALUES (?1, ?2, ?3, ?4,
 		        (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM dynamic_entry_sessions
 		          WHERE folder_id = ?2 AND external_id = ?3),
-		        ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+		        ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULLIF(?14, ''))
 	`, id, f, x, in.Name, now, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
-		in.IconName, in.IconColor)
+		in.IconName, in.IconColor, in.IconImageID)
 	if err != nil {
 		return nil, uniqueTerminalSessionErr(err)
 	}
@@ -224,9 +226,9 @@ func (d *DB) updateDynSession(id string, in TerminalSessionInput) (*TerminalSess
 
 func (d *DB) writeDynSession(id string, in TerminalSessionInput) (int64, error) {
 	res, err := d.conn.Exec(`UPDATE dynamic_entry_sessions SET name = ?, persistent = ?, become_user = ?,
-		become_method = ?, become_auth_ref = ?, start_dir = ?, command = ?, icon_name = ?, icon_color = ?, updated_at = ? WHERE id = ?`,
+		become_method = ?, become_auth_ref = ?, start_dir = ?, command = ?, icon_name = ?, icon_color = ?, icon_image_id = NULLIF(?, ''), updated_at = ? WHERE id = ?`,
 		in.Name, boolInt(in.Persistent), in.BecomeUser, in.BecomeMethod, in.BecomeAuthRef, in.StartDir, in.Command,
-		in.IconName, in.IconColor,
+		in.IconName, in.IconColor, in.IconImageID,
 		time.Now().Unix(), id)
 	if err != nil {
 		return 0, uniqueTerminalSessionErr(err)
@@ -331,7 +333,7 @@ type sqlQuerier interface {
 func dynSessionsSignature(q sqlQuerier) string {
 	rows, err := q.Query(`SELECT id, folder_id, external_id, name, sort_order, persistent,
 		IFNULL(become_user, char(1)), IFNULL(become_method, ''), IFNULL(become_auth_ref, char(1)), start_dir, command,
-		icon_name, icon_color
+		icon_name, icon_color, IFNULL(icon_image_id, '')
 		FROM dynamic_entry_sessions ORDER BY id`)
 	if err != nil {
 		log.Printf("store: fingerprint dynamic_entry_sessions: %v", err)
@@ -341,15 +343,18 @@ func dynSessionsSignature(q sqlQuerier) string {
 	h := sha256.New()
 	n := 0
 	for rows.Next() {
-		var id, folder, ext, name, bu, bm, ba, dir, cmd, iname, icolor string
+		var id, folder, ext, name, bu, bm, ba, dir, cmd, iname, icolor, iimg string
 		var order, persistent int64
-		if err := rows.Scan(&id, &folder, &ext, &name, &order, &persistent, &bu, &bm, &ba, &dir, &cmd, &iname, &icolor); err != nil {
+		if err := rows.Scan(&id, &folder, &ext, &name, &order, &persistent, &bu, &bm, &ba, &dir, &cmd, &iname, &icolor, &iimg); err != nil {
 			log.Printf("store: fingerprint dynamic_entry_sessions: %v", err)
 			return "dynsessions=error;"
 		}
 		fmt.Fprintf(h, "%q %q %q %q %d %d %q %q %q %q %q", id, folder, ext, name, order, persistent, bu, bm, ba, dir, cmd)
 		if iname != "" || icolor != "" {
 			fmt.Fprintf(h, " icon %q %q", iname, icolor)
+		}
+		if iimg != "" {
+			fmt.Fprintf(h, " image %q", iimg)
 		}
 		h.Write([]byte{'\n'})
 		n++

@@ -283,6 +283,17 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			}
 		}
 	}
+	// A session row's image may be gone: an app before schema 41 does not
+	// count session rows as image users, so its "delete unused" can drop
+	// one a kept (or its own copied) row still names. The row falls back
+	// to its default icon rather than failing the commit on the deferred
+	// foreign key.
+	for _, t := range []string{"terminal_sessions", "dynamic_entry_sessions"} {
+		if _, err := tx.Exec(`UPDATE ` + t + ` SET icon_image_id = NULL
+			WHERE icon_image_id IS NOT NULL AND icon_image_id NOT IN (SELECT id FROM images)`); err != nil {
+			return info, fmt.Errorf("mirror: session icons: %w", err)
+		}
+	}
 	// A snapshot from a version before schema 28 marks sensitive
 	// connections in the old column, which nothing reads any more.
 	if _, err := tx.Exec(foldLegacySensitiveSQL); err != nil {
