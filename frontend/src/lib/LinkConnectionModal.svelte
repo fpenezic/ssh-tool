@@ -41,7 +41,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="overlay" onkeydown={onKey} role="dialog" aria-modal="true" tabindex="-1">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="modal" role="document" use:clickOutside={{ onOutside: () => linkModal.cancel() }} onkeydown={(e) => e.stopPropagation()}>
+  <div class="modal" role="document" use:clickOutside={{ onOutside: () => linkModal.cancel() }} onkeydown={(e) => { onKey(e); e.stopPropagation(); }}>
     <h3>Link {linkModal.pending.name} to a connection</h3>
     <p class="msg">
       Pick the connection that is this host (a catalog copy of it, say). The host is then no longer listed in its

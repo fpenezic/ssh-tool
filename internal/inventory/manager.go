@@ -287,7 +287,7 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// Drop entries that have been pinned into permanent connections.
 	// Otherwise the host would appear twice (once as the real
 	// connection, once as a dynamic ghost) after every refresh.
-	pinned, perr := m.db.ListPinnedExternalIDs(folderID)
+	pinnedIDs, perr := m.db.ListPinnedExternalIDs(folderID)
 	if perr != nil {
 		return perr
 	}
@@ -295,6 +295,10 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	linked, lerr := m.db.ListLinkedExternalIDs(folderID)
 	if lerr != nil {
 		return lerr
+	}
+	pinned := make(map[string]struct{}, len(pinnedIDs)+len(linked))
+	for x := range pinnedIDs {
+		pinned[x] = struct{}{}
 	}
 	for x := range linked {
 		pinned[x] = struct{}{}

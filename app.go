@@ -1123,9 +1123,8 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	if err := a.db.DeletePinsByFolder(folderID); err != nil {
 		return created, err
 	}
-	if err := a.db.DeleteLinksByFolder(folderID); err != nil {
-		return created, err
-	}
+	// Links stay: the folder row stays too, and a jump chain naming a linked
+	// host keeps resolving to its connection (DynamicLinkedConn).
 	if err := a.db.DeleteDynamicFolder(folderID); err != nil {
 		return created, err
 	}
