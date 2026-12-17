@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
@@ -27,7 +28,11 @@ func (a *App) forwardLabel(id string) string {
 
 func (a *App) specLabel(spec *store.PortForward) string {
 	conn := "another connection"
-	if c, err := a.db.GetConnection(spec.ConnectionID); err == nil && c != nil {
+	if store.IsDynSessionKey(spec.ConnectionID) {
+		if e, err := a.db.GetDynamicEntry(strings.TrimPrefix(spec.ConnectionID, "dyn:")); err == nil && e != nil {
+			conn = e.Name
+		}
+	} else if c, err := a.db.GetConnection(spec.ConnectionID); err == nil && c != nil {
 		conn = c.Name
 	}
 	if spec.Description != "" {
@@ -109,7 +114,7 @@ func (a *App) ForwardsPortCheck(addr string, port uint16, excludeID string) Port
 			out.Holder = a.forwardLabel(probe.HolderID)
 		}
 	}
-	all, err := a.db.ListAllPortForwards()
+	all, err := a.ForwardsListAll()
 	if err != nil {
 		return out
 	}

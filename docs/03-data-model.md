@@ -1,6 +1,6 @@
 # Data Model
 
-The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`, WAL mode, foreign keys on). Schema is versioned in `schema_meta.value` and migrated in order on every startup. Current head: **v38**. The audit log lives in a separate audit.db (machine-local, not in this schema).
+The DB lives at `DataDir/store.db` (SQLite via `modernc.org/sqlite`, WAL mode, foreign keys on). Schema is versioned in `schema_meta.value` and migrated in order on every startup. Current head: **v39**. The audit log lives in a separate audit.db (machine-local, not in this schema).
 
 The canonical migration source is `internal/store/migrations.go`. This
 doc summarises the current shape and lists each migration's purpose.
@@ -119,6 +119,10 @@ Named persistent sessions, drawn as rows under their connection: `id`, `connecti
 
 ### `dynamic_entry_sessions` (v37)
 The same rows under a dynamic-inventory host: `id`, `folder_id` (cascade-delete with the folder), `external_id` (the provider's id, as in `dynamic_entry_prefs`), `name` (unique per host), `sort_order`, `created_at`, `updated_at`, `persistent`, `become_user` / `become_method` / `become_auth_ref`, `start_dir`, `command`, from v38 `icon_name` / `icon_color`. The app addresses them as `dyn:<entry id>` like the dynamic connect path; the tmux name is `d<7 hex of sha256(folder_id/external_id)>-<name>`, the same on every machine. Dropped with the host when a successful refresh no longer lists it. Synced with the profile; a snapshot from an app before v37 (no table, or the table without the `catalog_shadow_dynsessions_meta` mark of the snapshot's nonce) leaves this machine's rows in place.
+
+### `dynamic_entry_forwards` (v39)
+
+Port forwards on a dynamic-inventory host: the `port_forwards` columns (`id`, `kind`, `local_addr`, `local_port`, `remote_host`, `remote_port`, `auto_start`, `description`, `bookmarks` JSON, `browser_mode`, `disabled`) keyed by `folder_id` (cascade-delete with the folder) and `external_id` (the provider's id) instead of a connection; no catalog columns. The app addresses them as `dyn:<entry id>` like the session rows, and the port-forward store calls route that key (and an id not in `port_forwards`) here. Dropped with the host when a successful refresh no longer lists it; **Pin as connection** copies them. Synced with the profile; a snapshot from an app before v39 (no table, or the table without the `catalog_shadow_dynforwards_meta` mark of the snapshot's nonce) leaves this machine's rows in place.
 
 ### `workspaces` (v10)
 Named bundles of "these tabs in this layout". `layout_json` is an

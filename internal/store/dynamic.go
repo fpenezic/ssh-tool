@@ -416,7 +416,7 @@ func (d *DB) SetDynamicEntryDisabled(folderID, externalID string, disabled bool)
 }
 
 // PruneDynamicEntryPrefs drops the remembered values (and the session rows,
-// dynamic_entry_sessions) of hosts the provider
+// dynamic_entry_sessions, and the forwards, dynamic_entry_forwards) of hosts the provider
 // no longer lists (keep = every external_id of a successful fetch, before
 // the folder's filters, so hiding stopped hosts forgets nothing).
 func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
@@ -448,8 +448,11 @@ func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
 			return err
 		}
 	}
-	// Sessions under a host follow the same rule.
-	return d.pruneDynSessions(folderID, keepSet)
+	// Sessions and forwards under a host follow the same rule.
+	if err := d.pruneDynSessions(folderID, keepSet); err != nil {
+		return err
+	}
+	return d.pruneDynForwards(folderID, keepSet)
 }
 
 // dynamicPrefsSignature hashes dynamic_entry_prefs in key order for the

@@ -2080,6 +2080,10 @@ If a jump host genuinely cannot see part of a customer's estate, give
 that segment its own forward. The extra window is correct there, not
 a workaround.
 
+### Forwards on dynamic inventory hosts
+
+A host from a dynamic folder (Proxmox, Hetzner, Ansible, ...) takes forwards and bookmarks too, in the **Port forwards** section of its detail pane. They work as on a saved connection: **Start** on an open session, **Connect & start** connects the host first (its folder's credential, jump host and network, and what is remembered for it), **Auto-start** starts one whenever the host connects, and a forward that was running comes back after an automatic reconnect. A bookmark with **In tree** shows as a row under the host, and Ctrl+K finds the forwards and bookmarks by the host's name. They are kept per host by the provider's own id, so a refresh keeps them and every machine sharing the profile sees them; a host the provider no longer lists loses them, as it loses its sessions and remembered settings. **Pin as connection** copies them to the new connection. Not on inventory hosts: tunnel mode (no tab) and the Tunnels panel, which need a saved connection; pin the host for that.
+
 <a id="tunnel-connections"></a>
 ### Tunnel connections (no tab)
 

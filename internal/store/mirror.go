@@ -88,6 +88,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		"pinned_dynamic_entries",
 		"dynamic_entry_prefs",
 		"dynamic_entry_sessions",
+		"dynamic_entry_forwards",
 		"snippets",
 		"terminal_sessions",
 		"workspaces",
@@ -148,6 +149,14 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	}
 
+	// And for the forwards under inventory hosts, before migration 39.
+	keepDynForwards := !dynForwardsAuthoritative(src, trust)
+	if keepDynForwards {
+		if _, err := tx.Exec(`CREATE TEMP TABLE keep_dynamic_entry_forwards AS SELECT * FROM dynamic_entry_forwards`); err != nil {
+			return info, fmt.Errorf("mirror: keep inventory host forwards: %w", err)
+		}
+	}
+
 	// Delete children first.
 	for i := len(order) - 1; i >= 0; i-- {
 		t := order[i]
@@ -183,7 +192,8 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 
 	// Copy each table from the source.
 	for _, t := range order {
-		if (keepSessions && t == "terminal_sessions") || (keepDynSessions && t == "dynamic_entry_sessions") {
+		if (keepSessions && t == "terminal_sessions") || (keepDynSessions && t == "dynamic_entry_sessions") ||
+			(keepDynForwards && t == "dynamic_entry_forwards") {
 			// Not imported at all: a row the snapshot carries in an old
 			// state would win over this machine's (a rename undone).
 			continue
@@ -218,6 +228,20 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				return info, fmt.Errorf("mirror: restore inventory host sessions: %w", err)
+			}
+		}
+	}
+	if keepDynForwards {
+		var kept int
+		_ = tx.QueryRow(`SELECT COUNT(*) FROM keep_dynamic_entry_forwards`).Scan(&kept)
+		info.KeptSessions = info.KeptSessions || kept > 0
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO dynamic_entry_forwards SELECT * FROM keep_dynamic_entry_forwards
+			 WHERE folder_id IN (SELECT id FROM folders)`,
+			`DROP TABLE keep_dynamic_entry_forwards`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return info, fmt.Errorf("mirror: restore inventory host forwards: %w", err)
 			}
 		}
 	}

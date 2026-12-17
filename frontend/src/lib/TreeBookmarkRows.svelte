@@ -5,17 +5,17 @@
   // first, when it is not up), right-click for the menu.
   import { treeBookmarks, openBookmark, type TreeBookmark } from "./treeBookmarks.svelte";
   import { collapsedBookmarks } from "./treeState.svelte";
-  import { selection, tree, view } from "./stores.svelte";
+  import { tree, view } from "./stores.svelte";
   import { dbTabs } from "./dbState.svelte";
-  import { treeSessions } from "./treeSessions.svelte";
+  import { treeSessions, selectOwner, ownerName } from "./treeSessions.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
   import { IconBookmark, IconExternalLink, IconX } from "./iconMap";
 
   let { connId, depth }: { connId: string; depth: number } = $props();
   const rows = $derived(collapsedBookmarks.isExpanded(connId) ? [] : treeBookmarks.of(connId));
-  // Under a disabled connection the rows look disabled too; opening one
-  // needs the connection, which is refused, so the tooltip says why.
-  const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
+  // Under a disabled connection (or inventory host) the rows look disabled
+  // too; opening one needs the owner, which is refused, so the tooltip says why.
+  const offHint = $derived(tree.sessionDisabledHint(connId, ownerName(connId)));
 
   // Host (and port) of the URL for the dim right-hand column; a {port}
   // placeholder stays as typed.
@@ -45,13 +45,14 @@
 
   // False on Stay in the unsaved prompt: then nothing else happens either.
   async function select(b: TreeBookmark): Promise<boolean> {
-    if (!(await selection.selectConnection(b.spec.connection_id))) return false;
+    if (!(await selectOwner(b.spec.connection_id))) return false;
     if (!(await treeSessions.release())) return false;
     treeBookmarks.selected = { key: b.key, connId: b.spec.connection_id };
     treeSessions.selected = null;
     dbTabs.treeSelected = null;
     // The editor shows the connection's forwards, where the bookmark lives.
-    return view.forceEditorTab("forwards");
+    // An inventory host's pane has no tabs: its forwards are a section.
+    return view.forceEditorTab(b.spec.connection_id.startsWith("dyn:") ? null : "forwards");
   }
 
   async function openMenu(e: MouseEvent, b: TreeBookmark) {

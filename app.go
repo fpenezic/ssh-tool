@@ -987,6 +987,15 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d session rows", conn.ID, n)
 	}
+	// And its forwards with their bookmarks. A running forward stays on the
+	// host's session.
+	if n, ferr := a.db.CopyDynForwardsToConnection(in.FolderID, entry.ExternalID, conn.ID); ferr != nil {
+		_ = a.db.DeletePinByConnection(conn.ID)
+		_ = a.db.DeleteConnection(conn.ID)
+		return nil, fmt.Errorf("pin: copy the host's forwards: %w", ferr)
+	} else if n > 0 {
+		log.Printf("pin %s: copied %d forwards", conn.ID, n)
+	}
 	// Drop the dynamic ghost from the cached entries immediately so the
 	// UI doesn't show the host twice until the next scheduled refresh.
 	if remaining, lerr := a.db.ListDynamicEntries(in.FolderID); lerr == nil {
@@ -1502,6 +1511,11 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 			a.spawnReconnect(sessionID, connectionID, curTmux, launcherID)
 		}
 	})
+	// An inventory host's auto-start forwards, as SshConnect starts a saved
+	// connection's (a quick connect has none).
+	if store.IsDynSessionKey(connectionID) {
+		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil)
+	}
 	audit(sess.ID, &settings)
 	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, &settings)}, nil
 }
@@ -5104,7 +5118,16 @@ func (a *App) ForwardsList(connectionID string) ([]store.PortForward, error) {
 // The global quick palette uses this to build its tunnel / bookmark
 // rows in a single IPC instead of fanning out per-connection.
 func (a *App) ForwardsListAll() ([]store.PortForward, error) {
-	return a.db.ListAllPortForwards()
+	all, err := a.db.ListAllPortForwards()
+	if err != nil {
+		return nil, err
+	}
+	// With the forwards of the inventory hosts listed now ("dyn:<entry id>").
+	dyn, err := a.db.ListListedDynForwards()
+	if err != nil {
+		return nil, err
+	}
+	return append(all, dyn...), nil
 }
 
 type ForwardCreateInput struct {
