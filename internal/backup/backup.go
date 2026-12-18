@@ -264,6 +264,19 @@ func Restore(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
 
 // RestoreWith is Restore with a PrepareStore step before staging.
 func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore) error {
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, false)
+}
+
+// StageVaultOnly stages only the vault of srcPath for the next start: the
+// caller has already applied the store live (a sync pull whose secrets are
+// under another passphrase). The restart then swaps the vault alone, so
+// what changed in the live store after this call (an edit, a link) is
+// kept rather than replaced by the snapshot's store.
+func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true)
+}
+
+func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool) error {
 	raw, err := os.ReadFile(srcPath)
 	if err != nil {
 		return err
@@ -287,7 +300,9 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 	if sha256hex(vaultBytes) != env.VaultSHA256 {
 		return errors.New("backup: vault checksum mismatch")
 	}
-	if storeBytes, err = prepareStage(storeBytes, prepare); err != nil {
+	if vaultOnly {
+		storeBytes = nil
+	} else if storeBytes, err = prepareStage(storeBytes, prepare); err != nil {
 		return err
 	}
 
@@ -322,16 +337,23 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 	// can safely turn it into a fresh AEAD key for the per-stage
 	// blobs. This closes the v0.16 audit M-finding "pending-restore
 	// staging is plaintext until next start".
-	stagedStoreBlob, err := sealStaged(storeBytes, passphrase)
-	if err != nil {
-		return fmt.Errorf("backup: seal staged store: %w", err)
-	}
 	stagedVaultBlob, err := sealStaged(vaultBytes, passphrase)
 	if err != nil {
 		return fmt.Errorf("backup: seal staged vault: %w", err)
 	}
-	if err := atomicWrite(filepath.Join(pending, "store.db.enc"), stagedStoreBlob); err != nil {
-		return fmt.Errorf("backup: stage store: %w", err)
+	if vaultOnly {
+		// A store staged earlier must not come back with this vault.
+		if err := os.Remove(filepath.Join(pending, "store.db.enc")); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("backup: drop staged store: %w", err)
+		}
+	} else {
+		stagedStoreBlob, err := sealStaged(storeBytes, passphrase)
+		if err != nil {
+			return fmt.Errorf("backup: seal staged store: %w", err)
+		}
+		if err := atomicWrite(filepath.Join(pending, "store.db.enc"), stagedStoreBlob); err != nil {
+			return fmt.Errorf("backup: stage store: %w", err)
+		}
 	}
 	if err := atomicWrite(filepath.Join(pending, "vault.enc.enc"), stagedVaultBlob); err != nil {
 		return fmt.Errorf("backup: stage vault: %w", err)
@@ -358,11 +380,13 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 		StagedAt            string `json:"staged_at"`
 		Source              string `json:"source"`
 		SealedPassphraseB64 string `json:"sealed_passphrase_b64"`
+		VaultOnly           bool   `json:"vault_only,omitempty"`
 	}{
 		Version:             2,
 		StagedAt:            time.Now().UTC().Format(time.RFC3339),
 		Source:              filepath.Base(srcPath),
 		SealedPassphraseB64: base64Std.EncodeToString(sealedPass),
+		VaultOnly:           vaultOnly,
 	})
 	if err != nil {
 		return fmt.Errorf("backup: marshal ready: %w", err)
@@ -472,10 +496,14 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 		_ = os.Remove(legacyVault)
 	} else {
 		// The encrypted staged files are the v2 shape's; a legacy READY
-		// has none, so they are read only here.
-		storeBlob, err := os.ReadFile(stagedStore)
-		if err != nil {
-			return false, fmt.Errorf("backup: staged store missing: %w", err)
+		// has none, so they are read only here. A vault-only stage has no
+		// store: the live one stays.
+		vaultOnly := readyVaultOnly(readyBytes)
+		var storeBlob []byte
+		if !vaultOnly {
+			if storeBlob, err = os.ReadFile(stagedStore); err != nil {
+				return false, fmt.Errorf("backup: staged store missing: %w", err)
+			}
 		}
 		vaultBlob, err := os.ReadFile(stagedVault)
 		if err != nil {
@@ -493,16 +521,22 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 			}
 		}()
 
-		storeBytes, err := openStaged(storeBlob, passphrase)
-		if err != nil {
-			return false, fmt.Errorf("backup: decrypt staged store: %w", err)
-		}
 		vaultBytes, err := openStaged(vaultBlob, passphrase)
 		if err != nil {
 			return false, fmt.Errorf("backup: decrypt staged vault: %w", err)
 		}
-		if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
-			return false, err
+		if vaultOnly {
+			if err := writeVaultSwap(vaultEncPath, vaultBytes); err != nil {
+				return false, err
+			}
+		} else {
+			storeBytes, err := openStaged(storeBlob, passphrase)
+			if err != nil {
+				return false, fmt.Errorf("backup: decrypt staged store: %w", err)
+			}
+			if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
+				return false, err
+			}
 		}
 		_ = os.Remove(stagedStore)
 		_ = os.Remove(stagedVault)
@@ -529,6 +563,11 @@ func writePendingSwap(storeDBPath, vaultEncPath string, storeBytes, vaultBytes [
 	if err := atomicWrite(storeDBPath, storeBytes); err != nil {
 		return fmt.Errorf("backup: write store: %w", err)
 	}
+	return writeVaultSwap(vaultEncPath, vaultBytes)
+}
+
+// writeVaultSwap replaces the live vault file.
+func writeVaultSwap(vaultEncPath string, vaultBytes []byte) error {
 	if err := os.Remove(vaultEncPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("backup: clear live vault: %w", err)
 	}
@@ -536,6 +575,14 @@ func writePendingSwap(storeDBPath, vaultEncPath string, storeBytes, vaultBytes [
 		return fmt.Errorf("backup: write vault: %w", err)
 	}
 	return nil
+}
+
+// readyVaultOnly reports a READY written by StageVaultOnly.
+func readyVaultOnly(raw []byte) bool {
+	var v struct {
+		VaultOnly bool `json:"vault_only"`
+	}
+	return json.Unmarshal(raw, &v) == nil && v.VaultOnly
 }
 
 // parseReadyFlag returns (sealedPassphrase, sourceMissing). The new

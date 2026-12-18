@@ -258,3 +258,59 @@ func TestApplyPendingLegacyReady(t *testing.T) {
 		t.Fatalf("vault after legacy apply: %q", v)
 	}
 }
+
+// A vault-only stage (a live pull whose secrets need a restart) swaps the
+// vault and leaves the live store as it is at restart, edits made after
+// the stage included; a store staged earlier does not come back with it.
+func TestApplyPendingVaultOnly(t *testing.T) {
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.db")
+	vaultPath := filepath.Join(dir, "vault.enc")
+
+	seedStoreVal(t, storePath, "from-snapshot")
+	if err := os.WriteFile(vaultPath, []byte("vault-from-snapshot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "backups", "snap"+backupExt)
+	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := os.Remove(storePath); err != nil {
+		t.Fatal(err)
+	}
+	seedStoreVal(t, storePath, "live")
+	if err := os.WriteFile(vaultPath, []byte("vault-live"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// A full stage first, then the vault-only one replaces it.
+	if err := Restore(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatalf("StageVaultOnly: %v", err)
+	}
+	// An edit after the stage.
+	db, err := sql.Open("sqlite", storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE t SET v = 'edited-after-stage'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	applied, err := ApplyPending(storePath, vaultPath)
+	if err != nil || !applied {
+		t.Fatalf("ApplyPending: %v %v", applied, err)
+	}
+	if got := markerOf(t, storePath); got != "edited-after-stage" {
+		t.Fatalf("store replaced by a vault-only stage: %q", got)
+	}
+	if vb, _ := os.ReadFile(vaultPath); string(vb) != "vault-from-snapshot" {
+		t.Fatalf("vault not swapped: %q", vb)
+	}
+	if _, err := os.Stat(filepath.Join(dir, PendingDir, "store.db.enc")); !os.IsNotExist(err) {
+		t.Fatal("an earlier staged store is still pending")
+	}
+}

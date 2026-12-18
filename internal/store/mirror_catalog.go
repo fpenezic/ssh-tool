@@ -341,6 +341,12 @@ func (d *DB) PrepareStagedStore(path string, trust ShadowTrust) (string, func(),
 	if err != nil {
 		return "", nil, err
 	}
+	// Rows the live pull would leave out must not arrive by the swap.
+	if !keepSessions {
+		if keepSessions, err = snapshotCarriesUntrustedRows(path, trust); err != nil {
+			return "", nil, err
+		}
+	}
 	if trusted && !keepSessions {
 		return path, nil, nil
 	}
