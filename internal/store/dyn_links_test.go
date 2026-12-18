@@ -278,7 +278,7 @@ func TestUnlinkExactKeepsARelinkToTheSameConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.conn.Exec(`UPDATE dynamic_entry_links SET linked_at = linked_at + 5 WHERE external_id = 'k1'`); err != nil {
+	if _, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.UnlinkExact(*read); err != ErrLinkChanged {
