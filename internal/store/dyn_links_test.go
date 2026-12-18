@@ -288,3 +288,50 @@ func TestUnlinkExactKeepsARelinkToTheSameConnection(t *testing.T) {
 		t.Fatalf("relink gone: %q", id)
 	}
 }
+
+// A pull that brings a pin for a host this machine has linked (an older
+// app pinned it): the pin wins and the link goes, reported for a push back.
+func TestMirrorPinSupersedesLink(t *testing.T) {
+	src, folder, _ := dynSessionFixture(t)
+	// The linked connection exists on both sides.
+	gw, err := src.CreateConnection(NewConnection{Name: "gw", Hostname: "gw.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(t.TempDir(), "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if err := dst.MirrorFrom(vacuumCopy(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.LinkDynamicEntry(folder, "k1", "web1", gw.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The other side pinned the same host; its snapshot has no links table
+	// (an app before v40), so this machine's link is kept aside.
+	pinned, err := src.CreateConnection(NewConnection{Name: "web1", Hostname: "web1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.AddPinnedDynamicEntry(PinnedDynamicEntry{FolderID: folder, ExternalID: "k1", ConnectionID: pinned.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.conn.Exec(`DROP TABLE dynamic_entry_links`); err != nil {
+		t.Fatal(err)
+	}
+	info, err := dst.MirrorFromWith(vacuumCopy(t, src), ShadowTrust{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := dst.LinkedConnectionFor(folder, "k1"); id != "" {
+		t.Fatalf("host still linked to %q next to its pin", id)
+	}
+	if id, _ := dst.PinnedConnectionFor(folder, "k1"); id != pinned.ID {
+		t.Fatalf("pin = %q", id)
+	}
+	if !info.KeptSessions {
+		t.Fatal("reconciled state not reported for a push back")
+	}
+}
