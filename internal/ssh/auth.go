@@ -683,3 +683,19 @@ func resolveOpkssh(ctx context.Context, cred *store.CredentialRef, vault *creds.
 	}
 	return &AuthMaterial{Signers: []ssh.Signer{auth.Signer}}, nil
 }
+
+// hopPasswordMethods adds a jump hop's own stored password (a saved bastion
+// connection's, hop.PasswordKey) to its methods: keys first, then that
+// password and the credential's as one password method, no prompt - the
+// way the connection authenticates when it is the target. Without a stored
+// password (or a locked vault) the methods stay as they are.
+func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ssh.AuthMethod) []ssh.AuthMethod {
+	if h.PasswordKey == "" || vault == nil {
+		return methods
+	}
+	pw, ok, err := vault.Get(h.PasswordKey)
+	if err != nil || !ok || pw == "" {
+		return methods
+	}
+	return targetAuthMethods(m, &pw, false, h.Label, h.Hostname, int(h.Port), nil)
+}

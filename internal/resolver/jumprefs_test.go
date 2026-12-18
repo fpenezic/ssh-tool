@@ -54,6 +54,21 @@ func TestJumpRefUsesBastionSettings(t *testing.T) {
 	if *rs.Username != "app" || *rs.AuthRef != "cred-app" {
 		t.Error("target settings changed by the expansion")
 	}
+	if h.PasswordKey != "" {
+		t.Errorf("no stored password, got key %q", h.PasswordKey)
+	}
+
+	// A bastion with its own stored password: the hop carries its vault
+	// key (never saved), so the dial tries it as a direct connect would.
+	key := "conn_pass:b1"
+	bastion.PasswordVaultKey = &key
+	rs = ResolveWith(target, folders)
+	if err := ExpandJumpRefs(&rs, target.ID, folders, LookupFrom([]store.Connection{bastion, target})); err != nil {
+		t.Fatal(err)
+	}
+	if h := hopsOf(rs.JumpHost)[0]; h.PasswordKey != key {
+		t.Errorf("hop password key = %q", h.PasswordKey)
+	}
 }
 
 // A bastion that itself sits behind a bastion: its own chain comes first,
