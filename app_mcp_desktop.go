@@ -600,8 +600,9 @@ func (a *App) registerProvisioningTools(server *mcp.Server) {
 					}
 					b.WriteString("\n")
 				case im.UseCount > 0:
-					// Only session rows wear it (they are not listed here).
-					fmt.Fprintf(&b, "- %s  used by %d session row(s)\n", im.ID, im.UseCount)
+					// Only rows not listed here wear it (session rows,
+					// credentials).
+					fmt.Fprintf(&b, "- %s  used by %d other item(s) (sessions or credentials)\n", im.ID, im.UseCount)
 				default:
 					fmt.Fprintf(&b, "- %s  (unused)\n", im.ID)
 				}
