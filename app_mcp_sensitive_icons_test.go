@@ -38,6 +38,13 @@ func TestMcpIconListingsHideSensitive(t *testing.T) {
 		if err := db.SetConnectionIcon(conn.ID, img); err != nil {
 			t.Fatal(err)
 		}
+		// A session row under it wears the same image: under the hidden
+		// connection it must not count either.
+		if c.name == "hidden-db" {
+			if _, err := db.CreateTerminalSessionWith(conn.ID, store.TerminalSessionInput{Name: "psql", IconImageID: img}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	a := &App{db: db}
 	hidden, err := a.mcpSensitiveIDs()

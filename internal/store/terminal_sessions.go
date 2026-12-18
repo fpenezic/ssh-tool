@@ -87,8 +87,14 @@ func cleanTerminalSessionInput(in TerminalSessionInput) (TerminalSessionInput, e
 	if in.IconName == "" {
 		in.IconColor = ""
 	}
-	if len(in.IconName) > 64 || len(in.IconColor) > 64 || len(in.IconImageID) > 64 {
+	if len(in.IconName) > 64 || len(in.IconColor) > 64 {
 		return in, errors.New("Icon: name or colour too long")
+	}
+	// Image ids are uploads (uuid) or cached catalog images (catimg- plus
+	// a sha256), so longer than a built-in name; the foreign key checks
+	// that the image exists.
+	if len(in.IconImageID) > 128 {
+		return in, errors.New("Icon: image id too long")
 	}
 	if in.BecomeMethod != nil && *in.BecomeMethod != "sudo" && *in.BecomeMethod != "su" {
 		in.BecomeMethod = nil
