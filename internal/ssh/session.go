@@ -516,9 +516,9 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 				label = "jump " + j.Name
 			}
 			chain = append(chain, hop{
-				Label:    label,
-				Hostname: j.Hostname,
-				Port:     port,
+				Label:       label,
+				Hostname:    j.Hostname,
+				Port:        port,
 				Username:    user,
 				AuthRef:     authRef,
 				PasswordKey: j.PasswordKey,
@@ -763,6 +763,8 @@ func Connect(
 				// is perfectly valid.
 				if isLastHop && settings.PasswordOverride != nil {
 					log.Printf("ssh: %s credential resolve failed (%v); per-connection password override will be used instead", h.Label, err)
+				} else if !isLastHop && hopHasPassword(h, vault) {
+					log.Printf("ssh: %s credential resolve failed (%v); the bastion's own stored password will be used instead", h.Label, err)
 				} else {
 					cleanup(clients)
 					return nil, fmt.Errorf("%s: %w", h.Label, err)

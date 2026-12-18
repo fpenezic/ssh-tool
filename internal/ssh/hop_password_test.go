@@ -55,7 +55,7 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 	user, pass, ok2 := strings.Cut(cred, ":")
 	host, portS, ok3 := strings.Cut(hostport, ":")
 	if !ok || !ok2 || !ok3 {
-		t.Fatalf("SSHTEST_PW_BASTION = user:pass@host:port, got %q", spec)
+		t.Fatal("SSHTEST_PW_BASTION must be user:pass@host:port")
 	}
 	p, err := strconv.Atoi(portS)
 	if err != nil {

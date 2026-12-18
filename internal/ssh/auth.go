@@ -690,12 +690,25 @@ func resolveOpkssh(ctx context.Context, cred *store.CredentialRef, vault *creds.
 // way the connection authenticates when it is the target. Without a stored
 // password (or a locked vault) the methods stay as they are.
 func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ssh.AuthMethod) []ssh.AuthMethod {
-	if h.PasswordKey == "" || vault == nil {
-		return methods
-	}
-	pw, ok, err := vault.Get(h.PasswordKey)
-	if err != nil || !ok || pw == "" {
+	pw := hopPassword(h, vault)
+	if pw == "" {
 		return methods
 	}
 	return targetAuthMethods(m, &pw, false, h.Label, h.Hostname, int(h.Port), nil)
 }
+
+// hopPassword is a jump hop's own stored password, "" when it has none or
+// the vault cannot give it.
+func hopPassword(h hop, vault *creds.Vault) string {
+	if h.PasswordKey == "" || vault == nil {
+		return ""
+	}
+	pw, ok, err := vault.Get(h.PasswordKey)
+	if err != nil || !ok {
+		return ""
+	}
+	return pw
+}
+
+// hopHasPassword reports whether hopPasswordMethods has a password to add.
+func hopHasPassword(h hop, vault *creds.Vault) bool { return hopPassword(h, vault) != "" }
