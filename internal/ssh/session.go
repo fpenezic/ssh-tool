@@ -461,7 +461,7 @@ func JumpPrefixKey(s *store.ResolvedSettings) string {
 		// The user can be resolved late (from the credential's default),
 		// but for keying the configured value is enough: two connections
 		// with the same authRef resolve to the same user anyway.
-		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s", h.Hostname, h.Port, h.Username, authRef)
+		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, h.PasswordKey)
 	}
 	return b.String()
 }
@@ -473,6 +473,13 @@ type hop struct {
 	Port     uint16
 	Username string
 	AuthRef  *string
+	// PasswordKey: a jump hop's own stored password (a saved bastion
+	// connection's), tried before its credential's password.
+	PasswordKey string
+	// Target marks the connection's own host. A chain cut before it (the
+	// bastions only, for the jump pool, VNC, DialVia) ends with a jump hop,
+	// which must not get the target's password, OTP or prompt.
+	Target bool
 }
 
 func buildHopChain(s *store.ResolvedSettings) []hop {
@@ -512,8 +519,9 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 				Label:    label,
 				Hostname: j.Hostname,
 				Port:     port,
-				Username: user,
-				AuthRef:  authRef,
+				Username:    user,
+				AuthRef:     authRef,
+				PasswordKey: j.PasswordKey,
 			})
 		}
 	}
@@ -527,6 +535,7 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 		Port:     s.Port,
 		Username: user,
 		AuthRef:  s.AuthRef,
+		Target:   true,
 	})
 	return chain
 }
@@ -771,6 +780,9 @@ func Connect(
 				debug("%s: auth ready user=%s methods=%d signers=%v cred=%s kind=%s",
 					h.Label, h.Username, len(methods), algos, cred.Name, cred.Kind)
 			}
+		}
+		if !isLastHop {
+			methods = hopPasswordMethods(h, vault, material, methods)
 		}
 		// The target hop: key methods, then the connection's own password and
 		// the credential's as ONE password method ending in the interactive

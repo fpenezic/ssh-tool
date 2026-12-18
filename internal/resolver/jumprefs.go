@@ -262,6 +262,9 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 			AuthRef:  rs.AuthRef,
 			Name:     c.Name,
 		}
+		if c.PasswordVaultKey != nil {
+			self.PasswordKey = *c.PasswordVaultKey
+		}
 		// Whatever network profile R itself would dial its first hop with
 		// (its own, else the one its chain adopted) is what this chain's
 		// first hop needs - but only if R supplies that first hop.

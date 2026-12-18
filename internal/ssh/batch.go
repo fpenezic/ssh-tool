@@ -358,8 +358,10 @@ func dialChainFrom(
 	// Only close clients WE opened; initialPrev belongs to the pool.
 	closeAll := func() { cleanup(clients) }
 
-	for i, h := range chain {
-		isLastHop := i == len(chain)-1
+	for _, h := range chain {
+		// The connection's own host, not merely the chain's end: a chain of
+		// bastions only (BuildJumpChain) ends with a jump hop.
+		isLastHop := h.Target
 		ReportProgress(ctx, "Connecting to "+h.Label)
 		var methods []ssh.AuthMethod
 		var material *AuthMaterial
@@ -387,6 +389,9 @@ func dialChainFrom(
 				material = auth
 				methods = auth.ToAuthMethods()
 			}
+		}
+		if !isLastHop {
+			methods = hopPasswordMethods(h, vault, material, methods)
 		}
 		// Connection password and credential password as one method; no
 		// prompt on these non-interactive paths (see targetAuthMethods).
