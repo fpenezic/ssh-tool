@@ -92,3 +92,28 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 		t.Fatal("hop without a password was let in")
 	}
 }
+
+// A jump hop answers keyboard-interactive from its credential's TOTP, but a
+// question it cannot answer is an error, never a prompt.
+func TestHopKeyboardInteractiveNeverPrompts(t *testing.T) {
+	prev := InteractiveAuthHook
+	InteractiveAuthHook = func(label, host string, port int, user, name, instruction string, prompts []InteractiveAuthPrompt) ([]string, error) {
+		t.Fatal("a jump hop opened a prompt")
+		return nil, nil
+	}
+	defer func() { InteractiveAuthHook = prev }()
+	h := hop{Label: "jump b1", Hostname: "bastion.example.com", Port: 22, Username: "ops"}
+	methods := hopPasswordMethods(h, nil, &AuthMaterial{Password: "pw", TOTP: "JBSWY3DPEHPK3PXP"}, nil)
+	var ki xssh.KeyboardInteractiveChallenge
+	for _, m := range methods {
+		if c, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
+			ki = c
+		}
+	}
+	if ki == nil {
+		t.Fatal("no keyboard-interactive method from the credential's TOTP")
+	}
+	if _, err := ki("", "", []string{"Security token: "}, []bool{false}); err == nil {
+		t.Fatal("an unanswerable question did not fail")
+	}
+}

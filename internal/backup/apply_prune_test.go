@@ -290,6 +290,14 @@ func TestApplyPendingVaultOnly(t *testing.T) {
 	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
 		t.Fatalf("StageVaultOnly: %v", err)
 	}
+	if !PendingVaultOnly(storePath) {
+		t.Fatal("pending stage not reported as vault-only")
+	}
+	// An older binary that does not know vault_only finds a store to swap
+	// (the live one as of the stage) instead of failing to start.
+	if _, err := os.Stat(filepath.Join(dir, PendingDir, "store.db.enc")); err != nil {
+		t.Fatalf("no staged store for an older binary: %v", err)
+	}
 	// An edit after the stage.
 	db, err := sql.Open("sqlite", storePath)
 	if err != nil {

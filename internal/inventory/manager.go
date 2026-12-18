@@ -198,11 +198,7 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// changes the folder's provider meanwhile does not get the old
 	// provider's list, nor lose the hosts' sessions, forwards and links
 	// to it.
-	stamp, err := m.db.DynamicFolderStamp(folderID)
-	if err != nil {
-		return err
-	}
-	f, err := m.db.GetDynamicFolder(folderID)
+	f, stamp, err := m.db.GetDynamicFolderStamped(folderID)
 	if err != nil {
 		return err
 	}
@@ -270,18 +266,13 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	for _, e := range entries {
 		keep = append(keep, e.ExternalID)
 	}
-	// In one transaction with the stamp check, so a pull that changes the
-	// folder meanwhile is either before (dropped here) or after it.
-	if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {
-		if errors.Is(err, store.ErrStaleRefresh) {
-			log.Printf("inventory %s: %v; result dropped", folderID, err)
-			return nil
+	// Passwords remembered at the connect prompt live in the vault, not in
+	// the prefs table; they go once the prune they belong with committed
+	// (while the vault is locked they wait for a later refresh).
+	pruneVault := func() {
+		if m.vault == nil {
+			return
 		}
-		log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
-	} else if m.vault != nil {
-		// Passwords remembered at the connect prompt live in the vault, not
-		// in the prefs table; while it is locked they wait for a later
-		// refresh. Only after the prune above ran.
 		keepSet := make(map[string]bool, len(keep))
 		for _, k := range keep {
 			keepSet[creds.DynPasswordAccount(folderID, k)] = true
@@ -371,19 +362,33 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// Raw carries volatile provider metrics; both deliberately
 	// excluded. The write still happens when forced or when an error
 	// state needs clearing (last_error -> '').
+	//
+	// The prune of what hosts the provider no longer lists commits with the
+	// list (or alone when the list is unchanged), under the stamp check: a
+	// pull or an edit of the folder meanwhile drops both, never one.
 	if !force && f.LastError == "" && sameDynamicEntries(m.db, folderID, rows) {
+		if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {
+			if errors.Is(err, store.ErrStaleRefresh) {
+				log.Printf("inventory %s: %v; result dropped", folderID, err)
+				return nil
+			}
+			log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
+		} else {
+			pruneVault()
+		}
 		if m.onRefresh != nil {
 			m.onRefresh(folderID) // UI may still want the "checked" signal
 		}
 		return nil
 	}
-	if err := m.db.ReplaceDynamicEntriesIf(folderID, rows, stamp); err != nil {
+	if err := m.db.ReplaceAndPruneIf(folderID, rows, keep, stamp); err != nil {
 		if errors.Is(err, store.ErrStaleRefresh) {
 			log.Printf("inventory %s: %v; result dropped", folderID, err)
 			return nil
 		}
 		return err
 	}
+	pruneVault()
 	if m.onRefresh != nil {
 		m.onRefresh(folderID)
 	}

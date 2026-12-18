@@ -3,7 +3,9 @@ package ssh
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -461,7 +463,14 @@ func JumpPrefixKey(s *store.ResolvedSettings) string {
 		// The user can be resolved late (from the credential's default),
 		// but for keying the configured value is enough: two connections
 		// with the same authRef resolve to the same user anyway.
-		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, h.PasswordKey)
+		// The stored password's vault key as a short hash: the key is only
+		// a name, but this string is logged by the pool.
+		pwKey := ""
+		if h.PasswordKey != "" {
+			sum := sha256.Sum256([]byte(h.PasswordKey))
+			pwKey = hex.EncodeToString(sum[:6])
+		}
+		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, pwKey)
 	}
 	return b.String()
 }
