@@ -625,7 +625,9 @@ func (d *DB) PruneCatalogImages(keep map[string]bool) (int, error) {
 const imageUnusedSQL = " AND id NOT IN (SELECT icon_image_id FROM folders WHERE icon_image_id IS NOT NULL)" +
 	" AND id NOT IN (SELECT icon_image_id FROM connections WHERE icon_image_id IS NOT NULL)" +
 	" AND id NOT IN (SELECT icon_image_id FROM credential_refs WHERE icon_image_id IS NOT NULL)" +
-	" AND id NOT IN (SELECT icon_image_id FROM credential_folders WHERE icon_image_id IS NOT NULL)"
+	" AND id NOT IN (SELECT icon_image_id FROM credential_folders WHERE icon_image_id IS NOT NULL)" +
+	" AND id NOT IN (SELECT icon_image_id FROM terminal_sessions WHERE icon_image_id IS NOT NULL)" +
+	" AND id NOT IN (SELECT icon_image_id FROM dynamic_entry_sessions WHERE icon_image_id IS NOT NULL)"
 
 // ImageIDsBySHA256Tx maps the hash of every image row that has one to its
 // id (a user's own upload before a cached catalog copy of the same bytes).
