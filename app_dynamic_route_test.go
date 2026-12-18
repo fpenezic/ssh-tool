@@ -244,3 +244,33 @@ func TestPinRefusesALinkedHost(t *testing.T) {
 		t.Fatalf("pin written: %q %v", pinned, err)
 	}
 }
+
+// A dormant link (its connection gone, as a catalog record removed for a
+// while) does not block a pin, and the pin removes it so the record coming
+// back cannot take the host over.
+func TestPinSupersedesADormantLink(t *testing.T) {
+	a := newResolveTestApp(t)
+	fid, e := newBastionFolder(t, a, map[string]any{})
+	conn, err := a.db.CreateConnection(store.NewConnection{Name: "web", Hostname: "web.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.LinkDynamicEntry(fid, "droplet:3", "web", conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.DeleteConnection(conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: fid, EntryID: e["web"].ID}); err != nil {
+		t.Fatalf("pin over a dormant link: %v", err)
+	}
+	links, err := a.db.ListDynamicEntryLinks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range links {
+		if l.FolderID == fid && l.ExternalID == "droplet:3" {
+			t.Fatalf("dormant link kept: %+v", l)
+		}
+	}
+}

@@ -1018,6 +1018,13 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
+	// A dormant link (its catalog connection gone for now) would take the
+	// host back if the record returned: the pin, now made, supersedes it.
+	if uerr := a.db.UnlinkDynamicEntry(in.FolderID, entry.ExternalID); uerr != nil {
+		_ = a.db.DeletePinByConnection(conn.ID)
+		_ = a.db.DeleteConnection(conn.ID)
+		return nil, fmt.Errorf("pin: drop the host's dormant link: %w", uerr)
+	}
 	// Drop the dynamic ghost from the cached entries immediately so the
 	// UI doesn't show the host twice until the next scheduled refresh. Only
 	// that row: the folder's refresh status stays (no provider was asked).
