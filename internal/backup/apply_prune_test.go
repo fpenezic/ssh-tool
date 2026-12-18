@@ -322,3 +322,46 @@ func TestApplyPendingVaultOnly(t *testing.T) {
 		t.Fatal("an earlier staged store is still pending")
 	}
 }
+
+// A stage that started and did not finish leaves STAGING: nothing is
+// applied at start, but StagePending keeps sync paused until a stage
+// completes.
+func TestFailedStageKeepsSyncPaused(t *testing.T) {
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.db")
+	vaultPath := filepath.Join(dir, "vault.enc")
+	seedStoreVal(t, storePath, "live")
+	if StagePending(storePath) {
+		t.Fatal("pending with nothing staged")
+	}
+	pending := filepath.Join(dir, PendingDir)
+	if err := os.MkdirAll(pending, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pending, stagingFlag), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !StagePending(storePath) {
+		t.Fatal("a failed stage unpaused sync")
+	}
+	if applied, err := ApplyPending(storePath, vaultPath); err != nil || applied {
+		t.Fatalf("applied a stage that never finished: %v %v", applied, err)
+	}
+	// A completed stage clears STAGING and leaves READY.
+	if err := os.WriteFile(vaultPath, []byte("vault"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "backups", "snap"+backupExt)
+	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(pending, stagingFlag)); !os.IsNotExist(err) {
+		t.Fatal("STAGING left after a completed stage")
+	}
+	if !StagePending(storePath) {
+		t.Fatal("READY not pending")
+	}
+}

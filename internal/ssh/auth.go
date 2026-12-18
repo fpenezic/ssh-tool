@@ -227,9 +227,10 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, labe
 	if interactive && InteractiveAuthHook != nil {
 		ki = interactiveKI(label, host, port, userFn, fill)
 		prompt = interactivePasswordPrompt(label, host, port, userFn)
-	} else if fill.totp != "" {
-		// No one to ask, but a 2FA server can still be answered in full;
-		// a question it cannot answer fails, it never prompts.
+	} else if fill.totp != "" || fill.password != "" {
+		// No one to ask, but a server that asks for its password (or a
+		// code) through keyboard-interactive can still be answered; a
+		// question it cannot answer fails, it never prompts.
 		fill.noPrompt = true
 		ki = interactiveKI(label, host, port, userFn, fill)
 	}
@@ -691,7 +692,7 @@ func resolveOpkssh(ctx context.Context, cred *store.CredentialRef, vault *creds.
 
 // hopPasswordMethods builds a jump hop's methods the way the connection
 // would authenticate as a target, without a prompt: keys, then its own
-// stored password (a saved bastion connection's, hop.PasswordKey) and the
+// stored password (a saved bastion connection's, hop.VaultAccount) and the
 // credential's as one password method, then keyboard-interactive answered
 // from those and the credential's TOTP. A hop with neither material nor a
 // stored password keeps the methods it has.
@@ -710,10 +711,10 @@ func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ss
 // hopPassword is a jump hop's own stored password, "" when it has none or
 // the vault cannot give it.
 func hopPassword(h hop, vault *creds.Vault) string {
-	if h.PasswordKey == "" || vault == nil {
+	if h.VaultAccount == "" || vault == nil {
 		return ""
 	}
-	pw, ok, err := vault.Get(h.PasswordKey)
+	pw, ok, err := vault.Get(h.VaultAccount)
 	if err != nil || !ok {
 		return ""
 	}

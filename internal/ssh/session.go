@@ -3,9 +3,7 @@ package ssh
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -463,14 +461,9 @@ func JumpPrefixKey(s *store.ResolvedSettings) string {
 		// The user can be resolved late (from the credential's default),
 		// but for keying the configured value is enough: two connections
 		// with the same authRef resolve to the same user anyway.
-		// The stored password's vault key as a short hash: the key is only
-		// a name, but this string is logged by the pool.
-		pwKey := ""
-		if h.PasswordKey != "" {
-			sum := sha256.Sum256([]byte(h.PasswordKey))
-			pwKey = hex.EncodeToString(sum[:6])
-		}
-		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, pwKey)
+		// The vault account of the hop's stored password (a name, not the
+		// secret): hops that would sign in differently never share.
+		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, h.VaultAccount)
 	}
 	return b.String()
 }
@@ -482,9 +475,9 @@ type hop struct {
 	Port     uint16
 	Username string
 	AuthRef  *string
-	// PasswordKey: a jump hop's own stored password (a saved bastion
+	// VaultAccount: a jump hop's own stored password (a saved bastion
 	// connection's), tried before its credential's password.
-	PasswordKey string
+	VaultAccount string
 	// Target marks the connection's own host. A chain cut before it (the
 	// bastions only, for the jump pool, VNC, DialVia) ends with a jump hop,
 	// which must not get the target's password, OTP or prompt.
@@ -525,12 +518,12 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 				label = "jump " + j.Name
 			}
 			chain = append(chain, hop{
-				Label:       label,
-				Hostname:    j.Hostname,
-				Port:        port,
-				Username:    user,
-				AuthRef:     authRef,
-				PasswordKey: j.PasswordKey,
+				Label:        label,
+				Hostname:     j.Hostname,
+				Port:         port,
+				Username:     user,
+				AuthRef:      authRef,
+				VaultAccount: j.VaultAccount,
 			})
 		}
 	}

@@ -534,15 +534,17 @@ func (a *App) initialise() {
 	}
 	dbPath := store.DefaultPath()
 	vaultPath := creds.DefaultPath()
-	appliedRestore := false
+	appliedRestore, appliedVaultOnly := false, false
 	vaultOnly := backup.PendingVaultOnly(dbPath)
 	if applied, err := backup.ApplyPending(dbPath, vaultPath); err != nil {
 		log.Fatalf("apply pending restore: %v", err)
 	} else if applied && vaultOnly {
 		// Only the secrets of an earlier pull: the store was applied live
 		// then and may have changed since (not pushed while the restart
-		// was pending), so its sync state stays as it is.
+		// was pending), so its part of the sync baseline stays; the vault
+		// part moves to the vault now applied (below, once it is set).
 		log.Printf("restore: applied pending vault; store kept")
+		appliedVaultOnly = true
 	} else if applied {
 		log.Printf("restore: applied pending backup; live files swapped")
 		// A freshly applied profile is the new clean baseline - stamp
@@ -578,6 +580,9 @@ func (a *App) initialise() {
 		// pull that staged it kept this machine's sessions: that marker
 		// must survive the restart so they get pushed.
 		a.recordSyncPushedFingerprint()
+	}
+	if appliedVaultOnly {
+		a.rebaseSyncVaultSegment()
 	}
 	a.credSvc = &creds.Service{DB: db, Vault: vault}
 	a.initKeepass()
