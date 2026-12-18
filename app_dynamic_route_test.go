@@ -225,3 +225,22 @@ func TestLinkedBastionWithCachedRowStillUsesTheLink(t *testing.T) {
 		})
 	}
 }
+
+// A linked host is not pinned as well (its cached row can be back).
+func TestPinRefusesALinkedHost(t *testing.T) {
+	a := newResolveTestApp(t)
+	fid, e := newBastionFolder(t, a, map[string]any{})
+	conn, err := a.db.CreateConnection(store.NewConnection{Name: "web", Hostname: "web.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.LinkDynamicEntry(fid, "droplet:3", "web", conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: fid, EntryID: e["web"].ID}); err == nil {
+		t.Fatal("pinned a linked host")
+	}
+	if pinned, _ := a.db.PinnedConnectionFor(fid, "droplet:3"); pinned != "" {
+		t.Fatalf("pin written: %q", pinned)
+	}
+}

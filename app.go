@@ -929,6 +929,13 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	if entry == nil || entry.FolderID != in.FolderID {
 		return nil, fmt.Errorf("dynamic entry not found")
 	}
+	// A host stands for one connection: linked already (its cached row
+	// can be back for a while), it is not pinned as well.
+	if linked, err := a.db.LinkedConnectionFor(entry.FolderID, entry.ExternalID); err != nil {
+		return nil, err
+	} else if linked != "" {
+		return nil, fmt.Errorf("this host is linked to a connection; unlink it first")
+	}
 
 	target := in.TargetFolderID
 	if target == "" {
