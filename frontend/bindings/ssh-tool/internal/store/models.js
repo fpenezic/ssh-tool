@@ -1389,6 +1389,7 @@ export class DynamicEntryLink {
         }
         if (!("linked_at" in $$source)) {
             /**
+             * LinkedAt: Unix nanoseconds, also the link's revision (UnlinkExact).
              * @member
              * @type {number}
              */
