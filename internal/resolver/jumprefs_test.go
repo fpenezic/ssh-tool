@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -242,11 +243,11 @@ func TestJumpRefLinkedInventoryHostIsTheConnection(t *testing.T) {
 	all := LookupFrom([]store.Connection{gw, app})
 	folders := []store.Folder{f}
 
-	DynamicLinkedConn = func(r string) string {
+	DynamicLinkedConn = func(r string) (string, error) {
 		if r == ref {
-			return "gw"
+			return "gw", nil
 		}
-		return ""
+		return "", nil
 	}
 	rs := ResolveWith(gw, folders)
 	if err := ExpandJumpRefs(&rs, "gw", folders, all); err != nil {
@@ -263,13 +264,21 @@ func TestJumpRefLinkedInventoryHostIsTheConnection(t *testing.T) {
 		t.Errorf("neighbour hops = %+v", h)
 	}
 
-	DynamicLinkedConn = func(string) string { return "" }
+	DynamicLinkedConn = func(string) (string, error) { return "", nil }
 	rs = ResolveWith(gw, folders)
 	if err := ExpandJumpRefs(&rs, "gw", folders, all); err != nil {
 		t.Fatal(err)
 	}
 	if h := hopsOf(rs.JumpHost); len(h) != 1 || h[0].Hostname != "192.0.2.7" {
 		t.Errorf("unlinked: hop = %+v", h)
+	}
+
+	// A failed link read fails the hop; it never falls back to the
+	// inventory host.
+	DynamicLinkedConn = func(string) (string, error) { return "", errors.New("disk I/O error") }
+	rs = ResolveWith(app, folders)
+	if err := ExpandJumpRefs(&rs, "app", folders, all); err == nil || !strings.Contains(err.Error(), "disk I/O error") {
+		t.Fatalf("read error: err = %v, hops %+v", err, hopsOf(rs.JumpHost))
 	}
 }
 

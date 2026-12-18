@@ -66,16 +66,21 @@ var DynamicHostLookup func(ref string) (*store.Connection, error)
 // hop naming such a host is that connection: it dials with its settings,
 // and a connection meets itself in its own (inherited) chain. Wired by the
 // app; nil leaves references as they are.
-var DynamicLinkedConn func(ref string) string
+// A read error fails the hop rather than dialling the inventory host.
+var DynamicLinkedConn func(ref string) (string, error)
 
 // canonicalHop is the id a hop is checked and looked up by.
-func canonicalHop(id string) string {
+func canonicalHop(id string) (string, error) {
 	if DynamicLinkedConn != nil && strings.HasPrefix(id, DynRefPrefix) {
-		if c := DynamicLinkedConn(id); c != "" {
-			return c
+		c, err := DynamicLinkedConn(id)
+		if err != nil {
+			return "", fmt.Errorf("jump host %s: %w", id, err)
+		}
+		if c != "" {
+			return c, nil
 		}
 	}
-	return id
+	return id, nil
 }
 
 // DynamicSelfRef maps a directly connected dynamic host's id
@@ -210,7 +215,10 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 		if id == "" {
 			return nil, nil, fmt.Errorf("a jump hop is set to a saved connection but none is picked")
 		}
-		id = canonicalHop(id)
+		id, err := canonicalHop(id)
+		if err != nil {
+			return nil, nil, err
+		}
 		if owner[id] {
 			break
 		}

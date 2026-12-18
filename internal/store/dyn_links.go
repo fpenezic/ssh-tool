@@ -141,15 +141,26 @@ func (d *DB) ListDynamicEntryLinks() ([]DynamicEntryLink, error) {
 // LinkedConnectionFor returns the local id of the connection the host is
 // linked to, "" when it is not linked or the connection is gone.
 func (d *DB) LinkedConnectionFor(folderID, externalID string) (string, error) {
+	l, err := d.GetDynamicEntryLink(folderID, externalID)
+	if err != nil || l == nil {
+		return "", err
+	}
+	return l.LocalID, nil
+}
+
+// GetDynamicEntryLink returns the host's link row, or nil; LocalID is ""
+// while it is dormant (its connection gone, a catalog record removed for
+// a while).
+func (d *DB) GetDynamicEntryLink(folderID, externalID string) (*DynamicEntryLink, error) {
 	rows, err := d.conn.Query(linkSelect+` WHERE l.folder_id = ? AND l.external_id = ?`, folderID, externalID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	ls, err := scanLinks(rows)
 	if err != nil || len(ls) == 0 {
-		return "", err
+		return nil, err
 	}
-	return ls[0].LocalID, nil
+	return &ls[0], nil
 }
 
 // GetLinkForConnection returns the link that names this connection, or nil.
