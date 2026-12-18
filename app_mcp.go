@@ -955,8 +955,8 @@ func (a *App) jumpsThroughSensitive(connectionID string) bool {
 // bastion's own chain) with a lookup that notes every connection it reads:
 // the expanded hops no longer say which connection they came from. An id
 // that cannot be read reports false (connect reports the real error); the
-// folders failing to read is an error, since inherited sensitivity is then
-// unknown.
+// folders failing to read, or the chain failing to expand, is an error,
+// since inherited sensitivity or a later hop is then unknown.
 func (a *App) sensitiveState(connectionID string) (target, chain bool, err error) {
 	folders, err := a.db.ListFolders()
 	if err != nil {
@@ -986,7 +986,12 @@ func (a *App) sensitiveState(connectionID string) (target, chain bool, err error
 		return c, err
 	}
 	rs := resolver.ResolveWith(conn, folders)
-	_ = resolver.ExpandJumpRefs(&rs, conn.ID, folders, lookup)
+	// An expansion that stops early has not seen the later hops, which may
+	// be sensitive: fail closed (the error names the broken hop, the same
+	// one a connect would hit).
+	if err := resolver.ExpandJumpRefs(&rs, conn.ID, folders, lookup); err != nil {
+		return llmOffLimits(rs), chain, err
+	}
 	return llmOffLimits(rs), chain, nil
 }
 

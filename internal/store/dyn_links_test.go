@@ -268,3 +268,23 @@ func TestUnlinkExactLeavesAReplacedLink(t *testing.T) {
 		t.Fatalf("still linked: %q", id)
 	}
 }
+
+// A relink to the same connection is a new link: an unlink of the row read
+// before it removes nothing.
+func TestUnlinkExactKeepsARelinkToTheSameConnection(t *testing.T) {
+	db, folder, _ := dynSessionFixture(t)
+	c, _ := db.CreateConnection(NewConnection{Name: "c", Hostname: "c.example.com"})
+	read, err := db.LinkDynamicEntry(folder, "k1", "web1", c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`UPDATE dynamic_entry_links SET linked_at = linked_at + 5 WHERE external_id = 'k1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UnlinkExact(*read); err != ErrLinkChanged {
+		t.Fatalf("unlink of a relinked host = %v", err)
+	}
+	if id, _ := db.LinkedConnectionFor(folder, "k1"); id != c.ID {
+		t.Fatalf("relink gone: %q", id)
+	}
+}
