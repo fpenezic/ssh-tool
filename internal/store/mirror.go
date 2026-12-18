@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 )
 
@@ -264,6 +265,18 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 				return info, fmt.Errorf("mirror: restore inventory host links: %w", err)
 			}
 		}
+	}
+	// A host is pinned or linked, never both. An older app can pin a host
+	// this machine (or the snapshot) has linked; the pin wins, as Pin
+	// supersedes a dormant link locally. Reported like kept rows so the
+	// next sync pushes the reconciled state back.
+	if res, err := tx.Exec(`DELETE FROM dynamic_entry_links WHERE EXISTS (
+		SELECT 1 FROM pinned_dynamic_entries p
+		 WHERE p.folder_id = dynamic_entry_links.folder_id AND p.external_id = dynamic_entry_links.external_id)`); err != nil {
+		return info, fmt.Errorf("mirror: links of pinned hosts: %w", err)
+	} else if n, _ := res.RowsAffected(); n > 0 {
+		log.Printf("mirror: dropped %d link(s) of hosts that are pinned", n)
+		info.KeptSessions = true
 	}
 	if keepDynForwards {
 		var kept int
