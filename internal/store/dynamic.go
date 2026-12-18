@@ -222,6 +222,17 @@ func (d *DB) ReplaceAndPruneIf(folderID string, entries []DynamicEntry, keep []s
 // SetDynamicFolderError records a failed refresh attempt. Doesn't
 // touch entries - last successful refresh stays in place so the user
 // keeps a usable list during transient outages.
+// SetDynamicFolderErrorIf records the error only while the folder's stamp
+// is still stamp ("" skips the check); a changed folder keeps its status.
+func (d *DB) SetDynamicFolderErrorIf(folderID, errMsg, stamp string) error {
+	if stamp == "" {
+		return d.SetDynamicFolderError(folderID, errMsg)
+	}
+	_, err := d.conn.Exec(`UPDATE dynamic_folders SET last_error = ?
+		WHERE folder_id = ? AND provider || char(0) || config_json = ?`, errMsg, folderID, stamp)
+	return err
+}
+
 func (d *DB) SetDynamicFolderError(folderID, errMsg string) error {
 	_, err := d.conn.Exec(`UPDATE dynamic_folders SET last_error = ? WHERE folder_id = ?`,
 		errMsg, folderID)

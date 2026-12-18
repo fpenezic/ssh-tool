@@ -29,13 +29,15 @@ func TestHopPasswordMethods(t *testing.T) {
 	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 0 {
 		t.Fatalf("no key: %d methods", len(got))
 	}
-	h.PasswordKey = "conn_pass:missing"
+	h.VaultAccount = "conn_pass:missing"
 	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 0 {
 		t.Fatalf("missing key: %d methods", len(got))
 	}
-	h.PasswordKey = "conn_pass:b1"
-	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 1 {
-		t.Fatalf("stored password: %d methods, want the password method", len(got))
+	h.VaultAccount = "conn_pass:b1"
+	// The password, and keyboard-interactive answered with it (no prompt)
+	// for a server that asks for it that way.
+	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 2 {
+		t.Fatalf("stored password: %d methods, want password + keyboard-interactive", len(got))
 	}
 	if got := hopPasswordMethods(h, nil, nil, nil); len(got) != 0 {
 		t.Fatalf("no vault: %d methods", len(got))
@@ -74,7 +76,7 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 	settings := &store.ResolvedSettings{
 		Hostname: target,
 		Username: &user,
-		JumpHost: &store.JumpHostSpec{Hostname: host, Port: &port, Username: &user, Name: "b1", PasswordKey: "conn_pass:b1"},
+		JumpHost: &store.JumpHostSpec{Hostname: host, Port: &port, Username: &user, Name: "b1", VaultAccount: "conn_pass:b1"},
 	}
 	c, cleanup, err := BuildJumpChain(nil, v, settings, xssh.InsecureIgnoreHostKey(), nil, 10*time.Second)
 	if err != nil {
@@ -86,7 +88,7 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 	}
 
 	// Without the stored password the same hop has nothing to offer.
-	settings.JumpHost.PasswordKey = ""
+	settings.JumpHost.VaultAccount = ""
 	if _, cleanup2, err := BuildJumpChain(nil, v, settings, xssh.InsecureIgnoreHostKey(), nil, 10*time.Second); err == nil {
 		cleanup2()
 		t.Fatal("hop without a password was let in")

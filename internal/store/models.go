@@ -378,10 +378,10 @@ type JumpHostSpec struct {
 	// only (never saved) so connect progress and errors can say which
 	// bastion failed.
 	Name string `json:"name,omitempty"`
-	// PasswordKey is the referenced connection's own stored password (its
+	// VaultAccount is the referenced connection's own stored password (its
 	// vault key), filled in by the expansion only (never saved): the hop
 	// tries it the way that connection does when dialled directly.
-	PasswordKey string `json:"-"`
+	VaultAccount string `json:"-"`
 }
 
 // ResolvedSettings is the merged result the SSH layer consumes.

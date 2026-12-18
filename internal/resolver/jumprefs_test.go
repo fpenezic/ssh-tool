@@ -54,8 +54,8 @@ func TestJumpRefUsesBastionSettings(t *testing.T) {
 	if *rs.Username != "app" || *rs.AuthRef != "cred-app" {
 		t.Error("target settings changed by the expansion")
 	}
-	if h.PasswordKey != "" {
-		t.Errorf("no stored password, got key %q", h.PasswordKey)
+	if h.VaultAccount != "" {
+		t.Errorf("no stored password, got key %q", h.VaultAccount)
 	}
 
 	// A bastion with its own stored password: the hop carries its vault
@@ -66,8 +66,8 @@ func TestJumpRefUsesBastionSettings(t *testing.T) {
 	if err := ExpandJumpRefs(&rs, target.ID, folders, LookupFrom([]store.Connection{bastion, target})); err != nil {
 		t.Fatal(err)
 	}
-	if h := hopsOf(rs.JumpHost)[0]; h.PasswordKey != key {
-		t.Errorf("hop password key = %q", h.PasswordKey)
+	if h := hopsOf(rs.JumpHost)[0]; h.VaultAccount != key {
+		t.Errorf("hop password key = %q", h.VaultAccount)
 	}
 }
 

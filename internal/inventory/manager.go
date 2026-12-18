@@ -213,7 +213,9 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		if f.LastError == msg {
 			return
 		}
-		_ = m.db.SetDynamicFolderError(folderID, msg)
+		// Under the stamp too: an error from the old configuration must
+		// not land on the new one (gotcha 213).
+		_ = m.db.SetDynamicFolderErrorIf(folderID, msg, stamp)
 	}
 	prov, ok := m.providers[f.Provider]
 	if !ok {

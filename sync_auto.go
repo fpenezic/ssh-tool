@@ -254,9 +254,7 @@ func (a *App) autoSyncReady() bool {
 // syncPendingRestore reports whether a pulled snapshot is staged and
 // waiting for the next start.
 func (a *App) syncPendingRestore() bool {
-	ready := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir, "READY")
-	_, err := os.Stat(ready)
-	return err == nil
+	return backup.StagePending(store.DefaultPath())
 }
 
 func (a *App) autoSyncTick() {
@@ -470,4 +468,21 @@ func fpValue(v string, ok bool) string {
 		return "(none)"
 	}
 	return v
+}
+
+// rebaseSyncVaultSegment moves only the vault part of the recorded sync
+// baseline to the vault on disk (the fingerprint ends with "vault=...").
+// After a vault-only restart the pulled secrets are the synced ones, while
+// store edits made before the restart stay dirty.
+func (a *App) rebaseSyncVaultSegment() {
+	old := a.syncPushedFingerprint()
+	if old == "" || strings.HasPrefix(old, syncRepushPrefix) {
+		return
+	}
+	cur := a.syncFingerprint()
+	oi, ci := strings.LastIndex(old, "vault="), strings.LastIndex(cur, "vault=")
+	if oi < 0 || ci < 0 {
+		return
+	}
+	writeSyncStamp(old[:oi] + cur[ci:])
 }

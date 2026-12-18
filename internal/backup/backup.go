@@ -343,8 +343,13 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	// can safely turn it into a fresh AEAD key for the per-stage
 	// blobs. This closes the v0.16 audit M-finding "pending-restore
 	// staging is plaintext until next start".
-	// An earlier stage's READY goes first: until the new one is written
-	// no half-replaced pair (an old store with the new vault) is pending.
+	// STAGING marks a stage in progress (sync stays paused, see
+	// StagePending) and outlives a failed one; READY goes next, so a
+	// half-replaced pair (an old store with the new vault) is never
+	// applied. A successful stage removes STAGING after writing READY.
+	if err := os.WriteFile(filepath.Join(pending, stagingFlag), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+		return fmt.Errorf("backup: staging flag: %w", err)
+	}
 	if err := os.Remove(filepath.Join(pending, "READY")); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("backup: drop earlier ready flag: %w", err)
 	}
@@ -398,7 +403,26 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err := os.WriteFile(filepath.Join(pending, "READY"), readyJSON, 0o600); err != nil {
 		return fmt.Errorf("backup: ready flag: %w", err)
 	}
+	_ = os.Remove(filepath.Join(pending, stagingFlag))
 	return nil
+}
+
+// stagingFlag marks a stage that started and has not finished. Older
+// binaries never look at it; ApplyPending applies only READY.
+const stagingFlag = "STAGING"
+
+// StagePending reports a stage READY for the next start, or one that
+// started and failed (STAGING left behind): either way the live profile
+// is not what a push should send - its pulled secrets are not applied.
+// A later successful pull stages again and clears it.
+func StagePending(storeDBPath string) bool {
+	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
+	for _, f := range []string{"READY", stagingFlag} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // liveStoreBytes is a consistent copy of the live store (VACUUM INTO).
