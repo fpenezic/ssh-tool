@@ -21,10 +21,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -276,7 +278,13 @@ func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string) error
 	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true)
 }
 
+// stageMu keeps a stage in progress and ClearStaleStaging apart: the
+// STAGING flag of a running stage is not stale.
+var stageMu sync.Mutex
+
 func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool) error {
+	stageMu.Lock()
+	defer stageMu.Unlock()
 	raw, err := os.ReadFile(srcPath)
 	if err != nil {
 		return err
@@ -411,12 +419,22 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 // when nothing is READY: called after a pull applied store and vault in
 // place, so the live profile is the synced one and sync may resume.
 func ClearStaleStaging(storeDBPath string) {
+	stageMu.Lock()
+	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
 	if _, err := os.Stat(filepath.Join(dir, "READY")); err == nil {
 		return
 	}
-	_ = os.Remove(filepath.Join(dir, stagingFlag))
+	removeStagingFlag(dir)
 	_ = os.Remove(dir) // succeeds only if empty
+}
+
+// removeStagingFlag drops STAGING; a failure is logged, since the flag
+// keeps auto-sync paused (StagePending) until it goes.
+func removeStagingFlag(dir string) {
+	if err := os.Remove(filepath.Join(dir, stagingFlag)); err != nil && !os.IsNotExist(err) {
+		log.Printf("backup: remove %s (auto-sync stays paused until it goes): %v", stagingFlag, err)
+	}
 }
 
 // stagingFlag marks a stage that started and has not finished. Older
@@ -610,7 +628,7 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 	// Clean up staging dir (a STAGING left by a stop between READY and its
 	// own removal goes too: the stage it marked is the one just applied).
 	_ = os.Remove(flag)
-	_ = os.Remove(filepath.Join(pending, stagingFlag))
+	removeStagingFlag(pending)
 	_ = os.Remove(pending) // succeeds only if empty
 	return true, nil
 }
