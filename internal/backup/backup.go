@@ -341,12 +341,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err != nil {
 		return fmt.Errorf("backup: seal staged vault: %w", err)
 	}
-	if vaultOnly {
-		// A store staged earlier must not come back with this vault.
-		if err := os.Remove(filepath.Join(pending, "store.db.enc")); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("backup: drop staged store: %w", err)
-		}
-	} else {
+	if !vaultOnly {
 		stagedStoreBlob, err := sealStaged(storeBytes, passphrase)
 		if err != nil {
 			return fmt.Errorf("backup: seal staged store: %w", err)
@@ -393,6 +388,11 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	}
 	if err := os.WriteFile(filepath.Join(pending, "READY"), readyJSON, 0o600); err != nil {
 		return fmt.Errorf("backup: ready flag: %w", err)
+	}
+	if vaultOnly {
+		// A store staged earlier must not come back with this vault; only
+		// now, so a failed stage leaves the earlier one whole.
+		_ = os.Remove(filepath.Join(pending, "store.db.enc"))
 	}
 	return nil
 }
