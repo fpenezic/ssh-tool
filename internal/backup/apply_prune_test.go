@@ -364,4 +364,26 @@ func TestFailedStageKeepsSyncPaused(t *testing.T) {
 	if !StagePending(storePath) {
 		t.Fatal("READY not pending")
 	}
+	// A STAGING left by a stop between READY and its removal goes with the
+	// applied stage.
+	if err := os.WriteFile(filepath.Join(pending, stagingFlag), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := ApplyPending(storePath, vaultPath); err != nil || !applied {
+		t.Fatalf("apply: %v %v", applied, err)
+	}
+	if StagePending(storePath) {
+		t.Fatal("sync still paused after the stage was applied")
+	}
+	// And a stale one alone clears once a pull applied everything in place.
+	if err := os.MkdirAll(pending, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pending, stagingFlag), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ClearStaleStaging(storePath)
+	if StagePending(storePath) {
+		t.Fatal("a stale STAGING kept sync paused")
+	}
 }

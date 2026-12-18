@@ -407,6 +407,18 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	return nil
 }
 
+// ClearStaleStaging removes a STAGING flag a failed stage left behind,
+// when nothing is READY: called after a pull applied store and vault in
+// place, so the live profile is the synced one and sync may resume.
+func ClearStaleStaging(storeDBPath string) {
+	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
+	if _, err := os.Stat(filepath.Join(dir, "READY")); err == nil {
+		return
+	}
+	_ = os.Remove(filepath.Join(dir, stagingFlag))
+	_ = os.Remove(dir) // succeeds only if empty
+}
+
 // stagingFlag marks a stage that started and has not finished. Older
 // binaries never look at it; ApplyPending applies only READY.
 const stagingFlag = "STAGING"
@@ -595,8 +607,10 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 	// Sidecar is invalidated by the swap (different passphrase scope).
 	_ = os.Remove(vaultEncPath + ".local.key")
 
-	// Clean up staging dir.
+	// Clean up staging dir (a STAGING left by a stop between READY and its
+	// own removal goes too: the stage it marked is the one just applied).
 	_ = os.Remove(flag)
+	_ = os.Remove(filepath.Join(pending, stagingFlag))
 	_ = os.Remove(pending) // succeeds only if empty
 	return true, nil
 }

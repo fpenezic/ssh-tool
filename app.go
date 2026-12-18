@@ -3466,6 +3466,11 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		restartNeeded = true
 	}
 
+	if !restartNeeded {
+		// Store and vault are both applied in place: a stage a failed
+		// earlier pull left half-done is moot now.
+		backup.ClearStaleStaging(store.DefaultPath())
+	}
 	if restartNeeded {
 		// Stage only the vault for a restart-time swap: the store is
 		// already applied live. Staging the snapshot's store as well would,

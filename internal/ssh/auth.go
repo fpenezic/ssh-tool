@@ -701,6 +701,13 @@ func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ss
 	if pw == "" && m == nil {
 		return methods
 	}
+	if m != nil && h.TargetAuth && m.TOTP != "" {
+		// The target's credential, inherited: its password and keys as
+		// before, not its second factor.
+		cp := *m
+		cp.TOTP = ""
+		m = &cp
+	}
 	var override *string
 	if pw != "" {
 		override = &pw
