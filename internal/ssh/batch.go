@@ -379,7 +379,9 @@ func dialChainFrom(
 			// Background ctx: the opkssh 5-min timeout still bounds it.
 			auth, err := ResolveAuth(context.Background(), cred, vault, nil)
 			if err != nil {
-				if !(isLastHop && settings.PasswordOverride != nil) {
+				// A stored password covers a credential that does not
+				// resolve: the target's override, a bastion's own.
+				if !(isLastHop && settings.PasswordOverride != nil) && !(!isLastHop && hopHasPassword(h, vault)) {
 					closeAll()
 					return nil, func() {}, "", fmt.Errorf("%s: %w", h.Label, err)
 				}
