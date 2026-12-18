@@ -150,6 +150,23 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	}
 
+	// The uploaded images those kept rows wear go aside with them: the
+	// image library is replaced from the snapshot, which may not have one
+	// that only this machine uses.
+	var keptImageSrc []string
+	if keepSessions {
+		keptImageSrc = append(keptImageSrc, `SELECT icon_image_id FROM terminal_sessions WHERE icon_image_id IS NOT NULL`)
+	}
+	if keepDynSessions {
+		keptImageSrc = append(keptImageSrc, `SELECT icon_image_id FROM dynamic_entry_sessions WHERE icon_image_id IS NOT NULL`)
+	}
+	if len(keptImageSrc) > 0 {
+		if _, err := tx.Exec(`CREATE TEMP TABLE keep_session_images AS SELECT * FROM images WHERE id IN (` +
+			strings.Join(keptImageSrc, " UNION ") + `)`); err != nil {
+			return info, fmt.Errorf("mirror: keep session images: %w", err)
+		}
+	}
+
 	// And for the forwards under inventory hosts, before migration 39.
 	keepDynForwards := !dynForwardsAuthoritative(src, trust)
 	if keepDynForwards {
@@ -280,6 +297,16 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		} {
 			if _, err := tx.Exec(q); err != nil {
 				return info, fmt.Errorf("mirror: restore terminal sessions: %w", err)
+			}
+		}
+	}
+	if len(keptImageSrc) > 0 {
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO images SELECT * FROM keep_session_images`,
+			`DROP TABLE keep_session_images`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return info, fmt.Errorf("mirror: restore session images: %w", err)
 			}
 		}
 	}

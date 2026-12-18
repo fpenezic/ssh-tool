@@ -599,6 +599,9 @@ func (a *App) registerProvisioningTools(server *mcp.Server) {
 						fmt.Fprintf(&b, " (+%d more)", im.UseCount-len(im.Examples))
 					}
 					b.WriteString("\n")
+				case im.UseCount > 0:
+					// Only session rows wear it (they are not listed here).
+					fmt.Fprintf(&b, "- %s  used by %d session row(s)\n", im.ID, im.UseCount)
 				default:
 					fmt.Fprintf(&b, "- %s  (unused)\n", im.ID)
 				}

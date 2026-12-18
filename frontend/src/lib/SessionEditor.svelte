@@ -52,6 +52,7 @@
   // Another row, or this one stored anew (a save, a sync): take it over.
   // With edits in progress, only the fields left untouched follow the
   // stored values, so a save does not write back what a sync replaced.
+  const iconKeys: (keyof Form)[] = ["iconName", "iconColor", "iconImageId"];
   let shownId = untrack(() => row.id);
   $effect(() => {
     const r = row;
@@ -64,7 +65,14 @@
         const was = JSON.parse(base) as Form;
         const merged = { ...form } as Record<keyof Form, unknown>;
         for (const k of Object.keys(next) as (keyof Form)[]) {
+          if (iconKeys.includes(k)) continue;
           if (form[k] === was[k]) merged[k] = next[k];
+        }
+        // The icon is one choice (an image or a built-in icon and its
+        // colour): a local change to any part keeps all three, else all
+        // three come from the update.
+        if (iconKeys.every((k) => form[k] === was[k])) {
+          for (const k of iconKeys) merged[k] = next[k];
         }
         form = merged as unknown as Form;
       }

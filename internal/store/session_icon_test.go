@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -99,10 +100,10 @@ func TestSessionRowImage(t *testing.T) {
 	}
 }
 
-// A pull from an app before schema 41 (it drops images only session rows
-// use) leaves this machine's kept rows naming a missing image: they fall
-// back to the default icon and the pull still commits.
-func TestMirrorDropsMissingSessionImage(t *testing.T) {
+// A pull from an app without the session table (and without the image
+// only this machine's rows use): the rows are kept, and so is the image
+// they wear, rather than the row falling back to its default icon.
+func TestMirrorKeepsAKeptRowsImage(t *testing.T) {
 	src, _, key := dynSessionFixture(t)
 	img, err := src.PutImage([]byte("\x89PNG\r\n\x1a\nrow"), "image/png")
 	if err != nil {
@@ -127,7 +128,24 @@ func TestMirrorDropsMissingSessionImage(t *testing.T) {
 	if _, err := dst.MirrorFromWith(vacuumCopy(t, src), ShadowTrust{}); err != nil {
 		t.Fatalf("pull failed on the missing image: %v", err)
 	}
-	if n := countWhere(t, dst, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'claude' AND icon_image_id IS NULL`); n != 1 {
-		t.Fatalf("kept row: %d with no image", n)
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'claude' AND icon_image_id = ?`, img); n != 1 {
+		t.Fatalf("kept row lost its image: %d", n)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM images WHERE id = ?`, img); n != 1 {
+		t.Fatalf("kept row's image gone from the library: %d", n)
+	}
+}
+
+// A cached catalog image (catimg- plus a sha256, longer than a built-in
+// icon name) is accepted on a row.
+func TestSessionRowCatalogImage(t *testing.T) {
+	db, conn := sessionFixture(t)
+	id, err := db.PutCatalogImage(strings.Repeat("ab", 32), "image/png", []byte("\x89PNG\r\n\x1a\ncat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.CreateTerminalSessionWith(conn, TerminalSessionInput{Name: "build", IconImageID: id})
+	if err != nil || r.IconImageID != id {
+		t.Fatalf("catalog image on a row: %+v %v", r, err)
 	}
 }

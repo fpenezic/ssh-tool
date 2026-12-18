@@ -210,6 +210,32 @@ func (d *DB) ListImageUsage(limit int, hidden map[string]bool) ([]ImageUsage, er
 			return nil, err
 		}
 		rows.Close()
+		// Session rows count in UseCount but have no example; those under
+		// a hidden connection or folder must not count either.
+		if len(hidden) > 0 {
+			srows, err := d.conn.Query(`
+				SELECT connection_id FROM terminal_sessions WHERE icon_image_id = ?
+				UNION ALL
+				SELECT folder_id FROM dynamic_entry_sessions WHERE icon_image_id = ?`, im.ID, im.ID)
+			if err != nil {
+				return nil, err
+			}
+			for srows.Next() {
+				var owner string
+				if err := srows.Scan(&owner); err != nil {
+					srows.Close()
+					return nil, err
+				}
+				if hidden[owner] {
+					u.UseCount--
+				}
+			}
+			if err := srows.Err(); err != nil {
+				srows.Close()
+				return nil, err
+			}
+			srows.Close()
+		}
 		out = append(out, u)
 	}
 	return out, nil
