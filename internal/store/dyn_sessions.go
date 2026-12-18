@@ -295,8 +295,8 @@ func (d *DB) CopyDynSessionsToConnection(folderID, externalID, connectionID stri
 
 // pruneDynSessions drops the rows of hosts the provider no longer lists
 // (the same rule as the remembered settings in dynamic_entry_prefs).
-func (d *DB) pruneDynSessions(folderID string, keep map[string]bool) error {
-	rows, err := d.conn.Query(`SELECT DISTINCT external_id FROM dynamic_entry_sessions WHERE folder_id = ?`, folderID)
+func pruneDynSessions(q queryExecer, folderID string, keep map[string]bool) error {
+	rows, err := q.Query(`SELECT DISTINCT external_id FROM dynamic_entry_sessions WHERE folder_id = ?`, folderID)
 	if err != nil {
 		return err
 	}
@@ -316,7 +316,7 @@ func (d *DB) pruneDynSessions(folderID string, keep map[string]bool) error {
 		return err
 	}
 	for _, x := range stale {
-		if _, err := d.conn.Exec(`DELETE FROM dynamic_entry_sessions WHERE folder_id = ? AND external_id = ?`, folderID, x); err != nil {
+		if _, err := q.Exec(`DELETE FROM dynamic_entry_sessions WHERE folder_id = ? AND external_id = ?`, folderID, x); err != nil {
 			return err
 		}
 	}

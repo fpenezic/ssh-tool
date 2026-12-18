@@ -106,7 +106,11 @@ func (d *DB) UnlinkExact(l DynamicEntryLink) error {
 }
 
 func (d *DB) UnlinkDynamicEntry(folderID, externalID string) error {
-	_, err := d.conn.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ? AND external_id = ?`, folderID, externalID)
+	return unlinkDynamicEntry(d.conn, folderID, externalID)
+}
+
+func unlinkDynamicEntry(x execer, folderID, externalID string) error {
+	_, err := x.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ? AND external_id = ?`, folderID, externalID)
 	return err
 }
 
@@ -201,8 +205,8 @@ func (d *DB) ListLinkedExternalIDs(folderID string) (map[string]struct{}, error)
 }
 
 // pruneDynLinks drops the links of hosts the provider no longer lists.
-func (d *DB) pruneDynLinks(folderID string, keep map[string]bool) error {
-	rows, err := d.conn.Query(`SELECT external_id FROM dynamic_entry_links WHERE folder_id = ?`, folderID)
+func pruneDynLinks(q queryExecer, folderID string, keep map[string]bool) error {
+	rows, err := q.Query(`SELECT external_id FROM dynamic_entry_links WHERE folder_id = ?`, folderID)
 	if err != nil {
 		return err
 	}
@@ -222,7 +226,7 @@ func (d *DB) pruneDynLinks(folderID string, keep map[string]bool) error {
 		return err
 	}
 	for _, x := range stale {
-		if err := d.UnlinkDynamicEntry(folderID, x); err != nil {
+		if err := unlinkDynamicEntry(q, folderID, x); err != nil {
 			return err
 		}
 	}

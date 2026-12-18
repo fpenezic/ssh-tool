@@ -270,18 +270,18 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	for _, e := range entries {
 		keep = append(keep, e.ExternalID)
 	}
-	if now, err := m.db.DynamicFolderStamp(folderID); err != nil {
-		return err
-	} else if now != stamp {
-		log.Printf("inventory %s: %v; result dropped", folderID, store.ErrStaleRefresh)
-		return nil
-	}
-	if err := m.db.PruneDynamicEntryPrefs(folderID, keep); err != nil {
+	// In one transaction with the stamp check, so a pull that changes the
+	// folder meanwhile is either before (dropped here) or after it.
+	if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {
+		if errors.Is(err, store.ErrStaleRefresh) {
+			log.Printf("inventory %s: %v; result dropped", folderID, err)
+			return nil
+		}
 		log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
-	}
-	// Passwords remembered at the connect prompt live in the vault, not in
-	// the prefs table; while it is locked they wait for a later refresh.
-	if m.vault != nil {
+	} else if m.vault != nil {
+		// Passwords remembered at the connect prompt live in the vault, not
+		// in the prefs table; while it is locked they wait for a later
+		// refresh. Only after the prune above ran.
 		keepSet := make(map[string]bool, len(keep))
 		for _, k := range keep {
 			keepSet[creds.DynPasswordAccount(folderID, k)] = true

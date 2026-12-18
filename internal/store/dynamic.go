@@ -459,7 +459,29 @@ func (d *DB) SetDynamicEntryDisabled(folderID, externalID string, disabled bool)
 // no longer lists (keep = every external_id of a successful fetch, before
 // the folder's filters, so hiding stopped hosts forgets nothing).
 func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
-	rows, err := d.conn.Query(`SELECT external_id FROM dynamic_entry_prefs WHERE folder_id = ?`, folderID)
+	return d.PruneDynamicEntryPrefsIf(folderID, keep, "")
+}
+
+// PruneDynamicEntryPrefsIf prunes in one transaction, and only while the
+// folder's stamp is still stamp ("" skips the check): otherwise it returns
+// ErrStaleRefresh and removes nothing (gotcha 213).
+func (d *DB) PruneDynamicEntryPrefsIf(folderID string, keep []string, stamp string) error {
+	return d.WithTx(func(tx *sql.Tx) error {
+		if stamp != "" {
+			now, err := dynamicFolderStamp(tx, folderID)
+			if err != nil {
+				return err
+			}
+			if now != stamp {
+				return ErrStaleRefresh
+			}
+		}
+		return pruneDynamicEntryData(tx, folderID, keep)
+	})
+}
+
+func pruneDynamicEntryData(q queryExecer, folderID string, keep []string) error {
+	rows, err := q.Query(`SELECT external_id FROM dynamic_entry_prefs WHERE folder_id = ?`, folderID)
 	if err != nil {
 		return err
 	}
@@ -483,18 +505,18 @@ func (d *DB) PruneDynamicEntryPrefs(folderID string, keep []string) error {
 		return err
 	}
 	for _, ext := range stale {
-		if _, err := d.conn.Exec(`DELETE FROM dynamic_entry_prefs WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {
+		if _, err := q.Exec(`DELETE FROM dynamic_entry_prefs WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {
 			return err
 		}
 	}
 	// Sessions and forwards under a host follow the same rule.
-	if err := d.pruneDynSessions(folderID, keepSet); err != nil {
+	if err := pruneDynSessions(q, folderID, keepSet); err != nil {
 		return err
 	}
-	if err := d.pruneDynForwards(folderID, keepSet); err != nil {
+	if err := pruneDynForwards(q, folderID, keepSet); err != nil {
 		return err
 	}
-	return d.pruneDynLinks(folderID, keepSet)
+	return pruneDynLinks(q, folderID, keepSet)
 }
 
 // dynamicPrefsSignature hashes dynamic_entry_prefs in key order for the
@@ -528,4 +550,10 @@ func (d *DB) dynamicPrefsSignature() string {
 		return "error"
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// queryExecer is what the prune helpers need: *sql.DB or *sql.Tx.
+type queryExecer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	Exec(query string, args ...any) (sql.Result, error)
 }
