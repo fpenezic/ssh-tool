@@ -119,3 +119,24 @@ func TestHopKeyboardInteractiveNeverPrompts(t *testing.T) {
 		t.Fatal("an unanswerable question did not fail")
 	}
 }
+
+// A hop with no credential of its own uses the target's: never its
+// one-time codes (the target account's second factor).
+func TestHopDoesNotSendTheTargetsTOTP(t *testing.T) {
+	h := hop{Label: "jump b1", Hostname: "bastion.example.com", Port: 22, Username: "ops", TargetAuth: true}
+	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil) {
+		if _, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
+			t.Fatal("an inherited TOTP answers the bastion")
+		}
+	}
+	h.TargetAuth = false // the hop's own credential: its codes are its own
+	found := false
+	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil) {
+		if _, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the hop's own TOTP is not offered")
+	}
+}
