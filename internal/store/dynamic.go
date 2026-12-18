@@ -123,11 +123,50 @@ func (d *DB) ListDynamicFolders() ([]DynamicFolder, error) {
 // list straight from the provider. last_pulled_at is bumped to now
 // and last_error cleared.
 func (d *DB) ReplaceDynamicEntries(folderID string, entries []DynamicEntry) error {
+	return d.ReplaceDynamicEntriesIf(folderID, entries, "")
+}
+
+// ErrStaleRefresh: the folder's provider or its settings changed while a
+// refresh was fetching (a sync pull, an edit); its result belongs to the
+// old configuration and is not written.
+var ErrStaleRefresh = errors.New("the folder's provider settings changed during the refresh")
+
+// DynamicFolderStamp identifies the folder's provider configuration as
+// stored: a refresh reads it before fetching and writes only while it is
+// still the same.
+func (d *DB) DynamicFolderStamp(folderID string) (string, error) {
+	return dynamicFolderStamp(d.conn, folderID)
+}
+
+func dynamicFolderStamp(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, folderID string) (string, error) {
+	var provider, cfg string
+	err := q.QueryRow(`SELECT provider, config_json FROM dynamic_folders WHERE folder_id = ?`, folderID).Scan(&provider, &cfg)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return provider + "\x00" + cfg, err
+}
+
+// ReplaceDynamicEntriesIf is ReplaceDynamicEntries that writes only while
+// the folder's stamp is still stamp ("" skips the check); otherwise it
+// returns ErrStaleRefresh and changes nothing.
+func (d *DB) ReplaceDynamicEntriesIf(folderID string, entries []DynamicEntry, stamp string) error {
 	tx, err := d.conn.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if stamp != "" {
+		now, err := dynamicFolderStamp(tx, folderID)
+		if err != nil {
+			return err
+		}
+		if now != stamp {
+			return ErrStaleRefresh
+		}
+	}
 	if _, err := tx.Exec(`DELETE FROM dynamic_entries WHERE folder_id = ?`, folderID); err != nil {
 		return err
 	}

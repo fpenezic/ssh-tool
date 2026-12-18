@@ -193,6 +193,15 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		return err
 	}
 
+	// The configuration this refresh fetches for: what it prunes and
+	// writes is checked against it, so a sync pull (or an edit) that
+	// changes the folder's provider meanwhile does not get the old
+	// provider's list, nor lose the hosts' sessions, forwards and links
+	// to it.
+	stamp, err := m.db.DynamicFolderStamp(folderID)
+	if err != nil {
+		return err
+	}
 	f, err := m.db.GetDynamicFolder(folderID)
 	if err != nil {
 		return err
@@ -260,6 +269,12 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	keep := make([]string, 0, len(entries))
 	for _, e := range entries {
 		keep = append(keep, e.ExternalID)
+	}
+	if now, err := m.db.DynamicFolderStamp(folderID); err != nil {
+		return err
+	} else if now != stamp {
+		log.Printf("inventory %s: %v; result dropped", folderID, store.ErrStaleRefresh)
+		return nil
 	}
 	if err := m.db.PruneDynamicEntryPrefs(folderID, keep); err != nil {
 		log.Printf("inventory %s: prune remembered settings: %v", folderID, err)
@@ -362,7 +377,11 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		}
 		return nil
 	}
-	if err := m.db.ReplaceDynamicEntries(folderID, rows); err != nil {
+	if err := m.db.ReplaceDynamicEntriesIf(folderID, rows, stamp); err != nil {
+		if errors.Is(err, store.ErrStaleRefresh) {
+			log.Printf("inventory %s: %v; result dropped", folderID, err)
+			return nil
+		}
 		return err
 	}
 	if m.onRefresh != nil {
