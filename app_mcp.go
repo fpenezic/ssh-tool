@@ -975,7 +975,7 @@ func (a *App) sensitiveState(connectionID string) (target, chain bool, err error
 		conn.ID = connectionID
 	} else {
 		c, err := a.db.GetConnection(connectionID)
-		if err != nil {
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return false, false, err
 		}
 		if c == nil {
