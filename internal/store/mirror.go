@@ -150,21 +150,15 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	}
 
-	// The uploaded images those kept rows wear go aside with them: the
-	// image library is replaced from the snapshot, which may not have one
-	// that only this machine uses.
-	var keptImageSrc []string
-	if keepSessions {
-		keptImageSrc = append(keptImageSrc, `SELECT icon_image_id FROM terminal_sessions WHERE icon_image_id IS NOT NULL`)
-	}
-	if keepDynSessions {
-		keptImageSrc = append(keptImageSrc, `SELECT icon_image_id FROM dynamic_entry_sessions WHERE icon_image_id IS NOT NULL`)
-	}
-	if len(keptImageSrc) > 0 {
-		if _, err := tx.Exec(`CREATE TEMP TABLE keep_session_images AS SELECT * FROM images WHERE id IN (` +
-			strings.Join(keptImageSrc, " UNION ") + `)`); err != nil {
-			return info, fmt.Errorf("mirror: keep session images: %w", err)
-		}
+	// The uploaded images session rows wear go aside: the image library is
+	// replaced from the snapshot, which may lack one only this machine
+	// uses, and a row can survive the pull without its table being kept
+	// (one under a catalog connection, kept by the legacy rules). After the
+	// copy they come back where a surviving row still names them.
+	if _, err := tx.Exec(`CREATE TEMP TABLE keep_session_images AS SELECT * FROM images WHERE id IN (
+		SELECT icon_image_id FROM terminal_sessions WHERE icon_image_id IS NOT NULL
+		UNION SELECT icon_image_id FROM dynamic_entry_sessions WHERE icon_image_id IS NOT NULL)`); err != nil {
+		return info, fmt.Errorf("mirror: keep session images: %w", err)
 	}
 
 	// And for the forwards under inventory hosts, before migration 39.
@@ -300,14 +294,23 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			}
 		}
 	}
-	if len(keptImageSrc) > 0 {
-		for _, q := range []string{
-			`INSERT OR IGNORE INTO images SELECT * FROM keep_session_images`,
-			`DROP TABLE keep_session_images`,
-		} {
-			if _, err := tx.Exec(q); err != nil {
-				return info, fmt.Errorf("mirror: restore session images: %w", err)
-			}
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO images SELECT * FROM keep_session_images
+		  WHERE id IN (SELECT icon_image_id FROM terminal_sessions UNION SELECT icon_image_id FROM dynamic_entry_sessions)`,
+		// The same bytes under another id (uploaded on each machine): the
+		// row takes the id the library has now.
+		`UPDATE terminal_sessions SET icon_image_id = (
+			SELECT i.id FROM images i JOIN keep_session_images k ON k.md5 = i.md5 WHERE k.id = terminal_sessions.icon_image_id)
+		  WHERE icon_image_id IS NOT NULL AND icon_image_id NOT IN (SELECT id FROM images)
+		    AND icon_image_id IN (SELECT id FROM keep_session_images)`,
+		`UPDATE dynamic_entry_sessions SET icon_image_id = (
+			SELECT i.id FROM images i JOIN keep_session_images k ON k.md5 = i.md5 WHERE k.id = dynamic_entry_sessions.icon_image_id)
+		  WHERE icon_image_id IS NOT NULL AND icon_image_id NOT IN (SELECT id FROM images)
+		    AND icon_image_id IN (SELECT id FROM keep_session_images)`,
+		`DROP TABLE keep_session_images`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return info, fmt.Errorf("mirror: restore session images: %w", err)
 		}
 	}
 	// A session row's image may be gone: an app before schema 41 does not

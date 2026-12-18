@@ -149,3 +149,58 @@ func TestSessionRowCatalogImage(t *testing.T) {
 		t.Fatalf("catalog image on a row: %+v %v", r, err)
 	}
 }
+
+// The same bytes uploaded on two machines get two ids; a kept row whose id
+// the snapshot's library has under the other id takes that one instead of
+// losing its icon.
+func TestMirrorRemapsAKeptRowsImageByContent(t *testing.T) {
+	src, _, key := dynSessionFixture(t)
+	dst, err := Open(filepath.Join(t.TempDir(), "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if err := dst.MirrorFrom(vacuumCopy(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG\r\n\x1a\nsame")
+	mine, err := dst.PutImage(png, "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.CreateTerminalSessionWith(key, TerminalSessionInput{Name: "claude", IconImageID: mine}); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := src.PutImage(png, "image/png")
+	if err != nil || theirs == mine {
+		t.Fatalf("ids %q %q %v", mine, theirs, err)
+	}
+	if _, err := src.conn.Exec(`DROP TABLE dynamic_entry_sessions`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.MirrorFromWith(vacuumCopy(t, src), ShadowTrust{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countWhere(t, dst, `SELECT COUNT(*) FROM dynamic_entry_sessions WHERE name = 'claude' AND icon_image_id = ?`, theirs); n != 1 {
+		t.Fatalf("kept row not remapped to the library's copy: %d", n)
+	}
+}
+
+// A cached catalog image a session row wears is in use: the catalog prune
+// leaves it.
+func TestCatalogImagePruneKeepsSessionImage(t *testing.T) {
+	db, conn := sessionFixture(t)
+	id, err := db.PutCatalogImage(strings.Repeat("cd", 32), "image/png", []byte("\x89PNG\r\n\x1a\ncat2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateTerminalSessionWith(conn, TerminalSessionInput{Name: "build", IconImageID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PruneCatalogImages(nil); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if n := countWhere(t, db, `SELECT COUNT(*) FROM images WHERE id = ?`, id); n != 1 {
+		t.Fatal("pruned a catalog image a session row wears")
+	}
+}

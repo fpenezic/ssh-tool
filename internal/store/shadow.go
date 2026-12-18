@@ -169,7 +169,14 @@ func shadowCatalogImages(tx *sql.Tx) error {
 			return fmt.Errorf("shadow images: %w", err)
 		}
 	}
-	if _, err := tx.Exec(`DELETE FROM images WHERE id LIKE 'catimg-%'` + imageUnusedSQL); err != nil {
+	// A session row under a catalog connection is shadowed with its icon:
+	// the cached catalog image it wears stays in the snapshot, or the row
+	// could not go back on restore (foreign key).
+	keepShadowed := ""
+	if tableExists(tx, shadowPrefix+"terminal_sessions") {
+		keepShadowed = " AND id NOT IN (SELECT icon_image_id FROM " + shadowPrefix + "terminal_sessions WHERE icon_image_id IS NOT NULL)"
+	}
+	if _, err := tx.Exec(`DELETE FROM images WHERE id LIKE 'catimg-%'` + imageUnusedSQL + keepShadowed); err != nil {
 		return fmt.Errorf("shadow images: %w", err)
 	}
 	return nil
