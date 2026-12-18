@@ -247,3 +247,12 @@ func TestSensitiveDynamicFolder(t *testing.T) {
 		t.Errorf("id facts took %v", hosts)
 	}
 }
+
+// A target that does not exist is not "unknown sensitivity": the gate lets
+// connect report the missing connection.
+func TestSensitiveGateMissingTarget(t *testing.T) {
+	a := newResolveTestApp(t)
+	if err := a.llmSensitiveRefusal("no-such-connection"); err != nil {
+		t.Fatalf("missing target refused by the gate: %v", err)
+	}
+}
