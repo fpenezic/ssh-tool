@@ -636,18 +636,15 @@ func (a *App) initialise() {
 	resolver.DynamicHostLookup = a.dynamicHostForRef
 	// A host pinned into a connection, or linked to one, is that
 	// connection when a jump hop names it (dyn_links.go).
-	resolver.DynamicLinkedConn = func(ref string) string {
+	resolver.DynamicLinkedConn = func(ref string) (string, error) {
 		folderID, externalID, ok := resolver.ParseDynRef(ref)
 		if !ok {
-			return ""
+			return "", nil
 		}
-		if id, err := a.db.LinkedConnectionFor(folderID, externalID); err == nil && id != "" {
-			return id
+		if id, err := a.db.LinkedConnectionFor(folderID, externalID); err != nil || id != "" {
+			return id, err
 		}
-		if id, err := a.db.PinnedConnectionFor(folderID, externalID); err == nil && id != "" {
-			return id
-		}
-		return ""
+		return a.db.PinnedConnectionFor(folderID, externalID)
 	}
 	resolver.DynamicSelfRef = func(connID string) string {
 		entryID, ok := strings.CutPrefix(connID, "dyn:")
@@ -931,9 +928,11 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	}
 	// A host stands for one connection: linked already (its cached row
 	// can be back for a while), it is not pinned as well.
-	if linked, err := a.db.LinkedConnectionFor(entry.FolderID, entry.ExternalID); err != nil {
+	dormant, err := a.db.GetDynamicEntryLink(entry.FolderID, entry.ExternalID)
+	if err != nil {
 		return nil, err
-	} else if linked != "" {
+	}
+	if dormant != nil && dormant.LocalID != "" {
 		return nil, fmt.Errorf("this host is linked to a connection; unlink it first")
 	}
 
@@ -1020,10 +1019,13 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	}
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
-	if uerr := a.db.UnlinkDynamicEntry(in.FolderID, entry.ExternalID); uerr != nil {
-		_ = a.db.DeletePinByConnection(conn.ID)
-		_ = a.db.DeleteConnection(conn.ID)
-		return nil, fmt.Errorf("pin: drop the host's dormant link: %w", uerr)
+	// Only the row read above: a link made meanwhile (ErrLinkChanged) is
+	// kept, and wins in resolution.
+	if dormant != nil {
+		if uerr := a.db.UnlinkExact(*dormant); uerr != nil && !errors.Is(uerr, store.ErrLinkChanged) {
+			return nil, errors.Join(fmt.Errorf("pin: drop the host's dormant link: %w", uerr),
+				a.db.DeletePinByConnection(conn.ID), a.db.DeleteConnection(conn.ID))
+		}
 	}
 	// Drop the dynamic ghost from the cached entries immediately so the
 	// UI doesn't show the host twice until the next scheduled refresh. Only
