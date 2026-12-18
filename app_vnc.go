@@ -89,18 +89,23 @@ func (a *App) VncOpenProxmox(folderID, entryID string) (*VncSession, error) {
 		return nil, fmt.Errorf("entry %s missing vmid", entry.Name)
 	}
 
-	return a.openProxmoxConsole(folderID, raw.Node, raw.Type, raw.VMID, entry.Name+" (console)")
+	cfg, err := a.inventory.ResolveConfig(folderID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve proxmox config: %w", err)
+	}
+	return a.openProxmoxConsole(folderID, cfg, raw.Node, raw.Type, raw.VMID, entry.Name+" (console)")
 }
 
 // openProxmoxConsole is the shared core for opening a Proxmox guest/node
 // console: resolves the folder's token (+ optional node-shell login),
 // builds the upstream, mints the bridge token. Used by both the dynamic-
 // entry path and the pinned-connection path.
-func (a *App) openProxmoxConsole(folderID, node, kind string, vmid int64, title string) (*VncSession, error) {
-	cfg, err := a.inventory.ResolveConfig(folderID)
-	if err != nil {
-		return nil, fmt.Errorf("resolve proxmox config: %w", err)
-	}
+//
+// cfg is the folder's resolved configuration the caller already used (the
+// node lookup of a pinned or linked guest): the console opens against the
+// same cluster and token, not a second read that a sync pull or an edit
+// may have changed in between.
+func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind string, vmid int64, title string) (*VncSession, error) {
 	baseURL, _ := cfg["base_url"].(string)
 	tokenID, _ := cfg["api_token_id"].(string)
 	tokenSecret, _ := cfg["api_token_secret"].(string)
@@ -266,6 +271,13 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 		return nil, fmt.Errorf("pinned entry %q has no vmid", pin.ExternalID)
 	}
 
+	// The folder's configuration as read now; checked again before the
+	// console opens, so the node found under one cluster is never opened
+	// with another's settings (a sync pull or an edit in between).
+	stamp, err := a.db.DynamicFolderStamp(pin.FolderID)
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := a.inventory.ResolveConfig(pin.FolderID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve proxmox config: %w", err)
@@ -298,12 +310,17 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 		return nil, err
 	}
 
+	if now, err := a.db.DynamicFolderStamp(pin.FolderID); err != nil {
+		return nil, err
+	} else if now != stamp {
+		return nil, fmt.Errorf("the Proxmox folder's settings changed while the console was opening; open it again")
+	}
 	conn, _ := a.db.GetConnection(connectionID)
 	title := "console"
 	if conn != nil {
 		title = conn.Name + " (console)"
 	}
-	return a.openProxmoxConsole(pin.FolderID, node, kind, vmid, title)
+	return a.openProxmoxConsole(pin.FolderID, cfg, node, kind, vmid, title)
 }
 
 func boolOf(v any) bool { b, _ := v.(bool); return b }
