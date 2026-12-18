@@ -240,7 +240,7 @@ func TestPinRefusesALinkedHost(t *testing.T) {
 	if _, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: fid, EntryID: e["web"].ID}); err == nil {
 		t.Fatal("pinned a linked host")
 	}
-	if pinned, _ := a.db.PinnedConnectionFor(fid, "droplet:3"); pinned != "" {
-		t.Fatalf("pin written: %q", pinned)
+	if pinned, err := a.db.PinnedConnectionFor(fid, "droplet:3"); err != nil || pinned != "" {
+		t.Fatalf("pin written: %q %v", pinned, err)
 	}
 }
