@@ -74,7 +74,13 @@ type ImageSummary struct {
 }
 
 func (d *DB) ListImageIDs() ([]ImageSummary, error) {
-	rows, err := d.conn.Query(`
+	return listImageIDs(d.conn)
+}
+
+func listImageIDs(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) ([]ImageSummary, error) {
+	rows, err := q.Query(`
 		SELECT i.id, i.mime_type,
 		       (SELECT COUNT(*) FROM folders f WHERE f.icon_image_id = i.id)
 		     + (SELECT COUNT(*) FROM connections c WHERE c.icon_image_id = i.id)
@@ -175,14 +181,22 @@ func (d *DB) ListImageUsage(limit int, hidden map[string]bool) ([]ImageUsage, er
 	if limit <= 0 {
 		limit = 3
 	}
-	imgs, err := d.ListImageIDs()
+	// One read transaction: the totals and the hidden uses subtracted from
+	// them come from the same state (an edit in between would leave a
+	// hidden use counted, or count one twice).
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	imgs, err := listImageIDs(tx)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ImageUsage, 0, len(imgs))
 	for _, im := range imgs {
 		u := ImageUsage{ID: im.ID, MIME: im.MIME, UseCount: im.UseCount}
-		rows, err := d.conn.Query(`
+		rows, err := tx.Query(`
 			SELECT id, name FROM (
 			    SELECT id, name, updated_at FROM connections WHERE icon_image_id = ?
 			    UNION ALL
@@ -213,7 +227,7 @@ func (d *DB) ListImageUsage(limit int, hidden map[string]bool) ([]ImageUsage, er
 		// Session rows count in UseCount but have no example; those under
 		// a hidden connection or folder must not count either.
 		if len(hidden) > 0 {
-			srows, err := d.conn.Query(`
+			srows, err := tx.Query(`
 				SELECT connection_id FROM terminal_sessions WHERE icon_image_id = ?
 				UNION ALL
 				SELECT folder_id FROM dynamic_entry_sessions WHERE icon_image_id = ?`, im.ID, im.ID)
