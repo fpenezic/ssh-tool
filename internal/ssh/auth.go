@@ -228,7 +228,9 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, labe
 		ki = interactiveKI(label, host, port, userFn, fill)
 		prompt = interactivePasswordPrompt(label, host, port, userFn)
 	} else if fill.totp != "" {
-		// No one to ask, but a 2FA server can still be answered in full.
+		// No one to ask, but a 2FA server can still be answered in full;
+		// a question it cannot answer fails, it never prompts.
+		fill.noPrompt = true
 		ki = interactiveKI(label, host, port, userFn, fill)
 	}
 	if passwordSequence(stored, nil) != nil { // any stored password
@@ -287,7 +289,7 @@ func interactiveKI(label, host string, port int, userFn func() string, fill *kiA
 		if len(missing) == 0 {
 			return answers, nil
 		}
-		if InteractiveAuthHook == nil {
+		if InteractiveAuthHook == nil || (fill != nil && fill.noPrompt) {
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
@@ -319,6 +321,9 @@ type kiAutofill struct {
 	password string
 	totp     string
 	now      func() time.Time // nil = time.Now; tests pin it
+	// noPrompt: a non-interactive path (a jump hop, batch); an unanswered
+	// question is an error, not a prompt.
+	noPrompt bool
 
 	pwUsed, totpUsed bool
 }
@@ -684,17 +689,22 @@ func resolveOpkssh(ctx context.Context, cred *store.CredentialRef, vault *creds.
 	return &AuthMaterial{Signers: []ssh.Signer{auth.Signer}}, nil
 }
 
-// hopPasswordMethods adds a jump hop's own stored password (a saved bastion
-// connection's, hop.PasswordKey) to its methods: keys first, then that
-// password and the credential's as one password method, no prompt - the
-// way the connection authenticates when it is the target. Without a stored
-// password (or a locked vault) the methods stay as they are.
+// hopPasswordMethods builds a jump hop's methods the way the connection
+// would authenticate as a target, without a prompt: keys, then its own
+// stored password (a saved bastion connection's, hop.PasswordKey) and the
+// credential's as one password method, then keyboard-interactive answered
+// from those and the credential's TOTP. A hop with neither material nor a
+// stored password keeps the methods it has.
 func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ssh.AuthMethod) []ssh.AuthMethod {
 	pw := hopPassword(h, vault)
-	if pw == "" {
+	if pw == "" && m == nil {
 		return methods
 	}
-	return targetAuthMethods(m, &pw, false, h.Label, h.Hostname, int(h.Port), nil)
+	var override *string
+	if pw != "" {
+		override = &pw
+	}
+	return targetAuthMethods(m, override, false, h.Label, h.Hostname, int(h.Port), nil)
 }
 
 // hopPassword is a jump hop's own stored password, "" when it has none or

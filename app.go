@@ -535,8 +535,14 @@ func (a *App) initialise() {
 	dbPath := store.DefaultPath()
 	vaultPath := creds.DefaultPath()
 	appliedRestore := false
+	vaultOnly := backup.PendingVaultOnly(dbPath)
 	if applied, err := backup.ApplyPending(dbPath, vaultPath); err != nil {
 		log.Fatalf("apply pending restore: %v", err)
+	} else if applied && vaultOnly {
+		// Only the secrets of an earlier pull: the store was applied live
+		// then and may have changed since (not pushed while the restart
+		// was pending), so its sync state stays as it is.
+		log.Printf("restore: applied pending vault; store kept")
 	} else if applied {
 		log.Printf("restore: applied pending backup; live files swapped")
 		// A freshly applied profile is the new clean baseline - stamp

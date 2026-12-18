@@ -68,6 +68,14 @@ func (d *DB) UpdateDynamicFolder(in DynamicFolder) error {
 }
 
 func (d *DB) GetDynamicFolder(folderID string) (*DynamicFolder, error) {
+	f, _, err := d.GetDynamicFolderStamped(folderID)
+	return f, err
+}
+
+// GetDynamicFolderStamped is GetDynamicFolder plus the folder's stamp
+// (DynamicFolderStamp) from the same read, so the configuration a refresh
+// fetches with is the one its stamp names.
+func (d *DB) GetDynamicFolderStamped(folderID string) (*DynamicFolder, string, error) {
 	row := d.conn.QueryRow(`
 		SELECT folder_id, provider, config_json, refresh_seconds, last_pulled_at, last_error
 		FROM dynamic_folders WHERE folder_id = ?`, folderID)
@@ -76,9 +84,9 @@ func (d *DB) GetDynamicFolder(folderID string) (*DynamicFolder, error) {
 	var lastPulled sql.NullInt64
 	if err := row.Scan(&f.FolderID, &f.Provider, &cfg, &f.RefreshSeconds, &lastPulled, &f.LastError); err != nil {
 		if err == sql.ErrNoRows {
-			return nil, nil
+			return nil, "", nil
 		}
-		return nil, err
+		return nil, "", err
 	}
 	if cfg != "" {
 		_ = json.Unmarshal([]byte(cfg), &f.Config)
@@ -87,7 +95,7 @@ func (d *DB) GetDynamicFolder(folderID string) (*DynamicFolder, error) {
 		v := lastPulled.Int64
 		f.LastPulledAt = &v
 	}
-	return &f, nil
+	return &f, f.Provider + "\x00" + cfg, nil
 }
 
 func (d *DB) ListDynamicFolders() ([]DynamicFolder, error) {
@@ -153,6 +161,14 @@ func dynamicFolderStamp(q interface {
 // the folder's stamp is still stamp ("" skips the check); otherwise it
 // returns ErrStaleRefresh and changes nothing.
 func (d *DB) ReplaceDynamicEntriesIf(folderID string, entries []DynamicEntry, stamp string) error {
+	return d.ReplaceAndPruneIf(folderID, entries, nil, stamp)
+}
+
+// ReplaceAndPruneIf replaces the cached entries and, with keep non-nil,
+// prunes the remembered settings, sessions, forwards and links of hosts
+// not in keep - one transaction, under the stamp check, so a refresh's
+// cleanup never commits without its list (or the other way round).
+func (d *DB) ReplaceAndPruneIf(folderID string, entries []DynamicEntry, keep []string, stamp string) error {
 	tx, err := d.conn.Begin()
 	if err != nil {
 		return err
@@ -165,6 +181,11 @@ func (d *DB) ReplaceDynamicEntriesIf(folderID string, entries []DynamicEntry, st
 		}
 		if now != stamp {
 			return ErrStaleRefresh
+		}
+	}
+	if keep != nil {
+		if err := pruneDynamicEntryData(tx, folderID, keep); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(`DELETE FROM dynamic_entries WHERE folder_id = ?`, folderID); err != nil {

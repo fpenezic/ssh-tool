@@ -301,7 +301,13 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 		return errors.New("backup: vault checksum mismatch")
 	}
 	if vaultOnly {
-		storeBytes = nil
+		// The store staged next to the vault is this machine's live one, as
+		// it is now: this binary ignores it (READY vault_only), an older one
+		// that does not know vault_only swaps it in instead of failing to
+		// start for want of a staged store.
+		if storeBytes, err = liveStoreBytes(storeDBPath); err != nil {
+			return err
+		}
 	} else if storeBytes, err = prepareStage(storeBytes, prepare); err != nil {
 		return err
 	}
@@ -337,18 +343,21 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	// can safely turn it into a fresh AEAD key for the per-stage
 	// blobs. This closes the v0.16 audit M-finding "pending-restore
 	// staging is plaintext until next start".
+	// An earlier stage's READY goes first: until the new one is written
+	// no half-replaced pair (an old store with the new vault) is pending.
+	if err := os.Remove(filepath.Join(pending, "READY")); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("backup: drop earlier ready flag: %w", err)
+	}
 	stagedVaultBlob, err := sealStaged(vaultBytes, passphrase)
 	if err != nil {
 		return fmt.Errorf("backup: seal staged vault: %w", err)
 	}
-	if !vaultOnly {
-		stagedStoreBlob, err := sealStaged(storeBytes, passphrase)
-		if err != nil {
-			return fmt.Errorf("backup: seal staged store: %w", err)
-		}
-		if err := atomicWrite(filepath.Join(pending, "store.db.enc"), stagedStoreBlob); err != nil {
-			return fmt.Errorf("backup: stage store: %w", err)
-		}
+	stagedStoreBlob, err := sealStaged(storeBytes, passphrase)
+	if err != nil {
+		return fmt.Errorf("backup: seal staged store: %w", err)
+	}
+	if err := atomicWrite(filepath.Join(pending, "store.db.enc"), stagedStoreBlob); err != nil {
+		return fmt.Errorf("backup: stage store: %w", err)
 	}
 	if err := atomicWrite(filepath.Join(pending, "vault.enc.enc"), stagedVaultBlob); err != nil {
 		return fmt.Errorf("backup: stage vault: %w", err)
@@ -389,12 +398,29 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err := os.WriteFile(filepath.Join(pending, "READY"), readyJSON, 0o600); err != nil {
 		return fmt.Errorf("backup: ready flag: %w", err)
 	}
-	if vaultOnly {
-		// A store staged earlier must not come back with this vault; only
-		// now, so a failed stage leaves the earlier one whole.
-		_ = os.Remove(filepath.Join(pending, "store.db.enc"))
-	}
 	return nil
+}
+
+// liveStoreBytes is a consistent copy of the live store (VACUUM INTO).
+func liveStoreBytes(storeDBPath string) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "ssh-tool-stage-live-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	tmp := filepath.Join(dir, "store.db")
+	if err := sqliteSnapshot(storeDBPath, tmp); err != nil {
+		return nil, fmt.Errorf("backup: copy live store: %w", err)
+	}
+	return os.ReadFile(tmp)
+}
+
+// PendingVaultOnly reports a pending stage that swaps only the vault (the
+// store stays as it is, edits made since the stage included), so startup
+// does not take the store for a freshly restored, already synced one.
+func PendingVaultOnly(storeDBPath string) bool {
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(storeDBPath), PendingDir, "READY"))
+	return err == nil && readyVaultOnly(raw)
 }
 
 // sealStaged encrypts staged bytes with a per-stage key derived from
