@@ -954,8 +954,8 @@ func (a *App) jumpsThroughSensitive(connectionID string) bool {
 // expands it (resolver.ExpandJumpRefs, which follows each referenced
 // bastion's own chain) with a lookup that notes every connection it reads:
 // the expanded hops no longer say which connection they came from. An id
-// that cannot be read reports false (connect reports the real error); the
-// folders failing to read, or the chain failing to expand, is an error,
+// that does not exist reports false (connect reports the real error); a
+// failed read, of it or the folders, or the chain failing to expand, is an error,
 // since inherited sensitivity or a later hop is then unknown.
 func (a *App) sensitiveState(connectionID string) (target, chain bool, err error) {
 	folders, err := a.db.ListFolders()
@@ -965,14 +965,20 @@ func (a *App) sensitiveState(connectionID string) (target, chain bool, err error
 	var conn store.Connection
 	if entryID, ok := strings.CutPrefix(connectionID, "dyn:"); ok {
 		entry, err := a.db.GetDynamicEntry(entryID)
-		if err != nil || entry == nil {
+		if err != nil {
+			return false, false, err
+		}
+		if entry == nil {
 			return false, false, nil
 		}
 		conn = a.dynamicConnectionFor(entry, "")
 		conn.ID = connectionID
 	} else {
 		c, err := a.db.GetConnection(connectionID)
-		if err != nil || c == nil {
+		if err != nil {
+			return false, false, err
+		}
+		if c == nil {
 			return false, false, nil
 		}
 		conn = *c

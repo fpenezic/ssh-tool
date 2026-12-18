@@ -40,8 +40,9 @@ type DynamicEntryLink struct {
 	CatalogID    string `json:"catalog_id,omitempty"`
 	RemoteUUID   string `json:"remote_uuid,omitempty"`
 	// Name: the host's name when it was linked (it is not listed after).
-	Name     string `json:"name"`
-	LinkedAt int64  `json:"linked_at"`
+	Name string `json:"name"`
+	// LinkedAt: Unix nanoseconds, also the link's revision (UnlinkExact).
+	LinkedAt int64 `json:"linked_at"`
 	// Resolved: the connection's local id now ("" when it is gone).
 	LocalID string `json:"local_id"`
 	// Pinned: a pin (pinned_dynamic_entries) listed with the links, so a
@@ -63,7 +64,7 @@ func (d *DB) LinkDynamicEntry(folderID, externalID, name, connectionID string) (
 	if c == nil {
 		return nil, ErrNotFound
 	}
-	l := DynamicEntryLink{FolderID: folderID, ExternalID: externalID, Name: name, LinkedAt: time.Now().Unix(), LocalID: c.ID}
+	l := DynamicEntryLink{FolderID: folderID, ExternalID: externalID, Name: name, LinkedAt: time.Now().UnixNano(), LocalID: c.ID}
 	if c.CatalogID != nil && c.RemoteUUID != nil {
 		l.CatalogID, l.RemoteUUID = *c.CatalogID, *c.RemoteUUID
 	} else {
