@@ -181,6 +181,15 @@ func TestSensitiveInheritedFromFolder(t *testing.T) {
 	if err := a.llmSensitiveRefusal(behind.ID); err != errSensitiveChain {
 		t.Errorf("hop through an inherited-sensitive bastion: err = %v", err)
 	}
+	// A hop that cannot be read before the sensitive one: the later hops
+	// were never seen, so the gate refuses rather than allowing.
+	missing := "no-such-connection"
+	broken, _ := a.db.CreateConnection(store.NewConnection{Name: "broken", Hostname: "broken.example.com", FolderID: &lab.ID,
+		Overrides: store.InheritableSettings{JumpHost: &store.JumpHostOverride{Kind: "chain",
+			Chain: &store.JumpHostSpec{ConnectionID: &missing, Via: &store.JumpHostSpec{ConnectionID: &deep.ID}}}}})
+	if err := a.llmSensitiveRefusal(broken.ID); err == nil {
+		t.Error("a chain that fails to expand was allowed")
+	}
 	list, err := a.mcpListConnections("")
 	if err != nil {
 		t.Fatal(err)

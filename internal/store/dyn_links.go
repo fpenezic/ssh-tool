@@ -89,11 +89,12 @@ func (d *DB) LinkDynamicEntry(folderID, externalID, name, connectionID string) (
 var ErrLinkChanged = errors.New("the link changed meanwhile (a sync pull?); nothing was removed")
 
 // UnlinkExact removes the link only while it still is the one read: same
-// host, same connection or catalog record.
+// host, same connection or catalog record, same linked_at (a relink to the
+// same record is a new link).
 func (d *DB) UnlinkExact(l DynamicEntryLink) error {
 	res, err := d.conn.Exec(`DELETE FROM dynamic_entry_links WHERE folder_id = ? AND external_id = ?
-		AND connection_id = ? AND catalog_id = ? AND remote_uuid = ?`,
-		l.FolderID, l.ExternalID, l.ConnectionID, l.CatalogID, l.RemoteUUID)
+		AND connection_id = ? AND catalog_id = ? AND remote_uuid = ? AND linked_at = ?`,
+		l.FolderID, l.ExternalID, l.ConnectionID, l.CatalogID, l.RemoteUUID, l.LinkedAt)
 	if err != nil {
 		return err
 	}
