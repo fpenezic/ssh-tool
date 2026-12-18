@@ -273,6 +273,9 @@ func TestColdPathWithoutCatalogIsUnchanged(t *testing.T) {
 	if err := ShadowSnapshot(stale, "stale"); err != nil {
 		t.Fatal(err)
 	}
+	// Without rows in the late synced tables: those, under a nonce that is
+	// not this pull's, go through the merge (TestStagedStoreLeavesOutUntrustedRows).
+	rawExec(t, stale, `DELETE FROM terminal_sessions`)
 	out, _, err = db.PrepareStagedStore(stale, ShadowTrust{FromSync: true})
 	if err != nil || out != stale {
 		t.Fatal(err)
@@ -346,5 +349,51 @@ func TestStripWorkspaceLayout(t *testing.T) {
 	in := layoutOf("l")
 	if out, changed := StripWorkspaceLayout(in, cat); changed || out != in {
 		t.Fatal("layout without catalog panes changed")
+	}
+}
+
+func rawExec(t *testing.T, path, q string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(q); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A snapshot whose late synced tables carry rows without this pull's
+// nonce mark (an older app's copy): a live pull leaves those rows out, so
+// the staged store goes through the merge and does not bring them back,
+// even on a machine that has none of its own.
+func TestStagedStoreLeavesOutUntrustedRows(t *testing.T) {
+	src, folder, _ := dynSessionFixture(t)
+	c, err := src.CreateConnection(NewConnection{Name: "gw", Hostname: "gw.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.LinkDynamicEntry(folder, "k1", "web1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	snap := vacuumCopy(t, src) // no nonce marks: not authoritative for a sync pull
+	dst, err := Open(filepath.Join(t.TempDir(), "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	out, cleanup, err := dst.PrepareStagedStore(snap, ShadowTrust{FromSync: true, Nonce: "n1"})
+	if cleanup != nil {
+		defer cleanup()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == snap {
+		t.Fatal("staged the snapshot as is; its unstamped links would come back on restart")
+	}
+	if n := rawCount(t, out, `SELECT COUNT(*) FROM dynamic_entry_links`); n != 0 {
+		t.Fatalf("staged store carries %d untrusted links", n)
 	}
 }

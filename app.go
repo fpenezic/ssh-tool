@@ -3456,11 +3456,12 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	}
 
 	if restartNeeded {
-		// Stage the vault for a restart-time swap (store is already
-		// applied, so stage only needs to carry the new secrets; the
-		// existing pending-restore path swaps both files but the
-		// re-mirrored store is identical, so it's a no-op for store).
-		if err := backup.RestoreWith(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), a.stagePrepare(trust)); err != nil {
+		// Stage only the vault for a restart-time swap: the store is
+		// already applied live. Staging the snapshot's store as well would,
+		// on restart, undo what changed here meanwhile (an edit, a link)
+		// and bring back rows the live mirror left out (an unstamped late
+		// table from an older app).
+		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath()); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
 	}

@@ -402,3 +402,36 @@ func (d *DB) snapshotWouldDropSessions(path string, trust ShadowTrust) (bool, er
 	return (n > 0 && !sessionsAuthoritative(src, trust)) || (nd > 0 && !dynSessionsAuthoritative(src, trust)) ||
 		(nf > 0 && !dynForwardsAuthoritative(src, trust)) || (nl > 0 && !dynLinksAuthoritative(src, trust)), nil
 }
+
+// snapshotCarriesUntrustedRows: the snapshot at path has rows in a late
+// synced table it does not carry authoritatively (an older app's copy
+// without its nonce mark). A live pull leaves those out; a staged file
+// swapped in as is would bring them back, so it goes through the merge.
+func snapshotCarriesUntrustedRows(path string, trust ShadowTrust) (bool, error) {
+	src, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	for _, t := range []struct {
+		table string
+		auth  func(*sql.DB, ShadowTrust) bool
+	}{
+		{"terminal_sessions", sessionsAuthoritative},
+		{"dynamic_entry_sessions", dynSessionsAuthoritative},
+		{"dynamic_entry_forwards", dynForwardsAuthoritative},
+		{"dynamic_entry_links", dynLinksAuthoritative},
+	} {
+		if !tableExists(src, t.table) || t.auth(src, trust) {
+			continue
+		}
+		var n int
+		if err := src.QueryRow(`SELECT COUNT(*) FROM ` + t.table).Scan(&n); err != nil {
+			return false, fmt.Errorf("count %s: %w", t.table, err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
