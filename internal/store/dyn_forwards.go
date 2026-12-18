@@ -208,8 +208,8 @@ func (d *DB) CopyDynForwardsToConnection(folderID, externalID, connectionID stri
 
 // pruneDynForwards drops the forwards of hosts the provider no longer lists
 // (the rule of dynamic_entry_prefs and dynamic_entry_sessions).
-func (d *DB) pruneDynForwards(folderID string, keep map[string]bool) error {
-	rows, err := d.conn.Query(`SELECT DISTINCT external_id FROM dynamic_entry_forwards WHERE folder_id = ?`, folderID)
+func pruneDynForwards(q queryExecer, folderID string, keep map[string]bool) error {
+	rows, err := q.Query(`SELECT DISTINCT external_id FROM dynamic_entry_forwards WHERE folder_id = ?`, folderID)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (d *DB) pruneDynForwards(folderID string, keep map[string]bool) error {
 		return err
 	}
 	for _, x := range stale {
-		if _, err := d.conn.Exec(`DELETE FROM dynamic_entry_forwards WHERE folder_id = ? AND external_id = ?`, folderID, x); err != nil {
+		if _, err := q.Exec(`DELETE FROM dynamic_entry_forwards WHERE folder_id = ? AND external_id = ?`, folderID, x); err != nil {
 			return err
 		}
 	}
