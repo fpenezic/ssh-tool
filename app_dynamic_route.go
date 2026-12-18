@@ -104,20 +104,25 @@ func (a *App) applyBastion(c *store.Connection, entry *store.DynamicEntry, df *s
 	// refresh that read the links before the host was linked), so a
 	// cached match still goes through its link.
 	var bastion *store.DynamicEntry
-	connID := ""
+	connID, savedExt := "", ""
 	if bastionID != "" {
-		if connID = a.savedBastion(df.FolderID, bastionID, ""); connID == "" {
+		if connID, savedExt = a.savedBastion(df.FolderID, bastionID, ""); connID == "" {
 			bastion = a.findBastion(df, bastionID, "")
 		}
 	}
 	if bastion == nil && connID == "" && bastionName != "" {
 		if bastion = a.findBastion(df, "", bastionName); bastion != nil {
-			if connID = a.savedBastion(df.FolderID, bastion.ExternalID, ""); connID != "" {
+			if connID, savedExt = a.savedBastion(df.FolderID, bastion.ExternalID, ""); connID != "" {
 				bastion = nil
 			}
 		} else {
-			connID = a.savedBastion(df.FolderID, "", bastionName)
+			connID, savedExt = a.savedBastion(df.FolderID, "", bastionName)
 		}
+	}
+	if connID != "" && savedExt == entry.ExternalID {
+		// The target is the linked bastion itself (its cached row back for
+		// a while): the same-host rule, never a hop through itself.
+		bastion, connID = entry, ""
 	}
 	if bastion == nil {
 		// The sibling hops through the saved connection, with its own login.
@@ -188,20 +193,21 @@ func (a *App) findBastion(df *store.DynamicFolder, id, name string) *store.Dynam
 
 // savedBastion is the saved connection that stands for the folder's bastion
 // when the bastion host was linked or pinned: by external id, else (links
-// only, they keep the host name) by name. "" when there is none.
-func (a *App) savedBastion(folderID, id, name string) string {
+// only, they keep the host name) by name. Returns the connection and the
+// host's external id; "" when there is none.
+func (a *App) savedBastion(folderID, id, name string) (string, string) {
 	// A failed read leaves the sibling dialling directly, which fails
 	// visibly; the log says why the hop was missing.
 	links, err := a.db.ListDynamicEntryLinks()
 	if err != nil {
 		log.Printf("dynamic bastion: links: %v", err)
-		return ""
+		return "", ""
 	}
 	pins, err := a.db.ListPinsAsLinks()
 	if err != nil {
 		log.Printf("dynamic bastion: pins: %v", err)
 	}
-	byName := ""
+	byName, byNameExt := "", ""
 	for _, l := range append(links, pins...) {
 		// LocalID: a catalog link names its connection by catalog record
 		// (ConnectionID empty); LocalID is the row it resolves to now.
@@ -209,11 +215,11 @@ func (a *App) savedBastion(folderID, id, name string) string {
 			continue
 		}
 		if id != "" && l.ExternalID == id {
-			return l.LocalID
+			return l.LocalID, l.ExternalID
 		}
 		if name != "" && l.Name == name && byName == "" {
-			byName = l.LocalID
+			byName, byNameExt = l.LocalID, l.ExternalID
 		}
 	}
-	return byName
+	return byName, byNameExt
 }

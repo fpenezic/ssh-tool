@@ -201,7 +201,11 @@ func TestLinkedBastionWithCachedRowStillUsesTheLink(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newResolveTestApp(t)
-			fid, e := newBastionFolder(t, a, map[string]any{"bastion_external_id": tc.id, "bastion_name": tc.byName})
+			cred, err := a.db.CreateCredential(store.NewCredential{Name: "bastion login", Kind: store.CredPassword, StorageMode: store.StorageManaged})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fid, e := newBastionFolder(t, a, map[string]any{"bastion_external_id": tc.id, "bastion_name": tc.byName, "bastion_credential_id": cred.ID})
 			conn, err := a.db.CreateConnection(store.NewConnection{Name: "bastion", Hostname: "bastion.example.com"})
 			if err != nil {
 				t.Fatal(err)
@@ -212,6 +216,11 @@ func TestLinkedBastionWithCachedRowStillUsesTheLink(t *testing.T) {
 			mon := resolveDyn(t, a, e["monitoring"])
 			if mon.JumpHost == nil || mon.JumpHost.ConnectionID == nil || *mon.JumpHost.ConnectionID != conn.ID {
 				t.Fatalf("monitoring hop: %+v", mon.JumpHost)
+			}
+			// The bastion's own row dials directly, never through itself.
+			// with its own bastion login, as before the link.
+			if b := resolveDyn(t, a, e["bastion"]); b.JumpHost != nil || b.AuthRef == nil || *b.AuthRef != cred.ID {
+				t.Fatalf("bastion: jump %+v auth %v", b.JumpHost, b.AuthRef)
 			}
 		})
 	}
