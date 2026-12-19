@@ -666,11 +666,10 @@ func writePendingSwap(storeDBPath, vaultEncPath string, storeBytes, vaultBytes [
 	return writeVaultSwap(vaultEncPath, vaultBytes)
 }
 
-// writeVaultSwap replaces the live vault file.
+// writeVaultSwap replaces the live vault file. atomicWrite renames over
+// it (os.Rename replaces an existing file on every platform, Windows
+// included), so a failed write leaves the old vault in place.
 func writeVaultSwap(vaultEncPath string, vaultBytes []byte) error {
-	if err := os.Remove(vaultEncPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("backup: clear live vault: %w", err)
-	}
 	if err := atomicWrite(vaultEncPath, vaultBytes); err != nil {
 		return fmt.Errorf("backup: write vault: %w", err)
 	}
