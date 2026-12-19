@@ -387,3 +387,33 @@ func TestFailedStageKeepsSyncPaused(t *testing.T) {
 		t.Fatal("a stale STAGING kept sync paused")
 	}
 }
+
+// A pull that applied store and vault in place supersedes an earlier
+// pull's pending vault-only stage; a pending full restore stays.
+func TestClearStaleStagingSupersedesVaultStage(t *testing.T) {
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.db")
+	vaultPath := filepath.Join(dir, "vault.enc")
+	seedStoreVal(t, storePath, "live")
+	if err := os.WriteFile(vaultPath, []byte("vault"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "backups", "snap"+backupExt)
+	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	ClearStaleStaging(storePath)
+	if StagePending(storePath) {
+		t.Fatal("an older pending vault survived a newer in-place pull")
+	}
+	if err := Restore(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	ClearStaleStaging(storePath)
+	if !StagePending(storePath) {
+		t.Fatal("a pending full restore was withdrawn")
+	}
+}
