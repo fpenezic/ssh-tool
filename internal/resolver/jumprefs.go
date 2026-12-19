@@ -252,6 +252,7 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 			}
 			if sub[i].AuthRef == nil {
 				sub[i].AuthRef = rs.AuthRef
+				sub[i].AuthInherited = rs.AuthRef != nil
 			}
 		}
 		port := rs.Port

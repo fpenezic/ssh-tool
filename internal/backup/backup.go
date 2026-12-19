@@ -415,15 +415,26 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	return nil
 }
 
-// ClearStaleStaging removes a STAGING flag a failed stage left behind,
-// when nothing is READY: called after a pull applied store and vault in
-// place, so the live profile is the synced one and sync may resume.
+// ClearStaleStaging is called after a pull applied store and vault in
+// place: the live profile is the synced one. A STAGING flag a failed stage
+// left goes, and so does a pending vault-only stage of an earlier pull -
+// applied at the next start it would put that older vault next to this
+// newer store. A pending full restore (from a backup) stays.
 func ClearStaleStaging(storeDBPath string) {
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
-	if _, err := os.Stat(filepath.Join(dir, "READY")); err == nil {
-		return
+	if raw, err := os.ReadFile(filepath.Join(dir, "READY")); err == nil {
+		if !readyVaultOnly(raw) {
+			return
+		}
+		if err := os.Remove(filepath.Join(dir, "READY")); err != nil {
+			log.Printf("backup: withdraw a superseded vault stage: %v", err)
+			return
+		}
+		_ = os.Remove(filepath.Join(dir, "store.db.enc"))
+		_ = os.Remove(filepath.Join(dir, "vault.enc.enc"))
+		log.Printf("backup: withdrew an earlier pull's pending vault; this pull applied a newer one in place")
 	}
 	removeStagingFlag(dir)
 	_ = os.Remove(dir) // succeeds only if empty

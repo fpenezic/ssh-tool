@@ -90,6 +90,22 @@ func TestJumpRefNestsBastionChain(t *testing.T) {
 	if *hops[0].Username != "i" {
 		t.Errorf("bastion's own hop took user %q, want the bastion's %q", *hops[0].Username, "i")
 	}
+
+	// With a credential on the bastion, its outer hop signs in with it but
+	// marks it inherited (its one-time codes are the bastion's, not the
+	// edge's); the bastion's own hop does not.
+	inner.Overrides.AuthRef = ptr("cred-inner")
+	rs = ResolveWith(target, nil)
+	if err := ExpandJumpRefs(&rs, "t", nil, LookupFrom([]store.Connection{inner, target})); err != nil {
+		t.Fatal(err)
+	}
+	hops = hopsOf(rs.JumpHost)
+	if hops[0].AuthRef == nil || *hops[0].AuthRef != "cred-inner" || !hops[0].AuthInherited {
+		t.Errorf("edge hop: auth %v inherited %v", hops[0].AuthRef, hops[0].AuthInherited)
+	}
+	if hops[1].AuthInherited {
+		t.Error("the bastion's own hop marked inherited")
+	}
 }
 
 func TestJumpRefLoopAndMissing(t *testing.T) {

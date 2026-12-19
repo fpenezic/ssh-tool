@@ -382,6 +382,10 @@ type JumpHostSpec struct {
 	// vault key), filled in by the expansion only (never saved): the hop
 	// tries it the way that connection does when dialled directly.
 	VaultAccount string `json:"-"`
+	// AuthInherited: AuthRef was filled in by the expansion from the
+	// referenced connection, not chosen for this hop (never saved): the
+	// hop signs in with it but does not send its one-time codes.
+	AuthInherited bool `json:"-"`
 }
 
 // ResolvedSettings is the merged result the SSH layer consumes.

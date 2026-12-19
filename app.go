@@ -3468,7 +3468,8 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 
 	if !restartNeeded {
 		// Store and vault are both applied in place: a stage a failed
-		// earlier pull left half-done is moot now.
+		// earlier pull left half-done, or an earlier pull's pending vault,
+		// is superseded now.
 		backup.ClearStaleStaging(store.DefaultPath())
 	}
 	if restartNeeded {

@@ -472,7 +472,9 @@ func JumpPrefixKey(s *store.ResolvedSettings) string {
 			sum := sha256.Sum256([]byte(h.VaultAccount))
 			acct = hex.EncodeToString(sum[:6])
 		}
-		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s", h.Hostname, h.Port, h.Username, authRef, acct)
+		// TargetAuth too: a client signed in with the credential's TOTP is
+		// not lent to a route that may not send it.
+		fmt.Fprintf(&b, "\x1f%s:%d|%s|%s|%s|%t", h.Hostname, h.Port, h.Username, authRef, acct, h.TargetAuth)
 	}
 	return b.String()
 }
@@ -487,9 +489,10 @@ type hop struct {
 	// VaultAccount: a jump hop's own stored password (a saved bastion
 	// connection's), tried before its credential's password.
 	VaultAccount string
-	// TargetAuth: the hop has no credential of its own and uses the
-	// target's; its one-time codes are the target account's second factor
-	// and are not offered to the bastion.
+	// TargetAuth: the hop's credential was not chosen for it - the
+	// target's (the hop has none), or one the expansion of a saved bastion
+	// filled in from that bastion (JumpHostSpec.AuthInherited); its
+	// one-time codes belong to that other account and are not offered.
 	TargetAuth bool
 	// Target marks the connection's own host. A chain cut before it (the
 	// bastions only, for the jump pool, VNC, DialVia) ends with a jump hop,
@@ -538,7 +541,7 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 				Username:     user,
 				AuthRef:      authRef,
 				VaultAccount: j.VaultAccount,
-				TargetAuth:   inherited && authRef != nil,
+				TargetAuth:   (inherited && authRef != nil) || j.AuthInherited,
 			})
 		}
 	}
