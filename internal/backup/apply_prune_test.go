@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -427,8 +428,8 @@ func TestClearStaleStagingSupersedesVaultStage(t *testing.T) {
 // A superseded vault stage that cannot be withdrawn is an error, so the
 // pull is not reported complete while the older vault is still pending.
 func TestClearStaleStagingReportsAStuckStage(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that stop a removal (not Windows, not root)")
 	}
 	dir := t.TempDir()
 	storePath := filepath.Join(dir, "store.db")
