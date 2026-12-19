@@ -784,7 +784,10 @@ func Connect(
 				if isLastHop && settings.PasswordOverride != nil {
 					log.Printf("ssh: %s credential resolve failed (%v); per-connection password override will be used instead", h.Label, err)
 				} else if !isLastHop && hopHasPassword(h, vault) {
-					log.Printf("ssh: %s credential resolve failed (%v); the bastion's own stored password will be used instead", h.Label, err)
+					// The error is not logged: it can carry the credential's
+					// references (CodeQL go/clear-text-logging); the hop's own
+					// password covers it and a failure still reports in full.
+					log.Printf("ssh: %s credential did not resolve; the bastion's own stored password will be used instead", h.Label)
 				} else {
 					cleanup(clients)
 					return nil, fmt.Errorf("%s: %w", h.Label, err)
