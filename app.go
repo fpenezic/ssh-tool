@@ -58,6 +58,9 @@ import (
 
 // App is the root service exposed to the frontend.
 type App struct {
+	// syncPullMu runs one live pull at a time (manual and automatic): its
+	// mirror, vault merge and staging decide together what is pending.
+	syncPullMu sync.Mutex
 	// catalogs is the in-memory side of the shared connection catalogs
 	// (app_catalog.go).
 	catalogs catalogRuntime
@@ -3383,6 +3386,8 @@ type SyncPullLiveResult struct {
 // still applied and VaultRestartNeeded is returned so the caller can
 // stage a restart for the secrets - never a passphrase prompt.
 func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
+	a.syncPullMu.Lock()
+	defer a.syncPullMu.Unlock()
 	dav, phrase, err := a.syncClient()
 	if err != nil {
 		return nil, err
