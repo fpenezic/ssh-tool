@@ -382,7 +382,9 @@ func TestFailedStageKeepsSyncPaused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pending, stagingFlag), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ClearStaleStaging(storePath)
+	if err := ClearStaleStaging(storePath); err != nil {
+		t.Fatal(err)
+	}
 	if StagePending(storePath) {
 		t.Fatal("a stale STAGING kept sync paused")
 	}
@@ -405,15 +407,49 @@ func TestClearStaleStagingSupersedesVaultStage(t *testing.T) {
 	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
 		t.Fatal(err)
 	}
-	ClearStaleStaging(storePath)
+	if err := ClearStaleStaging(storePath); err != nil {
+		t.Fatal(err)
+	}
 	if StagePending(storePath) {
 		t.Fatal("an older pending vault survived a newer in-place pull")
 	}
 	if err := Restore(dest, "pw", storePath, vaultPath); err != nil {
 		t.Fatal(err)
 	}
-	ClearStaleStaging(storePath)
+	if err := ClearStaleStaging(storePath); err != nil {
+		t.Fatal(err)
+	}
 	if !StagePending(storePath) {
 		t.Fatal("a pending full restore was withdrawn")
+	}
+}
+
+// A superseded vault stage that cannot be withdrawn is an error, so the
+// pull is not reported complete while the older vault is still pending.
+func TestClearStaleStagingReportsAStuckStage(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.db")
+	vaultPath := filepath.Join(dir, "vault.enc")
+	seedStoreVal(t, storePath, "live")
+	if err := os.WriteFile(vaultPath, []byte("vault"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "backups", "snap"+backupExt)
+	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	pending := filepath.Join(dir, PendingDir)
+	if err := os.Chmod(pending, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(pending, 0o700)
+	if err := ClearStaleStaging(storePath); err == nil {
+		t.Fatal("a stage that could not be withdrawn was reported as cleared")
 	}
 }

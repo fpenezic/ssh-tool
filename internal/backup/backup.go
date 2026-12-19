@@ -420,24 +420,31 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 // left goes, and so does a pending vault-only stage of an earlier pull -
 // applied at the next start it would put that older vault next to this
 // newer store. A pending full restore (from a backup) stays.
-func ClearStaleStaging(storeDBPath string) {
+//
+// An error means a superseded vault stage is still pending: the caller
+// must not report the pull as complete (the next start would apply it).
+func ClearStaleStaging(storeDBPath string) error {
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
-	if raw, err := os.ReadFile(filepath.Join(dir, "READY")); err == nil {
+	raw, err := os.ReadFile(filepath.Join(dir, "READY"))
+	switch {
+	case err == nil:
 		if !readyVaultOnly(raw) {
-			return
+			return nil
 		}
 		if err := os.Remove(filepath.Join(dir, "READY")); err != nil {
-			log.Printf("backup: withdraw a superseded vault stage: %v", err)
-			return
+			return fmt.Errorf("withdraw an earlier pull's pending vault: %w", err)
 		}
 		_ = os.Remove(filepath.Join(dir, "store.db.enc"))
 		_ = os.Remove(filepath.Join(dir, "vault.enc.enc"))
 		log.Printf("backup: withdrew an earlier pull's pending vault; this pull applied a newer one in place")
+	case !os.IsNotExist(err):
+		return fmt.Errorf("read the pending stage: %w", err)
 	}
 	removeStagingFlag(dir)
 	_ = os.Remove(dir) // succeeds only if empty
+	return nil
 }
 
 // removeStagingFlag drops STAGING; a failure is logged, since the flag

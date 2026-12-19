@@ -3475,7 +3475,9 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		// Store and vault are both applied in place: a stage a failed
 		// earlier pull left half-done, or an earlier pull's pending vault,
 		// is superseded now.
-		backup.ClearStaleStaging(store.DefaultPath())
+		if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+			return nil, fmt.Errorf("the pull is applied, but %w; pull again", err)
+		}
 	}
 	if restartNeeded {
 		// Stage only the vault for a restart-time swap: the store is
