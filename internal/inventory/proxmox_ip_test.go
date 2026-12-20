@@ -154,3 +154,53 @@ func TestProxmoxFetchGuestIPCancelled(t *testing.T) {
 		t.Fatal("cancelled refresh reported success")
 	}
 }
+
+// A node whose /cluster/status address is outside the preferred subnet (a
+// public address in /etc/hosts) takes an address inside it from its own
+// interface list; an inactive interface does not count, and a node with
+// nothing inside keeps its name.
+func TestProxmoxNodeIPFromInterfaces(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api2/json/cluster/status":
+			w.Write([]byte(`{"data":[{"type":"node","name":"pve1","ip":"203.0.113.9"},{"type":"node","name":"pve2","ip":"203.0.113.10"}]}`))
+		case "/api2/json/cluster/resources":
+			w.Write([]byte(`{"data":[
+				{"type":"node","node":"pve1","name":"pve1","status":"online"},
+				{"type":"node","node":"pve2","name":"pve2","status":"online"}]}`))
+		case "/api2/json/nodes/pve1/network":
+			w.Write([]byte(`{"data":[
+				{"iface":"vmbr0","address":"203.0.113.9","cidr":"203.0.113.9/24","active":1},
+				{"iface":"vmbr9","cidr":"10.20.0.7/24","active":0},
+				{"iface":"vmbr1","cidr":"10.20.0.1/24","active":1}]}`))
+		case "/api2/json/nodes/pve2/network":
+			w.Write([]byte(`{"data":[{"iface":"vmbr0","address":"203.0.113.10","active":1}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+
+	es, err := Proxmox{}.Fetch(context.Background(), map[string]any{
+		"base_url":         srv.URL,
+		"api_token_id":     "u@pve!t",
+		"api_token_secret": "s",
+		"include_hosts":    true,
+		"hostname_source":  ProxmoxHostnameGuestIP,
+		"ip_subnet":        "10.20.0.0/24",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, e := range es {
+		got[e.Name] = e.Hostname
+	}
+	if got["pve1"] != "10.20.0.1" {
+		t.Fatalf("pve1: got %q, want the vmbr1 address", got["pve1"])
+	}
+	if got["pve2"] != "pve2" {
+		t.Fatalf("pve2: got %q, want its name", got["pve2"])
+	}
+}

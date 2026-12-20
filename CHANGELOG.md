@@ -7,6 +7,12 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+### Dynamic inventory
+
+- **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.
+
 ## [1.7.0] - Inventory hosts work like connections, link to an existing connection, steps under the Path
 
 Hosts in a dynamic inventory folder now take persistent sessions, launchers, port forwards and bookmarks like saved connections, and one can be linked to a connection you already have so it shows once. Sessions and launchers can wear their own icon or image, **Show steps** explains every hop of a chain, and a saved bastion signs in with its own stored password.

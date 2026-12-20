@@ -129,6 +129,10 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 			hostname := r.Node // FQDN per user's DNS setup
 			if ip := usableProxmoxNodeIP(nodeIPs[r.Node], subnet); ip != "" {
 				hostname = ip
+			} else if subnet != nil && hostSource == ProxmoxHostnameGuestIP {
+				if ip := fetchProxmoxNodeSubnetIP(ctx, client, info.Normalized, auth, r.Node, subnet); ip != "" {
+					hostname = ip
+				}
 			}
 			out = append(out, Entry{
 				ExternalID: "node:" + r.Node,
