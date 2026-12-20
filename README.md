@@ -26,10 +26,7 @@ build of your own (see below).
 - **Workspaces** - named tab bundles you switch between with one
   click; tabs carry group chips.
 - **Persistent sessions** - named shells under a connection that keep running on the server (tmux, set up to feel like a plain terminal) and reopen where you left them, synced between your machines; plus **Become user** (sudo / su with the password from the vault).
-- **Dynamic inventory** - auto-populated folders from Proxmox VE,
-  Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and
-  Ansible static inventory, with tag/label filters, hide-stopped,
-  live load bars + Raw payload in the detail pane.
+- **Dynamic inventory** - auto-populated folders from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and Ansible static inventory, with tag/label filters, hide-stopped, live load bars + Raw payload in the detail pane. Inventory hosts take persistent sessions, launchers, port forwards and bookmarks like saved connections, and can be linked to a connection you already have.
 - **Power tools** - live tcpdump panel (smart sudo), HTTP/SOAP
   request modal over SOCKS5, parallel batch command exec across a
   multi-selection, snippet library (Ctrl+Shift+P), markdown notes.

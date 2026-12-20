@@ -7,7 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.7.0] - Inventory hosts work like connections, link to an existing connection, steps under the Path
+
+Hosts in a dynamic inventory folder now take persistent sessions, launchers, port forwards and bookmarks like saved connections, and one can be linked to a connection you already have so it shows once. Sessions and launchers can wear their own icon or image, **Show steps** explains every hop of a chain, and a saved bastion signs in with its own stored password.
 
 ### Dynamic inventory
 
@@ -48,7 +50,6 @@ while Wails v3 was a prerelease upstream.
 - **A pull that restarts the app keeps this machine's own settings.** When a sync pull needed a restart to apply, the restart brought along the other machine's per-machine settings (window layout, CI runner, app proxy address), which a pull without a restart already kept. Both now keep them.
 - **A pull that needs a restart for its passwords keeps what you change meanwhile.** When a sync pull applied the profile live but needed a restart for secrets under another passphrase, the restart replaced the whole profile with the pulled copy again, undoing anything changed in between (an edit, a link). The restart now swaps only the secrets.
 - **Inventory refreshes and sync pulls stay out of each other's way.** A dynamic folder refresh that was still fetching when a sync pull (or an edit) changed the folder's provider settings no longer writes the old provider's list, nor drops the sessions, forwards and links of hosts only the new one lists; a Proxmox console opens against the cluster its guest was looked up on. A pull that brings a pin for a host this machine has linked keeps the pin and drops the link.
-
 - **Take over answers the click at once.** Taking a VPN profile over from another machine first writes a request to the sync server, which can take several seconds; the dialog showed nothing until then. It now says it is sending the request, and cancelling during that time no longer leaves the take-over waiting in the background.
 
 - **Esc cancels a multi-line paste.** The paste confirmation took Enter but ignored Esc; Esc now cancels it.
@@ -56,7 +57,6 @@ while Wails v3 was a prerelease upstream.
 - **Proxmox console through the folder's VPN.** The console of a Proxmox VM, container or node now goes through the WireGuard (or other) network profile the folder's inventory uses, like its refresh and SSH do. Before, it went out directly and timed out when the Proxmox is only reachable over that VPN.
 - **Usernames in the publish review.** Publishing to a catalog now lists which username goes where in **Review free text**: on the folder that sets it (marked folder level, as everything below uses it) or on the connection with its own.
 - **One closing line for an inventory host's tab.** When a session on a dynamic inventory host ended, its terminal printed `[session closed: undefined]` before the line with the real reason. Only the real one is left.
-
 - **Cancelling a connect or reconnect stops it.** A server that accepted the login and then never opened the shell could keep a cancelled connect (and the automatic reconnect's timeout) waiting; it now ends at once. A username prompt left open by a cancelled or timed-out connect closes by itself instead of waiting for an answer.
 
 ### Under the hood
