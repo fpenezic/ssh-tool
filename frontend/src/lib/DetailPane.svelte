@@ -1892,10 +1892,10 @@
       // Taken before the save: it reloads the row.
       const id = conn.id, pass = recordMode ? "" : passwordInput, vnc = recordMode ? "" : vncPasswordInput;
       // With only a password typed the row itself has nothing to save.
-      ok = !fieldsDirty && (pass || vnc) ? true : await saveConnNow();
+      ok = !fieldsDirty && (pass || vnc) ? true : await saveConnNow(!!(pass || vnc));
       if (!ok || !(pass || vnc)) return ok;
       const stored = await savePasswords(id, pass, vnc);
-      if (stored) { saveError = null; if (!savedHint) showSaved(); }
+      if (stored) { saveError = null; showSaved(); }
       return stored;
     } finally {
       connSaving = false;
@@ -1926,7 +1926,9 @@
     }
   }
 
-  async function saveConnNow(): Promise<boolean> {
+  // passwordsFollow: the caller still has passwords to store and says "Saved"
+  // itself once they are in.
+  async function saveConnNow(passwordsFollow = false): Promise<boolean> {
     if (!conn || !editing) return false;
     const dbErr = dbDraftError(editing.db);
     if (dbErr) {
@@ -2014,7 +2016,7 @@
         resolved = await api.connectionsResolve(conn.id);
       }
       await loadCatRec();
-      showSaved();
+      if (!passwordsFollow) showSaved();
       return true;
     }).catch((e) => {
       // Kept on screen until the next save or another selection: a toast

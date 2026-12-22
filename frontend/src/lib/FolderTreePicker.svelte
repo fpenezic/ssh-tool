@@ -75,6 +75,9 @@
   }
 </script>
 
+<!-- Escape with the list open closes the list, not the dialog behind it, wherever
+     the focus is (the search box or the button that opened the list). -->
+<svelte:window onkeydowncapture={(e) => { if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); open = false; } }} />
 <div class="ftp" use:clickOutside={{ onOutside: () => (open = false) }}>
   <button type="button" class="current" onclick={() => (open ? (open = false) : show())} {disabled} title={current}>
     <IconFolder size={12} /> <span>{current}</span> <IconChevronDown size={12} />
@@ -82,7 +85,7 @@
   {#if open}
     <div class="panel">
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="search" placeholder="Search folders..." bind:value={query} autofocus onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); open = false; } }} />
+      <input class="search" placeholder="Search folders..." bind:value={query} autofocus />
       <div class="list">
         {#if extra && !query}
           <button type="button" class="row" class:sel={value === extra.value} onclick={() => pick(extra.value)}>{extra.path}</button>
