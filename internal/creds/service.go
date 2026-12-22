@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"ssh-tool/internal/store"
 )
@@ -30,6 +31,10 @@ func randomHex(n int) string {
 type Service struct {
 	DB    *store.DB
 	Vault *Vault
+
+	// One key rotation at a time: a failed one puts the previous key back,
+	// which must not be a key another rotation has replaced meanwhile.
+	rotateKeyMu sync.Mutex
 }
 
 // CreateInput is a tagged union; the same shape we used in Rust IPC.
@@ -683,6 +688,8 @@ func (s *Service) RevealSecret(id string) (string, error) {
 // generateNew=true: fresh keypair (preserves key type from config).
 // generateNew=false: import provided privateOpenSSH PEM.
 func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, passphrase *string) (*store.CredentialRef, error) {
+	s.rotateKeyMu.Lock()
+	defer s.rotateKeyMu.Unlock()
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return nil, err
@@ -770,7 +777,13 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		PublicKey: &newPublic,
 	})
 	if err != nil {
-		return nil, undo(err)
+		// UpdateCredential reads the row back after writing it: an error from
+		// there leaves the new public key saved, and the new key is right.
+		now, gerr := s.DB.GetCredential(id)
+		if gerr != nil || now == nil || now.PublicKey == nil || *now.PublicKey != newPublic {
+			return nil, undo(err)
+		}
+		updated = now
 	}
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
 		return nil, err
