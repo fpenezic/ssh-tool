@@ -3925,7 +3925,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		user, pass := target.remember, target.savePass
 		promptTargets.Unlock()
 		if user != "" || pass != "" {
-			a.saveTypedLogin(connectionID, user, pass)
+			a.saveTypedLogin(connectionID, settings.Hostname, user, pass)
 		}
 	}
 

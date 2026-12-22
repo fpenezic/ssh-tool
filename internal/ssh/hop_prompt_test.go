@@ -35,6 +35,11 @@ func (s *loginServer) logins() []string {
 }
 
 func startLoginServer(t *testing.T, user, pass string) *loginServer {
+	return startLoginServerKI(t, user, pass, false)
+}
+
+// ki: the server takes keyboard-interactive too, as most sshd setups do.
+func startLoginServerKI(t *testing.T, user, pass string, ki bool) *loginServer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -54,6 +59,15 @@ func startLoginServer(t *testing.T, user, pass string) *loginServer {
 		}
 		return nil, errors.New("denied")
 	}}
+	if ki {
+		cfg.KeyboardInteractiveCallback = func(m ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			a, err := ask("", "", []string{"Password: "}, []bool{false})
+			if err != nil || len(a) != 1 {
+				return nil, errors.New("denied")
+			}
+			return cfg.PasswordCallback(m, []byte(a[0]))
+		}
+	}
 	cfg.AddHostKey(signer)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -131,7 +145,7 @@ func (s *script) install(t *testing.T) {
 	UsernamePromptHook = func(_ context.Context, h PromptHop) (PromptReply, error) {
 		return s.reply(h, true, note("user", h)), nil
 	}
-	InteractiveAuthHook = func(h PromptHop, _, _ string, _ []InteractiveAuthPrompt) (PromptReply, error) {
+	InteractiveAuthHook = func(_ context.Context, h PromptHop, _, _ string, _ []InteractiveAuthPrompt) (PromptReply, error) {
 		return s.reply(h, false, note("pass", h)), nil
 	}
 }
@@ -246,5 +260,56 @@ func TestJumpChainWithoutPromptsNeverAsks(t *testing.T) {
 	}
 	if len(sc.asked) != 0 {
 		t.Errorf("prompted: %v", sc.asked)
+	}
+}
+
+// A server that takes both password and keyboard-interactive: cancelling at
+// one method, or changing the account, must not move on to the other (it
+// would ask again, or send the stored password of the account just left).
+func TestPromptStopsTheOtherMethods(t *testing.T) {
+	ana, stored := "ana", "stored"
+	connect := func(b *loginServer, override *string) error {
+		settings := &store.ResolvedSettings{Hostname: b.host, Port: b.port, Username: &ana, PasswordOverride: override, TunnelOnly: true}
+		sess, err := Connect(context.Background(), nil, nil, settings, nopSink{}, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second, nil)
+		if sess != nil {
+			sess.Disconnect()
+		}
+		return err
+	}
+	for _, override := range []*string{nil, &stored} {
+		b := startLoginServerKI(t, "marko", "right", true)
+		asked := 0
+		sc := &script{}
+		sc.install(t)
+		InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+			asked++
+			return PromptReply{}, errors.New("cancelled by user")
+		}
+		if err := connect(b, override); err == nil || !strings.Contains(err.Error(), "cancelled by user") {
+			t.Errorf("stored=%v: cancel reported as %v", override != nil, err)
+		}
+		if asked != 1 {
+			t.Errorf("stored=%v: asked %d times after a cancel", override != nil, asked)
+		}
+
+		b = startLoginServerKI(t, "marko", "right", true)
+		asked = 0
+		InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+			asked++
+			return PromptReply{User: "marko", Answers: []string{"right"}}, nil
+		}
+		if err := connect(b, override); err != nil {
+			t.Errorf("stored=%v: switch: %v (server saw %v)", override != nil, err, b.logins())
+		}
+		if asked != 1 {
+			t.Errorf("stored=%v: asked %d times for one switch", override != nil, asked)
+		}
+		want := "marko:right"
+		if override != nil {
+			want = "ana:stored,marko:right"
+		}
+		if got := strings.Join(b.logins(), ","); got != want {
+			t.Errorf("server saw %s, want %s", got, want)
+		}
 	}
 }

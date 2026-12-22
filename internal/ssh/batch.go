@@ -373,7 +373,7 @@ func dialChainFrom(
 		// bastions only (BuildJumpChain) ends with a jump hop.
 		isLastHop := h.Target
 		ReportProgress(ctx, "Connecting to "+h.Label)
-		login := &hopLogin{hop: h.prompt(), user: func() string { return h.Username }}
+		login := &hopLogin{ctx: ctx, hop: h.prompt(), user: func() string { return h.Username }}
 		if h.typed != nil {
 			login.commit = h.typed.commit
 		}
@@ -443,6 +443,7 @@ func dialChainFrom(
 			User:              h.Username,
 			Auth:              methods,
 			HostKeyCallback:   login.checkHostKey(hostKeyCB, h.typed),
+			AuthCallback:      login.nextMethod,
 			HostKeyAlgorithms: pinnedAlgos,
 			Timeout:           connectTimeout,
 		}

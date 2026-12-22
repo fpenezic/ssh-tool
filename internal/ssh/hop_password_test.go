@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -99,7 +100,7 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 // question it cannot answer is an error, not a prompt, with nobody to ask.
 func TestHopKeyboardInteractiveNeverPrompts(t *testing.T) {
 	prev := InteractiveAuthHook
-	InteractiveAuthHook = func(PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+	InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
 		t.Fatal("a jump hop opened a prompt")
 		return PromptReply{}, nil
 	}

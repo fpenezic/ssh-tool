@@ -1194,6 +1194,25 @@ func TestPublishSkipsOneUsername(t *testing.T) {
 	if got := users(plan); got != "Ana own=true sent=false; deploy own=false sent=true" {
 		t.Fatalf("users: %s", got)
 	}
+	// Set on the connection and in its jump chain: one record.
+	for _, u := range plan.Users {
+		if u.Name == "Ana" && u.Records != 1 {
+			t.Fatalf("Ana counted on %d records", u.Records)
+		}
+	}
+	// A username swapped inside the chain after the preview is a new plan.
+	reviewed := plan.ReviewHash
+	*ov.JumpHost.Chain.Username = "Eve"
+	if _, err := e.db.UpdateConnection(store.UpdateConnection{ID: x.db1, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if p2, err := BuildPublish(e.db, opts); err != nil || p2.ReviewHash == reviewed {
+		t.Fatalf("a changed jump username passes the old review (%v)", err)
+	}
+	*ov.JumpHost.Chain.Username = "Ana"
+	if _, err := e.db.UpdateConnection(store.UpdateConnection{ID: x.db1, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
 	body, _ := json.Marshal(plan.Request)
 	if strings.Contains(string(body), "Ana") || !strings.Contains(string(body), `"username":"deploy"`) {
 		t.Fatalf("sent: %s", body)

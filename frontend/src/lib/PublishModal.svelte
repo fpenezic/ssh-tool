@@ -349,7 +349,7 @@
                         <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}
                           onchange={(e) => { skipUsers = { ...skipUsers, [u.name]: !(e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />
                         <span><code>{u.name}</code> <span class="dim">on {u.records} {u.records === 1 ? "record" : "records"}</span>
-                          {#if u.own && skipUsers[u.name] !== true}<span class="warn-text own-user"><IconAlertTriangle size={12} /> Looks like your own login: colleagues would be asked for the password of {u.name}. Untick it and everyone signs in as themselves.</span>{/if}</span>
+                          {#if u.own && skipUsers[u.name] !== true}<span class="warn-text own-user"><IconAlertTriangle size={12} /> Looks like your own login: colleagues would be asked for the password of {u.name}. Untick it and they sign in as themselves (or as the user of a folder above, if one is sent).</span>{/if}</span>
                       </label>
                     {/each}
                   </div>

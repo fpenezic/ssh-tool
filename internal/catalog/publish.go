@@ -155,15 +155,22 @@ func (o PublishOptions) ownUser(u string) bool {
 	return false
 }
 
-// user lists a username of the published records, sent or not.
-func (c *pubCtx) user(u string, sent bool) {
+// user lists a username record rec sets, sent or not. A record that sets it
+// twice (on itself and in its jump chain) counts once.
+func (c *pubCtx) user(u, rec string, sent bool) {
 	for i := range c.plan.Users {
-		if c.plan.Users[i].Name == u {
-			c.plan.Users[i].Records++
-			return
+		p := &c.plan.Users[i]
+		if p.Name != u {
+			continue
 		}
+		p.Sent = p.Sent || sent
+		if !p.recs[rec] {
+			p.recs[rec] = true
+			p.Records++
+		}
+		return
 	}
-	c.plan.Users = append(c.plan.Users, PlanUser{Name: u, Records: 1, Own: c.opts.ownUser(u), Sent: sent})
+	c.plan.Users = append(c.plan.Users, PlanUser{Name: u, Records: 1, Own: c.opts.ownUser(u), Sent: sent, recs: map[string]bool{rec: true}})
 }
 
 // RecordLayerKey is the key of a folder's or connection's local layer
@@ -334,6 +341,7 @@ type PlanUser struct {
 	// be asked the password of.
 	Own  bool `json:"own,omitempty"`
 	Sent bool `json:"sent"`
+	recs map[string]bool
 }
 
 type PublishPlan struct {
@@ -399,12 +407,20 @@ func reviewHash(p *PublishPlan) string {
 		}
 	}
 	sort.Strings(sl)
+	// The usernames and what happens to each: one typed into a jump chain
+	// is in no free text.
+	var us []string
+	for _, x := range p.Users {
+		us = append(us, fmt.Sprintf("%s\x00%d\x00%t", x.Name, x.Records, x.Sent))
+	}
+	sort.Strings(us)
 	b, _ := json.Marshal(struct {
 		F []ft
 		K []KeptRef
 		R []string
 		S []string `json:",omitempty"`
-	}{f, p.KeptLocal, r, sl})
+		U []string `json:",omitempty"`
+	}{f, p.KeptLocal, r, sl, us})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -1350,8 +1366,8 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 	// before the review and the slot translation, so an unsent login
 	// lists nothing and creates no slot.
 	unsent := c.opts.unsentKeys()
-	if u, ok := m["username"].(string); ok && u != "" {
-		c.user(u, !c.opts.withheld(unsent, "username", u))
+	if login, ok := m["username"].(string); ok && login != "" {
+		c.user(login, u, !c.opts.withheld(unsent, "username", login))
 	}
 	for k, v := range m {
 		if c.opts.withheld(unsent, k, v) {
@@ -1540,7 +1556,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 		// A username typed into the chain: one picked out stays here too
 		// (the category alone does not cover it, as the dialog says).
 		if v, ok := h["username"].(string); ok && v != "" {
-			c.user(v, !c.opts.SkipUsers[v])
+			c.user(v, u, !c.opts.SkipUsers[v])
 			if c.opts.SkipUsers[v] {
 				delete(h, "username")
 				own = true

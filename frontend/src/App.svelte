@@ -869,6 +869,10 @@
     void tree.load();
   });
 
+  EventsOn("connection_login_save_failed", (data: any) => {
+    toast.err(`Connected, but the login was not saved for ${data?.name ?? "the connection"}: ${data?.error ?? ""}`, 10000);
+  });
+
   function jumpOf(data: any) {
     return { jumpName: data.jump_name || "", jumpStep: data.jump_step ?? 0, jumpSteps: data.jump_steps ?? 0 };
   }

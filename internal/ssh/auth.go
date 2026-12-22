@@ -145,7 +145,8 @@ type InteractiveAuthPrompt struct {
 // password it wants. It is read when the challenge arrives rather than
 // when the method is built, because a hop with no configured username
 // has one prompted for in between.
-var InteractiveAuthHook func(hop PromptHop, name, instruction string, prompts []InteractiveAuthPrompt) (PromptReply, error)
+// ctx is the connect attempt, as for UsernamePromptHook.
+var InteractiveAuthHook func(ctx context.Context, hop PromptHop, name, instruction string, prompts []InteractiveAuthPrompt) (PromptReply, error)
 
 type promptsKey struct{}
 
@@ -179,6 +180,7 @@ type typedLogin struct {
 // hopLogin is one attempt to log in to a hop: what its prompts show, and
 // what came out of them.
 type hopLogin struct {
+	ctx context.Context
 	hop PromptHop
 	// user is read at challenge time (see InteractiveAuthHook).
 	user func() string
@@ -189,6 +191,17 @@ type hopLogin struct {
 	next       *typedLogin
 	as         string
 	hostKey    []byte // the key accepted in this attempt
+	stop       error  // set once a prompt was cancelled or the account changed
+}
+
+// nextMethod ends the handshake (ssh.ClientConfig.AuthCallback) once a prompt was
+// cancelled or the account changed. An error from one auth method is not
+// enough: x/crypto goes on to the next method the server takes, which
+// would ask again, or send a stored password for the account just left.
+func (l *hopLogin) nextMethod(*ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return nil, l.stop
 }
 
 // checkHostKey wraps the connect's host key check. prev is the login that
@@ -214,14 +227,19 @@ func (l *hopLogin) ask(name, instruction string, prompts []InteractiveAuthPrompt
 	if l.user != nil {
 		hop.User = l.user()
 	}
-	r, err := InteractiveAuthHook(hop, name, instruction, prompts)
-	if err != nil {
-		return nil, err
+	ctx := l.ctx
+	if ctx == nil {
+		ctx = context.Background()
 	}
+	r, err := InteractiveAuthHook(ctx, hop, name, instruction, prompts)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err != nil {
+		l.stop = err
+		return nil, err
+	}
 	if r.User != "" && r.User != hop.User && len(r.Answers) > 0 {
-		l.as = r.User
+		l.as, l.stop = r.User, errSwitchUser
 		l.next = &typedLogin{password: r.Answers[0], commit: r.Commit, hostKey: l.hostKey}
 		return nil, errSwitchUser
 	}

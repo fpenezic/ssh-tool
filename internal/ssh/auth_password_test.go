@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"net"
@@ -91,7 +92,7 @@ func TestTargetAuthTriesConnectionPasswordWithCredentialPassword(t *testing.T) {
 func TestTargetAuthPromptsAfterWrongStoredPassword(t *testing.T) {
 	old := InteractiveAuthHook
 	defer func() { InteractiveAuthHook = old }()
-	InteractiveAuthHook = func(PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+	InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
 		return PromptReply{Answers: []string{"right"}}, nil
 	}
 	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "wrong"}, nil, true, &hopLogin{}))

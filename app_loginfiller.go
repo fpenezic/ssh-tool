@@ -10,6 +10,7 @@ package main
 // richer and have their own filler (ocAuthFiller).
 
 import (
+	"context"
 	"log"
 	"strings"
 	"sync"
@@ -151,7 +152,7 @@ func (f *loginFiller) prompt(ch tunnelhelper.AuthChallenge, values map[string]st
 	f.mu.Lock()
 	instruction = withNotes(f.notes, instruction)
 	f.mu.Unlock()
-	reply, err := f.a.promptInteractiveAuth(sshlayer.PromptHop{Label: f.row.Name, Host: f.host, Port: f.port, User: f.firstUser()}, "VPN login", instruction, qs)
+	reply, err := f.a.promptInteractiveAuth(context.Background(), sshlayer.PromptHop{Label: f.row.Name, Host: f.host, Port: f.port, User: f.firstUser()}, "VPN login", instruction, qs)
 	answers := reply.Answers
 	if err != nil {
 		return err
