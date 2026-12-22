@@ -2288,6 +2288,14 @@ export class CatalogPublishInput {
              */
             this["unsent"] = [];
         }
+        if (!("skip_users" in $$source)) {
+            /**
+             * SkipUsers: usernames not to send although "User names" is ticked.
+             * @member
+             * @type {string[]}
+             */
+            this["skip_users"] = [];
+        }
         if (!("no_shared_creds" in $$source)) {
             /**
              * NoSharedCreds: Bitwarden / Vaultwarden and opkssh credentials stay
@@ -2352,9 +2360,10 @@ export class CatalogPublishInput {
     static createFrom($$source = {}) {
         const $$createField4_0 = $$createType8;
         const $$createField5_0 = $$createType4;
-        const $$createField7_0 = $$createType4;
+        const $$createField6_0 = $$createType4;
         const $$createField8_0 = $$createType4;
-        const $$createField11_0 = $$createType4;
+        const $$createField9_0 = $$createType4;
+        const $$createField12_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("slot_names" in $$parsedSource) {
             $$parsedSource["slot_names"] = $$createField4_0($$parsedSource["slot_names"]);
@@ -2362,14 +2371,17 @@ export class CatalogPublishInput {
         if ("unsent" in $$parsedSource) {
             $$parsedSource["unsent"] = $$createField5_0($$parsedSource["unsent"]);
         }
+        if ("skip_users" in $$parsedSource) {
+            $$parsedSource["skip_users"] = $$createField6_0($$parsedSource["skip_users"]);
+        }
         if ("skip_creds" in $$parsedSource) {
-            $$parsedSource["skip_creds"] = $$createField7_0($$parsedSource["skip_creds"]);
+            $$parsedSource["skip_creds"] = $$createField8_0($$parsedSource["skip_creds"]);
         }
         if ("jump_skip" in $$parsedSource) {
-            $$parsedSource["jump_skip"] = $$createField8_0($$parsedSource["jump_skip"]);
+            $$parsedSource["jump_skip"] = $$createField9_0($$parsedSource["jump_skip"]);
         }
         if ("no_slot_move" in $$parsedSource) {
-            $$parsedSource["no_slot_move"] = $$createField11_0($$parsedSource["no_slot_move"]);
+            $$parsedSource["no_slot_move"] = $$createField12_0($$parsedSource["no_slot_move"]);
         }
         return new CatalogPublishInput(/** @type {Partial<CatalogPublishInput>} */($$parsedSource));
     }

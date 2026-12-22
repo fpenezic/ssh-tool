@@ -355,7 +355,16 @@ func (a *App) CatalogCreate(in CatalogCreateInput) (string, error) {
 			proto = "ssh"
 		}
 		body["folder_uuid"], body["name"], body["hostname"], body["protocol"] = pu, strings.TrimSpace(in.Form.Name), strings.TrimSpace(in.Form.Hostname), proto
-		body["settings"], body["tags"], body["notes"] = map[string]any{}, []string{}, ""
+		// The plain values typed with the address; anything that names a local
+		// credential, network or jump host is set in the editor.
+		settings := map[string]any{}
+		if p := in.Form.Settings.Port; p != nil {
+			settings["port"] = *p
+		}
+		if u := in.Form.Settings.Username; u != nil && *u != "" {
+			settings["username"] = *u
+		}
+		body["settings"], body["tags"], body["notes"] = settings, []string{}, ""
 	case catalog.KindForwards:
 		pu, err := parentUUID(catalog.KindConnections, in.ParentID)
 		if err != nil {

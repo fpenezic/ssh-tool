@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os/user"
 	"runtime"
 	"sort"
 	"strconv"
@@ -49,6 +50,8 @@ type CatalogPublishInput struct {
 	// Unsent: the "What to send" categories left unticked
 	// (catalog.PublishCategories ids).
 	Unsent []string `json:"unsent"`
+	// SkipUsers: usernames not to send although "User names" is ticked.
+	SkipUsers []string `json:"skip_users"`
 	// NoSharedCreds: Bitwarden / Vaultwarden and opkssh credentials stay
 	// local too. SkipCreds: credentials (local ids) not to send.
 	NoSharedCreds bool     `json:"no_shared_creds"`
@@ -231,6 +234,10 @@ func (in CatalogPublishInput) options(account string) catalog.PublishOptions {
 	for _, k := range in.Unsent {
 		unsent[k] = true
 	}
+	skipUsers := map[string]bool{}
+	for _, u := range in.SkipUsers {
+		skipUsers[u] = true
+	}
 	skip := map[string]bool{}
 	for _, id := range in.JumpSkip {
 		skip[id] = true
@@ -244,9 +251,27 @@ func (in CatalogPublishInput) options(account string) catalog.PublishOptions {
 		noMove[k] = true
 	}
 	return catalog.PublishOptions{CatalogID: in.CatalogID, RootID: in.FolderID, ConnID: in.ConnID, TargetUUID: in.TargetUUID,
-		SlotNames: in.SlotNames, AccountName: account, Unsent: unsent, JumpSkip: skip,
+		SlotNames: in.SlotNames, AccountName: account, Unsent: unsent, SkipUsers: skipUsers, OwnUsers: ownLogins(), JumpSkip: skip,
 		NoSharedCreds: in.NoSharedCreds, SkipCreds: skipCreds,
 		SlotsAtCatalog: in.SlotsAtCatalog, NoSlotMove: noMove}
+}
+
+// ownLogins is the operating system account's login name, which people often
+// use on servers too. A shared administrator account says nothing.
+func ownLogins() []string {
+	u, err := user.Current()
+	if err != nil {
+		return nil
+	}
+	name := u.Username
+	if i := strings.LastIndexByte(name, '\\'); i >= 0 {
+		name = name[i+1:] // DOMAIN\user on Windows
+	}
+	switch strings.ToLower(name) {
+	case "", "root", "admin", "administrator":
+		return nil
+	}
+	return []string{name}
 }
 
 // publishResolveDyn is a publish's view of an inventory host used as a
@@ -278,6 +303,7 @@ func (a *App) CatalogPublishPreview(in CatalogPublishInput) (*catalog.PublishPla
 	opts := in.options("")
 	opts.ResolveDyn = a.publishResolveDyn
 	if cat, err := a.db.GetCatalog(in.CatalogID); err == nil {
+		opts.AccountName = cat.AccountName // marks the publisher's own login
 		if c, err := a.catalogClient(cat); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			opts.Images = catalogImageLimits(ctx, c)

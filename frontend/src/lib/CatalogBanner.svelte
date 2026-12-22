@@ -99,6 +99,13 @@
     }
   }
 
+  // The record's own page, which has its Access section.
+  function accessURL(): string {
+    const base = catalogs.byId(rec.catalog_id)!.base_url.replace(/\/+$/, "");
+    const uuid = (kind === "folders" ? tree.folderById(id) : tree.connectionById(id))?.remote_uuid;
+    return uuid ? `${base}/${kind === "folders" ? "f" : "c"}/${uuid}` : base;
+  }
+
   function onDocClick(e: MouseEvent) {
     const a = (e.target as HTMLElement | null)?.closest("a[data-md-link]") as HTMLAnchorElement | null;
     if (!a) return;
@@ -116,7 +123,7 @@
   </div>
   {#if !rec.removed}
     <p class="cb-role">{rec.can_write ? "You can edit this record for everyone." : rec.can_suggest ? "Read only for you: Suggest a change sends one to its writers." : "Read only for you."}
-      {#if catalogs.byId(rec.catalog_id)?.base_url}<button class="linklike" title="Access is managed in the catalog's web page" onclick={() => api.openURL(catalogs.byId(rec.catalog_id)!.base_url)}>Manage access</button>{/if}</p>
+      {#if catalogs.byId(rec.catalog_id)?.base_url}<button class="linklike" title="Access is managed in the catalog's web page" onclick={() => api.openURL(accessURL())}>Manage access</button>{/if}</p>
   {/if}
   {#if rec.removed}
     <div class="cb-removed">

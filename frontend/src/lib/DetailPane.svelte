@@ -488,6 +488,11 @@
     mySuggestions = [];
     suggestionsErr = "";
     if (r?.can_suggest && !r.can_write) loadSuggestions(kind, id, gen);
+    if (catalogs.openRecordFor === id) {
+      catalogs.openRecordFor = "";
+      edTabPref = "general";
+      if (r?.can_write && r.form) setRecordMode(true);
+    }
     const cid = conn?.catalog_id ?? folder?.catalog_id;
     if (cid && !catalogs.slots[cid]) catalogs.loadSlots(cid);
   }
@@ -1493,6 +1498,7 @@
     linkedConn: (ref) => tree.dynLinks[ref] ?? null,
     credential: (id) => credentials.byId(id),
     markerLabel: (ref) => catalogs.markerShort(ref),
+    hasPassword: (id) => !!tree.connectionById(id)?.password_vault_key,
   };
   const connSteps = $derived.by((): PathStep[] => {
     if (!conn || !editing || !stepsOpen) return [];
@@ -1657,8 +1663,26 @@
     }
   }
 
+  // The catalog's own credential placeholders, for the record: one nobody
+  // has bound here yet could not be picked at all (only what it is bound to
+  // was listed).
+  function recordSlotOptions(current: string | undefined) {
+    const cid = conn?.catalog_id;
+    if (!recordMode || !cid) return [];
+    const above = new Set<string>();
+    for (let f = tree.folderById(conn?.folder_id ?? null), i = 0; f && i < 1000; f = tree.folderById(f.parent_id ?? null), i++) if (f.remote_uuid) above.add(f.remote_uuid);
+    return (catalogs.slots[cid] ?? [])
+      .filter((s) => s.type === "cred" && s.state === "unbound" && (!s.folder_uuid || above.has(s.folder_uuid)))
+      .map((s) => ({ value: `cat-unbound:${cid}/${s.uuid}`, label: `${s.name} - each person's own (placeholder)` }))
+      .filter((o) => o.value !== current);
+  }
+
+  // "New credential..." in the connection's credential list.
+  let credCreate = $state<{ connId: string; name: string } | null>(null);
+
   const credOptions = $derived([
     { value: AUTH_NONE, label: "None - do not inherit, ask at connect" },
+    ...recordSlotOptions(editing?.authRef),
     ...(parseMarker(editing?.authRef) ? [{ value: editing!.authRef, label: catalogs.markerLabel(editing!.authRef) ?? "catalog placeholder" }] : []),
     ...sshCredOptions(editing?.authRef).filter((o) => !parseMarker(o.value)),
   ]);
@@ -1978,6 +2002,7 @@
   let savedHint = $state<string | null>(null);
   let savedTimer: ReturnType<typeof setTimeout> | null = null;
   function showSaved(msg = "Saved") {
+    connectionActions.clearConnectErrors();
     savedHint = msg;
     if (savedTimer) clearTimeout(savedTimer);
     savedTimer = setTimeout(() => { savedHint = null; }, 1800);
@@ -2145,12 +2170,24 @@
   let passwordInput = $state("");
   let passwordSaving = $state(false);
 
+  // By id, not by row: a tree reload (after Set, say) hands in a new object
+  // for the same connection and must not drop what is being typed.
+  const passwordConnId = $derived(conn?.id);
   $effect(() => {
-    const id = conn?.id;
+    void passwordConnId;
     passwordInput = "";
+  });
+  // Read again when the row's password mark changes too: a connect prompt
+  // may have saved one while this editor is open.
+  const passwordMark = $derived(conn?.password_vault_key);
+  let passwordProbe = 0; // only the newest read, or a Set / Clear after it, counts
+  $effect(() => {
+    const id = passwordConnId;
+    void passwordMark;
+    const gen = ++passwordProbe;
     if (!id) return;
     void api.getConnectionHasPassword(id).then((v) => {
-      if (conn?.id === id) passwordState = { id, has: v };
+      if (conn?.id === id && gen === passwordProbe) passwordState = { id, has: v };
     });
   });
 
@@ -2161,6 +2198,9 @@
       const id = conn.id;
       const sent = passwordInput;
       await api.setConnectionPassword(id, sent);
+      passwordProbe++;
+      connectionActions.clearConnectErrors();
+      void tree.load(); // the row knows it has a password (Show steps)
       // Only for the connection still shown, and only if nothing was typed
       // meanwhile: the field may already belong to the next connection.
       if (conn?.id === id) {
@@ -2176,6 +2216,8 @@
     if (!conn) return;
     const id = conn.id;
     await api.clearConnectionPassword(id);
+    passwordProbe++;
+    void tree.load();
     if (conn?.id === id) passwordState = { id, has: false };
   }
 
@@ -3163,6 +3205,8 @@
             bind:value={editing.authRef}
             options={credOptions}
             placeholder="Search credentials…"
+            onNew={isMobile || !conn ? undefined : () => (credCreate = { connId: conn!.id, name: conn!.name })}
+            newLabel="New credential..."
           />
         </div>
         <div class="cred-foot">
@@ -3926,6 +3970,13 @@
     onClose={() => { infPickerOpen = false; infPickerTarget = null; }}
     onPick={onInfisicalPick}
   />
+{/if}
+
+{#if credCreate}
+  {@const t = credCreate}
+  <CredentialCreate stacked loginOnly defaultName={t.name}
+    onCreated={async (id) => { await credentials.load(); if (editing && conn?.id === t.connId) editing.authRef = id; }}
+    onClose={() => (credCreate = null)} />
 {/if}
 
 {#if slotCreate}

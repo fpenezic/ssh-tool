@@ -11,6 +11,7 @@
   import { errMsg } from "./connectErrors";
   import { clickOutside } from "./clickOutside";
   import { EventsOn } from "./wailsRuntime";
+  import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   import FolderTreePicker from "./FolderTreePicker.svelte";
   import { onDestroy } from "svelte";
   import Icon from "./Icon.svelte";
@@ -64,6 +65,7 @@
   const unsent = $derived(sendCategories.filter((c) => !credChoice.has(c.id) && !send[c.id]).map((c) => c.id));
   // Credentials (local ids) the user chose not to send.
   let skipCreds = $state<Record<string, boolean>>({});
+  let skipUsers = $state<Record<string, boolean>>({});
   let plan = $state<PublishPlan | null>(null);
   let planErr = $state("");
   let oldApps = $state<SeenApp[]>([]);
@@ -112,6 +114,7 @@
     target_uuid: targetUUID ?? "",
     slot_names: { ...slotNames },
     unsent,
+    skip_users: Object.keys(skipUsers).filter((k) => skipUsers[k]),
     no_shared_creds: !send.shared_creds,
     skip_creds: Object.keys(skipCreds).filter((k) => skipCreds[k]),
     jump_skip: Object.keys(jumpSkip).filter((k) => jumpSkip[k]),
@@ -248,7 +251,10 @@
     </header>
 
     {#if usable.length === 0}
-      <p class="hint">Sign in to a catalog first (Settings - Catalogs).</p>
+      <p class="hint">{catalogs.list.length === 0
+        ? "Publishing puts this folder into a catalog: a connection tree your team shares, without anyone's passwords. This app is not connected to one yet."
+        : "Sign in to a catalog first."}</p>
+      <div class="row"><button class="primary" onclick={() => { onClose(); catalogs.open(); }}>{catalogs.list.length === 0 ? "Add a catalog..." : "Open Settings - Catalogs"}</button></div>
     {:else}
       <div class="row">
         {#if usable.length > 1}
@@ -264,7 +270,8 @@
               extra={targets.can_create_space && !connId ? { value: "", path: "New space (top level)" } : null}
               onChange={(v) => { targetUUID = v; rememberTarget(v); }} disabled={busy} />
           {:else if targets}
-            <span class="warn-text">You cannot add to any folder of {catName}.</span>
+            <span class="warn-text">You cannot add to any folder of {catName}. Ask {catalogs.byId(catalogId)?.access_help ? "for Write access to one" : "its administrator for Write access to one"}.</span>
+            <CatalogAccessHelp text={catalogs.byId(catalogId)?.access_help ?? ""} />
           {:else}
             <span class="dim">loading...</span>
           {/if}
@@ -277,7 +284,7 @@
         {:else}
           <p><IconFolder size={12} /> "{folderName}" moves into {targetPath || "the catalog"} in your tree. Same connections and settings, same behaviour; they become catalog records that everyone with access to that folder sees.</p>
         {/if}
-        <p><IconLock size={12} /> Stored passwords, keys and tokens are never sent. Each colleague binds the placeholders below to their own.</p>
+        <p><IconLock size={12} /> Stored passwords, keys and tokens are never sent. Colleagues use their own: Connect asks each of them, and a placeholder below is where they pick theirs.</p>
         {#if oldApps.length > 0}
           {#each oldApps as o (o.device)}
             <p class="warn-text"><IconAlertTriangle size={12} /> {o.device} ran ssh-tool {o.version}, last seen {daysAgo(o.last_seen)} - it will stop showing this folder until it is updated.</p>
@@ -335,13 +342,25 @@
                     onchange={(e) => { send = { ...send, [c.id]: (e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />
                   <span>{c.label}{#if c.hint}<span class="dim send-hint">{c.hint}</span>{/if}</span>
                 </label>
+                {#if c.id === "username" && send.username && (plan.users ?? []).length > 0}
+                  <div class="users">
+                    {#each plan.users ?? [] as u (u.name)}
+                      <label class="send-item">
+                        <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}
+                          onchange={(e) => { skipUsers = { ...skipUsers, [u.name]: !(e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />
+                        <span><code>{u.name}</code> <span class="dim">on {u.records} {u.records === 1 ? "record" : "records"}</span>
+                          {#if u.own && skipUsers[u.name] !== true}<span class="warn-text own-user"><IconAlertTriangle size={12} /> Looks like your own login: colleagues would be asked for the password of {u.name}. Untick it and everyone signs in as themselves.</span>{/if}</span>
+                      </label>
+                    {/each}
+                  </div>
+                {/if}
               {/each}
             </div>
           </section>
 
           {#if plan.slots.length > 0}
             <section>
-              <h3>Placeholders <span class="dim">each reader binds them to their own; yours are bound to what you use today</span></h3>
+              <h3>Placeholders <span class="dim">spots each colleague fills with something of their own, once (a login, a bastion); yours are filled with what you use today</span></h3>
               {#if plan.catalog_slots && (plan.slots.some((x) => x.new) || slotsAtCatalogPick !== null)}
                 <label class="dim slot-opt" title="A placeholder for all spaces can be used by every space; colleagues bind it once. Only admins can make or change one.">
                   <input type="checkbox" checked={slotsAtCatalog} disabled={busy} onchange={(e) => (slotsAtCatalogPick = (e.currentTarget as HTMLInputElement).checked)} /> New placeholders for all spaces, not only this space
@@ -465,6 +484,8 @@
 </div>
 
 <style>
+  .users { margin: 0 0 0.3rem 1.6rem; display: flex; flex-direction: column; gap: 0.2rem; }
+  .own-user { display: block; }
   .overlay { position: fixed; inset: 0; background: rgba(17, 17, 27, 0.6); z-index: 1000; display: flex; align-items: center; justify-content: center; }
   .modal { background: var(--base); color: var(--text); border: 1px solid var(--surface0); border-radius: var(--r-md); width: min(820px, 94vw); max-height: 90vh; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 1.2rem; box-shadow: 0 8px 30px rgba(0,0,0,0.5); }
   header { display: flex; align-items: center; justify-content: space-between; }

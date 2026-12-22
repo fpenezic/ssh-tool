@@ -293,6 +293,11 @@
         title="Stored passwords, keys and tokens cannot be read until the vault is unlocked">
         <IconLock size={13} /> Vault locked - unlock
       </button>
+    {:else if !vaultState.loading && vaultState.status === "not_initialized"}
+      <button class="chip warn" onclick={() => window.dispatchEvent(new CustomEvent("vault-unlock-now"))}
+        title="Passwords, keys and catalog sign-ins need a vault to be saved">
+        <IconLock size={13} /> No vault yet - create one
+      </button>
     {:else if !vaultState.loading}
       <span class="chip"><IconLock size={13} class="ok" /> Vault unlocked</span>
     {/if}
