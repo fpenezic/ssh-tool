@@ -61,21 +61,35 @@ describe("pathSteps", () => {
 
   it("a saved-connection hop shows the bastion's effective values", () => {
     const steps = pathSteps(env, { hostname: "", connection_id: "b1" }, "from Web", target(), null);
-    expect(steps).toHaveLength(2);
-    const h = steps[0];
+    // Its own chain comes first: that is the way to it.
+    expect(steps.map((s) => s.name)).toEqual(["outer.example.com", "bastion", "app"]);
+    const h = steps[1];
     expect(h.name).toBe("bastion");
     expect(h.address?.text).toBe("jump@bastion.example.com:2200");
     expect(h.address?.from).toBe("user from Edge, port on bastion");
     // The bastion sets no credential: the target's is used for it.
     expect(h.signIn).toMatchObject({ text: "ops key", from: "as the target" });
     expect(h.note).toContain("its own jump chain");
+    // The outer hop signs in as the bastion does.
+    expect(steps[0].address?.text).toBe("jump@outer.example.com:22");
+    expect(steps[0].address?.from).toBe("user as bastion");
+  });
+
+  it("nested bastions are listed in dial order, a loop of chains stops", () => {
+    const hop = (id: string) => ({ kind: "chain", chain: { hostname: "", connection_id: id } });
+    const mk = (id: string, via?: string) => ({ name: id, hostname: `${id}.example.com`, folder_id: null, overrides: { username: `u-${id}`, ...(via ? { jump_host: hop(via) } : {}) } });
+    const own: Record<string, any> = { x1: mk("x1"), x2: mk("x2", "x1"), x3: mk("x3", "x2"), l1: mk("l1", "l2"), l2: mk("l2", "l1") };
+    const e: PathEnv = { ...env, connection: (id) => own[id] ?? null };
+    const names = (id: string) => pathSteps(e, { hostname: "", connection_id: id }, "", target(), null).map((s) => s.address?.text);
+    expect(names("x3")).toEqual(["u-x1@x1.example.com:22", "u-x2@x2.example.com:22", "u-x3@x3.example.com:22", "ops@app.example.com:2222"]);
+    expect(names("l1").length).toBeLessThan(5);
   });
 
   it("a bastion's stored password is named, before or after its credential", () => {
     const own: PathEnv = { ...env, hasPassword: (id) => id === "b1" };
     const chain = { hostname: "", connection_id: "b1" };
     // A key (the target's, taken over) goes first, the password after it.
-    expect(pathSteps(own, chain, "", target(), null)[0].signIn?.text).toBe("ops key, then this bastion's password (from the vault)");
+    expect(pathSteps(own, chain, "", target(), null)[1].signIn?.text).toBe("ops key, then this bastion's password (from the vault)");
     // Nothing else configured: it used to say "none".
     const bare: PathEnv = { ...own, layers: () => [] };
     expect(pathSteps(bare, chain, "", target(), null)[0].signIn).toMatchObject({ text: "this bastion's password (from the vault)", from: "on bastion" });
@@ -153,7 +167,7 @@ describe("pathSteps", () => {
     const own = pathSteps(e, chain, "from Web", { ...target(), selfIds: ["b1"] }, null);
     expect(own.map((s) => s.kind)).toEqual(["target"]);
     // A neighbour goes through the connection, with its settings.
-    const [hop] = pathSteps(e, chain, "from Web", target(), null);
+    const [, hop] = pathSteps(e, chain, "from Web", target(), null);
     expect(hop.name).toBe("bastion");
     expect(hop.address?.text).toBe("jump@bastion.example.com:2200");
     // Its own chain starts at the host it stands for: no own-chain remark.

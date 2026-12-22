@@ -1702,6 +1702,7 @@
   .count { color: var(--overlay1); font-size: var(--fs-sm); }
   /* .host doubles as the local-shell Command, which can be arbitrarily long -
      cap it and ellipsise, and let it give up space before the name does. */
+  .selected > .host { color: var(--subtext1); }
   .host {
     color: var(--overlay1);
     font-size: var(--fs-sm);
