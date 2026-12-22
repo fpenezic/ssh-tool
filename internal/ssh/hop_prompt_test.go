@@ -329,3 +329,62 @@ func TestConnectWithoutPromptsKeepsHopsQuiet(t *testing.T) {
 		}
 	}
 }
+
+// After an account switch the typed password is offered before any key: a
+// login by key would keep a password nobody checked.
+func TestTypedLoginOffersThePasswordFirst(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := ""
+	note := func(kind string) {
+		if first == "" {
+			first = kind
+		}
+	}
+	cfg := &ssh.ServerConfig{
+		PasswordCallback:  func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { note("password"); return nil, nil },
+		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { note("key"); return nil, nil },
+	}
+	cfg.AddHostKey(signer)
+	c1, c2, err := netPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	defer c2.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _, _ = ssh.NewServerConn(c2, cfg)
+	}()
+	m := &AuthMaterial{Signers: []ssh.Signer{signer}, Password: "other", TOTP: "JBSWY3DPEHPK3PXP"}
+	_, _, _, err = ssh.NewClientConn(c1, "pipe", &ssh.ClientConfig{User: "marko", HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Auth: typedLoginMethods(m, &typedLogin{password: "typed"}, &hopLogin{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if first != "password" {
+		t.Errorf("offered %s first", first)
+	}
+}
+
+func netPipe() (net.Conn, net.Conn, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer ln.Close()
+	a, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := ln.Accept()
+	return a, b, err
+}
