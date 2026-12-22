@@ -1003,7 +1003,8 @@ func (f *ocAuthFiller) prompt(ch tunnelhelper.AuthChallenge, values map[string]s
 	if p := u.Port(); p != "" {
 		fmt.Sscan(p, &port)
 	}
-	answers, err := f.a.promptInteractiveAuth(f.row.Name, u.Hostname(), port, f.firstUser(), "VPN login", instruction, qs)
+	reply, err := f.a.promptInteractiveAuth(sshlayer.PromptHop{Label: f.row.Name, Host: u.Hostname(), Port: port, User: f.firstUser()}, "VPN login", instruction, qs)
+	answers := reply.Answers
 	if err != nil {
 		return err
 	}

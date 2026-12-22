@@ -29,7 +29,7 @@ interface Rule {
 // The backend wraps every hop error with `fmt.Errorf("%s: %w", h.Label, …)`,
 // where Label is "jump <hostname>" or "target <hostname>".
 function hopPrefix(raw: string): { hop: string; rest: string } | null {
-  const m = /^(jump|target)\s+(\S+):\s*(.+)$/i.exec(raw);
+  const m = /^(?:shared bastion:\s*)?(jump|target)\s+(.+?):\s+(.+)$/is.exec(raw);
   if (!m) return null;
   const kind = m[1].toLowerCase();
   const hostname = m[2];
@@ -48,6 +48,18 @@ function withHop(raw: string, f: FriendlyError): FriendlyError {
 }
 
 const RULES: Rule[] = [
+  // The user's own answer, wrapped in handshake errors: before those.
+  {
+    match: "host key rejected by user",
+    to: {
+      summary: "Cancelled: the host key was not accepted",
+      hint: "The connection stopped before any login was sent. Connect again to see the key once more.",
+    },
+  },
+  {
+    match: "cancelled by user",
+    to: { summary: "Cancelled", hint: "The login prompt was closed. Connect again to be asked once more." },
+  },
   {
     match: "no route to host",
     to: {

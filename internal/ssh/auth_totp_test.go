@@ -86,7 +86,7 @@ func TestTargetAuthAnswersTOTPWithoutPrompt(t *testing.T) {
 	defer func() { InteractiveAuthHook = old }()
 	InteractiveAuthHook = nil
 	m := &AuthMaterial{Password: "right", TOTP: testTOTP}
-	if !kiHandshake(t, targetAuthMethods(m, nil, false, "t", "h", 22, nil)) {
+	if !kiHandshake(t, targetAuthMethods(m, nil, false, nil)) {
 		t.Fatal("password + TOTP autofill should pass keyboard-interactive")
 	}
 }
@@ -98,13 +98,13 @@ func TestTargetAuthPromptsOnlyForCode(t *testing.T) {
 	defer func() { InteractiveAuthHook = old }()
 	sp, _ := totp.Parse(testTOTP)
 	var asked []string
-	InteractiveAuthHook = func(_, _ string, _ int, _, _, _ string, ps []InteractiveAuthPrompt) ([]string, error) {
+	InteractiveAuthHook = func(_ PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
 		for _, p := range ps {
 			asked = append(asked, p.Text)
 		}
-		return []string{sp.Code(time.Now())}, nil
+		return PromptReply{Answers: []string{sp.Code(time.Now())}}, nil
 	}
-	if !kiHandshake(t, targetAuthMethods(&AuthMaterial{Password: "right"}, nil, true, "t", "h", 22, nil)) {
+	if !kiHandshake(t, targetAuthMethods(&AuthMaterial{Password: "right"}, nil, true, &hopLogin{})) {
 		t.Fatal("auth failed")
 	}
 	if len(asked) != 1 || asked[0] != "Verification code: " {

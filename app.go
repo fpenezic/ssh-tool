@@ -1569,16 +1569,13 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 }
 
 // endpointSettings is s with the login user the session actually
-// authenticated as when none was configured (typed at the username prompt,
-// which an inventory host may then remember): openSessionOf compares the
+// authenticated as, when that is not the configured one (typed at the
+// username prompt, or changed at the password prompt): openSessionOf compares the
 // endpoint with the settings as they resolve later, remembered user
 // included.
 func endpointSettings(s *store.ResolvedSettings, sess *sshlayer.Session) *store.ResolvedSettings {
-	if s.Username != nil && *s.Username != "" {
-		return s
-	}
 	c := sess.TargetClient()
-	if c == nil || c.User() == "" {
+	if c == nil || c.User() == "" || (s.Username != nil && *s.Username == c.User()) {
 		return s
 	}
 	cp := *s
@@ -3715,7 +3712,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// typed for the other.
 	var target *promptTarget
 	if connErr == nil {
-		target = &promptTarget{name: rawConn.Name,
+		target = &promptTarget{name: rawConn.Name, connID: connectionID,
 			offerSave: rawConn.PasswordVaultKey == nil && overrideCredentialID == "" && overridePassword == ""}
 		endPrompt := beginPromptTarget(settings.Hostname, target)
 		defer func() { _, _ = endPrompt() }()
@@ -3823,7 +3820,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		tunnel:       tunnel,
 		tmux:         settings.TmuxSession,
 		launcher:     launch.rowID(),
-		endpoint:     sessionEndpoint(settings),
+		endpoint:     sessionEndpoint(endpointSettings(settings, sess)),
 	}
 	a.metaMu.Unlock()
 	a.pool.Add(sess)
@@ -3914,8 +3911,8 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	}
 
 	user := ""
-	if settings.Username != nil {
-		user = *settings.Username
+	if u := endpointSettings(settings, sess).Username; u != nil {
+		user = *u
 	}
 	a.recordAudit("ssh.connect", connectionID, map[string]string{
 		"session_id": sess.ID,
@@ -3925,14 +3922,10 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	})
 	if target != nil {
 		promptTargets.Lock()
-		pass := target.savePass
+		user, pass := target.remember, target.savePass
 		promptTargets.Unlock()
-		if pass != "" {
-			if perr := a.SetConnectionPassword(connectionID, pass); perr != nil {
-				log.Printf("save password for %s: %v", connectionID, perr)
-			} else {
-				a.recordAudit("connection.password.save", connectionID, map[string]string{"name": rawConn.Name})
-			}
+		if user != "" || pass != "" {
+			a.saveTypedLogin(connectionID, user, pass)
 		}
 	}
 

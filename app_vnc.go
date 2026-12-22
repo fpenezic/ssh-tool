@@ -470,7 +470,8 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 				a.setVncError(sessionID, err)
 				return nil, err
 			}
-			jumpClient, jumpCleanup, jerr := sshlayer.BuildJumpChain(
+			// The user opened this console: a jump host may ask for its login.
+			jumpClient, jumpCleanup, _, jerr := sshlayer.BuildJumpChainVia(sshlayer.WithPrompts(ctx),
 				a.db, a.vault, settings, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0)
 			if jerr != nil {
 				e := fmt.Errorf("vnc jump connect: %w", jerr)

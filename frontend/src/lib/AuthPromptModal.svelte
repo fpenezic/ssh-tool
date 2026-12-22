@@ -20,14 +20,24 @@
     saveFor?: string;
     // saveFor is set but the vault is locked, so nothing can be saved.
     saveLocked?: boolean;
+    // username kind: the Remember box starts unticked (a saved connection
+    // may be left without a user on purpose).
+    rememberOff?: boolean;
+    // auth kind, one password question: the user can be edited too.
+    canSwitchUser?: boolean;
+    // A jump host's place in the chain; step 0 = the connection's own host.
+    jumpName?: string;
+    jumpStep?: number;
+    jumpSteps?: number;
     // onRespond(answers) submits; onRespond(null) cancels.
     onRespond: (answers: string[] | null) => void;
     queueLength?: number;
   }
-  let { kind, label, host, port, user, name, instruction, questions, rememberFor, saveFor, saveLocked = false, onRespond, queueLength = 0 }: Props = $props();
+  let { kind, label, host, port, user, name, instruction, questions, rememberFor, saveFor, saveLocked = false, rememberOff = false, canSwitchUser = false, jumpName = "", jumpStep = 0, jumpSteps = 0, onRespond, queueLength = 0 }: Props = $props();
 
   // On by default: a dynamic host asks again on every connect otherwise.
-  let remember = $state(true);
+  // svelte-ignore state_referenced_locally
+  let remember = $state(!rememberOff);
   // Off by default: keeping a password is a choice, not a side effect.
   let savePass = $state(false);
 
@@ -42,7 +52,16 @@
   // svelte-ignore state_referenced_locally
   let answers = $state<string[]>(new Array(questions.length).fill(""));
 
-  const title = $derived(kind === "username" ? "Username required" : "Authentication required");
+  // svelte-ignore state_referenced_locally
+  let account = $state(user ?? "");
+  const switched = $derived(canSwitchUser && !!account.trim() && account.trim() !== (user ?? ""));
+
+  // Which of several servers asks: a bastion's login is often not the
+  // target's.
+  const jump = $derived(jumpStep > 0
+    ? (jumpSteps > 1 ? `Jump host ${jumpStep} of ${jumpSteps}` : "Jump host") + (jumpName ? `: ${jumpName}` : "")
+    : "");
+  const title = $derived(jump || (kind === "username" ? "Username required" : "Authentication required"));
 
   // A fresh component is mounted per prompt, so mounting is exactly the
   // window this modal owns the keyboard for. Matters more here than
@@ -68,8 +87,10 @@
       return;
     }
     // ... and "save" after the password (stored once the login worked).
-    if (kind === "auth" && saveFor && !saveLocked && savePass && questions.length === 1) {
-      onRespond([answers[0] ?? "", "save"]);
+    // A third answer is the account, when it can be changed.
+    if (kind === "auth" && questions.length === 1 && (canSwitchUser || (saveFor && savePass))) {
+      const save = saveFor && !saveLocked && savePass ? "save" : "";
+      onRespond([answers[0] ?? "", save, ...(canSwitchUser ? [account.trim()] : [])]);
       return;
     }
     onRespond([...answers]);
@@ -97,18 +118,24 @@
 
     {#if kind === "username"}
       <p>
-        <strong>{host}:{port}</strong> ({label}) has no username configured.
-        Enter one to connect.
+        <strong>{host}:{port}</strong>{jump ? " is on the way to the host you are opening and" : ` (${label})`} has no username configured.
+        Enter {jump ? "yours for this jump host" : "one to connect"}.
       </p>
     {:else}
       <p>
-        <strong>{target}</strong> ({label}) is asking for authentication.
+        <strong>{target}</strong>{jump ? " is on the way to the host you are opening and" : ` (${label})`} is asking for authentication.
         {#if name}<span class="srv">{name}</span>{/if}
       </p>
       {#if instruction}<p class="instr">{instruction}</p>{/if}
     {/if}
 
     <div class="fields">
+      {#if canSwitchUser}
+        <label>
+          <span class="q">Username</span>
+          <input type="text" bind:value={account} autocomplete="off" spellcheck="false" />
+        </label>
+      {/if}
       {#each questions as q, i (i)}
         <label>
           <span class="q">{kind === "username" ? "Username" : q.text}</span>
@@ -134,7 +161,7 @@
       <label class="remember" class:off={saveLocked}
         title={saveLocked ? "Unlock the vault to save passwords" : "Kept in the vault once the login works; forget it in the connection's or host's details"}>
         <input type="checkbox" bind:checked={savePass} disabled={saveLocked} />
-        <span>Save password for {saveFor}{#if saveLocked} (vault locked){/if}</span>
+        <span>Save {switched ? "this login" : "password"} for {saveFor}{#if saveLocked} (vault locked){/if}</span>
       </label>
     {/if}
 

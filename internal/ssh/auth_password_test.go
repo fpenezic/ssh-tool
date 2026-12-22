@@ -71,7 +71,7 @@ func handshakeWith(t *testing.T, methods []ssh.AuthMethod) (bool, []string) {
 // own were two ssh.Password methods, and x/crypto skipped the second.
 func TestTargetAuthTriesConnectionPasswordWithCredentialPassword(t *testing.T) {
 	over := "right"
-	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "folder"}, &over, false, "t", "h", 22, nil))
+	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "folder"}, &over, false, nil))
 	if !ok {
 		t.Fatalf("auth failed, server saw %v", seen)
 	}
@@ -81,7 +81,7 @@ func TestTargetAuthTriesConnectionPasswordWithCredentialPassword(t *testing.T) {
 
 	// Wrong connection password: the credential's is still tried.
 	wrong := "stale"
-	ok, seen = handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "right"}, &wrong, false, "t", "h", 22, nil))
+	ok, seen = handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "right"}, &wrong, false, nil))
 	if !ok || len(seen) != 2 {
 		t.Errorf("fallback to credential password: ok=%v seen=%v", ok, seen)
 	}
@@ -91,10 +91,10 @@ func TestTargetAuthTriesConnectionPasswordWithCredentialPassword(t *testing.T) {
 func TestTargetAuthPromptsAfterWrongStoredPassword(t *testing.T) {
 	old := InteractiveAuthHook
 	defer func() { InteractiveAuthHook = old }()
-	InteractiveAuthHook = func(_, _ string, _ int, _, _, _ string, _ []InteractiveAuthPrompt) ([]string, error) {
-		return []string{"right"}, nil
+	InteractiveAuthHook = func(PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+		return PromptReply{Answers: []string{"right"}}, nil
 	}
-	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "wrong"}, nil, true, "t", "h", 22, nil))
+	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "wrong"}, nil, true, &hopLogin{}))
 	if !ok || len(seen) != 2 || seen[1] != "right" {
 		t.Errorf("prompt after a wrong stored password: ok=%v seen=%v", ok, seen)
 	}

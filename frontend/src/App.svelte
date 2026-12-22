@@ -862,6 +862,17 @@
     });
   });
 
+  // A login typed at a prompt was saved on a connection: its row (username,
+  // password mark) and the errors from before it are out of date.
+  EventsOn("connection_login_saved", () => {
+    connectionActions.clearConnectErrors();
+    void tree.load();
+  });
+
+  function jumpOf(data: any) {
+    return { jumpName: data.jump_name || "", jumpStep: data.jump_step ?? 0, jumpSteps: data.jump_steps ?? 0 };
+  }
+
   // Interactive username prompt (hop has no configured user).
   EventsOn("username_prompt", (data: any) => {
     api.requestAttention().catch(() => {});
@@ -877,6 +888,8 @@
       host: data.host ?? "",
       port: data.port ?? 22,
       rememberFor: data.remember_for || undefined,
+      rememberOff: !!data.remember_off,
+      ...jumpOf(data),
       questions: [{ echo: true, text: "Username" }],
     });
   });
@@ -910,6 +923,8 @@
       questions: (data.questions ?? []).map((q: any) => ({ echo: !!q.echo, text: q.text ?? "" })),
       saveFor: data.save_for || undefined,
       saveLocked: !!data.save_locked,
+      canSwitchUser: !!data.can_switch_user,
+      ...jumpOf(data),
     });
   });
 
@@ -1802,6 +1817,11 @@
       rememberFor={authPromptStore.pending.rememberFor}
       saveFor={authPromptStore.pending.saveFor}
       saveLocked={authPromptStore.pending.saveLocked}
+      rememberOff={authPromptStore.pending.rememberOff}
+      canSwitchUser={authPromptStore.pending.canSwitchUser}
+      jumpName={authPromptStore.pending.jumpName}
+      jumpStep={authPromptStore.pending.jumpStep}
+      jumpSteps={authPromptStore.pending.jumpSteps}
       questions={authPromptStore.pending.questions}
       queueLength={Math.max(0, authPromptStore.queue.length - 1)}
       onRespond={async (answers) => {

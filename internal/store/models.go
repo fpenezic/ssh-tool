@@ -386,6 +386,9 @@ type JumpHostSpec struct {
 	// referenced connection, not chosen for this hop (never saved): the
 	// hop signs in with it but does not send its one-time codes.
 	AuthInherited bool `json:"-"`
+	// SourceID is the saved connection the expansion made this hop from
+	// (never saved): a login typed for the hop can be kept on it.
+	SourceID string `json:"-"`
 }
 
 // ResolvedSettings is the merged result the SSH layer consumes.

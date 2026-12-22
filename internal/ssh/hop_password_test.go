@@ -26,20 +26,20 @@ func TestHopPasswordMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := hop{Label: "jump b1", Hostname: "bastion.example.com", Port: 22, Username: "ops"}
-	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 0 {
+	if got := hopPasswordMethods(h, v, nil, nil, false, nil); len(got) != 0 {
 		t.Fatalf("no key: %d methods", len(got))
 	}
 	h.VaultAccount = "conn_pass:missing"
-	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 0 {
+	if got := hopPasswordMethods(h, v, nil, nil, false, nil); len(got) != 0 {
 		t.Fatalf("missing key: %d methods", len(got))
 	}
 	h.VaultAccount = "conn_pass:b1"
 	// The password, and keyboard-interactive answered with it (no prompt)
 	// for a server that asks for it that way.
-	if got := hopPasswordMethods(h, v, nil, nil); len(got) != 2 {
+	if got := hopPasswordMethods(h, v, nil, nil, false, nil); len(got) != 2 {
 		t.Fatalf("stored password: %d methods, want password + keyboard-interactive", len(got))
 	}
-	if got := hopPasswordMethods(h, nil, nil, nil); len(got) != 0 {
+	if got := hopPasswordMethods(h, nil, nil, nil, false, nil); len(got) != 0 {
 		t.Fatalf("no vault: %d methods", len(got))
 	}
 }
@@ -96,16 +96,16 @@ func TestHopStoredPasswordReachesBastion(t *testing.T) {
 }
 
 // A jump hop answers keyboard-interactive from its credential's TOTP, but a
-// question it cannot answer is an error, never a prompt.
+// question it cannot answer is an error, not a prompt, with nobody to ask.
 func TestHopKeyboardInteractiveNeverPrompts(t *testing.T) {
 	prev := InteractiveAuthHook
-	InteractiveAuthHook = func(label, host string, port int, user, name, instruction string, prompts []InteractiveAuthPrompt) ([]string, error) {
+	InteractiveAuthHook = func(PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
 		t.Fatal("a jump hop opened a prompt")
-		return nil, nil
+		return PromptReply{}, nil
 	}
 	defer func() { InteractiveAuthHook = prev }()
 	h := hop{Label: "jump b1", Hostname: "bastion.example.com", Port: 22, Username: "ops"}
-	methods := hopPasswordMethods(h, nil, &AuthMaterial{Password: "pw", TOTP: "JBSWY3DPEHPK3PXP"}, nil)
+	methods := hopPasswordMethods(h, nil, &AuthMaterial{Password: "pw", TOTP: "JBSWY3DPEHPK3PXP"}, nil, false, nil)
 	var ki xssh.KeyboardInteractiveChallenge
 	for _, m := range methods {
 		if c, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
@@ -124,14 +124,14 @@ func TestHopKeyboardInteractiveNeverPrompts(t *testing.T) {
 // one-time codes (the target account's second factor).
 func TestHopDoesNotSendTheTargetsTOTP(t *testing.T) {
 	h := hop{Label: "jump b1", Hostname: "bastion.example.com", Port: 22, Username: "ops", TargetAuth: true}
-	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil) {
+	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil, false, nil) {
 		if _, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
 			t.Fatal("an inherited TOTP answers the bastion")
 		}
 	}
 	h.TargetAuth = false // the hop's own credential: its codes are its own
 	found := false
-	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil) {
+	for _, m := range hopPasswordMethods(h, nil, &AuthMaterial{TOTP: "JBSWY3DPEHPK3PXP"}, nil, false, nil) {
 		if _, ok := m.(xssh.KeyboardInteractiveChallenge); ok {
 			found = true
 		}

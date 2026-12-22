@@ -41,7 +41,10 @@ type jumpEntry struct {
 	err   error
 	// cancelled: the build ended only because its caller cancelled; the
 	// waiters, whose contexts are live, build anew instead of failing.
-	cancelled  bool
+	cancelled bool
+	// quiet: built with nobody to ask (a batch run). A waiter that can be
+	// asked builds anew instead of failing on a missing login.
+	quiet      bool
 	client     *ssh.Client // the bastion the target dials through
 	cleanup    func()      // closes the whole prefix chain
 	networkVia string      // first hop transport, propagated to riders
@@ -139,7 +142,7 @@ func (p *jumpPool) acquire(
 		p.mu.Lock()
 		e = p.entries[key]
 		if e == nil {
-			e = &jumpEntry{ready: make(chan struct{})}
+			e = &jumpEntry{ready: make(chan struct{}), quiet: !sshlayer.PromptsAllowed(ctx)}
 			p.entries[key] = e
 			p.mu.Unlock()
 			client, cleanup, via, err := p.build(ctx, settings, deps)
@@ -178,8 +181,8 @@ func (p *jumpPool) acquire(
 		p.mu.Lock()
 		if e.client == nil {
 			p.mu.Unlock()
-			if e.cancelled {
-				continue // the builder gave up, not us: build again
+			if e.cancelled || (e.quiet && sshlayer.PromptsAllowed(ctx)) {
+				continue // the builder gave up or could not ask: build again
 			}
 			return nil, nil, "", e.err
 		}

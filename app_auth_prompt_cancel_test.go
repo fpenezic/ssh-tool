@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	sshlayer "ssh-tool/internal/ssh"
 )
 
 // A username prompt ends with its connect attempt: a cancelled reconnect
@@ -15,7 +17,7 @@ func TestPromptUsernameEndsOnCancel(t *testing.T) {
 	time.AfterFunc(100*time.Millisecond, cancel)
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.promptUsername(ctx, "t", "h.example.com", 22)
+		_, err := a.promptUsername(ctx, sshlayer.PromptHop{Label: "t", Host: "h.example.com", Port: 22})
 		done <- err
 	}()
 	select {

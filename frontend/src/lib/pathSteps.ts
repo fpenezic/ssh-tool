@@ -41,6 +41,8 @@ export interface Layer {
 }
 
 export interface PathEnv {
+  // Whether a saved connection has a stored password of its own.
+  hasPassword?: (id: string) => boolean;
   connection(id: string): { name: string; hostname: string; folder_id: string | null; overrides?: InheritableSettings | null } | null;
   /** Folder layers from folderId upwards, nearest first. */
   layers(folderId: string | null): Layer[];
@@ -142,6 +144,16 @@ function addressValue(env: PathEnv, host: string, own: InheritableSettings | nul
   return { address: { text, from: user ? from : (from ? `${from}, user asked at connect` : "user asked at connect"), tone: "" }, signIn, user: eff, auth: a };
 }
 
+// A connection's stored password next to its credential, in the order they
+// are tried. It is only used when the vault can read it at connect.
+function withOwnPassword(env: PathEnv, was: StepValue, auth: Picked, what: string, on: string): StepValue {
+  const c = auth?.value ? env.credential(auth.value) : null;
+  const pw = `${what} (from the vault)`;
+  if (!c) return { text: pw, from: `on ${on}`, tone: "" };
+  if (c.kind === "password") return { ...was, text: `${pw}, then ${c.name}`, from: `password on ${on}, credential ${auth!.from}`, tone: "" };
+  return { ...was, text: `${c.name}, then ${pw}`, from: `credential ${auth!.from}, password on ${on}`, tone: "" };
+}
+
 export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
   const out: PathStep[] = [];
   if (net) {
@@ -207,6 +219,7 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
       }
       const layers = env.layers(c.folder_id);
       const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers, fb, true);
+      if (env.hasPassword?.(ref) && !v.signIn.marker) v.signIn = withOwnPassword(env, v.signIn, v.auth, "this bastion's password", c.name);
       // The bastion's own route counts only when it is the first hop
       // (resolver.expandChain); later hops are reached through this chain.
       let note = "saved connection";
@@ -233,13 +246,7 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   // The connection's own password: tried first with a password credential
   // (or none), and after a key / agent / certificate credential fails.
   if (target.hasPassword && !v.signIn.marker) {
-    const a = pick(own, "on this connection", layers, "auth_ref");
-    const c = a?.value ? env.credential(a.value) : null;
-    // Only used when the vault can read it at connect.
-    const pw = "this connection's password (from the vault)";
-    if (!c) v.signIn = { text: pw, from: "on this connection", tone: "" };
-    else if (c.kind === "password") v.signIn = { text: `${pw}, then ${c.name}`, from: `password on this connection, credential ${a!.from}`, tone: "" };
-    else v.signIn = { text: `${c.name}, then ${pw}`, from: `credential ${a!.from}, password on this connection`, tone: "" };
+    v.signIn = withOwnPassword(env, v.signIn, pick(own, "on this connection", layers, "auth_ref"), "this connection's password", "this connection");
   }
   const extra: PathStep["extra"] = [];
   const otp = pick(own, "on this connection", layers, "otp_ref");

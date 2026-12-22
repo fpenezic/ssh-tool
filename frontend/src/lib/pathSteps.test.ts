@@ -71,6 +71,16 @@ describe("pathSteps", () => {
     expect(h.note).toContain("its own jump chain");
   });
 
+  it("a bastion's stored password is named, before or after its credential", () => {
+    const own: PathEnv = { ...env, hasPassword: (id) => id === "b1" };
+    const chain = { hostname: "", connection_id: "b1" };
+    // A key (the target's, taken over) goes first, the password after it.
+    expect(pathSteps(own, chain, "", target(), null)[0].signIn?.text).toBe("ops key, then this bastion's password (from the vault)");
+    // Nothing else configured: it used to say "none".
+    const bare: PathEnv = { ...own, layers: () => [] };
+    expect(pathSteps(bare, chain, "", target(), null)[0].signIn).toMatchObject({ text: "this bastion's password (from the vault)", from: "on bastion" });
+  });
+
   it("only the first hop is reached through its own chain", () => {
     const steps = pathSteps(env, { hostname: "first.example.com", via: { hostname: "", connection_id: "b1" } }, "", target(), null);
     expect(steps[1].note).toBe("saved connection");

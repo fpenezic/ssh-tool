@@ -118,8 +118,11 @@ func (a *App) DynamicEntryForgetPassword(entryID string) error {
 type promptTarget struct {
 	name string
 	// dyn is the dynamic host being connected (nil for a saved
-	// connection): only it offers to remember a username.
+	// connection).
 	dyn *store.DynamicEntry
+	// connID is the saved connection being connected: a username typed for
+	// it can be kept there. "" for a dynamic host and a quick connect.
+	connID string
 	// offerSave: the target has no stored password, so the password
 	// prompt offers to save the one typed.
 	offerSave bool

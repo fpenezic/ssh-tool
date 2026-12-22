@@ -70,3 +70,13 @@ describe("explain: stalled key exchange", () => {
     expect(f.hint).toContain('network profile "corp"');
   });
 });
+
+describe("explain: the user's own cancel", () => {
+  it("is not a handshake failure", () => {
+    expect(explain("target app.example.com: ssh handshake: ssh: handshake failed: host key rejected by user").summary).toContain("Cancelled");
+    expect(explain("shared bastion: jump edge 1: cancelled by user").summary).toContain("Cancelled");
+  });
+  it("names a jump host behind the shared-bastion prefix, spaces included", () => {
+    expect(explain("shared bastion: jump edge 1: dial: connection refused").summary).toBe("Connection refused at jump host (edge 1)");
+  });
+});
