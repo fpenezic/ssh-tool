@@ -590,5 +590,5 @@
     font: inherit;
     font-size: var(--fs-xs);
   }
-  .gi-copy:hover { background: var(--overlay0); }
+  .gi-copy:hover { background: var(--surface2); }
 </style>

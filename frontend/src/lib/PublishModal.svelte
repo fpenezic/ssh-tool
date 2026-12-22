@@ -12,6 +12,7 @@
   import { clickOutside } from "./clickOutside";
   import { EventsOn } from "./wailsRuntime";
   import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
+  import { isOnTop } from "./onTop";
   import FolderTreePicker from "./FolderTreePicker.svelte";
   import { onDestroy } from "svelte";
   import Icon from "./Icon.svelte";
@@ -239,15 +240,16 @@
       busy = false;
     }
   }
+  let modalEl = $state<HTMLElement>();
 </script>
 
 <!-- On the window: a click on the dialog's text leaves the focus outside it,
      where its own key handler hears nothing. An open folder picker keeps its
-     Escape to itself. -->
-<svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !busy) { e.preventDefault(); onClose(); } }} />
+     Escape to itself, and so does a dialog above this one. -->
+<svelte:window onkeydowncapture={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !busy && isOnTop(modalEl) && !modalEl?.querySelector("[data-owns-escape]")) { e.preventDefault(); onClose(); } }} />
 
 <div class="overlay" role="presentation">
-  <div class="modal" role="dialog" aria-modal="true" tabindex="-1"
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" bind:this={modalEl}
     use:clickOutside={{ onOutside: () => { if (!busy) onClose(); } }}>
     <header>
       <h2><IconUsers size={15} /> Publish "{folderName}" to a catalog</h2>

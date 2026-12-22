@@ -18,7 +18,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Remember a typed username** on a saved connection, as inventory hosts already offered (off by default).
 - **Show steps** names a bastion's own stored password instead of "signs in with none".
 - **A saved bastion signs in as its own user** when that user comes from its credential. Used as a jump host it took the username of the host behind it.
-- **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
+- **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
 ### Editor and display
