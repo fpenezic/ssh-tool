@@ -755,11 +755,11 @@ func resolveKey(cred *store.CredentialRef, vault *creds.Vault) (*AuthMaterial, e
 		}
 		signer, err := ssh.ParsePrivateKey([]byte(keyText))
 		if err != nil {
-			// Managed keys are typically unencrypted because we either
-			// generated them without a passphrase or imported after
-			// decrypt. If it IS encrypted somehow, surface a clear msg.
+			// Keys go into the vault without their passphrase
+			// (creds.DecryptPrivate). One saved by an older version may
+			// still have it, and that passphrase was not kept.
 			if _, missing := err.(*ssh.PassphraseMissingError); missing {
-				return nil, fmt.Errorf("managed key is encrypted but passphrase storage not yet wired")
+				return nil, fmt.Errorf("the key %q was saved with its passphrase by an older version and cannot be opened: open it under Credentials and use Rotate key to paste it again with the passphrase", cred.Name)
 			}
 			return nil, fmt.Errorf("parse managed key: %w", err)
 		}
