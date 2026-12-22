@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -358,11 +359,24 @@ func dialChainFrom(
 	// Only close clients WE opened; initialPrev belongs to the pool.
 	closeAll := func() { cleanup(clients) }
 
-	for _, h := range chain {
+	// Someone is there to ask (a connect, through the shared-bastion pool):
+	// jump hosts prompt as the target does. Batch runs never get here with it.
+	interactive := PromptsAllowed(ctx)
+	budget := quietAuthBudget
+	if interactive {
+		budget = 0 // the user may be typing
+	}
+
+	for i := 0; i < len(chain); i++ {
+		h := chain[i]
 		// The connection's own host, not merely the chain's end: a chain of
 		// bastions only (BuildJumpChain) ends with a jump hop.
 		isLastHop := h.Target
 		ReportProgress(ctx, "Connecting to "+h.Label)
+		login := &hopLogin{hop: h.prompt(), user: func() string { return h.Username }}
+		if h.typed != nil {
+			login.commit = h.typed.commit
+		}
 		var methods []ssh.AuthMethod
 		var material *AuthMaterial
 		if h.AuthRef != nil {
@@ -381,7 +395,7 @@ func dialChainFrom(
 			if err != nil {
 				// A stored password covers a credential that does not
 				// resolve: the target's override, a bastion's own.
-				if !(isLastHop && settings.PasswordOverride != nil) && !(!isLastHop && hopHasPassword(h, vault)) {
+				if h.typed == nil && !(isLastHop && settings.PasswordOverride != nil) && !(!isLastHop && hopHasPassword(h, vault)) {
 					closeAll()
 					return nil, func() {}, "", fmt.Errorf("%s: %w", h.Label, err)
 				}
@@ -393,13 +407,25 @@ func dialChainFrom(
 			}
 		}
 		if !isLastHop {
-			methods = hopPasswordMethods(h, vault, material, methods)
+			methods = hopPasswordMethods(h, vault, material, methods, interactive, login)
 		}
-		// Connection password and credential password as one method; no
-		// prompt on these non-interactive paths (see targetAuthMethods).
+		// Connection password and credential password as one method; a
+		// target reached this way never prompts (see targetAuthMethods).
 		if isLastHop {
 			material = applyOTPRef(db, settings, material)
-			methods = targetAuthMethods(material, settings.PasswordOverride, false, h.Label, h.Hostname, int(h.Port), nil)
+			methods = targetAuthMethods(material, settings.PasswordOverride, false, nil)
+		}
+		if h.typed != nil {
+			methods = typedLoginMethods(material, h.typed, login)
+		}
+		if h.Username == "" && interactive && !isLastHop && UsernamePromptHook != nil {
+			reply, err := UsernamePromptHook(ctx, login.hop)
+			if err != nil {
+				closeAll()
+				return nil, func() {}, "", fmt.Errorf("%s: %w", h.Label, err)
+			}
+			h.Username = strings.TrimSpace(reply.User)
+			login.typedUser(reply.Commit)
 		}
 		if h.Username == "" {
 			closeAll()
@@ -416,7 +442,7 @@ func dialChainFrom(
 		cfg := &ssh.ClientConfig{
 			User:              h.Username,
 			Auth:              methods,
-			HostKeyCallback:   hostKeyCB,
+			HostKeyCallback:   login.checkHostKey(hostKeyCB, h.typed),
 			HostKeyAlgorithms: pinnedAlgos,
 			Timeout:           connectTimeout,
 		}
@@ -430,10 +456,16 @@ func dialChainFrom(
 				return nil, func() {}, "", fmt.Errorf("%s: dial: %w", h.Label, err)
 			}
 			networkVia = via
-			// Non-interactive auth only on this path, so the whole handshake
-			// can be bounded: a host that accepts TCP but never speaks SSH
-			// must not hold the caller (or the bastion pool's lock).
-			sshConn, chans, reqs, err := boundedHandshake(ctx, conn, addr, cfg, connectTimeout, quietAuthBudget)
+			// With nobody to ask the whole handshake can be bounded: a host
+			// that accepts TCP but never speaks SSH must not hold the caller
+			// (or those waiting for the bastion pool).
+			sshConn, chans, reqs, err := boundedHandshake(ctx, conn, addr, cfg, connectTimeout, budget)
+			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
+				_ = conn.Close()
+				chain[i].Username, chain[i].typed = user, typed
+				i--
+				continue
+			}
 			if err != nil {
 				markStall(err, networkVia, true)
 				_ = conn.Close()
@@ -447,7 +479,13 @@ func dialChainFrom(
 				closeAll()
 				return nil, func() {}, "", fmt.Errorf("%s: dial through jump: %w", h.Label, err)
 			}
-			sshConn, chans, reqs, err := boundedHandshake(ctx, netConn, addr, cfg, connectTimeout, quietAuthBudget)
+			sshConn, chans, reqs, err := boundedHandshake(ctx, netConn, addr, cfg, connectTimeout, budget)
+			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
+				_ = netConn.Close()
+				chain[i].Username, chain[i].typed = user, typed
+				i--
+				continue
+			}
 			if err != nil {
 				markStall(err, networkVia, false)
 				_ = netConn.Close()
@@ -457,6 +495,7 @@ func dialChainFrom(
 			client = ssh.NewClient(sshConn, chans, reqs)
 		}
 		clients = append(clients, client)
+		login.done()
 		prev = client
 	}
 	return clients[len(clients)-1], closeAll, networkVia, nil

@@ -438,7 +438,12 @@ class ConnectionActionsStore {
     this.recordFailure(connectionID, e);
   }
 
+  // Bumped by every clear: a failure still fetching its diagnostics from
+  // before it is not written after it.
+  private errorGen = 0;
+
   private recordFailure(connectionID: string, e: unknown) {
+    const gen = this.errorGen;
     const message =
       typeof e === "object" && e && "message" in (e as any)
         ? String((e as any).message)
@@ -447,12 +452,14 @@ class ConnectionActionsStore {
     // the original error.
     api.sshGetConnectDebug(connectionID).then(
       (lines) => {
+        if (gen !== this.errorGen) return;
         this.lastConnectError = {
           ...this.lastConnectError,
           [connectionID]: { message, debug: lines ?? [] },
         };
       },
       () => {
+        if (gen !== this.errorGen) return;
         this.lastConnectError = {
           ...this.lastConnectError,
           [connectionID]: { message, debug: [] },
@@ -572,6 +579,13 @@ class ConnectionActionsStore {
     return (this.connectRefs.get(id) ?? 0) > waiting;
   }
 
+
+  // A login or setting was saved: errors from before it say nothing about
+  // the next connect (a bastion's fix clears the hosts behind it too).
+  clearConnectErrors() {
+    this.errorGen++;
+    if (Object.keys(this.lastConnectError).length > 0) this.lastConnectError = {};
+  }
 
   clearConnectError(connectionID: string) {
     if (!(connectionID in this.lastConnectError)) return;

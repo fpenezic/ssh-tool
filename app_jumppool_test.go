@@ -360,3 +360,49 @@ func TestJumpPoolBuilderCancelRetries(t *testing.T) {
 	}
 	_ = built
 }
+
+// A bastion a batch run is dialling fails without a login; a connect that
+// was waiting for it can ask, so it dials again instead of failing too.
+// Another batch run waiting for it cannot, and fails with it.
+func TestJumpPoolAskingWaiterRebuildsQuietFailure(t *testing.T) {
+	for _, asking := range []bool{true, false} {
+		p, _, _ := newTestPool()
+		inner := p.build
+		gate, building := make(chan struct{}), make(chan struct{}, 2)
+		p.build = func(ctx context.Context, s *store.ResolvedSettings, d sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error) {
+			if !sshlayer.PromptsAllowed(ctx) {
+				building <- struct{}{}
+				<-gate
+				return nil, nil, "", errors.New("jump b1: no username")
+			}
+			return inner(ctx, s, d)
+		}
+		acquire := func(ctx context.Context) chan error {
+			done := make(chan error, 1)
+			go func() {
+				_, r, _, err := p.acquire(ctx, jumpSettings("bastion", "a"), sshlayer.JumpPrefixDeps{})
+				if err == nil {
+					r()
+				}
+				done <- err
+			}()
+			return done
+		}
+		builder := acquire(context.Background())
+		<-building
+		ctx := context.Background()
+		if asking {
+			ctx = sshlayer.WithPrompts(ctx)
+		}
+		waiter := acquire(ctx)
+		// Let it join the wait; one that comes late ends the same way.
+		time.Sleep(50 * time.Millisecond)
+		close(gate)
+		if err := <-builder; err == nil {
+			t.Error("the batch build succeeded without a login")
+		}
+		if err := <-waiter; (err == nil) != asking {
+			t.Errorf("waiter that can ask=%v got %v", asking, err)
+		}
+	}
+}

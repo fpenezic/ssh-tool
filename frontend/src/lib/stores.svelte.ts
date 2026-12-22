@@ -3001,6 +3001,14 @@ export interface AuthPrompt {
   // auth prompt: name of the connection / host whose password can be saved.
   saveFor?: string;
   saveLocked?: boolean;
+  // username prompt: the Remember box starts unticked.
+  rememberOff?: boolean;
+  // password prompt: the account can be changed next to the password.
+  canSwitchUser?: boolean;
+  // A jump host's place in the chain; step 0 = the connection's own host.
+  jumpName?: string;
+  jumpStep?: number;
+  jumpSteps?: number;
   questions: AuthPromptQuestion[];
 }
 

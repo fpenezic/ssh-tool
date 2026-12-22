@@ -151,7 +151,8 @@ func (f *loginFiller) prompt(ch tunnelhelper.AuthChallenge, values map[string]st
 	f.mu.Lock()
 	instruction = withNotes(f.notes, instruction)
 	f.mu.Unlock()
-	answers, err := f.a.promptInteractiveAuth(f.row.Name, f.host, f.port, f.firstUser(), "VPN login", instruction, qs)
+	reply, err := f.a.promptInteractiveAuth(sshlayer.PromptHop{Label: f.row.Name, Host: f.host, Port: f.port, User: f.firstUser()}, "VPN login", instruction, qs)
+	answers := reply.Answers
 	if err != nil {
 		return err
 	}

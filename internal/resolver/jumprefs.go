@@ -263,6 +263,9 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 			AuthRef:  rs.AuthRef,
 			Name:     c.Name,
 		}
+		if !strings.HasPrefix(c.ID, "dyn:") { // an inventory host has no row to save on
+			self.SourceID = c.ID
+		}
 		if c.PasswordVaultKey != nil {
 			self.VaultAccount = *c.PasswordVaultKey
 		}

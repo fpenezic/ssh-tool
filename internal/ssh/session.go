@@ -498,6 +498,22 @@ type hop struct {
 	// bastions only, for the jump pool, VNC, DialVia) ends with a jump hop,
 	// which must not get the target's password, OTP or prompt.
 	Target bool
+	// Name, Step, Steps and SourceID go to the hop's prompts (PromptHop).
+	Name        string
+	Step, Steps int
+	SourceID    string
+	// typed is set when the user changed the account at the hop's prompt:
+	// the hop is dialled again with it.
+	typed *typedLogin
+}
+
+// prompt describes the hop to a prompt.
+func (h hop) prompt() PromptHop {
+	return PromptHop{
+		Label: h.Label, Host: h.Hostname, Port: int(h.Port), User: h.Username,
+		Name: h.Name, Step: h.Step, Steps: h.Steps, ConnectionID: h.SourceID,
+		CanSwitchUser: true, Switched: h.typed != nil,
+	}
 }
 
 func buildHopChain(s *store.ResolvedSettings) []hop {
@@ -514,7 +530,7 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 		if s.Username != nil {
 			targetUser = *s.Username
 		}
-		for _, j := range jumps {
+		for n, j := range jumps {
 			port := uint16(22)
 			if j.Port != nil {
 				port = *j.Port
@@ -542,6 +558,10 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 				AuthRef:      authRef,
 				VaultAccount: j.VaultAccount,
 				TargetAuth:   (inherited && authRef != nil) || j.AuthInherited,
+				Name:         j.Name,
+				Step:         n + 1,
+				Steps:        len(jumps),
+				SourceID:     j.SourceID,
 			})
 		}
 	}
@@ -601,7 +621,9 @@ func Connect(
 	if progress == nil {
 		progress = func(string) {}
 	}
-	ctx = WithProgress(ctx, progress)
+	// A jump host asks like the target does, the shared-bastion pool's
+	// included (it builds under this context).
+	ctx = WithPrompts(WithProgress(ctx, progress))
 	chain := buildHopChain(settings)
 	if len(chain) == 0 {
 		return nil, fmt.Errorf("empty chain")
@@ -750,10 +772,11 @@ func Connect(
 		return err
 	}
 
-	for i, h := range chain {
-		if i < startHop {
-			continue // covered by the shared jump-prefix client
-		}
+	// From startHop: the hops before it are covered by the shared
+	// jump-prefix client. A hop is dialled again when the user changes the
+	// account at its prompt.
+	for i := startHop; i < len(chain); i++ {
+		h := chain[i]
 		progress("Connecting to " + h.Label)
 		sink.EmitState(sessionID, SessionState{
 			State: "auth_in_progress",
@@ -761,6 +784,10 @@ func Connect(
 		})
 
 		isLastHop := i == len(chain)-1
+		login := &hopLogin{hop: h.prompt(), user: func() string { return h.Username }}
+		if h.typed != nil {
+			login.commit = h.typed.commit
+		}
 		var methods []ssh.AuthMethod
 		var material *AuthMaterial
 		if h.AuthRef != nil {
@@ -781,7 +808,9 @@ func Connect(
 				// the inherited credential may be broken (e.g. RDM-imported
 				// password credential with vault_key = NULL) while the override
 				// is perfectly valid.
-				if isLastHop && settings.PasswordOverride != nil {
+				if h.typed != nil {
+					log.Printf("ssh: %s credential did not resolve; signing in with the typed login", h.Label)
+				} else if isLastHop && settings.PasswordOverride != nil {
 					log.Printf("ssh: %s credential resolve failed (%v); per-connection password override will be used instead", h.Label, err)
 				} else if !isLastHop && hopHasPassword(h, vault) {
 					// The error is not logged: it can carry the credential's
@@ -806,27 +835,27 @@ func Connect(
 					h.Label, h.Username, len(methods), algos, cred.Name, cred.Kind)
 			}
 		}
-		if !isLastHop {
-			methods = hopPasswordMethods(h, vault, material, methods)
+		if !isLastHop && h.typed == nil {
+			methods = hopPasswordMethods(h, vault, material, methods, true, login)
 		}
 		// The target hop: key methods, then the connection's own password and
 		// the credential's as ONE password method ending in the interactive
 		// prompt, then keyboard-interactive (see targetAuthMethods - x/crypto
 		// skips a second method of the same name). Configured auth is tried
 		// first; the user is only prompted when it fails or the server
-		// demands it (PAM 2FA). A jump host asking interactively mid-chain
-		// would be surprising and is rare, so only the target prompts.
+		// demands it (PAM 2FA). Jump hosts do the same (hopPasswordMethods).
 		if isLastHop {
 			// The username closure, not h.Username: a hop with no configured
 			// user gets one prompted for below, after this line runs but
 			// before the server issues its first challenge.
 			material = applyOTPRef(db, settings, material)
-			methods = targetAuthMethods(material, settings.PasswordOverride, true,
-				h.Label, h.Hostname, int(h.Port), func() string { return h.Username })
+			if h.typed == nil {
+				methods = targetAuthMethods(material, settings.PasswordOverride, true, login)
+			}
 			// A host-supplied method goes first (a NetBird SSH JWT). x/crypto
 			// tries one method per name, so a JWT "password" replaces the
 			// configured password and the interactive prompt for this server.
-			if len(chain) == 1 && TargetAuthHook != nil {
+			if len(chain) == 1 && TargetAuthHook != nil && h.typed == nil {
 				extra, err := TargetAuthHook(ctx, settings, h.Hostname, int(h.Port), progress)
 				if err != nil {
 					cleanup(clients)
@@ -837,17 +866,21 @@ func Connect(
 				}
 			}
 		}
+		if h.typed != nil {
+			methods = typedLoginMethods(material, h.typed, login)
+		}
 		if h.Username == "" {
 			// No configured username: prompt for one instead of failing, so a
 			// connection can be left user-less (e.g. one key across several
 			// accounts) and the user picks at connect time.
 			if UsernamePromptHook != nil {
-				user, perr := UsernamePromptHook(ctx, h.Label, h.Hostname, int(h.Port))
+				reply, perr := UsernamePromptHook(ctx, login.hop)
 				if perr != nil {
 					cleanup(clients)
 					return nil, fmt.Errorf("%s: %w", h.Label, perr)
 				}
-				h.Username = strings.TrimSpace(user)
+				h.Username = strings.TrimSpace(reply.User)
+				login.typedUser(reply.Commit)
 			}
 			if h.Username == "" {
 				cleanup(clients)
@@ -878,7 +911,7 @@ func Connect(
 		cfg := &ssh.ClientConfig{
 			User:              h.Username,
 			Auth:              methods,
-			HostKeyCallback:   hostKeyCB,
+			HostKeyCallback:   login.checkHostKey(hostKeyCB, h.typed),
 			HostKeyAlgorithms: pinnedAlgos,
 			Timeout:           connectTimeout,
 			// Present an OpenSSH-style version string. golang.org/x/crypto
@@ -926,6 +959,12 @@ func Connect(
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
 			sshConn, chans, reqs, err := clientHandshake(ctx, conn, addr, cfg, connectTimeout)
+			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
+				_ = conn.Close()
+				chain[i].Username, chain[i].typed = user, typed
+				i--
+				continue
+			}
 			if err != nil {
 				markStall(err, dialPath, true)
 				debug("%s: SSH handshake failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
@@ -960,6 +999,12 @@ func Connect(
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
 			sshConn, chans, reqs, err := clientHandshake(ctx, netConn, addr, cfg, connectTimeout)
+			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
+				_ = netConn.Close()
+				chain[i].Username, chain[i].typed = user, typed
+				i--
+				continue
+			}
 			if err != nil {
 				markStall(err, networkVia, false)
 				debug("%s: SSH handshake failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
@@ -979,6 +1024,7 @@ func Connect(
 		clients = append(clients, client)
 		own(client)
 		prev = client
+		login.done()
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
 		debug("%s: authenticated", h.Label)
 	}

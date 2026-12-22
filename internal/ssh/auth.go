@@ -1,14 +1,17 @@
 package ssh
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -72,11 +75,46 @@ func ContainsVaultLocked(err error) bool {
 // username interactively when a hop has none configured - so a connection can
 // be left without a fixed user (e.g. one key shared across several server
 // accounts) and the user is prompted at connect time instead of failing.
-// label identifies the hop. An error (or empty username) aborts the connect.
-// ctx is the connect attempt: the prompt gives up when it is cancelled.
-// Wired as a package var like the host-key challenge, so the ssh layer stays
-// decoupled from the event/IPC plumbing.
-var UsernamePromptHook func(ctx context.Context, label, host string, port int) (string, error)
+// hop says which server asks. An error (or an empty reply User) aborts the
+// connect. ctx is the connect attempt: the prompt gives up when it is
+// cancelled. Wired as a package var like the host-key challenge, so the ssh
+// layer stays decoupled from the event/IPC plumbing.
+var UsernamePromptHook func(ctx context.Context, hop PromptHop) (PromptReply, error)
+
+// PromptHop says which server of a connect a prompt is for.
+type PromptHop struct {
+	Label string
+	Host  string
+	Port  int
+	User  string // the account being authenticated, "" when not known
+	// Name, Step and Steps place a jump host in the chain ("jump host 1 of
+	// 2"); Step is 0 for the connection's own host. Name is "" for a hop
+	// typed as an address.
+	Name        string
+	Step, Steps int
+	// ConnectionID is the saved connection a jump host stands for: what is
+	// typed for the hop can be saved on it. "" when there is none.
+	ConnectionID string
+	// CanSwitchUser: the connect can start the hop over as another user
+	// (PromptReply.User). Not set by VPN logins, which use the same prompt.
+	CanSwitchUser bool
+	// Switched: User was typed at an earlier password prompt of this connect
+	// in place of the configured one.
+	Switched bool
+}
+
+// PromptReply is what the user answered.
+type PromptReply struct {
+	Answers []string
+	// User is the username typed at a username prompt. At a password prompt
+	// it is set when the user changed the account: the hop is then dialled
+	// again as that user, with the password from Answers.
+	User string
+	// Commit, when not nil, stores what the user asked to keep, in place of
+	// an earlier prompt's. It is called once the hop let them in, so a typo
+	// that fails to log in is not kept.
+	Commit func()
+}
 
 // TargetAuthHook, when set by the host (app.go), may supply an auth method
 // tried before the configured ones on a direct (single-hop) connect: the
@@ -101,13 +139,126 @@ type InteractiveAuthPrompt struct {
 // consulted AFTER the configured methods (key / stored password / opkssh) have
 // been offered, because it is appended last in the method list. name/instruction
 // are the server's, echos pair 1:1 with prompts; the returned answers must
-// pair 1:1 with prompts too. label identifies the hop for the UI.
+// pair 1:1 with prompts too.
 //
-// user is the account being authenticated, so the prompt can say whose
+// hop.User is the account being authenticated, so the prompt can say whose
 // password it wants. It is read when the challenge arrives rather than
 // when the method is built, because a hop with no configured username
 // has one prompted for in between.
-var InteractiveAuthHook func(label, host string, port int, user, name, instruction string, prompts []InteractiveAuthPrompt) (answers []string, err error)
+var InteractiveAuthHook func(hop PromptHop, name, instruction string, prompts []InteractiveAuthPrompt) (PromptReply, error)
+
+type promptsKey struct{}
+
+// WithPrompts marks ctx as a connect the user can be asked during. Jump
+// hosts prompt only then: the same dial code serves batch runs, health
+// checks and other callers with nobody in front of them.
+func WithPrompts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, promptsKey{}, true)
+}
+
+// PromptsAllowed reports whether ctx came through WithPrompts.
+func PromptsAllowed(ctx context.Context) bool {
+	v, _ := ctx.Value(promptsKey{}).(bool)
+	return v
+}
+
+// errSwitchUser ends a handshake because the user changed the account at
+// its password prompt; the dial loop starts the hop over (hopLogin.next).
+var errSwitchUser = errors.New("signing in as another user")
+
+// typedLogin is a login typed at a hop's prompt for another account than
+// the configured one. The hop is dialled again with it.
+type typedLogin struct {
+	password string
+	commit   func()
+	// hostKey is the server key accepted in the attempt the account was
+	// changed in; the same one is not asked about again seconds later.
+	hostKey []byte
+}
+
+// hopLogin is one attempt to log in to a hop: what its prompts show, and
+// what came out of them.
+type hopLogin struct {
+	hop PromptHop
+	// user is read at challenge time (see InteractiveAuthHook).
+	user func() string
+
+	mu         sync.Mutex
+	commit     func()
+	userCommit func() // the username prompt's
+	next       *typedLogin
+	as         string
+	hostKey    []byte // the key accepted in this attempt
+}
+
+// checkHostKey wraps the connect's host key check. prev is the login that
+// started this attempt, nil for the first one.
+func (l *hopLogin) checkHostKey(inner ssh.HostKeyCallback, prev *typedLogin) ssh.HostKeyCallback {
+	return func(host string, remote net.Addr, key ssh.PublicKey) error {
+		k := key.Marshal()
+		if prev == nil || !bytes.Equal(prev.hostKey, k) {
+			if err := inner(host, remote, key); err != nil {
+				return err
+			}
+		}
+		l.mu.Lock()
+		l.hostKey = k
+		l.mu.Unlock()
+		return nil
+	}
+}
+
+// ask runs one challenge through InteractiveAuthHook.
+func (l *hopLogin) ask(name, instruction string, prompts []InteractiveAuthPrompt) ([]string, error) {
+	hop := l.hop
+	if l.user != nil {
+		hop.User = l.user()
+	}
+	r, err := InteractiveAuthHook(hop, name, instruction, prompts)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r.User != "" && r.User != hop.User && len(r.Answers) > 0 {
+		l.as = r.User
+		l.next = &typedLogin{password: r.Answers[0], commit: r.Commit, hostKey: l.hostKey}
+		return nil, errSwitchUser
+	}
+	if r.Commit != nil {
+		l.commit = r.Commit
+	}
+	return r.Answers, nil
+}
+
+// typedUser keeps the commit of the hop's username prompt; a later password
+// prompt adds its own.
+func (l *hopLogin) typedUser(commit func()) {
+	l.mu.Lock()
+	l.userCommit = commit
+	l.mu.Unlock()
+}
+
+// switched returns the account the user changed to, if they did.
+func (l *hopLogin) switched() (string, *typedLogin, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.as, l.next, l.next != nil
+}
+
+// done stores what the user asked to keep, once the hop let them in.
+func (l *hopLogin) done() {
+	l.mu.Lock()
+	user, login := l.userCommit, l.commit
+	l.userCommit, l.commit = nil, nil
+	l.mu.Unlock()
+	if user != nil {
+		user()
+	}
+	if login != nil {
+		login()
+	}
+}
 
 // AuthMaterial is the resolved per-hop authentication state, ready to be
 // turned into ssh.AuthMethod values.
@@ -203,7 +354,7 @@ func passwordSequence(passwords []string, prompt func() (string, error)) ssh.Aut
 // password method that ends in the interactive prompt, then
 // keyboard-interactive. With no stored password, keyboard-interactive
 // comes before the password prompt, as it always did.
-func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, label, host string, port int, userFn func() string) []ssh.AuthMethod {
+func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *hopLogin) []ssh.AuthMethod {
 	methods := m.KeyMethods()
 	var stored []string
 	if override != nil {
@@ -225,14 +376,14 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, labe
 	var ki ssh.AuthMethod
 	var prompt func() (string, error)
 	if interactive && InteractiveAuthHook != nil {
-		ki = interactiveKI(label, host, port, userFn, fill)
-		prompt = interactivePasswordPrompt(label, host, port, userFn)
+		ki = interactiveKI(l, fill)
+		prompt = interactivePasswordPrompt(l)
 	} else if fill.totp != "" || fill.password != "" {
 		// No one to ask, but a server that asks for its password (or a
 		// code) through keyboard-interactive can still be answered; a
 		// question it cannot answer fails, it never prompts.
 		fill.noPrompt = true
-		ki = interactiveKI(label, host, port, userFn, fill)
+		ki = interactiveKI(l, fill)
 	}
 	if passwordSequence(stored, nil) != nil { // any stored password
 		methods = append(methods, passwordSequence(stored, prompt))
@@ -250,36 +401,11 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, labe
 	return methods
 }
 
-// interactiveAuthMethods returns the live-prompt fallback methods for a hop,
-// backed by InteractiveAuthHook. Appended LAST so key / stored-password /
-// opkssh are tried first and the user is only prompted when those fail or the
-// server demands keyboard-interactive. Returns nil when no hook is set.
-//
-// Both keyboard-interactive and a plain password callback are offered: a PAM
-// "publickey,password,keyboard-interactive" server drives the former (it can
-// carry a password prompt AND a 2FA code); a server offering only "password"
-// with no stored secret is covered by the latter.
-// userFn is called at challenge time rather than taking a username up
-// front: when a hop has no configured user, one is prompted for after
-// these methods are built but before the server ever challenges.
-func interactiveAuthMethods(label, host string, port int, userFn func() string) []ssh.AuthMethod {
-	if InteractiveAuthHook == nil {
-		return nil
-	}
-	return []ssh.AuthMethod{
-		interactiveKI(label, host, port, userFn, nil),
-		ssh.PasswordCallback(interactivePasswordPrompt(label, host, port, userFn)),
-	}
-}
-
 // interactiveKI answers keyboard-interactive challenges: questions fill can
 // answer (stored password, verification code from the item's TOTP) are
 // answered without asking, the rest go to InteractiveAuthHook. With no hook,
 // a challenge fill cannot fully answer fails the method. fill may be nil.
-func interactiveKI(label, host string, port int, userFn func() string, fill *kiAutofill) ssh.AuthMethod {
-	if userFn == nil {
-		userFn = func() string { return "" }
-	}
+func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 	return ssh.KeyboardInteractive(func(name, instruction string, questions []string, echos []bool) ([]string, error) {
 		if len(questions) == 0 {
 			// The protocol allows an info-only exchange with no questions; a
@@ -290,7 +416,7 @@ func interactiveKI(label, host string, port int, userFn func() string, fill *kiA
 		if len(missing) == 0 {
 			return answers, nil
 		}
-		if InteractiveAuthHook == nil || (fill != nil && fill.noPrompt) {
+		if InteractiveAuthHook == nil || l == nil || (fill != nil && fill.noPrompt) {
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
@@ -301,7 +427,7 @@ func interactiveKI(label, host string, port int, userFn func() string, fill *kiA
 			}
 			prompts[j] = InteractiveAuthPrompt{Echo: echo, Text: questions[i]}
 		}
-		got, err := InteractiveAuthHook(label, host, port, userFn(), name, instruction, prompts)
+		got, err := l.ask(name, instruction, prompts)
 		if err != nil {
 			return nil, err
 		}
@@ -378,13 +504,9 @@ func (f *kiAutofill) answer(questions []string, echos []bool) ([]string, []int) 
 	return answers, missing
 }
 
-func interactivePasswordPrompt(label, host string, port int, userFn func() string) func() (string, error) {
-	if userFn == nil {
-		userFn = func() string { return "" }
-	}
+func interactivePasswordPrompt(l *hopLogin) func() (string, error) {
 	return func() (string, error) {
-		answers, err := InteractiveAuthHook(label, host, port, userFn(), "", "",
-			[]InteractiveAuthPrompt{{Echo: false, Text: "Password:"}})
+		answers, err := l.ask("", "", []InteractiveAuthPrompt{{Echo: false, Text: "Password:"}})
 		if err != nil {
 			return "", err
 		}
@@ -691,14 +813,15 @@ func resolveOpkssh(ctx context.Context, cred *store.CredentialRef, vault *creds.
 }
 
 // hopPasswordMethods builds a jump hop's methods the way the connection
-// would authenticate as a target, without a prompt: keys, then its own
-// stored password (a saved bastion connection's, hop.VaultAccount) and the
-// credential's as one password method, then keyboard-interactive answered
-// from those and the credential's TOTP. A hop with neither material nor a
+// would authenticate as a target: keys, then its own stored password (a
+// saved bastion connection's, hop.VaultAccount) and the credential's as one
+// password method, then keyboard-interactive answered from those and the
+// credential's TOTP. With interactive the user is asked last, as on the
+// target; without it nothing prompts, and a hop with neither material nor a
 // stored password keeps the methods it has.
-func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ssh.AuthMethod) []ssh.AuthMethod {
+func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ssh.AuthMethod, interactive bool, l *hopLogin) []ssh.AuthMethod {
 	pw := hopPassword(h, vault)
-	if pw == "" && m == nil {
+	if pw == "" && m == nil && !interactive {
 		return methods
 	}
 	if m != nil && h.TargetAuth && m.TOTP != "" {
@@ -712,7 +835,19 @@ func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ss
 	if pw != "" {
 		override = &pw
 	}
-	return targetAuthMethods(m, override, false, h.Label, h.Hostname, int(h.Port), nil)
+	return targetAuthMethods(m, override, interactive, l)
+}
+
+// typedLoginMethods are a hop's methods after the user changed the account
+// at its prompt: the credential's keys and the password just typed. Stored
+// passwords and one-time codes belong to the other account and stay out.
+func typedLoginMethods(m *AuthMaterial, t *typedLogin, l *hopLogin) []ssh.AuthMethod {
+	if m != nil {
+		cp := *m
+		cp.Password, cp.TOTP = "", ""
+		m = &cp
+	}
+	return targetAuthMethods(m, &t.password, true, l)
 }
 
 // hopPassword is a jump hop's own stored password, "" when it has none or

@@ -20,6 +20,7 @@ import (
 
 	"ssh-tool/internal/creds"
 	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
 )
 
 // authPromptReply is what the frontend returns for one prompt exchange.
@@ -42,6 +43,22 @@ type UsernamePromptEvent struct {
 	// RememberFor names the dynamic host being connected: the prompt then
 	// offers to remember the username for it (answers[1] == "remember").
 	RememberFor string `json:"remember_for,omitempty"`
+	// RememberOff: the box starts unticked. A saved connection without a
+	// username may be left that way on purpose (a login picked per connect).
+	RememberOff bool `json:"remember_off,omitempty"`
+	PromptJump
+}
+
+// PromptJump places a jump host in its chain, so a prompt says which of
+// several servers asks. JumpStep is 0 for the connection's own host.
+type PromptJump struct {
+	JumpName  string `json:"jump_name,omitempty"`
+	JumpStep  int    `json:"jump_step,omitempty"`
+	JumpSteps int    `json:"jump_steps,omitempty"`
+}
+
+func promptJump(h sshlayer.PromptHop) PromptJump {
+	return PromptJump{JumpName: h.Name, JumpStep: h.Step, JumpSteps: h.Steps}
 }
 
 // AuthPromptQuestion is one server-issued challenge line.
@@ -68,6 +85,10 @@ type AuthPromptEvent struct {
 	SaveFor string `json:"save_for,omitempty"`
 	// SaveLocked: saving needs the vault, which is locked.
 	SaveLocked bool `json:"save_locked,omitempty"`
+	// CanSwitchUser: the username can be edited next to the password
+	// (answers[2]); another one signs in as that user instead.
+	CanSwitchUser bool `json:"can_switch_user,omitempty"`
+	PromptJump
 }
 
 // initAuthPrompts wires the ssh-layer hooks to the IPC-backed implementations.
@@ -119,33 +140,48 @@ func (a *App) waitPrompt(ctx context.Context, id string, ch chan authPromptReply
 }
 
 // promptUsername backs sshlayer.UsernamePromptHook.
-func (a *App) promptUsername(ctx context.Context, label, host string, port int) (string, error) {
+func (a *App) promptUsername(ctx context.Context, hop sshlayer.PromptHop) (sshlayer.PromptReply, error) {
 	id, ch := a.registerPrompt()
 	defer a.unregisterPrompt(id)
 
-	ev := UsernamePromptEvent{PromptID: id, Label: label, Host: host, Port: port}
-	t := promptTargetFor(host)
-	if t != nil && t.dyn != nil {
-		ev.RememberFor = t.name
+	var none sshlayer.PromptReply
+	ev := UsernamePromptEvent{PromptID: id, Label: hop.Label, Host: hop.Host, Port: hop.Port, PromptJump: promptJump(hop)}
+	// A jump host is never the connect's target, even at the same address.
+	var t *promptTarget
+	switch {
+	case hop.Step > 0:
+		if hop.ConnectionID != "" {
+			ev.RememberFor, ev.RememberOff = hop.Name, true
+		}
+	default:
+		if t = promptTargetFor(hop.Host); t != nil && (t.dyn != nil || t.connID != "") {
+			ev.RememberFor, ev.RememberOff = t.name, t.dyn == nil
+		}
 	}
 	EventsEmit("username_prompt", ev)
 	a.RequestAttention()
 
 	r, err := a.waitPrompt(ctx, id, ch)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	if len(r.answers) == 0 {
-		return "", fmt.Errorf("no username provided")
+		return none, fmt.Errorf("no username provided")
 	}
-	if t != nil && t.dyn != nil && len(r.answers) > 1 && r.answers[1] == "remember" {
-		rememberPromptUser(t, strings.TrimSpace(r.answers[0]))
+	out := sshlayer.PromptReply{User: strings.TrimSpace(r.answers[0])}
+	if ev.RememberFor != "" && len(r.answers) > 1 && r.answers[1] == "remember" {
+		if t != nil {
+			rememberPromptUser(t, out.User)
+		} else {
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, out.User, "") }
+		}
 	}
-	return r.answers[0], nil
+	return out, nil
 }
 
 // promptInteractiveAuth backs sshlayer.InteractiveAuthHook.
-func (a *App) promptInteractiveAuth(label, host string, port int, user, name, instruction string, prompts []sshlayer.InteractiveAuthPrompt) ([]string, error) {
+func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction string, prompts []sshlayer.InteractiveAuthPrompt) (sshlayer.PromptReply, error) {
+	var none sshlayer.PromptReply
 	id, ch := a.registerPrompt()
 	defer a.unregisterPrompt(id)
 
@@ -154,13 +190,24 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 		qs[i] = AuthPromptQuestion{Echo: p.Echo, Text: p.Text}
 	}
 	ev := AuthPromptEvent{
-		PromptID: id, Label: label, Host: host, Port: port, User: user,
-		Name: name, Instruction: instruction, Questions: qs,
+		PromptID: id, Label: hop.Label, Host: hop.Host, Port: hop.Port, User: hop.User,
+		Name: name, Instruction: instruction, Questions: qs, PromptJump: promptJump(hop),
 	}
-	t := promptTargetFor(host)
-	offer := t != nil && t.offerSave && isPasswordChallenge(prompts)
-	if offer {
+	jump := hop.Step > 0
+	ev.CanSwitchUser = hop.CanSwitchUser && isPasswordChallenge(prompts)
+	var t *promptTarget
+	offer := false
+	if jump {
+		// Kept on the bastion's own connection, when it has no password yet.
+		offer = hop.ConnectionID != "" && isPasswordChallenge(prompts) && !a.GetConnectionHasPassword(hop.ConnectionID)
+		ev.SaveFor = hop.Name
+	} else if t = promptTargetFor(hop.Host); t != nil && t.offerSave && isPasswordChallenge(prompts) {
+		offer = true
 		ev.SaveFor = t.name
+	}
+	if !offer {
+		ev.SaveFor = ""
+	} else {
 		ev.SaveLocked = a.vault.Status().Kind != creds.StatusUnlocked
 	}
 	EventsEmit("auth_prompt", ev)
@@ -169,11 +216,35 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 	// Asked inside the SSH handshake, which has no context to hand down.
 	r, err := a.waitPrompt(context.Background(), id, ch)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	answers := r.answers
+	var out sshlayer.PromptReply
+	if ev.CanSwitchUser && len(answers) > 2 {
+		if u := strings.TrimSpace(answers[2]); u != "" && u != hop.User {
+			out.User = u
+		}
+	}
+	save := offer && !ev.SaveLocked && len(r.answers) > 1 && r.answers[1] == "save"
 	if len(answers) > len(prompts) {
 		answers = answers[:len(prompts)]
+	}
+	out.Answers = answers
+	// The username to keep with a saved password: one that replaces the
+	// configured one, typed now or at an earlier round.
+	user := out.User
+	if user == "" && hop.Switched {
+		user = hop.User
+	}
+	if jump {
+		switch {
+		case save && len(answers) == 1:
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, user, answers[0]) }
+		case mentionsPassword(prompts):
+			// Asked again: the password ticked before did not log in.
+			out.Commit = func() {}
+		}
+		return out, nil
 	}
 	if mentionsPassword(prompts) {
 		// Every round asking for a password again (with a code, say)
@@ -181,19 +252,55 @@ func (a *App) promptInteractiveAuth(label, host string, port int, user, name, in
 		// ticked answer below notes the new one. Without one target to
 		// tell, every connect to this host drops its noted password:
 		// saving none is safe, a stale one is not.
-		clearPromptPasswords(host)
+		clearPromptPasswords(hop.Host)
 	}
 	if offer && !ev.SaveLocked && len(answers) == 1 {
 		// The last password typed for the target is what logged in (or
 		// nothing is stored at all); an unticked answer drops an earlier
 		// ticked one.
 		pass := ""
-		if len(r.answers) > 1 && r.answers[1] == "save" {
+		if save {
 			pass = answers[0]
+		}
+		if user != "" {
+			keep := ""
+			if save {
+				keep = user
+			}
+			rememberPromptUser(t, keep)
 		}
 		savePromptPassword(t, pass)
 	}
-	return answers, nil
+	return out, nil
+}
+
+// saveTypedLogin keeps a login typed at a prompt on a saved connection: the
+// password in the vault, the username as the connection's own setting (My
+// settings on a catalog connection). Empty values are left alone. A failure
+// is logged and does not touch the connect that just worked.
+func (a *App) saveTypedLogin(connectionID, user, pass string) {
+	c, err := a.db.GetConnection(connectionID)
+	if err != nil {
+		log.Printf("save login for %s: %v", connectionID, err)
+		return
+	}
+	if user != "" {
+		ov := c.Overrides
+		ov.Username = &user
+		if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+			log.Printf("save username for %s: %v", connectionID, err)
+		} else {
+			a.recordAudit("connection.username.save", connectionID, map[string]string{"name": c.Name})
+		}
+	}
+	if pass != "" {
+		if err := a.SetConnectionPassword(connectionID, pass); err != nil {
+			log.Printf("save password for %s: %v", connectionID, err)
+		} else {
+			a.recordAudit("connection.password.save", connectionID, map[string]string{"name": c.Name})
+		}
+	}
+	EventsEmit("connection_login_saved", map[string]string{"connection_id": connectionID})
 }
 
 // isPasswordChallenge reports whether a challenge asks only for a
