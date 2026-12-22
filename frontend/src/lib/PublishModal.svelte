@@ -241,10 +241,14 @@
   }
 </script>
 
+<!-- On the window: a click on the dialog's text leaves the focus outside it,
+     where its own key handler hears nothing. An open folder picker keeps its
+     Escape to itself. -->
+<svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !busy) { e.preventDefault(); onClose(); } }} />
+
 <div class="overlay" role="presentation">
   <div class="modal" role="dialog" aria-modal="true" tabindex="-1"
-    use:clickOutside={{ onOutside: () => { if (!busy) onClose(); } }}
-    onkeydown={(e) => { if (e.key === "Escape" && !busy) onClose(); }}>
+    use:clickOutside={{ onOutside: () => { if (!busy) onClose(); } }}>
     <header>
       <h2><IconUsers size={15} /> Publish "{folderName}" to a catalog</h2>
       <button class="close" onclick={onClose} title="Close (Esc)" disabled={busy}><IconX size={14} /></button>

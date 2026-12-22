@@ -828,6 +828,9 @@
     if (recordMode) {
       recordDoc = catRec?.form?.doc_md ?? "";
       recordIcon = null;
+    } else {
+      passwordInput = "";
+      vncPasswordInput = "";
     }
     draftEpoch++;
   }
@@ -1825,7 +1828,7 @@
   // Dirty tracking: does the edit snapshot differ from the saved
   // connection? Drives the "unsaved changes" indicator on Save and the
   // warn-before-leave prompt. Compares the same fields saveConn writes.
-  const dirty = $derived.by(() => {
+  const fieldsDirty = $derived.by(() => {
     if (!conn || !editing) return false;
     const src = connSrc ?? conn;
     const o = src.overrides ?? {};
@@ -1886,8 +1889,14 @@
     draftConnSent = snapDraft(editing);
     let ok = false;
     try {
-      ok = await saveConnNow();
-      return ok;
+      // Taken before the save: it reloads the row.
+      const id = conn.id, pass = recordMode ? "" : passwordInput, vnc = recordMode ? "" : vncPasswordInput;
+      // With only a password typed the row itself has nothing to save.
+      ok = !fieldsDirty && (pass || vnc) ? true : await saveConnNow();
+      if (!ok || !(pass || vnc)) return ok;
+      const stored = await savePasswords(id, pass, vnc);
+      if (stored) { saveError = null; if (!savedHint) showSaved(); }
+      return stored;
     } finally {
       connSaving = false;
       // Reconcile once now: saved - against what was sent; failed - against
@@ -1898,6 +1907,25 @@
       draftReconcile++;
     }
   }
+  let passwordInput = $state("");
+  let vncPasswordInput = $state("");
+  // Passwords typed and not saved yet. They live in the vault, never in a
+  // catalog record, so record mode neither shows nor saves them.
+  const passwordsDirty = $derived(!!conn && !recordMode && (!!passwordInput || !!vncPasswordInput));
+  const dirty = $derived(fieldsDirty || passwordsDirty);
+
+  async function savePasswords(id: string, pass: string, vnc: string): Promise<boolean> {
+    try {
+      if (pass) await savePassword(id, pass);
+      if (vnc) await saveVncPassword(id, vnc);
+      return true;
+    } catch (e) {
+      saveError = "Password: " + errMsg(e);
+      toast.err(`Password not saved: ${errMsg(e)}`, 8000);
+      return false;
+    }
+  }
+
   async function saveConnNow(): Promise<boolean> {
     if (!conn || !editing) return false;
     const dbErr = dbDraftError(editing.db);
@@ -2167,8 +2195,6 @@
     isKeyAuthKind(effectiveAuthCred?.kind) ? effectiveAuthCred!.kind : null,
   );
 
-  let passwordInput = $state("");
-  let passwordSaving = $state(false);
 
   // By id, not by row: a tree reload (after Set, say) hands in a new object
   // for the same connection and must not drop what is being typed.
@@ -2191,24 +2217,16 @@
     });
   });
 
-  async function savePassword() {
-    if (!conn || !passwordInput) return;
-    passwordSaving = true;
-    try {
-      const id = conn.id;
-      const sent = passwordInput;
-      await api.setConnectionPassword(id, sent);
-      if (conn?.id === id) passwordProbe++;
-      connectionActions.clearConnectErrors();
-      void tree.load(); // the row knows it has a password (Show steps)
-      // Only for the connection still shown, and only if nothing was typed
-      // meanwhile: the field may already belong to the next connection.
-      if (conn?.id === id) {
-        passwordState = { id, has: true };
-        if (passwordInput === sent) passwordInput = "";
-      }
-    } finally {
-      passwordSaving = false;
+  async function savePassword(id: string, sent: string) {
+    await api.setConnectionPassword(id, sent);
+    if (conn?.id === id) passwordProbe++;
+    connectionActions.clearConnectErrors();
+    void tree.load(); // the row knows it has a password (Show steps)
+    // Only for the connection still shown, and only if nothing was typed
+    // meanwhile: the field may already belong to the next connection.
+    if (conn?.id === id) {
+      passwordState = { id, has: true };
+      if (passwordInput === sent) passwordInput = "";
     }
   }
 
@@ -2224,30 +2242,24 @@
   // ----- Per-connection VNC password (RFB auth) -----
 
   let vncPasswordHasValue = $state(false);
-  let vncPasswordInput = $state("");
-  let vncPasswordSaving = $state(false);
 
   $effect(() => {
     // VNC is desktop-only (the backend IPC is excluded on mobile), so skip
     // the has-password probe there - it would reject on a missing binding.
-    if (conn && !isMobile) {
-      api.getConnectionHasVncPassword(conn.id).then((v) => (vncPasswordHasValue = v));
-      vncPasswordInput = "";
-    } else {
-      vncPasswordHasValue = false;
-      vncPasswordInput = "";
+    // By id: a reload of the same row must not drop what is being typed.
+    const id = passwordConnId;
+    vncPasswordInput = "";
+    vncPasswordHasValue = false;
+    if (id && !isMobile) {
+      api.getConnectionHasVncPassword(id).then((v) => { if (conn?.id === id) vncPasswordHasValue = v; });
     }
   });
 
-  async function saveVncPassword() {
-    if (!conn || !vncPasswordInput) return;
-    vncPasswordSaving = true;
-    try {
-      await api.setConnectionVncPassword(conn.id, vncPasswordInput);
+  async function saveVncPassword(id: string, sent: string) {
+    await api.setConnectionVncPassword(id, sent);
+    if (conn?.id === id) {
       vncPasswordHasValue = true;
-      vncPasswordInput = "";
-    } finally {
-      vncPasswordSaving = false;
+      if (vncPasswordInput === sent) vncPasswordInput = "";
     }
   }
 
@@ -3292,15 +3304,13 @@
           </div>
         </label>
       {/if}
+      {#if !recordMode}
       <label class="span-2">Password
         <div class="row pass-row">
           <PasswordInput
             bind:value={passwordInput}
             placeholder={passwordHasValue ? "(saved - type to change)" : "(not set)"}
           />
-          <button disabled={!passwordInput || passwordSaving} onclick={savePassword}>
-            {passwordSaving ? "…" : "Set"}
-          </button>
           {#if passwordHasValue}
             <button class="danger" onclick={clearPassword}>Clear</button>
           {/if}
@@ -3320,6 +3330,7 @@
           <span class="pass-hint">Password saved - will be used for auth</span>
         {/if}
       </label>
+      {/if}
       {/if}
       <p class="section-label span-2">Options</p>
       {#if !isLocal && !isWeb}
@@ -3736,20 +3747,19 @@
               <option value="on">Through SSH - dial 127.0.0.1:port on the remote</option>
             </select>
           </label>
+          {#if !recordMode}
           <label class="span-2">VNC password
             <div class="row pass-row">
               <PasswordInput
                 bind:value={vncPasswordInput}
                 placeholder={vncPasswordHasValue ? "(saved - type to change)" : "(none - noVNC prompts if required)"}
               />
-              <button type="button" disabled={!vncPasswordInput || vncPasswordSaving} onclick={saveVncPassword}>
-                {vncPasswordSaving ? "…" : "Set"}
-              </button>
               {#if vncPasswordHasValue}
                 <button type="button" class="danger" onclick={clearVncPassword}>Clear</button>
               {/if}
             </div>
           </label>
+      {/if}
         </div>
         {/if}
       </div>

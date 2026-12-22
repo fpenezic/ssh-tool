@@ -109,17 +109,20 @@ function credValue(env: PathEnv, ref: string | undefined, from: string): StepVal
   return c ? { text: c.name, from, tone: "" } : { text: "missing credential", from, tone: "warn" };
 }
 
+// What a hop without a login of its own takes, and how to name it.
+type Fallback = { user: Picked; auth: Picked; as?: string };
+
 // fallback: what a jump hop takes when it sets no user / credential of its
 // own - the target's (internal/ssh buildChain).
 // resolved: the step is a connection the resolver resolves (a saved or an
 // inventory bastion), whose explicit "" credential stops its folders but
 // then counts as unset (finalize), so the target's applies to it.
-function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: { user: Picked; auth: Picked }, resolved = false): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
-  const u = pick(own, ownFrom, layers, "username") ?? (fallback?.user ? { value: fallback.user.value, from: "as the target" } : undefined);
+function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: Fallback, resolved = false): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
+  const u = pick(own, ownFrom, layers, "username") ?? (fallback?.user ? { value: fallback.user.value, from: fallback.as ?? "as the target" } : undefined);
   const p = pick(own, ownFrom, layers, "port");
   let a = pick(own, ownFrom, layers, "auth_ref");
   if (resolved && a?.value === "") a = undefined;
-  a = a ?? (fallback?.auth ? { value: fallback.auth.value, from: "as the target" } : undefined);
+  a = a ?? (fallback?.auth ? { value: fallback.auth.value, from: fallback.as ?? "as the target" } : undefined);
   const signIn = credValue(env, a?.value, a?.from ?? "");
   let user: string = u?.value ?? "";
   // The user this step really logs in as: with none set, the credential's
@@ -154,24 +157,13 @@ function withOwnPassword(env: PathEnv, was: StepValue, auth: Picked, what: strin
   return { ...was, text: `${c.name}, then ${pw}`, from: `credential ${auth!.from}, password on ${on}`, tone: "" };
 }
 
-export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
+// The hops of a jump chain, first dialled first. self: the connection whose
+// chain this is (a chain that reaches it ends there); path: the bastions
+// being expanded, so a loop of saved chains stops.
+function hopSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, self: Set<string>, fb: Fallback, path: Set<string> = new Set()): PathStep[] {
   const out: PathStep[] = [];
-  if (net) {
-    out.push({
-      kind: "network",
-      name: net.name,
-      address: { text: net.detail, from: net.from ? `from ${net.from}` : "on this connection", tone: net.tone },
-      extra: [],
-      marker: net.marker,
-    });
-  }
-  // The target first: a hop that sets no user / credential uses its.
-  const tLayers = env.layers(target.folderId);
-  const tv = addressValue(env, target.hostname, target.own, "on this connection", tLayers);
-  const fb = { user: tv.user, auth: tv.auth };
-  const self = new Set(target.selfIds ?? []);
-  let i = 0;
-  for (let cur = chain ?? null; cur && i < 100; cur = cur.via ?? null, i++) {
+  let depth = 0;
+  for (let cur = chain ?? null; cur && depth < 100; cur = cur.via ?? null, depth++) {
     // An inventory host that a saved connection stands for is that
     // connection, before the owner check (resolver.canonicalHop).
     const hopId = cur.connection_id?.startsWith("dyn:") ? (env.linkedConn?.(cur.connection_id) ?? cur.connection_id) : cur.connection_id;
@@ -217,21 +209,23 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
         out.push({ kind: "jump", name: "(deleted connection)", address: { text: "missing", from: chainFrom, tone: "warn" }, extra: [] });
         continue;
       }
+      const before = out.length;
       const layers = env.layers(c.folder_id);
       const v = addressValue(env, c.hostname, c.overrides, `on ${c.name}`, layers, fb, true);
       if (env.hasPassword?.(ref) && !v.signIn.marker) v.signIn = withOwnPassword(env, v.signIn, v.auth, "this bastion's password", c.name);
       // The bastion's own route counts only when it is the first hop
       // (resolver.expandChain); later hops are reached through this chain.
-      let note = "saved connection";
-      if (i === 0) {
-        const jh = c.overrides?.jump_host ?? layers.map((l) => l.settings?.jump_host).find((x) => x != null);
-        // A chain that starts at the bastion itself (it sits in the folder
-        // it serves) is cut there by the resolver: no hops of its own.
-        const first = jh?.kind === "chain" && jh.chain?.connection_id?.startsWith("dyn:")
-          ? (env.linkedConn?.(jh.chain.connection_id) ?? jh.chain.connection_id)
-          : jh?.chain?.connection_id;
-        if (jh?.kind === "chain" && jh.chain && first !== ref) note = "saved connection, reached through its own jump chain (not listed here: see its own Path)";
+      // Its hops take its login where they have none.
+      if (out.length === 0) {
+        const own = c.overrides?.jump_host;
+        const jl = own != null ? null : layers.find((l) => l.settings?.jump_host != null);
+        const jh = own ?? jl?.settings?.jump_host;
+        if (jh?.kind === "chain" && jh.chain && !path.has(ref)) {
+          out.push(...hopSteps(env, jh.chain, jl ? `from ${jl.name}` : `on ${c.name}`, new Set([ref]),
+            { user: v.user, auth: v.auth, as: `as ${c.name}` }, new Set([...path, ref])));
+        }
       }
+      const note = out.length > before && before === 0 ? "saved connection, through the steps above (its own jump chain)" : "saved connection";
       out.push({ kind: "jump", name: c.name, address: v.address, signIn: v.signIn, extra: [], note });
       continue;
     }
@@ -239,6 +233,26 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
     const v = addressValue(env, cur.hostname, { username: cur.username, port: cur.port, auth_ref: cur.auth_ref ?? undefined }, chainFrom, [], fb);
     out.push({ kind: "jump", name: cur.hostname, address: v.address, signIn: v.signIn, extra: [] });
   }
+  return out;
+}
+
+export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFrom: string, target: TargetInput, net: NetworkInput | null): PathStep[] {
+  const out: PathStep[] = [];
+  if (net) {
+    out.push({
+      kind: "network",
+      name: net.name,
+      address: { text: net.detail, from: net.from ? `from ${net.from}` : "on this connection", tone: net.tone },
+      extra: [],
+      marker: net.marker,
+    });
+  }
+  // The target first: a hop that sets no user / credential uses its.
+  const tLayers = env.layers(target.folderId);
+  const tv = addressValue(env, target.hostname, target.own, "on this connection", tLayers);
+  const fb = { user: tv.user, auth: tv.auth };
+  const self = new Set(target.selfIds ?? []);
+  out.push(...hopSteps(env, chain, chainFrom, self, fb));
 
   const layers = tLayers;
   const own = target.own;

@@ -45,8 +45,10 @@ html {
     --surface0: #313244;
     --surface1: #45475a;
     --surface2: #585b70;
-    --overlay0: #6c7086;
-    --overlay1: #7f849c;
+    /* overlay0 and overlay1 carry small text (hints, tab labels): lighter
+       than Catppuccin's own, for 4.5:1 on the base and panel colours. */
+    --overlay0: #8286a0;
+    --overlay1: #8f94ad;
     --overlay2: #9399b2;
     --subtext0: #a6adc8;
     --subtext1: #bac2de;
@@ -87,6 +89,8 @@ html {
     --on-accent:    var(--base);
     --ok:           var(--green);
     --warn:         var(--yellow);
+    /* Dimmer than any text, on purpose: an example is not a value. */
+    --placeholder:  #6c7086;
     --danger:       var(--red);
     --broadcast:    var(--peach);
 }
@@ -110,11 +114,13 @@ html.theme-light {
     --surface0: #ccd0da;
     --surface1: #bcc0cc;
     --surface2: #acb0be;
-    --overlay0: #9ca0b0;
-    --overlay1: #8c8fa1;
-    --overlay2: #7c7f93;
-    --subtext0: #6c6f85;
-    --subtext1: #5c5f77;
+    /* Darker than Latte's own, for 4.5:1 as text (see the dark block). */
+    --placeholder: #6c6f85;
+    --overlay0: #62657b;
+    --overlay1: #5f6278;
+    --overlay2: #5f6278;
+    --subtext0: #5c5f77;
+    --subtext1: #525570;
     --text:     #4c4f69;
     --blue:     #1e66f5;
     --lavender: #7287fd;
@@ -137,6 +143,7 @@ html.theme-light {
 html.theme-hc {
     --subtext0: #dcdfe8;
     --overlay0: #b6bccf;
+    --placeholder: #b6bccf;
     --surface0: #585b70;
     --blue:     #b4befe;
 }
@@ -210,16 +217,9 @@ body {
    looked the same as a typed 127.0.0.1. Dimmer and italic, in every theme. */
 #app input::placeholder,
 #app textarea::placeholder {
-    color: var(--overlay0);
+    color: var(--placeholder);
     opacity: 1;
     font-style: italic;
-}
-/* Latte's overlay0 is too faint on its field background (about 2:1);
-   subtext0 keeps the hint readable (about 4.5:1) and the italic still
-   tells it from a value. */
-html.theme-light #app input::placeholder,
-html.theme-light #app textarea::placeholder {
-    color: var(--subtext0);
 }
 #app input.editable-select {
     user-select: text;

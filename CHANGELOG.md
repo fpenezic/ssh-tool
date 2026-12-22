@@ -19,6 +19,13 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Show steps** names a bastion's own stored password instead of "signs in with none".
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
+### Editor and display
+
+- **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
+- **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
+- **Hints and tab labels are easier to read**, in the dark and the light theme.
+- Escape closes the publish dialog.
+
 ### Shared catalogs
 
 - **Your own username is pointed out before you publish.** The publish dialog lists every username that would go, marks the one that looks like yours and lets you leave out just that one.
