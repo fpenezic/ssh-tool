@@ -58,7 +58,7 @@ func TestJumpPromptSavesOnTheBastion(t *testing.T) {
 
 	// Wrong password with Save ticked, as another user.
 	answerNext(a, "typo", "save", "marko")
-	r, err := a.promptInteractiveAuth(hop, "", "", pwQuestion)
+	r, err := a.promptInteractiveAuth(context.Background(), hop, "", "", pwQuestion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestJumpPromptSavesOnTheBastion(t *testing.T) {
 	// Asked again as marko; the right one, ticked.
 	hop.User, hop.Switched = "marko", true
 	answerNext(a, "right", "save", "marko")
-	if r, err = a.promptInteractiveAuth(hop, "", "", pwQuestion); err != nil {
+	if r, err = a.promptInteractiveAuth(context.Background(), hop, "", "", pwQuestion); err != nil {
 		t.Fatal(err)
 	}
 	if r.User != "" {
@@ -105,7 +105,7 @@ func TestJumpPromptUntickedRetryKeepsNothing(t *testing.T) {
 	}
 	hop := sshlayer.PromptHop{Host: "b1.example.com", Port: 22, Name: "b1", Step: 1, Steps: 1, User: "ana", ConnectionID: b.ID}
 	answerNext(a, "right", "", "")
-	r, err := a.promptInteractiveAuth(hop, "", "", pwQuestion)
+	r, err := a.promptInteractiveAuth(context.Background(), hop, "", "", pwQuestion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,5 +115,50 @@ func TestJumpPromptUntickedRetryKeepsNothing(t *testing.T) {
 	r.Commit()
 	if a.GetConnectionHasPassword(b.ID) {
 		t.Error("an unticked answer was saved")
+	}
+}
+
+// A login is kept only for the address it worked on, and never over a
+// password the connection got while the prompt was open.
+func TestSaveTypedLoginChecksTheRecord(t *testing.T) {
+	a := promptTestApp(t)
+	b, err := a.db.CreateConnection(store.NewConnection{Name: "b1", Hostname: "b1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.saveTypedLogin(b.ID, "old.example.com", "marko", "pw")
+	if c, _ := a.db.GetConnection(b.ID); c.PasswordVaultKey != nil || c.Overrides.Username != nil {
+		t.Error("a login for another address was saved")
+	}
+	if err := a.SetConnectionPassword(b.ID, "mine"); err != nil {
+		t.Fatal(err)
+	}
+	a.saveTypedLogin(b.ID, "B1.example.com", "marko", "pw")
+	c, _ := a.db.GetConnection(b.ID)
+	if c.Overrides.Username != nil {
+		t.Error("half a login was saved")
+	}
+	if pw, _, _ := a.vault.Get(*c.PasswordVaultKey); pw != "mine" {
+		t.Error("a password set meanwhile was overwritten")
+	}
+}
+
+// A username remembered at the username prompt is dropped when another
+// account is typed without Save at the password prompt.
+func TestSwitchWithoutSaveForgetsRememberedUser(t *testing.T) {
+	a := promptTestApp(t)
+	end := beginPromptTarget("db1.example.com", &promptTarget{name: "db1", connID: "c1", offerSave: true})
+	answerNext(a, "ana", "remember")
+	hop := sshlayer.PromptHop{Host: "db1.example.com", Port: 22}
+	if _, err := a.promptUsername(context.Background(), hop); err != nil {
+		t.Fatal(err)
+	}
+	hop.User, hop.CanSwitchUser = "ana", true
+	answerNext(a, "pw", "", "marko")
+	if _, err := a.promptInteractiveAuth(context.Background(), hop, "", "", pwQuestion); err != nil {
+		t.Fatal(err)
+	}
+	if user, pass := end(); user != "" || pass != "" {
+		t.Errorf("would save %q", user)
 	}
 }

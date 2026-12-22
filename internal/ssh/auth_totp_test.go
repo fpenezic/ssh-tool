@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"net"
@@ -98,7 +99,7 @@ func TestTargetAuthPromptsOnlyForCode(t *testing.T) {
 	defer func() { InteractiveAuthHook = old }()
 	sp, _ := totp.Parse(testTOTP)
 	var asked []string
-	InteractiveAuthHook = func(_ PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
+	InteractiveAuthHook = func(_ context.Context, _ PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
 		for _, p := range ps {
 			asked = append(asked, p.Text)
 		}

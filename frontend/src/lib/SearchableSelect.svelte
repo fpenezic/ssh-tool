@@ -106,7 +106,7 @@
     if (e.key === "Escape") { e.preventDefault(); closeDropdown(); return; }
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      activeIdx = Math.min(filtered.length - 1, activeIdx + 1);
+      activeIdx = Math.min(filtered.length - (onNew ? 0 : 1), activeIdx + 1);
       scrollActiveIntoView();
       return;
     }
@@ -119,6 +119,7 @@
     if (e.key === "Enter") {
       e.preventDefault();
       if (activeIdx === -1) pickOption("");
+      else if (onNew && activeIdx === filtered.length) { closeDropdown(); onNew(); }
       else if (filtered[activeIdx]) pickOption(filtered[activeIdx].value);
     }
   }
@@ -196,7 +197,7 @@
         <!-- preventDefault: inside a <label> the click would go on to the
              trigger once this row is gone, open the list again and close the
              dialog that just opened (a click outside it). -->
-        <button type="button" class="row new-row" onclick={(e) => { e.preventDefault(); closeDropdown(); onNew(); }}
+        <button type="button" class="row new-row" class:active={activeIdx === filtered.length} onmousemove={() => (activeIdx = filtered.length)} onclick={(e) => { e.preventDefault(); closeDropdown(); onNew(); }}
           onkeydown={(e) => { if (e.key === "Enter") e.stopPropagation(); /* not the list's pick */ }}>{newLabel}</button>
       {/if}
     </div>

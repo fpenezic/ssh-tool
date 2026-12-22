@@ -180,14 +180,15 @@
   async function add() {
     const u = addURL.trim();
     if (!u || adding) return;
+    adding = true;
     // The sign-in is kept in the vault: open the gate (it creates a vault
     // too) instead of failing. The address stays typed.
     await vaultState.refresh();
     if (vaultState.status !== "unlocked") {
+      adding = false;
       openVault();
       return;
     }
-    adding = true;
     try {
       const c = await api.catalogAdd(u, addNet);
       addURL = "";

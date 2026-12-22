@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -32,6 +33,10 @@ import (
 // disconnect/reconnect without holding the bastion open - a fresh connect
 // + jump comes up fast anyway. Settings -> Connection overrides it.
 const bastionLingerDefault = 10 * time.Second
+
+// quietPoolWait bounds how long a caller with nobody to ask waits for a
+// bastion a connect is signing in to (as long as its own login may take).
+var quietPoolWait = 90 * time.Second
 
 // jumpEntry is one shared jump-prefix connection.
 type jumpEntry struct {
@@ -118,7 +123,9 @@ func newJumpPool() *jumpPool {
 }
 
 // acquire returns a shared bastion client for the connection's jump
-// prefix, building it once and reusing it for later callers. release must
+// prefix, building it once and reusing it for later callers (whatever login
+// opened it, one typed at its prompt too: it is one user's own way in, and
+// each target still signs in for itself). release must
 // be called exactly once when the caller's session tears down. Returns
 // (nil, nil, "", nil) when the connection has no jump prefix (nothing to
 // share) so Connect falls back to building its own chain.
@@ -173,10 +180,20 @@ func (p *jumpPool) acquire(
 			break
 		}
 		p.mu.Unlock()
+		// A connect's build may wait on its user, or on a server that went
+		// silent (it has no login deadline); a batch run has one.
+		var expire <-chan time.Time
+		if !e.quiet && !sshlayer.PromptsAllowed(ctx) {
+			t := time.NewTimer(quietPoolWait)
+			defer t.Stop()
+			expire = t.C
+		}
 		select {
 		case <-e.ready:
 		case <-ctx.Done():
 			return nil, nil, "", ctx.Err()
+		case <-expire:
+			return nil, nil, "", fmt.Errorf("another connect has been signing in to this jump host for %s", quietPoolWait)
 		}
 		p.mu.Lock()
 		if e.client == nil {

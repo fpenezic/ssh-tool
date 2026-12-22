@@ -406,3 +406,31 @@ func TestJumpPoolAskingWaiterRebuildsQuietFailure(t *testing.T) {
 		}
 	}
 }
+
+// A batch run does not wait forever for a connect that is still signing in.
+func TestJumpPoolQuietWaitIsBounded(t *testing.T) {
+	old := quietPoolWait
+	quietPoolWait = 50 * time.Millisecond
+	defer func() { quietPoolWait = old }()
+	p, _, _ := newTestPool()
+	inner := p.build
+	gate, building := make(chan struct{}), make(chan struct{})
+	p.build = func(ctx context.Context, s *store.ResolvedSettings, d sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error) {
+		close(building)
+		<-gate
+		return inner(ctx, s, d)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, r, _, err := p.acquire(sshlayer.WithPrompts(context.Background()), jumpSettings("bastion", "a"), sshlayer.JumpPrefixDeps{}); err == nil {
+			r()
+		}
+	}()
+	<-building
+	if _, _, _, err := p.acquire(context.Background(), jumpSettings("bastion", "b"), sshlayer.JumpPrefixDeps{}); err == nil {
+		t.Error("a batch run got a bastion that was never signed in to")
+	}
+	close(gate)
+	<-done
+}

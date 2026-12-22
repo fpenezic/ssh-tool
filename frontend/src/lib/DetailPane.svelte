@@ -2198,7 +2198,7 @@
       const id = conn.id;
       const sent = passwordInput;
       await api.setConnectionPassword(id, sent);
-      passwordProbe++;
+      if (conn?.id === id) passwordProbe++;
       connectionActions.clearConnectErrors();
       void tree.load(); // the row knows it has a password (Show steps)
       // Only for the connection still shown, and only if nothing was typed
@@ -2216,7 +2216,7 @@
     if (!conn) return;
     const id = conn.id;
     await api.clearConnectionPassword(id);
-    passwordProbe++;
+    if (conn?.id === id) passwordProbe++;
     void tree.load();
     if (conn?.id === id) passwordState = { id, has: false };
   }

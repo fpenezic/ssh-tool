@@ -784,7 +784,7 @@ func Connect(
 		})
 
 		isLastHop := i == len(chain)-1
-		login := &hopLogin{hop: h.prompt(), user: func() string { return h.Username }}
+		login := &hopLogin{ctx: ctx, hop: h.prompt(), user: func() string { return h.Username }}
 		if h.typed != nil {
 			login.commit = h.typed.commit
 		}
@@ -912,6 +912,7 @@ func Connect(
 			User:              h.Username,
 			Auth:              methods,
 			HostKeyCallback:   login.checkHostKey(hostKeyCB, h.typed),
+			AuthCallback:      login.nextMethod,
 			HostKeyAlgorithms: pinnedAlgos,
 			Timeout:           connectTimeout,
 			// Present an OpenSSH-style version string. golang.org/x/crypto

@@ -10,10 +10,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -173,14 +175,14 @@ func (a *App) promptUsername(ctx context.Context, hop sshlayer.PromptHop) (sshla
 		if t != nil {
 			rememberPromptUser(t, out.User)
 		} else {
-			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, out.User, "") }
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, out.User, "") }
 		}
 	}
 	return out, nil
 }
 
 // promptInteractiveAuth backs sshlayer.InteractiveAuthHook.
-func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction string, prompts []sshlayer.InteractiveAuthPrompt) (sshlayer.PromptReply, error) {
+func (a *App) promptInteractiveAuth(ctx context.Context, hop sshlayer.PromptHop, name, instruction string, prompts []sshlayer.InteractiveAuthPrompt) (sshlayer.PromptReply, error) {
 	var none sshlayer.PromptReply
 	id, ch := a.registerPrompt()
 	defer a.unregisterPrompt(id)
@@ -213,8 +215,7 @@ func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction st
 	EventsEmit("auth_prompt", ev)
 	a.RequestAttention()
 
-	// Asked inside the SSH handshake, which has no context to hand down.
-	r, err := a.waitPrompt(context.Background(), id, ch)
+	r, err := a.waitPrompt(ctx, id, ch)
 	if err != nil {
 		return none, err
 	}
@@ -239,7 +240,7 @@ func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction st
 	if jump {
 		switch {
 		case save && len(answers) == 1:
-			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, user, answers[0]) }
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, user, answers[0]) }
 		case mentionsPassword(prompts):
 			// Asked again: the password ticked before did not log in.
 			out.Commit = func() {}
@@ -254,6 +255,15 @@ func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction st
 		// saving none is safe, a stale one is not.
 		clearPromptPasswords(hop.Host)
 	}
+	if t != nil && user != "" {
+		// Another account now: kept only with this login, and a username
+		// remembered before it is not the one that signs in.
+		keep := ""
+		if save {
+			keep = user
+		}
+		rememberPromptUser(t, keep)
+	}
 	if offer && !ev.SaveLocked && len(answers) == 1 {
 		// The last password typed for the target is what logged in (or
 		// nothing is stored at all); an unticked answer drops an earlier
@@ -262,42 +272,57 @@ func (a *App) promptInteractiveAuth(hop sshlayer.PromptHop, name, instruction st
 		if save {
 			pass = answers[0]
 		}
-		if user != "" {
-			keep := ""
-			if save {
-				keep = user
-			}
-			rememberPromptUser(t, keep)
-		}
 		savePromptPassword(t, pass)
 	}
 	return out, nil
 }
 
+// typedLoginMu keeps two saves from mixing one's username with the other's
+// password.
+var typedLoginMu sync.Mutex
+
 // saveTypedLogin keeps a login typed at a prompt on a saved connection: the
 // password in the vault, the username as the connection's own setting (My
-// settings on a catalog connection). Empty values are left alone. A failure
-// is logged and does not touch the connect that just worked.
-func (a *App) saveTypedLogin(connectionID, user, pass string) {
+// settings on a catalog connection). Empty values are left alone. host is
+// where the login worked: the connection may have been edited while the
+// prompt was open, and a login is not kept for another address, nor over a
+// password set meanwhile. A failure is reported and does not touch the
+// connect that just worked.
+func (a *App) saveTypedLogin(connectionID, host, user, pass string) {
+	typedLoginMu.Lock()
+	defer typedLoginMu.Unlock()
+	fail := func(name string, err error) {
+		log.Printf("save login for %s: %v", connectionID, err)
+		EventsEmit("connection_login_save_failed", map[string]string{"name": name, "error": err.Error()})
+	}
 	c, err := a.db.GetConnection(connectionID)
 	if err != nil {
-		log.Printf("save login for %s: %v", connectionID, err)
+		fail("the connection", err)
 		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(c.Hostname), strings.TrimSpace(host)) {
+		fail(c.Name, errors.New("its address changed while you were signing in"))
+		return
+	}
+	if pass != "" && c.PasswordVaultKey != nil {
+		fail(c.Name, errors.New("it got a password of its own meanwhile"))
+		return
+	}
+	// The password first: a username kept without it would be half a login.
+	if pass != "" {
+		if err := a.SetConnectionPassword(connectionID, pass); err != nil {
+			fail(c.Name, err)
+			return
+		}
+		a.recordAudit("connection.password.save", connectionID, map[string]string{"name": c.Name})
 	}
 	if user != "" {
 		ov := c.Overrides
 		ov.Username = &user
 		if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
-			log.Printf("save username for %s: %v", connectionID, err)
+			fail(c.Name, fmt.Errorf("username: %w", err))
 		} else {
 			a.recordAudit("connection.username.save", connectionID, map[string]string{"name": c.Name})
-		}
-	}
-	if pass != "" {
-		if err := a.SetConnectionPassword(connectionID, pass); err != nil {
-			log.Printf("save password for %s: %v", connectionID, err)
-		} else {
-			a.recordAudit("connection.password.save", connectionID, map[string]string{"name": c.Name})
 		}
 	}
 	EventsEmit("connection_login_saved", map[string]string{"connection_id": connectionID})
