@@ -762,7 +762,9 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 			a.reportTunnelStep(ctx, row, "Not reachable directly - ")
 			t, terr := a.ensureTunnelCtx(ctx, row)
 			if errors.Is(terr, errProfilePaused) {
-				return nil, derr // paused meanwhile: the direct dial was it
+				// Paused meanwhile: as the OS routes, which the probe (short,
+				// maybe bound to one NIC) did not try.
+				return direct(ctx, network, addr)
 			}
 			if terr != nil {
 				return nil, fmt.Errorf("direct dial failed (%v) and tunnel failed: %w", derr, terr)
