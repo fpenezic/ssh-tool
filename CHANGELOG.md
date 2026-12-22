@@ -9,6 +9,27 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
+Taking over connections a colleague shared now works without instructions: Connect asks for whatever login is missing, on every jump host too, and publishing no longer hands out your own username unnoticed.
+
+### Connecting
+
+- **Jump hosts ask for their login.** A bastion without a username, a credential or a working password used to end the connect with an error ("no username", "no credential assigned"). Now Connect asks, hop by hop, and says which one it is ("Jump host 1 of 2: edge-1"). A bastion can have a different login than the host behind it. **Save** keeps it on the bastion's own connection, for every host behind it. Batch runs and fleet checks still never ask.
+- **Change the username at the password prompt.** The prompt shows who is signing in and you can type another user, for example when a shared connection names a colleague. Tick Save and the username is kept with the password.
+- **Remember a typed username** on a saved connection, as inventory hosts already offered (off by default).
+- **Show steps** names a bastion's own stored password instead of "signs in with none".
+- Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
+
+### Shared catalogs
+
+- **Your own username is pointed out before you publish.** The publish dialog lists every username that would go, marks the one that looks like yours and lets you leave out just that one.
+- **Adding a catalog without a vault** opens the vault dialog instead of failing with "unlock the vault first"; Home says when there is no vault yet.
+- **New connection in the catalog** takes `user@host:port` and opens on the catalog record, so what you fill in next reaches everyone rather than only you.
+- **A new placeholder can be picked right away** in a catalog record's Credential list; before, you had to bind it yourself first.
+- **New credential...** sits at the end of the connection's Credential list.
+- **Publish to catalog** is in a folder's menu before you have a catalog and leads to adding one. Where you may not publish, the dialog says whom to ask. **Manage access** opens that folder's or connection's page.
+- Placeholders are explained where they appear, and a catalog without any no longer claims it "asks for nothing".
+- The "syncing" badge no longer stays on after a publish.
+
 ### Dynamic inventory
 
 - **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.
