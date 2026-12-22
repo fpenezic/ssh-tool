@@ -863,15 +863,13 @@ func hopPasswordMethods(h hop, vault *creds.Vault, m *AuthMaterial, methods []ss
 }
 
 // typedLoginMethods are a hop's methods after the user changed the account
-// at its prompt: the credential's keys and the password just typed. Stored
-// passwords and one-time codes belong to the other account and stay out.
+// at its prompt: the password just typed, then the credential's keys.
+// Stored passwords and one-time codes belong to the other account and stay
+// out. The password goes first: with a key ahead of it, a login that never
+// checked the password would still save it. A server that wants a key first
+// asks for that alone, and gets it.
 func typedLoginMethods(m *AuthMaterial, t *typedLogin, l *hopLogin) []ssh.AuthMethod {
-	if m != nil {
-		cp := *m
-		cp.Password, cp.TOTP = "", ""
-		m = &cp
-	}
-	return targetAuthMethods(m, &t.password, true, l)
+	return append(targetAuthMethods(nil, &t.password, true, l), m.KeyMethods()...)
 }
 
 // hopPassword is a jump hop's own stored password, "" when it has none or
