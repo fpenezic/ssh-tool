@@ -145,6 +145,7 @@ func (p *jumpPool) acquire(
 	}
 
 	var e *jumpEntry
+	var deadline *time.Timer
 	for {
 		p.mu.Lock()
 		e = p.entries[key]
@@ -184,9 +185,11 @@ func (p *jumpPool) acquire(
 		// silent (it has no login deadline); a batch run has one.
 		var expire <-chan time.Time
 		if !e.quiet && !sshlayer.PromptsAllowed(ctx) {
-			t := time.NewTimer(quietPoolWait)
-			defer t.Stop()
-			expire = t.C
+			if deadline == nil { // one for all rounds of this loop
+				deadline = time.NewTimer(quietPoolWait)
+				defer deadline.Stop()
+			}
+			expire = deadline.C
 		}
 		select {
 		case <-e.ready:

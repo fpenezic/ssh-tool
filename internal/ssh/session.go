@@ -623,7 +623,10 @@ func Connect(
 	}
 	// A jump host asks like the target does, the shared-bastion pool's
 	// included (it builds under this context).
-	ctx = WithPrompts(WithProgress(ctx, progress))
+	ctx = WithProgress(ctx, progress)
+	if _, set := ctx.Value(promptsKey{}).(bool); !set {
+		ctx = WithPrompts(ctx)
+	}
 	chain := buildHopChain(settings)
 	if len(chain) == 0 {
 		return nil, fmt.Errorf("empty chain")
@@ -836,7 +839,7 @@ func Connect(
 			}
 		}
 		if !isLastHop && h.typed == nil {
-			methods = hopPasswordMethods(h, vault, material, methods, true, login)
+			methods = hopPasswordMethods(h, vault, material, methods, PromptsAllowed(ctx), login)
 		}
 		// The target hop: key methods, then the connection's own password and
 		// the credential's as ONE password method ending in the interactive
@@ -873,7 +876,7 @@ func Connect(
 			// No configured username: prompt for one instead of failing, so a
 			// connection can be left user-less (e.g. one key across several
 			// accounts) and the user picks at connect time.
-			if UsernamePromptHook != nil {
+			if UsernamePromptHook != nil && (isLastHop || PromptsAllowed(ctx)) {
 				reply, perr := UsernamePromptHook(ctx, login.hop)
 				if perr != nil {
 					cleanup(clients)

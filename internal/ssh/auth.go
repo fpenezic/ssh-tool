@@ -157,6 +157,12 @@ func WithPrompts(ctx context.Context) context.Context {
 	return context.WithValue(ctx, promptsKey{}, true)
 }
 
+// WithoutPrompts marks a connect nobody started by hand (a redial after a
+// drop): Connect leaves its jump hosts quiet then.
+func WithoutPrompts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, promptsKey{}, false)
+}
+
 // PromptsAllowed reports whether ctx came through WithPrompts.
 func PromptsAllowed(ctx context.Context) bool {
 	v, _ := ctx.Value(promptsKey{}).(bool)
