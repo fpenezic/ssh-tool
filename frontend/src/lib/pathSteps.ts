@@ -118,7 +118,11 @@ type Fallback = { user: Picked; auth: Picked; as?: string };
 // inventory bastion), whose explicit "" credential stops its folders but
 // then counts as unset (finalize), so the target's applies to it.
 function addressValue(env: PathEnv, host: string, own: InheritableSettings | null | undefined, ownFrom: string, layers: Layer[], fallback?: Fallback, resolved = false): { address: StepValue; signIn: StepValue; user: Picked; auth: Picked } {
-  const u = pick(own, ownFrom, layers, "username") ?? (fallback?.user ? { value: fallback.user.value, from: fallback.as ?? "as the target" } : undefined);
+  // A saved bastion logs in as its credential's default user before it takes
+  // the target's (resolver.CredentialUsername).
+  const ownAuth = resolved ? pick(own, ownFrom, layers, "auth_ref")?.value : undefined;
+  const ownDef = ownAuth ? env.credential(ownAuth)?.default_username : null;
+  const u = pick(own, ownFrom, layers, "username") ?? (ownDef ? { value: ownDef, from: "from the credential" } : undefined) ?? (fallback?.user ? { value: fallback.user.value, from: fallback.as ?? "as the target" } : undefined);
   const p = pick(own, ownFrom, layers, "port");
   let a = pick(own, ownFrom, layers, "auth_ref");
   if (resolved && a?.value === "") a = undefined;

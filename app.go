@@ -648,6 +648,13 @@ func (a *App) initialise() {
 	// Jump hops that reference an inventory host resolve through the same
 	// synthetic connection a direct connect to that host builds.
 	resolver.DynamicHostLookup = a.dynamicHostForRef
+	resolver.CredentialUsername = func(ref string) string {
+		cred, err := a.db.GetCredential(ref)
+		if err != nil || cred == nil || cred.DefaultUsername == nil {
+			return ""
+		}
+		return *cred.DefaultUsername
+	}
 	// A host pinned into a connection, or linked to one, is that
 	// connection when a jump hop names it (dyn_links.go).
 	resolver.DynamicLinkedConn = func(ref string) (string, error) {

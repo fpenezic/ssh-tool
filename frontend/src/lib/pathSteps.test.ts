@@ -196,6 +196,13 @@ describe("pathSteps", () => {
     expect(h.signIn?.text).toBe("ops key");
   });
 
+  it("a saved bastion uses its credential's default user before the target's", () => {
+    const e: PathEnv = { ...env, layers: () => [], connection: () => ({ name: "bastion", hostname: "b.example.com", folder_id: null, overrides: { auth_ref: "k2" } }) };
+    const [h] = pathSteps(e, { hostname: "", connection_id: "bx" }, "", target({ username: "app", auth_ref: "k1" }), null);
+    expect(h.address?.text).toBe("deployer@b.example.com:22");
+    expect(h.address?.from).toContain("from the credential");
+  });
+
   it("a bastion's explicit None stops its folders, then the target's credential applies", () => {
     const [h] = pathSteps(env, { hostname: "", connection_id: "b2" }, "", target({ auth_ref: "k2" }), null);
     expect(h.signIn).toMatchObject({ text: "deploy", from: "as the target" });
