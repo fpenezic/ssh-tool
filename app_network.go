@@ -277,12 +277,49 @@ type tunnelDialer interface {
 
 // ensureTunnel starts (or reuses) the profile's tunnel regardless of
 // kind and leaves a wgTouch hold - see ensureWgTunnel for why.
+//
+// row may be old: the direct probe and a login prompt take seconds, and the
+// profile can be paused or deleted meanwhile. The saved profile is read
+// before the start, and again after it: a Pause that ran in between found no
+// tunnel to stop yet, so the start takes it down itself.
 func (a *App) ensureTunnel(row *store.NetworkProfile) (tunnelDialer, error) {
-	t, err := a.ensureTunnelKind(row)
-	if err == nil {
-		tunnelStarted(row.ID)
+	return a.startAllowed(row.ID, func() (tunnelDialer, error) { return a.ensureTunnelKind(row) })
+}
+
+func (a *App) startAllowed(id string, start func() (tunnelDialer, error)) (tunnelDialer, error) {
+	if err := a.tunnelAllowed(id); err != nil {
+		return nil, err
 	}
-	return t, err
+	t, err := start()
+	if err != nil {
+		return nil, err
+	}
+	if err := a.tunnelAllowed(id); err != nil {
+		a.tunnelStop(id)
+		EventsEmit("network_tunnel_changed", id)
+		return nil, err
+	}
+	tunnelStarted(id)
+	return t, nil
+}
+
+// errProfilePaused: connections of a paused profile dial directly and its
+// tunnel stays down.
+var errProfilePaused = errors.New("the network profile is paused")
+
+// tunnelAllowed refuses a tunnel for a profile that is paused or gone now.
+func (a *App) tunnelAllowed(id string) error {
+	now, err := a.db.GetNetworkProfile(id)
+	if err != nil {
+		return err
+	}
+	if now == nil {
+		return fmt.Errorf("the network profile was deleted")
+	}
+	if parsePolicy(now.ConfigJSON).Paused {
+		return errProfilePaused
+	}
+	return nil
 }
 
 func (a *App) ensureTunnelKind(row *store.NetworkProfile) (tunnelDialer, error) {
@@ -383,7 +420,11 @@ func (a *App) WgBindPhysicalSet(on bool) error {
 	// running profile ids, stop them, and re-ensure each from its stored config.
 	for _, id := range a.wgman.RunningIDs() {
 		a.wgman.Stop(id)
-		if _, err := a.ensureWgTunnel(id); err != nil {
+		row, err := a.db.GetNetworkProfile(id)
+		if err == nil {
+			_, err = a.ensureTunnel(row)
+		}
+		if err != nil {
 			log.Printf("wg: restart %s after bind toggle: %v", id, err)
 		}
 	}
@@ -720,6 +761,9 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 			}
 			a.reportTunnelStep(ctx, row, "Not reachable directly - ")
 			t, terr := a.ensureTunnelCtx(ctx, row)
+			if errors.Is(terr, errProfilePaused) {
+				return nil, derr // paused meanwhile: the direct dial was it
+			}
 			if terr != nil {
 				return nil, fmt.Errorf("direct dial failed (%v) and tunnel failed: %w", derr, terr)
 			}
@@ -737,6 +781,9 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 	}
 	a.reportTunnelStep(hookCtx, row, "")
 	t, err := a.ensureTunnelCtx(hookCtx, row)
+	if errors.Is(err, errProfilePaused) {
+		return direct, nil // paused while the tunnel was starting
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1340,7 +1387,9 @@ func (a *App) NetworkProfileDelete(id string) error {
 	}
 	a.tunnelStop(id)
 	stopLocalProxy(id)
-	_ = a.vault.Delete(localProxyVaultKey(id))
+	if err := a.vault.Delete(localProxyVaultKey(id)); err != nil {
+		return err
+	}
 	sharedRoutesInvalidate()
 	// WG secrets live in the vault keyed by profile; NetBird/Tailscale
 	// keep their registration state on disk. Clean up whichever this
@@ -1351,14 +1400,20 @@ func (a *App) NetworkProfileDelete(id string) error {
 	case kindTailscale:
 		_ = os.RemoveAll(tailscaleStateDir(id))
 	case kindOpenVPN:
-		_ = a.vault.Delete(ovpnStaticKeyVaultKey(id))
+		if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
+			return err
+		}
 	default:
 		var p wg.Profile
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &p)
-		_ = a.vault.Delete(wgPrivateKeyVaultKey(id))
+		if err := a.vault.Delete(wgPrivateKeyVaultKey(id)); err != nil {
+			return err
+		}
 		for _, peer := range p.Peers {
 			if peer.HasPSK {
-				_ = a.vault.Delete(wgPSKVaultKey(id, peer.PublicKey))
+				if err := a.vault.Delete(wgPSKVaultKey(id, peer.PublicKey)); err != nil {
+					return err
+				}
 			}
 		}
 	}
