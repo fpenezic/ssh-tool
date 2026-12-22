@@ -313,3 +313,19 @@ func TestPromptStopsTheOtherMethods(t *testing.T) {
 		}
 	}
 }
+
+// A redial nobody started (WithoutPrompts) leaves its jump hosts quiet.
+func TestConnectWithoutPromptsKeepsHopsQuiet(t *testing.T) {
+	b, one := startLoginServer(t, "one", "pw1"), "one"
+	for _, user := range []*string{nil, &one} {
+		sc := &script{reply: func(PromptHop, bool, int) PromptReply { return PromptReply{User: "one", Answers: []string{"pw1"}} }}
+		sc.install(t)
+		settings := &store.ResolvedSettings{Hostname: "10.255.0.1", Port: 22, JumpHost: jumpSpec(b, "b1", user, nil)}
+		if _, err := Connect(WithoutPrompts(context.Background()), nil, nil, settings, nopSink{}, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second, nil); err == nil {
+			t.Error("connected without a login")
+		}
+		if len(sc.asked) != 0 {
+			t.Errorf("a background redial asked: %v", sc.asked)
+		}
+	}
+}

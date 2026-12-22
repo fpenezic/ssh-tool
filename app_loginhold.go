@@ -10,6 +10,8 @@ import (
 
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/tunnelhelper"
+
+	sshlayer "ssh-tool/internal/ssh"
 )
 
 // Login hold: a VPN login that something in the background started on its
@@ -48,9 +50,10 @@ type backgroundStartKey struct{}
 
 // withBackgroundStart marks a dial nobody is waiting on at the screen (a
 // proxy client, a Kafka or Database tab's own reconnect, a tunnel's retry),
-// so a tunnel it needs is started under the hold.
+// so a tunnel it needs is started under the hold and its jump hosts do not
+// ask for a login.
 func withBackgroundStart(ctx context.Context) context.Context {
-	return context.WithValue(ctx, backgroundStartKey{}, true)
+	return sshlayer.WithoutPrompts(context.WithValue(ctx, backgroundStartKey{}, true))
 }
 
 // isBackgroundStart reports whether ctx carries withBackgroundStart.

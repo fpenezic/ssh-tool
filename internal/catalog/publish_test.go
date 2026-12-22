@@ -1209,6 +1209,19 @@ func TestPublishSkipsOneUsername(t *testing.T) {
 	if p2, err := BuildPublish(e.db, opts); err != nil || p2.ReviewHash == reviewed {
 		t.Fatalf("a changed jump username passes the old review (%v)", err)
 	}
+	// A chain that stays home as a whole (its outside bastion is not sent)
+	// sends no username either.
+	x1 := *ov.JumpHost.Chain.Via
+	ov.JumpHost.Chain.Via = &store.JumpHostSpec{ConnectionID: &x.bastion}
+	if _, err := e.db.UpdateConnection(store.UpdateConnection{ID: x.db1, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	home := opts
+	home.JumpSkip = map[string]bool{x.bastion: true}
+	if p3, err := BuildPublish(e.db, home); err != nil || !strings.Contains(users(p3), "Eve own=false sent=false") {
+		t.Fatalf("a chain kept home: %v %s", err, users(p3))
+	}
+	ov.JumpHost.Chain.Via = &x1
 	*ov.JumpHost.Chain.Username = "Ana"
 	if _, err := e.db.UpdateConnection(store.UpdateConnection{ID: x.db1, Overrides: &ov}); err != nil {
 		t.Fatal(err)

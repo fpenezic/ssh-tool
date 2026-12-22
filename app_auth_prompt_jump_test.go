@@ -126,14 +126,18 @@ func TestSaveTypedLoginChecksTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.saveTypedLogin(b.ID, "old.example.com", "marko", "pw")
+	a.saveTypedLogin(b.ID, "old.example.com", 22, "marko", "pw")
 	if c, _ := a.db.GetConnection(b.ID); c.PasswordVaultKey != nil || c.Overrides.Username != nil {
 		t.Error("a login for another address was saved")
+	}
+	a.saveTypedLogin(b.ID, "b1.example.com", 2222, "marko", "pw")
+	if c, _ := a.db.GetConnection(b.ID); c.PasswordVaultKey != nil {
+		t.Error("a login for another port was saved")
 	}
 	if err := a.SetConnectionPassword(b.ID, "mine"); err != nil {
 		t.Fatal(err)
 	}
-	a.saveTypedLogin(b.ID, "B1.example.com", "marko", "pw")
+	a.saveTypedLogin(b.ID, "B1.example.com", 22, "marko", "pw")
 	c, _ := a.db.GetConnection(b.ID)
 	if c.Overrides.Username != nil {
 		t.Error("half a login was saved")
@@ -160,5 +164,26 @@ func TestSwitchWithoutSaveForgetsRememberedUser(t *testing.T) {
 	}
 	if user, pass := end(); user != "" || pass != "" {
 		t.Errorf("would save %q", user)
+	}
+}
+
+// A bastion without a username takes the target's. A password saved for it
+// is kept with that account: another host behind it may bring another one.
+func TestJumpPromptSavesBorrowedUser(t *testing.T) {
+	a := promptTestApp(t)
+	b, err := a.db.CreateConnection(store.NewConnection{Name: "b1", Hostname: "b1.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hop := sshlayer.PromptHop{Host: "b1.example.com", Port: 22, Name: "b1", Step: 1, Steps: 1, User: "ana", ConnectionID: b.ID, CanSwitchUser: true}
+	answerNext(a, "pw", "save", "ana")
+	r, err := a.promptInteractiveAuth(context.Background(), hop, "", "", pwQuestion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Commit()
+	c, _ := a.db.GetConnection(b.ID)
+	if c.PasswordVaultKey == nil || c.Overrides.Username == nil || *c.Overrides.Username != "ana" {
+		t.Errorf("password %v kept without its account %v", c.PasswordVaultKey != nil, c.Overrides.Username)
 	}
 }

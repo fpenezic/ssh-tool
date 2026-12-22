@@ -1436,7 +1436,7 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 	if jh, ok := m["jump_host"].(map[string]any); ok && jh["kind"] == "chain" {
 		if hop, ok := jh["chain"].(map[string]any); ok {
 			orig := deepCopy(jh)
-			keep, own := c.hop(hop, kind, u, name, folderLevel)
+			keep, own, users := c.hop(hop, kind, u, name, folderLevel)
 			switch {
 			case keep:
 				// A hop readers cannot have: the whole jump host stays the
@@ -1445,6 +1445,9 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 				delete(m, "jump_host")
 			case own:
 				layer["jump_host"] = orig
+			}
+			for _, login := range users {
+				c.user(login, u, !keep && !c.opts.SkipUsers[login])
 			}
 		}
 	}
@@ -1455,8 +1458,9 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 // hop translates a jump chain; true when it holds something that stays
 // local (the caller keeps the whole jump host then).
 // own: the chain is sent, but the publisher keeps their original (a jump
-// through an inventory host sent as a bastion record).
-func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (keep, own bool) {
+// through an inventory host sent as a bastion record). users: the usernames
+// typed into it.
+func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (keep, own bool, users []string) {
 	for depth := 0; h != nil && depth < 32; depth++ {
 		delete(h, "name")
 		if id, ok := h["connection_id"].(string); ok && id != "" {
@@ -1509,7 +1513,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 					oj.UsedBy = appendOnce(oj.UsedBy, name)
 				}
 				c.kept(kind, name, "Jump host", "a dynamic inventory host; colleagues set their own")
-				return true, false
+				return true, false, users
 			case c.inside[id] != "":
 				h["connection_id"] = c.inside[id]
 			case isMarker(id):
@@ -1522,7 +1526,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 						break
 					}
 					c.kept(kind, name, "Jump host", "points at a connection that no longer exists; not sent")
-					return true, false
+					return true, false, users
 				}
 				if c.strict {
 					c.refuse(kind, c.localOf(kind, u), name, "its jump host ("+b.Name+") is not in this catalog; pick a bastion from the catalog, or set your own under My settings")
@@ -1536,7 +1540,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 				oj.UsedBy = appendOnce(oj.UsedBy, name)
 				if !oj.Include {
 					c.kept(kind, name, "Jump host", b.Name+": you chose not to send it; colleagues set their own")
-					return true, false
+					return true, false, users
 				}
 				cu := c.inside["copy:"+id]
 				if cu == "" {
@@ -1556,7 +1560,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 		// A username typed into the chain: one picked out stays here too
 		// (the category alone does not cover it, as the dialog says).
 		if v, ok := h["username"].(string); ok && v != "" {
-			c.user(v, u, !c.opts.SkipUsers[v])
+			users = append(users, v)
 			if c.opts.SkipUsers[v] {
 				delete(h, "username")
 				own = true
@@ -1575,7 +1579,7 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 		next, _ := h["via"].(map[string]any)
 		h = next
 	}
-	return false, own
+	return false, own, users
 }
 
 func deepCopy(m map[string]any) map[string]any {

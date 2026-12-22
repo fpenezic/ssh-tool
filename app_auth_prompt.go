@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"ssh-tool/internal/creds"
+	"ssh-tool/internal/resolver"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
@@ -175,7 +176,7 @@ func (a *App) promptUsername(ctx context.Context, hop sshlayer.PromptHop) (sshla
 		if t != nil {
 			rememberPromptUser(t, out.User)
 		} else {
-			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, out.User, "") }
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, hop.Port, out.User, "") }
 		}
 	}
 	return out, nil
@@ -240,7 +241,13 @@ func (a *App) promptInteractiveAuth(ctx context.Context, hop sshlayer.PromptHop,
 	if jump {
 		switch {
 		case save && len(answers) == 1:
-			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, user, answers[0]) }
+			// With the account it belongs to, also one the hop took from the
+			// target: another host behind this bastion may bring another.
+			as := user
+			if as == "" {
+				as = hop.User
+			}
+			out.Commit = func() { a.saveTypedLogin(hop.ConnectionID, hop.Host, hop.Port, as, answers[0]) }
 		case mentionsPassword(prompts):
 			// Asked again: the password ticked before did not log in.
 			out.Commit = func() {}
@@ -283,12 +290,12 @@ var typedLoginMu sync.Mutex
 
 // saveTypedLogin keeps a login typed at a prompt on a saved connection: the
 // password in the vault, the username as the connection's own setting (My
-// settings on a catalog connection). Empty values are left alone. host is
-// where the login worked: the connection may have been edited while the
+// settings on a catalog connection). Empty values are left alone. host and
+// port are where the login worked: the connection may have been edited while the
 // prompt was open, and a login is not kept for another address, nor over a
 // password set meanwhile. A failure is reported and does not touch the
 // connect that just worked.
-func (a *App) saveTypedLogin(connectionID, host, user, pass string) {
+func (a *App) saveTypedLogin(connectionID, host string, port int, user, pass string) {
 	typedLoginMu.Lock()
 	defer typedLoginMu.Unlock()
 	fail := func(name string, err error) {
@@ -300,7 +307,16 @@ func (a *App) saveTypedLogin(connectionID, host, user, pass string) {
 		fail("the connection", err)
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(c.Hostname), strings.TrimSpace(host)) {
+	rs, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		fail(c.Name, err)
+		return
+	}
+	if c.CatalogState == "removed" {
+		fail(c.Name, errors.New("it left its catalog; keep it as a local connection first"))
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(rs.Hostname), strings.TrimSpace(host)) || int(rs.Port) != port {
 		fail(c.Name, errors.New("its address changed while you were signing in"))
 		return
 	}
@@ -316,14 +332,19 @@ func (a *App) saveTypedLogin(connectionID, host, user, pass string) {
 		}
 		a.recordAudit("connection.password.save", connectionID, map[string]string{"name": c.Name})
 	}
-	if user != "" {
+	if user != "" && (rs.Username == nil || *rs.Username != user) {
 		ov := c.Overrides
 		ov.Username = &user
 		if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+			if pass != "" { // it had none before
+				if cerr := a.ClearConnectionPassword(connectionID); cerr != nil {
+					log.Printf("save login for %s: drop its password again: %v", connectionID, cerr)
+				}
+			}
 			fail(c.Name, fmt.Errorf("username: %w", err))
-		} else {
-			a.recordAudit("connection.username.save", connectionID, map[string]string{"name": c.Name})
+			return
 		}
+		a.recordAudit("connection.username.save", connectionID, map[string]string{"name": c.Name})
 	}
 	EventsEmit("connection_login_saved", map[string]string{"connection_id": connectionID})
 }
