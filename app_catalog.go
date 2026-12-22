@@ -453,7 +453,10 @@ func (a *App) CatalogSignOut(id string) error {
 		}
 		cancel()
 	}
-	_ = vaultTokens{a: a, id: id}.Save("")
+	// Revoked above, so a copy left on disk opens nothing.
+	if err := (vaultTokens{a: a, id: id}).Save(""); err != nil {
+		log.Printf("catalog %s: forget the session token: %v", cat.Name, err)
+	}
 	a.recordAudit("catalog.sign_out", id, nil)
 	a.setCatalogState(id, catStateNoLogin, "")
 	return nil

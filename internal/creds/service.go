@@ -649,16 +649,22 @@ func (s *Service) Delete(id string) error {
 	if cred.StorageMode == store.StorageManaged ||
 		(cred.StorageMode == store.StorageFileRef && cred.VaultKey != nil) {
 		if cred.VaultKey != nil {
-			_ = s.Vault.Delete(*cred.VaultKey)
+			if err := s.Vault.DeleteStored(*cred.VaultKey); err != nil {
+				return err
+			}
 		}
 	}
 	// Purge sealed secret history vault entries. The DB rows
 	// disappear via ON DELETE CASCADE; the vault entries are
 	// disjoint storage and we delete them explicitly so we don't
 	// leak old plaintext under credhist:* accounts.
-	if hist, err := s.DB.ListSecretHistory(id); err == nil {
-		for _, h := range hist {
-			_ = s.Vault.Delete(h.VaultAccount)
+	hist, err := s.DB.ListSecretHistory(id)
+	if err != nil {
+		return err
+	}
+	for _, h := range hist {
+		if err := s.Vault.DeleteStored(h.VaultAccount); err != nil {
+			return err
 		}
 	}
 	return s.DB.DeleteCredential(id)
@@ -837,10 +843,19 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 	if err != nil || len(prune) == 0 {
 		return
 	}
+	// A row whose secret is still on disk stays, so the next rotation tries
+	// it again.
+	gone := prune[:0]
 	for _, acct := range prune {
-		_ = s.Vault.Delete(acct)
+		if err := s.Vault.DeleteStored(acct); err != nil {
+			log.Printf("secret history: prune: %v", err)
+			continue
+		}
+		gone = append(gone, acct)
 	}
-	_ = s.DB.DeleteSecretHistoryRowsByAccount(prune)
+	if len(gone) > 0 {
+		_ = s.DB.DeleteSecretHistoryRowsByAccount(gone)
+	}
 }
 
 // HistoryVaultAccountKey returns a vault account name for a new
@@ -877,12 +892,17 @@ func (s *Service) RevealSecretHistory(historyID string) (string, error) {
 // DeleteSecretHistoryEntry purges one snapshot from both DB + vault.
 // Useful for explicit "forget this rotation" UX.
 func (s *Service) DeleteSecretHistoryEntry(historyID string) error {
-	acct, err := s.DB.DeleteSecretHistory(historyID)
+	// The secret first: once the row is gone nothing names the vault entry
+	// any more, so one that did not go could not be removed again.
+	h, err := s.DB.GetSecretHistory(historyID)
 	if err != nil {
 		return err
 	}
-	_ = s.Vault.Delete(acct)
-	return nil
+	if err := s.Vault.DeleteStored(h.VaultAccount); err != nil {
+		return err
+	}
+	_, err = s.DB.DeleteSecretHistory(historyID)
+	return err
 }
 
 // RotatePassword writes the new value to the vault and bumps last_rotated_at.

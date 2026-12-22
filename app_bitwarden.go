@@ -185,7 +185,9 @@ func (a *App) bitwardenUpdate(in BitwardenSaveInput) (*store.BitwardenServer, er
 	if in.SetMaster {
 		acct := a.bitwardenMasterAccount(in.ID)
 		if in.Master == "" {
-			_ = a.vault.Delete(acct)
+			if err := a.vault.Delete(acct); err != nil {
+				return nil, err
+			}
 			existing.MasterRef = ""
 		} else {
 			if err := a.vault.Put(acct, in.Master); err != nil {
@@ -220,7 +222,9 @@ func (a *App) BitwardenDelete(id string) error {
 		return err
 	}
 	if srv.MasterRef != "" {
-		_ = a.vault.Delete(srv.MasterRef)
+		if err := a.vault.Delete(srv.MasterRef); err != nil {
+			return err
+		}
 	}
 	if a.bitwarden != nil {
 		a.bitwarden.DeleteCache(id)
