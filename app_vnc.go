@@ -93,7 +93,10 @@ func (a *App) VncOpenProxmox(folderID, entryID string) (*VncSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve proxmox config: %w", err)
 	}
-	return a.openProxmoxConsole(folderID, cfg, raw.Node, raw.Type, raw.VMID, entry.Name+" (console)")
+	return a.openProxmoxConsole(folderID, cfg, raw.Node, raw.Type, raw.VMID, entry.Name+" (console)", func() error {
+		// By the provider's id: a refresh rewrites the entry rows.
+		return a.linkedHostRefusal(&store.DynamicEntryLink{FolderID: folderID, ExternalID: entry.ExternalID})
+	})
 }
 
 // openProxmoxConsole is the shared core for opening a Proxmox guest/node
@@ -105,7 +108,10 @@ func (a *App) VncOpenProxmox(folderID, entryID string) (*VncSession, error) {
 // node lookup of a pinned or linked guest): the console opens against the
 // same cluster and token, not a second read that a sync pull or an edit
 // may have changed in between.
-func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind string, vmid int64, title string) (*VncSession, error) {
+//
+// refuse is asked again on every connect of the console: a guest disabled
+// while its console was open must not come back through Reconnect.
+func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind string, vmid int64, title string, refuse func() error) (*VncSession, error) {
 	baseURL, _ := cfg["base_url"].(string)
 	tokenID, _ := cfg["api_token_id"].(string)
 	tokenSecret, _ := cfg["api_token_secret"].(string)
@@ -207,6 +213,10 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 	// Reconnect failures (route read, tunnel start, websocket) reach the
 	// frontend's error line like the generic console's do.
 	recordedOpen := func(ctx context.Context) (sshlayer.VncUpstream, error) {
+		if err := refuse(); err != nil {
+			a.setVncError(sessionID, err)
+			return nil, err
+		}
 		up, err := open(ctx)
 		if err != nil {
 			a.setVncError(sessionID, err)
@@ -236,6 +246,7 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	var linked *store.DynamicEntryLink
 	if pin == nil {
 		// A connection linked to the guest stands for it the same way.
 		l, err := a.db.GetLinkForConnection(connectionID)
@@ -247,6 +258,7 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 			if err := a.linkedHostRefusal(l); err != nil {
 				return nil, err
 			}
+			linked = l
 			pin = &store.PinnedDynamicEntry{FolderID: l.FolderID, ExternalID: l.ExternalID, ConnectionID: connectionID}
 		}
 	}
@@ -320,7 +332,15 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 	if conn != nil {
 		title = conn.Name + " (console)"
 	}
-	return a.openProxmoxConsole(pin.FolderID, cfg, node, kind, vmid, title)
+	return a.openProxmoxConsole(pin.FolderID, cfg, node, kind, vmid, title, func() error {
+		if err := a.connectionRefusal(connectionID); err != nil {
+			return err
+		}
+		if linked != nil {
+			return a.linkedHostRefusal(linked)
+		}
+		return nil
+	})
 }
 
 func boolOf(v any) bool { b, _ := v.(bool); return b }
@@ -689,7 +709,9 @@ func (a *App) ClearConnectionVncPassword(connectionID string) error {
 		return err
 	}
 	if conn.VncPasswordVaultKey != nil {
-		_ = a.vault.Delete(*conn.VncPasswordVaultKey)
+		if err := a.vault.DeleteStored(*conn.VncPasswordVaultKey); err != nil {
+			return err
+		}
 	}
 	return a.db.ClearConnectionVncPasswordKey(connectionID)
 }
