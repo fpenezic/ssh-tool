@@ -174,6 +174,28 @@ func ParsePrivate(openssh string, passphrase *string) (*ParsedPrivate, error) {
 	}, nil
 }
 
+// DecryptPrivate returns the key text to keep in the vault: without its
+// passphrase. The vault encrypts it, and a connect has no passphrase to open
+// it with, so a key stored the way it was pasted could never sign in. A key
+// that has no passphrase comes back unchanged.
+func DecryptPrivate(openssh string, passphrase *string) (string, error) {
+	if passphrase == nil || *passphrase == "" {
+		return openssh, nil
+	}
+	if _, err := ssh.ParseRawPrivateKey([]byte(openssh)); err == nil {
+		return openssh, nil
+	}
+	raw, err := ssh.ParseRawPrivateKeyWithPassphrase([]byte(openssh), []byte(*passphrase))
+	if err != nil {
+		return "", fmt.Errorf("parse private: %w", err)
+	}
+	out, err := marshalUnencrypted(raw, "")
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 type ParsedPrivate struct {
 	Algorithm         string
 	PublicOpenSSH     string

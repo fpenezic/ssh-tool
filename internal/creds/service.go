@@ -368,6 +368,10 @@ func (s *Service) createKeyGenerate(in CreateInput) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	stored, err := DecryptPrivate(gen.PrivateOpenSSH, in.Params.Passphrase)
+	if err != nil {
+		return nil, err
+	}
 	cfg := map[string]any{
 		"key_type":           string(in.Params.KeyType),
 		"comment":            in.Params.Comment,
@@ -396,7 +400,7 @@ func (s *Service) createKeyGenerate(in CreateInput) (*CreateResult, error) {
 		return nil, err
 	}
 	vk := VaultAccountKey(cred.ID)
-	if err := s.Vault.Put(vk, gen.PrivateOpenSSH); err != nil {
+	if err := s.Vault.Put(vk, stored); err != nil {
 		_ = s.DB.DeleteCredential(cred.ID)
 		return nil, err
 	}
@@ -439,6 +443,10 @@ func (s *Service) createKeyImportPaste(in CreateInput) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	stored, err := DecryptPrivate(in.PrivateOpenSSH, in.Passphrase)
+	if err != nil {
+		return nil, err
+	}
 	cfg := map[string]any{
 		"algorithm":          parsed.Algorithm,
 		"fingerprint_sha256": parsed.FingerprintSha256,
@@ -462,7 +470,7 @@ func (s *Service) createKeyImportPaste(in CreateInput) (*CreateResult, error) {
 		return nil, err
 	}
 	vk := VaultAccountKey(cred.ID)
-	if err := s.Vault.Put(vk, in.PrivateOpenSSH); err != nil {
+	if err := s.Vault.Put(vk, stored); err != nil {
 		_ = s.DB.DeleteCredential(cred.ID)
 		return nil, err
 	}
@@ -708,7 +716,9 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		if err != nil {
 			return nil, err
 		}
-		newPrivate = privateOpenSSH
+		if newPrivate, err = DecryptPrivate(privateOpenSSH, passphrase); err != nil {
+			return nil, err
+		}
 		newPublic = parsed.PublicOpenSSH
 		newAlgorithm = parsed.Algorithm
 		newFingerprint = parsed.FingerprintSha256
