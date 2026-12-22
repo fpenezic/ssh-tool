@@ -28,6 +28,12 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
 - Escape closes the publish dialog, or only the folder list when that is open.
 
+### Secrets and consoles
+
+- **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
+- **Pausing a network profile while it connects** keeps the tunnel down; before, a tunnel that was still starting came up anyway.
+- **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
+
 ### Shared catalogs
 
 - **Your own username is pointed out before you publish.** The publish dialog lists every username that would go, marks the one that looks like yours and lets you leave out just that one.

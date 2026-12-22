@@ -260,7 +260,9 @@ func (a *App) NetworkProfileUpdateOpenVPN(id string, in OpenVPNProfileInput) (*N
 				return nil, err
 			}
 		} else {
-			_ = a.vault.Delete(ovpnStaticKeyVaultKey(id))
+			if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		cfg.Config, cfg.Server, cfg.Remotes = old.Config, old.Server, old.Remotes

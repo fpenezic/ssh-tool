@@ -2235,7 +2235,12 @@
   async function clearPassword() {
     if (!conn) return;
     const id = conn.id;
-    await api.clearConnectionPassword(id);
+    try {
+      await api.clearConnectionPassword(id);
+    } catch (e) {
+      toast.err(`Password not removed: ${errMsg(e)}`, 8000);
+      return;
+    }
     if (conn?.id === id) passwordProbe++;
     void tree.load();
     if (conn?.id === id) passwordState = { id, has: false };
@@ -2267,8 +2272,14 @@
 
   async function clearVncPassword() {
     if (!conn) return;
-    await api.clearConnectionVncPassword(conn.id);
-    vncPasswordHasValue = false;
+    const id = conn.id;
+    try {
+      await api.clearConnectionVncPassword(id);
+    } catch (e) {
+      toast.err(`VNC password not removed: ${errMsg(e)}`, 8000);
+      return;
+    }
+    if (conn?.id === id) vncPasswordHasValue = false;
   }
 
   function openVncConsole() {

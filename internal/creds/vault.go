@@ -340,7 +340,7 @@ func (v *Vault) Delete(account string) error {
 	v.mu.Unlock()
 
 	if file != nil {
-		_ = file.Delete(account)
+		return file.Delete(account)
 	}
 	return nil
 }
@@ -409,11 +409,16 @@ func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string) error {
 
 	// Delete local secrets the source doesn't have, except machine-local
 	// sync keys (never stored as vault accounts today, but guard anyway).
+	// A delete that did not reach the disk fails the merge: reported as done,
+	// the secret would come back at the next unlock and go out with the next
+	// push. The next pull runs the merge again.
 	for _, acct := range live.Accounts() {
 		if want[acct] || isVaultMachineLocalAccount(acct) {
 			continue
 		}
-		_ = v.Delete(acct)
+		if err := v.Delete(acct); err != nil {
+			return err
+		}
 	}
 	return nil
 }

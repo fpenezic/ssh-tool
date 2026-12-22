@@ -268,7 +268,9 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetMaster {
 		acct := a.keepassSecretAccountMaster(in.ID)
 		if in.Master == "" {
-			_ = a.vault.Delete(acct)
+			if err := a.vault.Delete(acct); err != nil {
+				return nil, err
+			}
 			existing.MasterRef = ""
 		} else {
 			if err := a.vault.Put(acct, in.Master); err != nil {
@@ -280,7 +282,9 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetKeyFile {
 		acct := a.keepassKeyfileAccount(in.ID)
 		if in.KeyFile == "" {
-			_ = a.vault.Delete(acct)
+			if err := a.vault.Delete(acct); err != nil {
+				return nil, err
+			}
 			existing.KeyfileRef = ""
 		} else {
 			if err := a.vault.Put(acct, in.KeyFile); err != nil {
@@ -292,7 +296,9 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetRemote {
 		acct := a.keepassRemotePassAccount(in.ID)
 		if in.RemotePass == "" {
-			_ = a.vault.Delete(acct)
+			if err := a.vault.Delete(acct); err != nil {
+				return nil, err
+			}
 			delete(existing.RemoteConfig, "password_ref")
 		} else {
 			if err := a.vault.Put(acct, in.RemotePass); err != nil {
@@ -330,13 +336,19 @@ func (a *App) KeepassDelete(id string) error {
 		return err
 	}
 	if kdb.MasterRef != "" {
-		_ = a.vault.Delete(kdb.MasterRef)
+		if err := a.vault.Delete(kdb.MasterRef); err != nil {
+			return err
+		}
 	}
 	if kdb.KeyfileRef != "" {
-		_ = a.vault.Delete(kdb.KeyfileRef)
+		if err := a.vault.Delete(kdb.KeyfileRef); err != nil {
+			return err
+		}
 	}
 	if pref := kdb.RemoteConfig["password_ref"]; pref != "" {
-		_ = a.vault.Delete(pref)
+		if err := a.vault.Delete(pref); err != nil {
+			return err
+		}
 	}
 	if a.keepass != nil {
 		a.keepass.DeleteCache(id)

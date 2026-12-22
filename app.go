@@ -3181,7 +3181,7 @@ func (a *App) DropboxConnect() error {
 // DropboxDisconnect clears the stored Dropbox refresh token. The app key and
 // folder settings are left in place.
 func (a *App) DropboxDisconnect() error {
-	return a.vault.Delete(syncDropboxTokenKey)
+	return a.vault.DeleteStored(syncDropboxTokenKey)
 }
 
 // OneDriveConfigSet saves the OneDrive app (client) ID and the account type
@@ -3207,7 +3207,7 @@ func (a *App) OneDriveConnect() error {
 
 // OneDriveDisconnect clears the stored OneDrive refresh token.
 func (a *App) OneDriveDisconnect() error {
-	return a.vault.Delete(syncOneDriveTokenKey)
+	return a.vault.DeleteStored(syncOneDriveTokenKey)
 }
 
 // GDriveConfigSet saves the Google Drive client ID and (Google-only) client
@@ -3232,7 +3232,7 @@ func (a *App) GDriveConnect() error {
 
 // GDriveDisconnect clears the stored Google Drive refresh token.
 func (a *App) GDriveDisconnect() error {
-	return a.vault.Delete(syncGDriveTokenKey)
+	return a.vault.DeleteStored(syncGDriveTokenKey)
 }
 
 // SyncStatusResult compares local vs remote generation.
@@ -5093,7 +5093,9 @@ func (a *App) ClearConnectionPassword(connectionID string) error {
 		return err
 	}
 	if conn.PasswordVaultKey != nil {
-		_ = a.vault.Delete(*conn.PasswordVaultKey)
+		if err := a.vault.DeleteStored(*conn.PasswordVaultKey); err != nil {
+			return err
+		}
 	}
 	return a.db.ClearConnectionPasswordKey(connectionID)
 }

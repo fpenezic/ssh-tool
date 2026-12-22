@@ -1410,7 +1410,9 @@ func (a *App) matchCopySecrets(l, c *store.Connection, j *matchJournal, n, skipp
 		if err := set(key); err != nil {
 			// The reference did not land: the copy would be unowned.
 			log.Printf("match: password key: %v", err)
-			_ = a.vault.Delete(key)
+			if err := a.vault.Delete(key); err != nil {
+				log.Printf("match: remove a copied password: %v", err)
+			}
 			skipped++
 			return
 		}
@@ -1446,7 +1448,9 @@ func (a *App) matchDropCopy(key string) {
 		log.Printf("match: drop copy reference: %v", err)
 	}
 	if a.vault != nil {
-		_ = a.vault.Delete(key)
+		if err := a.vault.Delete(key); err != nil {
+			log.Printf("match: remove a copied password: %v", err)
+		}
 	}
 }
 
@@ -1835,7 +1839,9 @@ func (a *App) CatalogMatchUndo(catalogID string) (*CatalogMatchUndoResult, error
 	}
 	if a.vault != nil {
 		for _, k := range delKeys {
-			_ = a.vault.Delete(k)
+			if err := a.vault.Delete(k); err != nil {
+				log.Printf("match: remove a copied password: %v", err)
+			}
 		}
 	}
 	a.recordAudit("catalog.match_undo", catalogID, map[string]string{"pairs": strconv.Itoa(res.Pairs), "kept": strconv.Itoa(res.Kept)})
