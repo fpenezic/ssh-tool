@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isOnTop } from "./onTop";
   // A folder picker shown as a tree: top-level folders first, children
   // indented and collapsed until opened, a search box that lists matching
   // full paths. For long per-customer trees where a flat list sorted by
@@ -56,6 +57,7 @@
   });
   const current = $derived(value === "" && extra ? extra.path : (items.find((i) => i.value === value)?.path ?? "(choose)"));
 
+  let panelEl = $state<HTMLElement>();
   function show() {
     if (disabled) return;
     open = true;
@@ -77,13 +79,13 @@
 
 <!-- Escape with the list open closes the list, not the dialog behind it, wherever
      the focus is (the search box or the button that opened the list). -->
-<svelte:window onkeydowncapture={(e) => { if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); open = false; } }} />
+<svelte:window onkeydowncapture={(e) => { if (open && e.key === "Escape" && isOnTop(panelEl)) { e.preventDefault(); e.stopPropagation(); open = false; } }} />
 <div class="ftp" use:clickOutside={{ onOutside: () => (open = false) }}>
   <button type="button" class="current" onclick={() => (open ? (open = false) : show())} {disabled} title={current}>
     <IconFolder size={12} /> <span>{current}</span> <IconChevronDown size={12} />
   </button>
   {#if open}
-    <div class="panel">
+    <div class="panel" bind:this={panelEl} data-owns-escape>
       <!-- svelte-ignore a11y_autofocus -->
       <input class="search" placeholder="Search folders..." bind:value={query} autofocus />
       <div class="list">

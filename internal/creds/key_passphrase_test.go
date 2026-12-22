@@ -66,3 +66,29 @@ func TestKeyWithPassphraseIsStoredUsable(t *testing.T) {
 		t.Errorf("plain key: %v", err)
 	}
 }
+
+// A rotation whose row update fails leaves the old key in use.
+func TestRotateKeyPutsTheOldKeyBack(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	v := newVaultAt(t, "master")
+	s := &Service{DB: db, Vault: v}
+	res, err := s.Create(CreateInput{Kind: "key_generate", Name: "k", Params: &GenerateParams{KeyType: KeyEd25519}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vk := *res.Credential.VaultKey
+	before, _, _ := v.Get(vk)
+	if _, err := db.Conn().Exec(`CREATE TRIGGER no_update BEFORE UPDATE ON credential_refs BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RotateKey(res.Credential.ID, true, "", nil); err == nil {
+		t.Fatal("rotation reported success")
+	}
+	if after, _, _ := v.Get(vk); after != before {
+		t.Error("the new key stayed in the vault")
+	}
+}

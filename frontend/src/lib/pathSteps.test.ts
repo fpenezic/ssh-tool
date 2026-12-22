@@ -82,7 +82,7 @@ describe("pathSteps", () => {
     const e: PathEnv = { ...env, connection: (id) => own[id] ?? null };
     const names = (id: string) => pathSteps(e, { hostname: "", connection_id: id }, "", target(), null).map((s) => s.address?.text);
     expect(names("x3")).toEqual(["u-x1@x1.example.com:22", "u-x2@x2.example.com:22", "u-x3@x3.example.com:22", "ops@app.example.com:2222"]);
-    expect(names("l1").length).toBeLessThan(5);
+    expect(names("l1")).toEqual(["loops back here", "u-l2@l2.example.com:22", "u-l1@l1.example.com:22", "ops@app.example.com:2222"]);
   });
 
   it("a bastion's stored password is named, before or after its credential", () => {

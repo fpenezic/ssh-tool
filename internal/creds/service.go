@@ -728,12 +728,31 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	if cred.VaultKey != nil {
 		vk = *cred.VaultKey
 	}
+	// The vault and the row are two writes. If the row does not follow, the
+	// old key goes back, or connects would sign with a key whose public half
+	// is not the one shown and copied to hosts.
+	prev, hadPrev, err := s.Vault.Get(vk)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.Vault.Put(vk, newPrivate); err != nil {
 		return nil, err
 	}
+	undo := func(err error) error {
+		var uerr error
+		if hadPrev {
+			uerr = s.Vault.Put(vk, prev)
+		} else {
+			uerr = s.Vault.Delete(vk)
+		}
+		if uerr != nil {
+			return fmt.Errorf("%w; the previous key could not be put back either: %v", err, uerr)
+		}
+		return err
+	}
 	if cred.VaultKey == nil {
 		if err := s.DB.SetCredentialVaultKey(id, vk); err != nil {
-			return nil, err
+			return nil, undo(err)
 		}
 	}
 
@@ -745,6 +764,14 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	newCfg["fingerprint_sha256"] = newFingerprint
 	newCfg["has_passphrase"] = passphrase != nil && *passphrase != ""
 
+	updated, err := s.DB.UpdateCredential(store.UpdateCredential{
+		ID:        id,
+		Config:    &newCfg,
+		PublicKey: &newPublic,
+	})
+	if err != nil {
+		return nil, undo(err)
+	}
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
 		return nil, err
 	}
@@ -754,11 +781,10 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	}
 	_, _ = s.DB.AppendHistory(id, note, "user", false)
 
-	return s.DB.UpdateCredential(store.UpdateCredential{
-		ID:        id,
-		Config:    &newCfg,
-		PublicKey: &newPublic,
-	})
+	if now, err := s.DB.GetCredential(id); err == nil && now != nil {
+		updated = now // with the rotation time
+	}
+	return updated, nil
 }
 
 // secretHistoryRetention is how many previous secrets we keep

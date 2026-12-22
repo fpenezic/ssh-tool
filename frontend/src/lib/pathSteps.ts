@@ -204,13 +204,18 @@ function hopSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFro
       const v = addressValue(env, e.hostname, pref, "remembered for this host", env.layers(folderId), fb, true);
       // The provider's own host settings (Ansible host vars) are applied by
       // the backend only.
-      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host; its provider's host settings apply at connect" });
+      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host; its provider's host settings and its folder's bastion apply at connect" });
       continue;
     }
     if (ref) {
       const c = env.connection(ref);
       if (!c) {
         out.push({ kind: "jump", name: "(deleted connection)", address: { text: "missing", from: chainFrom, tone: "warn" }, extra: [] });
+        continue;
+      }
+      // Not a route: the resolver refuses a chain that comes back to itself.
+      if (path.has(ref)) {
+        out.push({ kind: "jump", name: c.name, address: { text: "loops back here", from: "the connect refuses this chain", tone: "warn" }, extra: [] });
         continue;
       }
       const before = out.length;
@@ -224,7 +229,7 @@ function hopSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFro
         const own = c.overrides?.jump_host;
         const jl = own != null ? null : layers.find((l) => l.settings?.jump_host != null);
         const jh = own ?? jl?.settings?.jump_host;
-        if (jh?.kind === "chain" && jh.chain && !path.has(ref)) {
+        if (jh?.kind === "chain" && jh.chain) {
           out.push(...hopSteps(env, jh.chain, jl ? `from ${jl.name}` : `on ${c.name}`, new Set([ref]),
             { user: v.user, auth: v.auth, as: `as ${c.name}` }, new Set([...path, ref])));
         }
