@@ -88,6 +88,13 @@ func canonicalHop(id string) (string, error) {
 // chain through itself is recognised. Wired by the app; "" when unknown.
 var DynamicSelfRef func(connID string) string
 
+// CredentialUsername returns the default username of a credential, or "".
+// A direct connect falls back to it when nothing in the tree sets a user, so
+// a hop that stands for a saved connection has to as well: without it the hop
+// signs in with the bastion's credential and the TARGET's user. Wired by the
+// app; nil leaves the user unset.
+var CredentialUsername func(ref string) string
+
 // LookupFrom builds a ConnLookup over a loaded connection list.
 func LookupFrom(conns []store.Connection) ConnLookup {
 	idx := make(map[string]*store.Connection, len(conns))
@@ -230,6 +237,11 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 			return nil, nil, fmt.Errorf("jump chain loops back to %q", c.Name)
 		}
 		rs := ResolveWith(*c, folders)
+		if rs.Username == nil && rs.AuthRef != nil && CredentialUsername != nil {
+			if u := CredentialUsername(*rs.AuthRef); u != "" {
+				rs.Username = &u
+			}
+		}
 		// The bastion's own route is used only when it is the first hop.
 		// With hops before it in this chain, those ARE the route to it
 		// (prepending its own chain would dial the same edge host twice,

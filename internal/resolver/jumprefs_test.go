@@ -329,3 +329,33 @@ func TestJumpRefEmptyHopRefused(t *testing.T) {
 		}
 	}
 }
+
+// A direct connect with no user in the tree uses the credential's default
+// one; a hop standing for that connection must do the same instead of
+// borrowing the target's user.
+func TestJumpRefTakesCredentialDefaultUser(t *testing.T) {
+	old := CredentialUsername
+	t.Cleanup(func() { CredentialUsername = old })
+	CredentialUsername = func(ref string) string {
+		if ref == "cred-bastion" {
+			return "jumper"
+		}
+		return ""
+	}
+	target := conn("t1", nil, "app.example.com", store.InheritableSettings{Username: ptr("app"), JumpHost: refChain("b1")})
+	for _, c := range []struct{ user, auth, want *string }{
+		{nil, ptr("cred-bastion"), ptr("jumper")},
+		{ptr("own"), ptr("cred-bastion"), ptr("own")},
+		{nil, ptr("cred-without-user"), nil},
+	} {
+		bastion := conn("b1", nil, "bastion.example.com", store.InheritableSettings{Username: c.user, AuthRef: c.auth})
+		rs := ResolveWith(target, nil)
+		if err := ExpandJumpRefs(&rs, target.ID, nil, LookupFrom([]store.Connection{bastion, target})); err != nil {
+			t.Fatal(err)
+		}
+		got := rs.JumpHost.Username
+		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("auth %s: hop user = %v, want %v", *c.auth, got, c.want)
+		}
+	}
+}

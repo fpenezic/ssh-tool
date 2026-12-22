@@ -17,6 +17,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Change the username at the password prompt.** The prompt shows who is signing in and you can type another user, for example when a shared connection names a colleague. Tick Save and the username is kept with the password.
 - **Remember a typed username** on a saved connection, as inventory hosts already offered (off by default).
 - **Show steps** names a bastion's own stored password instead of "signs in with none".
+- **A saved bastion signs in as its own user** when that user comes from its credential. Used as a jump host it took the username of the host behind it.
+- **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
 ### Editor and display
@@ -24,7 +26,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
-- Escape closes the publish dialog.
+- Escape closes the publish dialog, or only the folder list when that is open.
 
 ### Shared catalogs
 
