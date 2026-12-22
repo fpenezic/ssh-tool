@@ -83,11 +83,19 @@ class CatalogStore {
   }
 
   async load() {
+    // The list is a snapshot: a state change announced while it was on its
+    // way is newer than what it says (a publish reloads the list as its
+    // sync starts, and "syncing" from that read stayed on after the sync
+    // had ended). Those rows keep the announced state.
+    const before = this.statusSeq;
+    let next: CatalogInfo[] = [];
     try {
-      this.list = (await api.catalogList()) ?? [];
-    } catch {
-      this.list = [];
-    }
+      next = (await api.catalogList()) ?? [];
+    } catch { /* shown as none */ }
+    this.list = next.map((c) => {
+      const s = this.lastStatus[c.id];
+      return s && s.seq > before ? { ...c, state: s.state, error: s.error } : c;
+    });
     this.setDismissed(stillDismissed(this.dismissed, this.list));
     this.attention();
   }
@@ -142,12 +150,19 @@ class CatalogStore {
     return slot ? `placeholder "${slot.name}" not bound` : "catalog placeholder not bound";
   }
 
+  private statusSeq = 0;
+  private lastStatus: Record<string, { seq: number; state: CatalogState; error: string }> = {};
+
+  // A connection just made in the catalog: its editor opens on the record.
+  openRecordFor = "";
+
   init() {
     if (this.wired) return;
     this.wired = true;
     EventsOn("catalog_status", (e: any) => {
       const id = String(e?.catalog_id ?? "");
       const state = String(e?.state ?? "") as CatalogState;
+      this.lastStatus[id] = { seq: ++this.statusSeq, state, error: e?.error ?? "" };
       this.list = this.list.map((c) => (c.id === id ? { ...c, state, error: e?.error ?? "" } : c));
       this.setDismissed(stillDismissed(this.dismissed, this.list));
       if (state === "signed_out" || state === "error") this.attention();

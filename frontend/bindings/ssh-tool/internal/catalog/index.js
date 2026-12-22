@@ -13,6 +13,7 @@ export {
     PlanImage,
     PlanRecord,
     PlanSlot,
+    PlanUser,
     PublishPlan,
     RecordReport,
     Refusal,

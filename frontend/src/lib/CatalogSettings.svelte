@@ -5,6 +5,7 @@
   // sign in, sync, and bind its slots to your own credentials, network
   // profiles and bastions.
   import { onMount } from "svelte";
+  import { vaultState } from "./vaultState.svelte";
   import SearchableSelect from "./SearchableSelect.svelte";
   import CredentialCreate from "./CredentialCreate.svelte";
   import NetworkProfileQuickCreate from "./NetworkProfileQuickCreate.svelte";
@@ -172,9 +173,20 @@
     }
   }
 
+  function openVault() {
+    window.dispatchEvent(new CustomEvent("vault-unlock-now"));
+  }
+
   async function add() {
     const u = addURL.trim();
     if (!u || adding) return;
+    // The sign-in is kept in the vault: open the gate (it creates a vault
+    // too) instead of failing. The address stays typed.
+    await vaultState.refresh();
+    if (vaultState.status !== "unlocked") {
+      openVault();
+      return;
+    }
     adding = true;
     try {
       const c = await api.catalogAdd(u, addNet);
@@ -430,6 +442,13 @@
   <p class="hint">No catalog attached. Your team runs the catalog server itself (self-hosted, not open source); ask whoever runs it for its address or a code from its web page. To run one: <button class="linklike" onclick={() => api.openURL(CATALOG_RELEASES)}>catalog server releases</button> (packages, binaries and checksums).</p>
 {/if}
 
+{#if !vaultState.loading && vaultState.status !== "unlocked"}
+  <p class="hint warn-note">{vaultState.status === "not_initialized"
+    ? "A catalog's sign-in is kept in the vault, and there is no vault yet."
+    : "A catalog's sign-in is kept in the vault, which is locked."}
+    <button class="linklike" onclick={openVault}>{vaultState.status === "not_initialized" ? "Create the vault" : "Unlock"}</button></p>
+{/if}
+
 <div class="cat-list">
   {#each catalogs.list as c (c.id)}
     {@const st = catalogStateLabel(c)}
@@ -535,9 +554,9 @@
         <div class="slots">
           <h3>Placeholders <span class="hint-inline">{all.length === 0 ? "" : `${all.length} - ${todo.length === 0 ? "all bound" : `${todo.length} to bind`}${overriding.length ? `, ${overriding.length} with a shared item you do not use` : ""}`}</span></h3>
           {#if all.length === 0}
-            <p class="hint">This catalog asks for nothing.</p>
+            <p class="hint">No placeholders to fill. Where a connection has no login for you, Connect asks for one (jump hosts too) and can keep it; or set yours once on a catalog folder, under My settings.</p>
           {:else if todo.length > 0}
-            <p class="hint sub">Bind each once to something of your own; every connection that uses it works then. A connection's editor binds its own placeholders too.</p>
+            <p class="hint sub">A placeholder is a spot the catalog leaves open for something of yours: a login, a VPN or a jump host. Pick yours once ("bind" it); every connection that uses it works then. A connection's editor binds its own placeholders too.</p>
           {/if}
           {#each groupByFolder(todo) as g (g.folder)}
             {#if g.folder}<div class="slot-group">{g.folder}</div>{/if}

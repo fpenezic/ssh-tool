@@ -177,6 +177,7 @@ export interface Connection {
   last_used_at: number | null;
   created_at: number;
   updated_at: number;
+  password_vault_key?: string;
   vnc_password_vault_key?: string;
   // Catalog origin (shared connection catalog): set on rows a catalog
   // owns; catalog_id alone marks a catalog's root folder. See catalog.ts.
@@ -1318,6 +1319,8 @@ export interface CatalogPublishInput {
   slot_names: Record<string, string>;
   // "What to send" categories left unticked.
   unsent: string[];
+  // Usernames not to send while "User names" is ticked.
+  skip_users?: string[];
   // Outside bastions (connection or inventory ids) not to send.
   jump_skip?: string[];
   no_shared_creds?: boolean;
@@ -1351,6 +1354,8 @@ export interface PublishPlan {
   outside_jumps: PublishOutsideJump[];
   /** Uploaded icons, one per distinct image; kept ones stay local, with why. */
   images: PublishPlanImage[];
+  /** The usernames set in the subtree; own = the publisher's own login. */
+  users?: { name: string; records: number; own?: boolean; sent: boolean }[];
   review_hash: string;
   /** Settings the target sets and the published folder does not (it inherits them after the publish). */
   target_inherits: string[];

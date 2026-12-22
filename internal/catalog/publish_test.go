@@ -3,7 +3,9 @@ package catalog
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -1147,5 +1149,59 @@ func TestPublishListsOwnUsernames(t *testing.T) {
 	}
 	if got = usernames(PublishOptions{CatalogID: e.cat.ID, RootID: x.root, Unsent: map[string]bool{"username": true}}); len(got) != 0 {
 		t.Fatalf("unsent usernames listed: %+v", got)
+	}
+}
+
+// One username picked out of the category stays with the publisher; the
+// shared ones go. The plan names each and marks the publisher's own login.
+func TestPublishSkipsOneUsername(t *testing.T) {
+	e := newSyncEnv(t)
+	x := publishFixture(t, e.db)
+	conn, err := e.db.GetConnection(x.db1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := conn.Overrides
+	ov.Username = ptr("Ana")
+	// The same login typed into a jump chain, with a shared one after it.
+	ov.JumpHost = &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{Hostname: "edge.example.com", Username: ptr("Ana"),
+		Via: &store.JumpHostSpec{Hostname: "core.example.com", Username: ptr("deploy")}}}
+	if _, err := e.db.UpdateConnection(store.UpdateConnection{ID: x.db1, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	before := resolvedJSON(t, e.db, x.db1)
+	opts := PublishOptions{CatalogID: e.cat.ID, RootID: x.root, AccountName: "ana@example.com"}
+	users := func(p *PublishPlan) string {
+		var out []string
+		for _, u := range p.Users {
+			out = append(out, fmt.Sprintf("%s own=%v sent=%v", u.Name, u.Own, u.Sent))
+		}
+		sort.Strings(out)
+		return strings.Join(out, "; ")
+	}
+	plan, err := BuildPublish(e.db, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := users(plan); got != "Ana own=true sent=true; deploy own=false sent=true" {
+		t.Fatalf("users: %s", got)
+	}
+	opts.SkipUsers = map[string]bool{"Ana": true}
+	plan, err = BuildPublish(e.db, opts)
+	if err != nil || len(plan.Refusals) > 0 {
+		t.Fatalf("plan: %v %+v", err, plan.Refusals)
+	}
+	if got := users(plan); got != "Ana own=true sent=false; deploy own=false sent=true" {
+		t.Fatalf("users: %s", got)
+	}
+	body, _ := json.Marshal(plan.Request)
+	if strings.Contains(string(body), "Ana") || !strings.Contains(string(body), `"username":"deploy"`) {
+		t.Fatalf("sent: %s", body)
+	}
+	if err := CompletePublish(e.db, plan, accept(plan), "ana", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolvedJSON(t, e.db, x.db1); got != before {
+		t.Fatalf("resolves differently:\n before %s\n after  %s", before, got)
 	}
 }

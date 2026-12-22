@@ -907,7 +907,60 @@ export class PlanSlot {
 
 /**
  * PublishPlan is everything the dialog shows and the publish sends.
+ * PlanUser is one username the published records set.
  */
+export class PlanUser {
+    /**
+     * Creates a new PlanUser instance.
+     * @param {Partial<PlanUser>} [$$source = {}] - The source object to create the PlanUser.
+     */
+    constructor($$source = {}) {
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("records" in $$source)) {
+            /**
+             * Records: how many folders and connections set it.
+             * @member
+             * @type {number}
+             */
+            this["records"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Own: it looks like the publisher's own login, which colleagues would
+             * be asked the password of.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["own"] = undefined;
+        }
+        if (!("sent" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["sent"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PlanUser instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PlanUser}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PlanUser(/** @type {Partial<PlanUser>} */($$parsedSource));
+    }
+}
+
 export class PublishPlan {
     /**
      * Creates a new PublishPlan instance.
@@ -988,6 +1041,14 @@ export class PublishPlan {
              */
             this["kept_local"] = [];
         }
+        if (!("users" in $$source)) {
+            /**
+             * Users: the usernames set in the subtree, one entry per name.
+             * @member
+             * @type {PlanUser[]}
+             */
+            this["users"] = [];
+        }
         if (!("images" in $$source)) {
             /**
              * Images: the uploaded icons of the subtree, one per distinct image.
@@ -1021,6 +1082,7 @@ export class PublishPlan {
         const $$createField7_0 = $$createType0;
         const $$createField8_0 = $$createType19;
         const $$createField9_0 = $$createType21;
+        const $$createField10_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -1043,8 +1105,11 @@ export class PublishPlan {
         if ("kept_local" in $$parsedSource) {
             $$parsedSource["kept_local"] = $$createField8_0($$parsedSource["kept_local"]);
         }
+        if ("users" in $$parsedSource) {
+            $$parsedSource["users"] = $$createField9_0($$parsedSource["users"]);
+        }
         if ("images" in $$parsedSource) {
-            $$parsedSource["images"] = $$createField9_0($$parsedSource["images"]);
+            $$parsedSource["images"] = $$createField10_0($$parsedSource["images"]);
         }
         return new PublishPlan(/** @type {Partial<PublishPlan>} */($$parsedSource));
     }
@@ -1298,5 +1363,7 @@ const $$createType16 = OutsideJump.createFrom;
 const $$createType17 = $Create.Array($$createType16);
 const $$createType18 = KeptRef.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = PlanImage.createFrom;
+const $$createType20 = PlanUser.createFrom;
 const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = PlanImage.createFrom;
+const $$createType23 = $Create.Array($$createType22);

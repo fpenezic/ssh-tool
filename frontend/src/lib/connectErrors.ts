@@ -53,7 +53,7 @@ const RULES: Rule[] = [
     match: "host key rejected by user",
     to: {
       summary: "Cancelled: the host key was not accepted",
-      hint: "The connection stopped before any login was sent. Connect again to see the key once more.",
+      hint: "The connection stopped before your login was sent to this host. Connect again to see the key once more.",
     },
   },
   {

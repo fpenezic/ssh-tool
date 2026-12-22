@@ -58,6 +58,12 @@ type PublishOptions struct {
 	// (PublishCategories). What is not sent stays in the publisher's
 	// local layer, so their own tree does not change.
 	Unsent map[string]bool
+	// SkipUsers: usernames not to send while the category is ticked (the
+	// publisher's own among shared ones like "deploy"). They stay in the
+	// publisher's layer. OwnUsers marks which ones are the publisher's own
+	// login in the plan (PlanUser.Own).
+	SkipUsers map[string]bool
+	OwnUsers  []string
 	// Images: the catalog's image store limits; nil when the server has
 	// none (revision 1), and uploaded icons stay in the publisher's layer.
 	Images *ImageLimits
@@ -124,6 +130,40 @@ func (o PublishOptions) unsentKeys() map[string]bool {
 		}
 	}
 	return out
+}
+
+// withheld reports whether a setting stays with the publisher: its category
+// is unticked, or it is a username picked out (SkipUsers).
+func (o PublishOptions) withheld(unsent map[string]bool, k string, v any) bool {
+	if unsent[k] {
+		return true
+	}
+	u, ok := v.(string)
+	return ok && k == "username" && o.SkipUsers[u]
+}
+
+// ownUser reports whether u is the publisher's own login: the account they
+// sign in to the catalog with (or its part before the @), or one of
+// OwnUsers.
+func (o PublishOptions) ownUser(u string) bool {
+	for _, n := range append([]string{o.AccountName}, o.OwnUsers...) {
+		local, _, _ := strings.Cut(n, "@")
+		if n != "" && (strings.EqualFold(u, n) || strings.EqualFold(u, local)) {
+			return true
+		}
+	}
+	return false
+}
+
+// user lists a username of the published records, sent or not.
+func (c *pubCtx) user(u string, sent bool) {
+	for i := range c.plan.Users {
+		if c.plan.Users[i].Name == u {
+			c.plan.Users[i].Records++
+			return
+		}
+	}
+	c.plan.Users = append(c.plan.Users, PlanUser{Name: u, Records: 1, Own: c.opts.ownUser(u), Sent: sent})
 }
 
 // RecordLayerKey is the key of a folder's or connection's local layer
@@ -285,6 +325,17 @@ type OutsideJump struct {
 }
 
 // PublishPlan is everything the dialog shows and the publish sends.
+// PlanUser is one username the published records set.
+type PlanUser struct {
+	Name string `json:"name"`
+	// Records: how many folders and connections set it.
+	Records int `json:"records"`
+	// Own: it looks like the publisher's own login, which colleagues would
+	// be asked the password of.
+	Own  bool `json:"own,omitempty"`
+	Sent bool `json:"sent"`
+}
+
 type PublishPlan struct {
 	Request PublishRequest `json:"-"`
 	Records []PlanRecord   `json:"records"`
@@ -307,6 +358,8 @@ type PublishPlan struct {
 	// KeptLocal: references that stay the publisher's own (not sent, no
 	// slot), with why. Readers get these records without them.
 	KeptLocal []KeptRef `json:"kept_local"`
+	// Users: the usernames set in the subtree, one entry per name.
+	Users []PlanUser `json:"users"`
 	// Images: the uploaded icons of the subtree, one per distinct image.
 	Images []PlanImage `json:"images"`
 	// Layers: remote uuid -> what stays local for the publisher (a
@@ -933,7 +986,7 @@ func (c *pubCtx) inherited(root store.Folder, effective store.InheritableSetting
 	var keys []string
 	unsent := c.opts.unsentKeys()
 	for k := range eff {
-		if !reflect.DeepEqual(own[k], eff[k]) && !unsent[k] {
+		if !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
 			keys = append(keys, k)
 		}
 	}
@@ -963,7 +1016,7 @@ func (c *pubCtx) connInherited(conn store.Connection, effective store.Inheritabl
 	unsent := c.opts.unsentKeys()
 	var keys []string
 	for k := range eff {
-		if !reflect.DeepEqual(own[k], eff[k]) && !unsent[k] {
+		if !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
 			keys = append(keys, k)
 		}
 	}
@@ -1296,8 +1349,12 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 	// Unticked in "What to send": kept for the publisher only. Removed
 	// before the review and the slot translation, so an unsent login
 	// lists nothing and creates no slot.
-	for k := range c.opts.unsentKeys() {
-		if v, ok := m[k]; ok {
+	unsent := c.opts.unsentKeys()
+	if u, ok := m["username"].(string); ok && u != "" {
+		c.user(u, !c.opts.withheld(unsent, "username", u))
+	}
+	for k, v := range m {
+		if c.opts.withheld(unsent, k, v) {
 			layer[k] = v
 			delete(m, k)
 		}
@@ -1480,6 +1537,15 @@ func (c *pubCtx) hop(h map[string]any, kind, u, name string, folderLevel bool) (
 			c.text(kind, u, name, "jump_host.hostname", hn, folderLevel)
 		}
 	auth:
+		// A username typed into the chain: one picked out stays here too
+		// (the category alone does not cover it, as the dialog says).
+		if v, ok := h["username"].(string); ok && v != "" {
+			c.user(v, !c.opts.SkipUsers[v])
+			if c.opts.SkipUsers[v] {
+				delete(h, "username")
+				own = true
+			}
+		}
 		if v, ok := h["auth_ref"].(string); ok {
 			r := c.ref(v, slotCred, kind, u, name, "jump_host.auth_ref")
 			if r == keepRef {

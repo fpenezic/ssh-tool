@@ -17,9 +17,12 @@
     /** Label of the empty value ("" ); "(inherit)" for settings that inherit. */
     emptyLabel?: string;
     onChange?: (v: string) => void;
+    /** Adds a last row that makes a new entry ("New credential..."). */
+    onNew?: () => void;
+    newLabel?: string;
   };
 
-  let { value = $bindable(), options, placeholder = "Search…", emptyLabel = "(inherit)", onChange }: Props = $props();
+  let { value = $bindable(), options, placeholder = "Search…", emptyLabel = "(inherit)", onChange, onNew, newLabel = "New..." }: Props = $props();
 
   let open = $state(false);
   let query = $state("");
@@ -189,11 +192,19 @@
           <div class="empty">No matches.</div>
         {/if}
       </div>
+      {#if onNew}
+        <!-- preventDefault: inside a <label> the click would go on to the
+             trigger once this row is gone, open the list again and close the
+             dialog that just opened (a click outside it). -->
+        <button type="button" class="row new-row" onclick={(e) => { e.preventDefault(); closeDropdown(); onNew(); }}
+          onkeydown={(e) => { if (e.key === "Enter") e.stopPropagation(); /* not the list's pick */ }}>{newLabel}</button>
+      {/if}
     </div>
   {/if}
 </div>
 
 <style>
+  .new-row { border-top: 1px solid var(--surface0); color: var(--blue); }
   .search-select { position: relative; }
   .trigger {
     display: flex;

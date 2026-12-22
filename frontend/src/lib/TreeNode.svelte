@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { splitHostInput } from "./hostInput";
   import { fleet, folderHostIds, folderHostIdsLoaded, unloadedDynamicUnder, TLS_WARN_DAYS, type FleetTool } from "./fleetStore.svelte";
   import { IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
   import { dynRef } from "./jumpRefs";
@@ -610,11 +611,15 @@
       { label: "New connection in the catalog…", iconComponent: IconHost, onSelect: async () => {
         const name = (await showPrompt(`New connection in "${folder.name}" (everyone with access sees it): name`))?.trim();
         if (!name) return;
-        const hostname = (await showPrompt(`Hostname or IP address of "${name}"`))?.trim();
-        if (!hostname) return;
+        const typed = (await showPrompt(`Hostname or IP address of "${name}" (add :port when it is not 22)`))?.trim();
+        if (!typed) return;
+        const { host: hostname, port, user } = splitHostInput(typed);
+        const settings = { ...(port !== undefined ? { port } : {}), ...(user !== undefined ? { username: user } : {}) };
         try {
-          const id = await api.catalogCreate({ catalog_id: catalogId, kind: "connections", parent_id: folder.id, form: { name, hostname } });
+          const id = await api.catalogCreate({ catalog_id: catalogId, kind: "connections", parent_id: folder.id, form: { name, hostname, settings } });
           await tree.load();
+          // What is filled in next belongs to the record, not to My settings.
+          if (id) catalogs.openRecordFor = id;
           if (id) await selection.selectConnection(id);
         } catch (err) {
           fail("New connection")(err);
@@ -729,7 +734,7 @@
           );
         },
       },
-      ...(single && !isDyn && !isMobile && catalogs.list.length > 0 ? [{
+      ...(single && !isDyn && !isMobile ? [{
         label: "Publish to catalog…",
         iconComponent: IconUsers,
         onSelect: () => publishModal.show(folder.id, folder.name),
