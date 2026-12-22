@@ -854,7 +854,9 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 		gone = append(gone, acct)
 	}
 	if len(gone) > 0 {
-		_ = s.DB.DeleteSecretHistoryRowsByAccount(gone)
+		if err := s.DB.DeleteSecretHistoryRowsByAccount(gone); err != nil {
+			log.Printf("secret history: prune rows: %v", err)
+		}
 	}
 }
 

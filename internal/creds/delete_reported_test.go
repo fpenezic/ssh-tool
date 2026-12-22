@@ -72,3 +72,17 @@ func TestFailedVaultDeleteIsReported(t *testing.T) {
 		t.Errorf("left in the vault: %v", left)
 	}
 }
+
+// Deleting what is already gone succeeds, so a delete of several secrets
+// that failed half way can be run again.
+func TestDeleteAbsentAccountSucceeds(t *testing.T) {
+	v := newVaultAt(t, "master")
+	for i := 0; i < 2; i++ {
+		if err := v.Delete("never:stored"); err != nil {
+			t.Error(err)
+		}
+		if err := v.DeleteStored("never:stored"); err != nil {
+			t.Error(err)
+		}
+	}
+}
