@@ -101,7 +101,20 @@ func TestStaleOwnSecretsWithdrawTheStage(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(waiting, "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The transport switched since the pull: its own count is the one that
+	// goes back, not the present one's.
+	a.stagedTransport = "webdav"
+	if err := db.SetSetting("sync_transport", "sftp"); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.setSyncGeneration(3)
 	if err := v.Put("keepass:x", "newer"); err != nil {
+		t.Fatal(err)
+	}
+	if a.syncGeneration() != 3 {
+		t.Errorf("the other transport's generation moved to %d", a.syncGeneration())
+	}
+	if err := db.SetSetting("sync_transport", "webdav"); err != nil {
 		t.Fatal(err)
 	}
 	if backup.PendingVaultOnly(store.DefaultPath()) || a.syncGeneration() != 6 {
