@@ -1,15 +1,18 @@
 <script lang="ts">
-  // Badge on a connection row that has database rows under it: how many,
-  // and a click folds them away / back. The same as TreeBookmarkToggle.
+  // Badge on a connection row that has database or Kafka rows under it: how
+  // many, and a click folds them away / back. The same as TreeBookmarkToggle.
   import { onMount } from "svelte";
-  import { dbTreeRows } from "./dbState.svelte";
+  import { dbTreeRows, kafkaTreeRow } from "./dbState.svelte";
   import { tree } from "./stores.svelte";
   import { collapsedDbs } from "./treeState.svelte";
-  import { IconDb } from "./iconMap";
+  import { IconDb, IconKafka } from "./iconMap";
 
   let { connId }: { connId: string } = $props();
   onMount(() => void collapsedDbs.load());
-  const n = $derived(dbTreeRows(tree.connectionById(connId)).length);
+  const dbs = $derived(dbTreeRows(tree.connectionById(connId)).length);
+  const kafka = $derived(!!kafkaTreeRow(tree.connectionById(connId)));
+  const n = $derived(dbs + (kafka ? 1 : 0));
+  const what = $derived([dbs ? `${dbs} database${dbs === 1 ? "" : "s"}` : "", kafka ? "Kafka" : ""].filter(Boolean).join(" and "));
   const folded = $derived(collapsedDbs.isExpanded(connId));
 </script>
 
@@ -17,11 +20,11 @@
   <button
     class="db-toggle"
     class:folded
-    title={folded ? `Show ${n} database${n === 1 ? "" : "s"}` : `Hide database${n === 1 ? "" : "s"}`}
+    title={folded ? `Show ${what}` : `Fold away ${what}`}
     onclick={(e) => { e.stopPropagation(); collapsedDbs.toggle(connId); }}
     ondblclick={(e) => e.stopPropagation()}
     onmousedown={(e) => e.stopPropagation()}
-  ><IconDb size={10} />{n}</button>
+  >{#if dbs}<IconDb size={10} />{:else}<IconKafka size={10} />{/if}{n}</button>
 {/if}
 
 <style>

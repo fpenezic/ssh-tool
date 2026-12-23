@@ -130,6 +130,7 @@ export interface InheritableSettings {
   // Never sent to a catalog.
   disabled?: boolean;
   confirm_open?: boolean;
+  kafka_in_tree?: boolean; // absent = shown
 }
 
 export interface Folder {

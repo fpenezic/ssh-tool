@@ -227,6 +227,10 @@ type InheritableSettings struct {
 	// An explicit "" credential stops an inherited one.
 	KafkaSASL          *string `json:"kafka_sasl,omitempty"`
 	KafkaCredentialRef *string `json:"kafka_credential_ref,omitempty"`
+	// KafkaInTree shows Kafka as a row under the connection in the tree (nil
+	// = shown). Only the tree reads it, so it is not in ResolvedSettings. How
+	// one's own tree looks: a catalog publish never sends it.
+	KafkaInTree *bool `json:"kafka_in_tree,omitempty"`
 	// DbEnabled shows the "Open database" action and the editor's
 	// Database section. Opt-in like Kafka. Tri-state inheritance, so a
 	// folder of database hosts sets engine, port and login once.

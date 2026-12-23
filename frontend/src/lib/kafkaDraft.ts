@@ -17,6 +17,7 @@ export interface KafkaDraft {
   tlsSkip: string;
   sasl: string;
   cred: string;
+  inTree: string;
 }
 
 const enc = (v: boolean | undefined) => (v === true ? "on" : v === false ? "off" : "");
@@ -36,6 +37,7 @@ export function kafkaDraftFrom(s: InheritableSettings | undefined | null): Kafka
     tlsSkip: enc(o.kafka_tls_skip_verify),
     sasl: encRef(o.kafka_sasl),
     cred: encRef(o.kafka_credential_ref),
+    inTree: enc(o.kafka_in_tree),
   };
 }
 
@@ -50,6 +52,7 @@ export function applyKafkaDraft<T extends InheritableSettings>(s: T, d: KafkaDra
   s.kafka_tls_skip_verify = dec(d.tlsSkip);
   s.kafka_sasl = decRef(d.sasl);
   s.kafka_credential_ref = decRef(d.cred);
+  s.kafka_in_tree = dec(d.inTree);
   return s;
 }
 

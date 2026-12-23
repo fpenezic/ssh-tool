@@ -1252,7 +1252,7 @@ func TestPublishKeepsLocalChoices(t *testing.T) {
 	}
 	on := true
 	s := outer.Settings
-	s.ConfirmOpen = &on
+	s.ConfirmOpen, s.KafkaInTree = &on, &on
 	if err := e.db.WithTx(func(tx *sql.Tx) error { return e.db.UpdateFolderSettingsTx(tx, outer.ID, s) }); err != nil {
 		t.Fatal(err)
 	}
@@ -1261,7 +1261,7 @@ func TestPublishKeepsLocalChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range plan.FreeText {
-		if f.Field == "confirm_open" {
+		if f.Field == "confirm_open" || f.Field == "kafka_in_tree" {
 			t.Errorf("listed for review: %+v", f)
 		}
 	}

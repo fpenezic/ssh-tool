@@ -10,7 +10,7 @@
   import { treeSessions } from "./treeSessions.svelte";
   import TreeBookmarkToggle from "./TreeBookmarkToggle.svelte";
   import TreeDbToggle from "./TreeDbToggle.svelte";
-  import { dbTabs, dbTreeSelectedUnder } from "./dbState.svelte";
+  import { dbTabs, dbTreeSelectedUnder, KAFKA_ROW } from "./dbState.svelte";
   import { treeBookmarks } from "./treeBookmarks.svelte";
   import { renameState } from "./renameState.svelte";
   import { api } from "./api";
@@ -518,7 +518,8 @@
       // selection: Delete acts on that row, never the connection.
       if (conns.length === 1 && dbTreeSelectedUnder(conns[0])) {
         e.preventDefault();
-        void connectionActions.removeDbRow(conns[0], dbTabs.treeSelected!.id);
+        // Kafka is switched off or hidden in its settings, not by a key.
+        if (dbTabs.treeSelected!.id !== KAFKA_ROW) void connectionActions.removeDbRow(conns[0], dbTabs.treeSelected!.id);
         return;
       }
       if (conns.length === 1 && treeBookmarks.selectedUnder(conns[0])) {

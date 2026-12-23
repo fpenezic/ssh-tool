@@ -2,11 +2,12 @@
   // The databases under a connection in the tree (dbTreeRows): its own
   // database and the listed ones, each unless "Show in tree" is off. A row
   // opens its Database tab on double-click or Enter, next to whatever the
-  // connection itself opens (a terminal, usually). Folded away with the
+  // connection itself opens (a terminal, usually). Kafka, one per connection,
+  // is the last of them. Folded away with the
   // badge on the connection row (TreeDbToggle).
   import { onMount } from "svelte";
   import { connectionActions } from "./connectionActions.svelte";
-  import { dbTabs, dbTreeRows, dbTreeSelectedUnder, type DbTreeRow } from "./dbState.svelte";
+  import { dbTabs, dbTreeRows, dbTreeSelectedUnder, KAFKA_ROW, kafkaTreeRow, type DbTreeRow } from "./dbState.svelte";
   import { selection, sessions, tree, view } from "./stores.svelte";
   import { api, type DbHandleInfo } from "./api";
   import { toast } from "./toast.svelte.ts";
@@ -15,7 +16,8 @@
   import { treeSessions } from "./treeSessions.svelte";
   import { collapsedDbs } from "./treeState.svelte";
   import { contextMenu } from "./contextMenu.svelte.ts";
-  import { IconDb, IconTrash } from "./iconMap";
+  import { IconDb, IconKafka, IconTrash } from "./iconMap";
+  import { kafkaTabs } from "./kafkaState.svelte";
 
   let { connId, depth }: { connId: string; depth: number } = $props();
   onMount(() => {
@@ -23,6 +25,13 @@
     dbTabs.watchAlive();
   });
   const rows = $derived(collapsedDbs.isExpanded(connId) ? [] : dbTreeRows(tree.connectionById(connId)));
+  const kafka = $derived(collapsedDbs.isExpanded(connId) ? null : kafkaTreeRow(tree.connectionById(connId)));
+  // The Kafka tab's state, as for the databases below.
+  const kafkaStatus = $derived.by(() => {
+    const all = Object.values(kafkaTabs.infos).filter((i) => i.connection_id === connId)
+      .map((i) => sessions.tabs.find((t) => t.sessionId === i.id)?.status ?? "connected");
+    return all.includes("connected") ? "live" : all.some((s) => s === "error" || s === "disconnected") ? "down" : "";
+  });
   // Under a disabled connection the rows look disabled too; opening one
   // is refused like the connection itself, so the tooltip says why.
   const offHint = $derived(tree.sessionDisabledHint(connId, tree.connectionById(connId)?.name ?? ""));
@@ -44,7 +53,7 @@
   let lastAt = 0;
   // A click selects the row and shows the connection's Database settings.
   // False on Stay in the unsaved prompt: then nothing else happens either.
-  async function select(r: DbTreeRow): Promise<boolean> {
+  async function select(r: { id: string }): Promise<boolean> {
     // The selection first (it asks about every draft of another
     // connection), then the tab: on the same connection Services replaces
     // Forwards, and a half-edited forward asks there.
@@ -56,10 +65,10 @@
     dbTabs.treeSelected = { connId, id: r.id };
     return true;
   }
-  function isSelected(r: DbTreeRow): boolean {
+  function isSelected(r: { id: string }): boolean {
     return dbTreeSelectedUnder(connId) && dbTabs.treeSelected?.id === r.id;
   }
-  async function onClick(r: DbTreeRow) {
+  async function onClick(r: { id: string }) {
     const now = Date.now();
     if (!(await select(r))) {
       lastId = null;
@@ -67,11 +76,19 @@
     }
     if (r.id === lastId && now - lastAt < 400) {
       lastId = null;
-      void connectionActions.openDb(connId, r.id);
+      open(r);
     } else {
       lastId = r.id;
       lastAt = now;
     }
+  }
+  function open(r: { id: string }) {
+    void (r.id === KAFKA_ROW ? connectionActions.openKafka(connId) : connectionActions.openDb(connId, r.id));
+  }
+  async function openKafkaMenu(e: MouseEvent) {
+    e.preventDefault(); // before the await, as below
+    if (!(await select({ id: KAFKA_ROW }))) return;
+    contextMenu.show(e, [{ label: "Open", iconComponent: IconKafka, onSelect: () => open({ id: KAFKA_ROW }) }]);
   }
   async function openMenu(e: MouseEvent, r: DbTreeRow) {
     // Before the await: on Stay the app's menu is not shown, and the
@@ -124,6 +141,35 @@
     <span class="host">{r.detail}</span>
   </div>
 {/each}
+{#if kafka}
+  {@const row = { id: KAFKA_ROW }}
+  <div
+    class="row"
+    class:selected={isSelected(row)}
+    class:live={kafkaStatus === "live"}
+    class:down={kafkaStatus === "down"}
+    class:disabled={!!offHint}
+    style="--depth: {depth};"
+    role="treeitem"
+    tabindex="0"
+    aria-selected={isSelected(row)}
+    data-kind="kafka"
+    title={`Kafka${kafka.detail ? ` (${kafka.detail})` : ""}${kafkaStatus === "live" ? " - open" : kafkaStatus === "down" ? " - open, with an error (see its tab)" : ""}\n${offHint || "Double-click to open Kafka"}`}
+    onclick={() => onClick(row)}
+    oncontextmenu={openKafkaMenu}
+    onkeydown={(e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        open(row);
+      }
+    }}
+  >
+    <span class="chev"></span>
+    <span class="icon"><IconKafka size={12} /></span>
+    <span class="name">Kafka</span>
+    <span class="host">{kafka.detail}</span>
+  </div>
+{/if}
 
 <style>
   .row {

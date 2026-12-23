@@ -339,7 +339,7 @@ func ValidOverrideField(name string) bool {
 		"vnc_default", "network_profile_id", "tunnel_only", "tunnel_autostart",
 		"kafka_enabled", "kafka_bootstrap", "kafka_use_tunnel", "kafka_default",
 		"kafka_read_only", "kafka_tls", "kafka_tls_skip_verify", "kafka_sasl",
-		"kafka_credential_ref", "db_enabled", "db_engine", "db_addr", "db_name",
+		"kafka_credential_ref", "kafka_in_tree", "db_enabled", "db_engine", "db_addr", "db_name",
 		"db_use_tunnel", "db_default", "db_read_only", "db_query_timeout", "db_tls", "db_credential_ref", "db_targets", "db_label", "db_in_tree", "db_default_target":
 		return true
 	}

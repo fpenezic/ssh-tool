@@ -28,8 +28,12 @@
     // Whether a folder above makes it read-only (nothing set = writes
     // allowed), so "inherit" can say what it gives.
     inheritedReadOnly?: boolean;
+    // Whether a folder above shows it in the tree (nothing set = shown).
+    inheritedInTree?: boolean;
+    // False while a catalog record is edited: the tree row is the user's own.
+    ownChoice?: boolean;
   }
-  let { draft = $bindable(), inheritLabel, effectiveOn, inheritedOn, savedEnabled, onOpen, inheritedReadOnly = false }: Props = $props();
+  let { draft = $bindable(), inheritLabel, effectiveOn, inheritedOn, savedEnabled, onOpen, inheritedReadOnly = false, inheritedInTree = true, ownChoice = true }: Props = $props();
 
   // A SASL login is a username + password: password / vault credentials,
   // and ones backed by KeePass / Bitwarden / Infisical (also kind password).
@@ -85,6 +89,15 @@
           <option value="on">Read-only</option>
         </select>
       </label>
+      {#if ownChoice}
+        <label title="A row under the connection in the tree that opens the Kafka tab, next to the connection's terminal.">In the tree
+          <select bind:value={draft.inTree}>
+            <option value="">{inheritLabel} · {inheritedInTree ? "shown" : "hidden"}</option>
+            <option value="on">Shown under the connection</option>
+            <option value="off">Hidden</option>
+          </select>
+        </label>
+      {/if}
       <label>TLS
         <select bind:value={draft.tls}>
           <option value="">{inheritLabel}</option>

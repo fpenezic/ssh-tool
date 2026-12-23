@@ -10,11 +10,12 @@ describe("kafkaDraft", () => {
       kafka_read_only: true,
       kafka_sasl: "scram-sha-512",
       kafka_credential_ref: "",
+      kafka_in_tree: false,
     };
     const d = kafkaDraftFrom(s);
     expect(d).toEqual({
       enabled: "on", bootstrap: "a:9092", tunnel: "off", def: "", readOnly: "on",
-      tls: "", tlsSkip: "", sasl: "scram-sha-512", cred: KAFKA_NONE,
+      tls: "", tlsSkip: "", sasl: "scram-sha-512", cred: KAFKA_NONE, inTree: "off",
     });
     expect(applyKafkaDraft({}, d)).toEqual({
       kafka_enabled: true,
@@ -26,6 +27,7 @@ describe("kafkaDraft", () => {
       kafka_tls_skip_verify: undefined,
       kafka_sasl: "scram-sha-512",
       kafka_credential_ref: "",
+      kafka_in_tree: false,
     });
     expect(kafkaDraftSame(d, s)).toBe(true);
   });

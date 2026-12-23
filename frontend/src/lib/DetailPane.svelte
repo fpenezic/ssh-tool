@@ -1001,6 +1001,7 @@
     settings.tunnel_autostart = decodeBool(editingFolder.tunnelAutostart);
     settings.vnc_default = decodeBool(editingFolder.vncDefault);
     applyKafkaDraft(settings, editingFolder.kafka);
+    if (recordMode) settings.kafka_in_tree = undefined; // the user's own, like Disabled
     applyDbDraft(settings, editingFolder.db);
     {
       const k = numText(editingFolder.keepalive);
@@ -1991,6 +1992,7 @@
     overrides.tunnel_only = decodeBool(editing.tunnelOnly);
     overrides.tunnel_autostart = decodeBool(editing.tunnelAutostart);
     applyKafkaDraft(overrides, editing.kafka);
+    if (recordMode) overrides.kafka_in_tree = undefined;
     applyDbDraft(overrides, editing.db, dbFolderTargets(conn?.folder_id).map((t) => t.id));
     overrides.network_profile_id = decodeNetProfile(editing.networkProfile);
     overrides.initial_command = editing.initialCommand.trim() || undefined;
@@ -2982,6 +2984,8 @@
         savedEnabled={encodeBool(folder?.settings.kafka_enabled)}
         effectiveOn={editingFolder.kafka.enabled === "on" || (editingFolder.kafka.enabled === "" && kafkaInheritedFrom(folder?.parent_id))}
         inheritedReadOnly={dbInheritedFrom(folder?.parent_id, "kafka_read_only") === true}
+        inheritedInTree={dbInheritedFrom(folder?.parent_id, "kafka_in_tree") !== false}
+        ownChoice={!recordMode}
       />
       <p class="span-2 field-note">To open the database or Kafka on a double-click instead of a terminal, pick it under General -&gt; Double-click opens.</p>
       {#if savedHint}
@@ -3831,6 +3835,8 @@
         savedEnabled={encodeBool(conn?.overrides?.kafka_enabled)}
         effectiveOn={editing.kafka.enabled === "on" || (editing.kafka.enabled === "" && kafkaInheritedFrom(conn?.folder_id))}
         inheritedReadOnly={dbInheritedFrom(conn?.folder_id, "kafka_read_only") === true}
+        inheritedInTree={dbInheritedFrom(conn?.folder_id, "kafka_in_tree") !== false}
+        ownChoice={!recordMode}
         onOpen={() => { if (conn) connectionActions.openKafka(conn.id); }}
       />
       <p class="span-2 field-note">To open the database or Kafka on a double-click instead of a terminal, pick it under General -&gt; Double-click opens. Changes apply to the next tab you open.</p>

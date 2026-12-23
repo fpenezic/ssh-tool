@@ -1526,7 +1526,9 @@ Every setting inherits through folders like the SSH ones; **Resolved & inherited
 
 ### Opening it
 
-**Open** next to Connect in the connection header (Kafka when the host has
+Double-click the **Kafka** row under the connection in the tree (or Enter on it); double-click on the connection itself still opens the terminal. The badge that folds databases away folds this row too, and **In the tree** in the Kafka settings, on the connection or a folder, hides it. That choice is yours alone and is not sent to a catalog.
+
+Other ways: **Open** next to Connect in the connection header (Kafka when the host has
 no database, else under its arrow), **Open Kafka** in the
 connection's right-click menu, on a terminal tab's right-click menu (for a
 host with Kafka on), or the default action as above. A second open of the

@@ -177,7 +177,7 @@ export function dbEnabledFor(conn: Connection | null | undefined): boolean {
 }
 
 // A db_* setting as the folder chain from folderId upwards sets it.
-export function dbInheritedFrom<K extends "db_enabled" | "db_engine" | "db_read_only" | "db_query_timeout" | "kafka_read_only">(
+export function dbInheritedFrom<K extends "db_enabled" | "db_engine" | "db_read_only" | "db_query_timeout" | "kafka_enabled" | "kafka_read_only" | "kafka_in_tree" | "kafka_bootstrap">(
   folderId: string | null | undefined,
   key: K,
 ): NonNullable<import("./api").InheritableSettings[K]> | undefined {
@@ -283,7 +283,20 @@ export function dbTreeRows(conn: Connection | null | undefined): DbTreeRow[] {
   return out;
 }
 
-// A database row under connId holds the selection, so the connection row
+// The Kafka row under a connection: null when Kafka is off there or the row
+// is hidden. Selected in the tree it is dbTabs.treeSelected with KAFKA_ROW.
+export const KAFKA_ROW = "kafka:";
+export function kafkaTreeRow(conn: Connection | null | undefined): { detail: string } | null {
+  if (!conn) return null;
+  const o = conn.overrides ?? {};
+  if (!(o.kafka_enabled ?? dbInheritedFrom(conn.folder_id, "kafka_enabled"))) return null;
+  if ((o.kafka_in_tree ?? dbInheritedFrom(conn.folder_id, "kafka_in_tree")) === false) return null;
+  const seeds = (o.kafka_bootstrap || dbInheritedFrom(conn.folder_id, "kafka_bootstrap") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const ro = o.kafka_read_only ?? dbInheritedFrom(conn.folder_id, "kafka_read_only");
+  return { detail: [seeds.length > 1 ? `${seeds[0]} +${seeds.length - 1}` : seeds[0], ro ? "read-only" : ""].filter(Boolean).join(" · ") };
+}
+
+// A database or Kafka row under connId holds the selection, so the connection row
 // itself should not look selected.
 export function dbTreeSelectedUnder(connId: string): boolean {
   return dbTabs.treeSelected?.connId === connId

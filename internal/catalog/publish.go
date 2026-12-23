@@ -996,7 +996,7 @@ func (c *pubCtx) allFolders() []store.Folder {
 
 // localChoice are settings a publish keeps back (see settings), so there is
 // nothing to review about them.
-var localChoice = map[string]bool{"broadcast_group_id": true, "disabled": true, "confirm_open": true}
+var localChoice = map[string]bool{"broadcast_group_id": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true}
 
 // inherited lists the values folded onto the root, with where they come
 // from, for review: every one of them is folder level.
@@ -1362,9 +1362,11 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 		layer["disabled"] = v
 		delete(m, "disabled")
 	}
-	if v, ok := m["confirm_open"]; ok { // the same
-		layer["confirm_open"] = v
-		delete(m, "confirm_open")
+	for _, k := range []string{"confirm_open", "kafka_in_tree"} { // the same
+		if v, ok := m[k]; ok {
+			layer[k] = v
+			delete(m, k)
+		}
 	}
 	// Sent as the catalog's suggestion; the publisher keeps their own.
 	if v, ok := m["tunnel_autostart"]; ok {

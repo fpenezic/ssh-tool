@@ -48,6 +48,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Databases and Kafka
 
+- **Kafka has its row in the tree**, under its connection next to the databases, and opens on a double-click. The badge that folds the databases away covers it too. To leave it out, set **In the tree** to Hidden in the Kafka settings of the connection or its folder.
 - **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.
 - **Estimated row counts are marked** with "~" in the table list, a Redis sample with "+". **Count rows** in the menu gives the exact number.
 
