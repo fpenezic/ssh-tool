@@ -250,6 +250,8 @@ func (a *App) keepassCreate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 }
 
 func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error) {
+	a.secretEditMu.Lock()
+	defer a.secretEditMu.Unlock()
 	existing, err := a.db.GetKeepassDatabase(in.ID)
 	if err != nil {
 		return nil, err

@@ -239,6 +239,8 @@ func (a *App) NetworkProfileCreateOpenVPN(in OpenVPNProfileInput) (*NetworkProfi
 // NetworkProfileUpdateOpenVPN edits a profile; a new ConfigText replaces
 // the configuration (and its static key), else the stored one stays.
 func (a *App) NetworkProfileUpdateOpenVPN(id string, in OpenVPNProfileInput) (*NetworkProfileInfo, error) {
+	a.secretEditMu.Lock()
+	defer a.secretEditMu.Unlock()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err

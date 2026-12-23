@@ -163,6 +163,11 @@ type App struct {
 	// memory and dropped on VaultLock. See app_infisical.go.
 	infisical *infisical.Manager
 
+	// secretEditMu: one edit at a time where the row is saved first and the
+	// secrets it dropped are removed after, or a second edit of the same row
+	// could lose the secret it has just stored.
+	secretEditMu sync.Mutex
+
 	pendingHostKeysMu sync.Mutex
 	pendingHostKeys   map[string]chan bool
 	// pendingHostKeyIDs is the key each challenge asked about: "remember"
