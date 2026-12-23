@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -83,12 +84,16 @@ func checkCancelKey(id string) string { return "check:" + id }
 // beside them: the connection's own password and its credential's user.
 func (a *App) useSavedLogin(conn *store.Connection, settings *store.ResolvedSettings) {
 	if conn.PasswordVaultKey != nil && a.vault.Status().Kind == creds.StatusUnlocked {
-		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
+		if p, ok, err := a.vault.Get(*conn.PasswordVaultKey); err != nil {
+			log.Printf("ssh: connection %s: its saved password could not be read: %v", conn.ID, err)
+		} else if ok && p != "" {
 			settings.PasswordOverride = &p
 		}
 	}
 	if settings.Username == nil && settings.AuthRef != nil {
-		if cred, e := a.db.GetCredential(*settings.AuthRef); e == nil && cred != nil && cred.DefaultUsername != nil {
+		if cred, err := a.db.GetCredential(*settings.AuthRef); err != nil {
+			log.Printf("ssh: connection %s: its credential could not be read: %v", conn.ID, err)
+		} else if cred != nil && cred.DefaultUsername != nil {
 			settings.Username = cred.DefaultUsername
 		}
 	}
@@ -148,13 +153,13 @@ func (c *connCheck) event(ev sshlayer.CheckEvent) {
 		if c.net == 1 {
 			switch ev.Via {
 			case "tunnel":
-				c.steps[0].State = "ok"
+				c.steps[0].State, c.steps[0].Ms = "ok", time.Since(c.started).Milliseconds()
+				c.started = time.Now() // the hop's own time from here
 			case "direct":
 				c.steps[0].State = "unused"
 			default:
 				return
 			}
-			c.steps[0].Ms = time.Since(c.started).Milliseconds()
 			st.State = "running"
 		}
 	case "ok":
@@ -179,7 +184,10 @@ func (c *connCheck) finish(err error) []CheckStep {
 		} else if c.net == 1 && c.steps[0].State == "running" {
 			c.steps[0].State = "waiting"
 		}
-		at.State, at.Error, at.Ms = "failed", err.Error(), time.Since(c.started).Milliseconds()
+		at.State, at.Error = "failed", err.Error()
+		if at.Ms == 0 { // a VPN step has its time already
+			at.Ms = time.Since(c.started).Milliseconds()
+		}
 		if errors.Is(err, sshlayer.ErrNoSavedLogin) {
 			at.State = "reached"
 		}

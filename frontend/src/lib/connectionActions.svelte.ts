@@ -293,7 +293,8 @@ class ConnectionActionsStore {
     const m = this.movePending;
     this.movePending = null;
     if (!m) return;
-    const moved = m.connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== targetFolderId);
+    const leaving = new Set(m.connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== targetFolderId));
+    const moved: string[] = [];
     // Run sequentially: parallel updates against the same SQLite file
     // produce "database is locked" failures which the IPC layer swallows
     // - we'd then see ~50% of the rows actually move and no error.
@@ -304,6 +305,7 @@ class ConnectionActionsStore {
           folderId: targetFolderId ?? undefined,
           clearFolder: targetFolderId === null,
         });
+        if (leaving.has(id)) moved.push(id);
       } catch (e) { console.error("move conn failed", id, e); }
     }
     for (const id of m.folderIds) {
@@ -315,8 +317,7 @@ class ConnectionActionsStore {
         });
       } catch (e) { console.error("move folder failed", id, e); }
     }
-    await tree.load();
-    offerFolderSettings(moved);
+    if (await tree.load()) offerFolderSettings(moved);
   }
 
   cancelMove() { this.movePending = null; }
@@ -867,7 +868,9 @@ class ConnectionActionsStore {
   // fill in; nothing is stored before Save.
   async addDatabase(id: string) {
     if (!(await selection.selectConnection(id))) return;
+    if (!(await treeSessions.release())) return;
     if (!(await view.forceEditorTab("db"))) return;
+    treeSessions.selected = null; // its editor would stay in front
     if (serviceCards.folded.includes("db")) toggleCard("db");
     view.switchOnDb = id;
   }

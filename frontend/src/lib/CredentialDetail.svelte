@@ -1204,7 +1204,7 @@
                 <IconSettings size={13} /> <strong>{u.name}</strong> <span class="muted">({u.role})</span>
               {/if}
             </button>
-            {#if u.kind === "connection" && (tree.connectionById(u.id)?.protocol ?? "ssh") === "ssh"}
+            {#if u.kind === "connection" && (tree.connectionById(u.id)?.protocol || "ssh") === "ssh"}
               <button class="link-btn" type="button" title="Sign in there with what is saved, without opening a shell" onclick={() => void connectionCheck.open(u.id)}>Check login</button>
             {/if}
           </li>

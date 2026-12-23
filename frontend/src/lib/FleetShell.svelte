@@ -4,6 +4,7 @@
   // report and the diff, which want the room.
   import type { Snippet } from "svelte";
   import { IconMinus } from "./iconMap";
+  import { isOnTop } from "./onTop";
 
   interface Props {
     title: string;
@@ -21,10 +22,12 @@
     onDismiss?: () => void;
   }
   let { title, sub, wide = false, onClose, children, footer, onMinimize, minimized = false, onDismiss }: Props = $props();
+  let el = $state<HTMLDivElement>();
   const dismiss = () => (onDismiss ?? onClose)();
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && !minimized) dismiss();
+    // Not the Escape meant for a question over this dialog (a host key).
+    if (e.key === "Escape" && !minimized && isOnTop(el)) dismiss();
   }
 </script>
 
@@ -32,7 +35,7 @@
 
 {#if !minimized}
 <div class="backdrop" role="presentation" onclick={dismiss}></div>
-<div class="modal" class:wide role="dialog" aria-labelledby="fleet-title">
+<div class="modal" bind:this={el} class:wide role="dialog" aria-labelledby="fleet-title">
   <header>
     <div class="title-row">
       <h2 id="fleet-title">{title}</h2>
