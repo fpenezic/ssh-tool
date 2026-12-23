@@ -27,7 +27,12 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 	a.metaMu.Lock()
 	fromConn, toConn := a.sessionMeta[fromSessionID].connectionID, a.sessionMeta[toSessionID].connectionID
 	a.metaMu.Unlock()
-	sameServer := fromSessionID == toSessionID || (fromConn != "" && fromConn == toConn)
+	server := func(conn, session string) string {
+		if conn != "" {
+			return conn
+		}
+		return session
+	}
 	transferID := uuid.NewString()
 	cancel := make(chan struct{})
 	a.transfersMu.Lock()
@@ -45,7 +50,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 				CurrentPath: last.CurrentPath,
 			}
 		}
-		skipped, err := sshlayer.SftpCopy(from, paths, to, toDir, sameServer, func(p sshlayer.DirProgress) {
+		res, err := sshlayer.SftpCopy(from, paths, to, toDir, server(fromConn, fromSessionID), server(toConn, toSessionID), func(p sshlayer.DirProgress) {
 			last = p
 			EventsEmit(eventName, payload())
 			a.transferProgress(transferID, p.BytesDone, p.BytesTotal)
@@ -60,7 +65,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 			}
 		}
 		p := payload()
-		p.Done, p.Skipped = true, skipped
+		p.Done, p.Notes = true, res.Notes()
 		if err != nil {
 			p.Err = err.Error()
 		}
