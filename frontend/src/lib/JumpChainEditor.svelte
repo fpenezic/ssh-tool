@@ -52,7 +52,7 @@
       parts.unshift(f.name);
       f = tree.folderById(f.parent_id ?? null);
     }
-    return parts.join(" / ") || "(root)";
+    return parts.join(" / ") || "Not in a folder";
   }
 
   function useConnection(i: number) {

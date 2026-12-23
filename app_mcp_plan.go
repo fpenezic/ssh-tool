@@ -618,6 +618,36 @@ func (a *App) planAddForward(connection, kind, localAddr string, localPort uint1
 	return id, nil
 }
 
+// planConnName names the connection a plan item is for: a wrong id shows here,
+// not first in the user's approval window.
+func (a *App) planConnName(connection string) string {
+	ref := parsePlanRef(connection)
+	if ref.Existing != "" {
+		if c, err := a.db.GetConnection(ref.Existing); err == nil && c != nil {
+			return fmt.Sprintf("%q (%s)", c.Name, c.Hostname)
+		}
+		return "a connection that does not exist (check the id)"
+	}
+	a.mcp.planMu.Lock()
+	defer a.mcp.planMu.Unlock()
+	if a.mcp.plan != nil {
+		for _, c := range a.mcp.plan.conns {
+			if c.TempID == ref.Temp {
+				return fmt.Sprintf("%q (%s, in this plan)", c.Name, c.Host)
+			}
+		}
+	}
+	return "a temp id that is not in this plan"
+}
+
+// forwardPortNote says when a given local port was not used.
+func forwardPortNote(kind string, port uint16) string {
+	if strings.EqualFold(strings.TrimSpace(kind), "dynamic") && port != 0 {
+		return fmt.Sprintf("\nnote: local_port %d was ignored: a SOCKS forward gets a free port at each start", port)
+	}
+	return ""
+}
+
 func (a *App) planSetBookmarks(forward string, bookmarks []store.ProxyBookmark) error {
 	if !a.mcpManageAllowed() {
 		return errManageOff

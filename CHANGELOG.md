@@ -39,6 +39,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host.
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
+- **Bulk edit can set the network profile**, or remove it, for all selected connections. A click on the VPN in the status bar opens that VPN's page.
 - **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
 
 ### Databases and Kafka
@@ -52,6 +53,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
 - **The light theme's coloured text is darker**: links, connected hosts, warnings and errors, the primary button and the active tab. Icons, dots and backgrounds keep their colours, and the dark theme is unchanged.
+- A connection outside any folder says "(not set)" instead of "(inherit from folder)", and the jump host list no longer writes "(root)", which read like the user root.
 - Escape closes the publish dialog, or only the folder list when that is open. It also closes Quick connect after a failed connect, the **+** menu, the menu next to **Local shell** and the tab menus.
 - The tab, workspace and **+** menus close as soon as you press anywhere else or switch to another window.
 

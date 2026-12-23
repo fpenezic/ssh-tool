@@ -705,7 +705,7 @@ func (a *App) registerProvisioningTools(server *mcp.Server) {
 		if err != nil {
 			return errResult(err), nil, nil
 		}
-		return textResult("staged forward; temp id = tmp:" + id), nil, nil
+		return textResult("staged forward on " + a.planConnName(in.Connection) + "; temp id = tmp:" + id + forwardPortNote(in.Kind, in.LocalPort)), nil, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{

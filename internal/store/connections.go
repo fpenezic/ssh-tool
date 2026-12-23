@@ -362,6 +362,11 @@ func applyBatchPatch(ov *InheritableSettings, patch InheritableSettings, clear m
 	} else if patch.Port != nil {
 		ov.Port = patch.Port
 	}
+	if clear["network_profile_id"] {
+		ov.NetworkProfileID = nil
+	} else if patch.NetworkProfileID != nil {
+		ov.NetworkProfileID = patch.NetworkProfileID // "" = direct
+	}
 	if clear["auth_ref"] {
 		ov.AuthRef = nil
 	} else if patch.AuthRef != nil {

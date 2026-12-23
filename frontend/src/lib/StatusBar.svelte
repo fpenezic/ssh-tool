@@ -733,7 +733,12 @@
   {#if runningVpns.length > 0}
     <button
       class="seg vpn"
-      onclick={() => view.setTabSettingsSection("network")}
+      onclick={() => {
+        // The one that needs a look, or the only one; else the list.
+        const one = silentVpns.length === 1 ? silentVpns[0] : runningVpns.length === 1 ? runningVpns[0] : null;
+        if (one) view.openNetworkProfile(one.id);
+        else view.setTabSettingsSection("network");
+      }}
       class:silent={silentVpns.length > 0}
       title={`VPN: ${runningVpns.map((p) => `${p.name} (${vpnState(p).text})`).join(", ")} - click to manage`}
     >
