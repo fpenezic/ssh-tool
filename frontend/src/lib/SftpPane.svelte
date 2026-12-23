@@ -7,6 +7,8 @@
   import { IconFolder, IconFile, IconLink } from "./iconMap";
   import { showPrompt } from "./promptModal.svelte.ts";
   import { showConfirm } from "./confirmModal.svelte.ts";
+  import SftpCopyModal from "./SftpCopyModal.svelte";
+  import { itemsLabel, SFTP_DRAG_TYPE, sftpDrag, startCopy } from "./sftpCopy";
   import SftpViewModal from "./SftpViewModal.svelte";
   import SftpFileView from "./SftpFileView.svelte";
   import { sessionCwd } from "./sessionCwd.svelte";
@@ -41,7 +43,7 @@
 
   type ActiveTransfer = {
     id: string;
-    direction: "up" | "down";
+    direction: "up" | "down" | "copy";
     name: string;
     bytes: number;
     total: number;
@@ -124,6 +126,10 @@
       void onNativeDrop(files);
     });
     eventUnsubs.push(un);
+    // A copy from another server ended up in the directory shown here.
+    eventUnsubs.push(EventsOn("sftp_changed", (p: { session_id: string; dir: string }) => {
+      if (p?.session_id === sessionId && p.dir === cwd) void refresh();
+    }));
   });
   onDestroy(() => { eventUnsubs.forEach((fn) => fn()); });
 
@@ -418,7 +424,7 @@
 
   // ---------- transfers ----------
 
-  function watchTransfer(transferId: string, direction: "up" | "down", name: string) {
+  function watchTransfer(transferId: string, direction: "up" | "down" | "copy", name: string) {
     const t: ActiveTransfer = {
       id: transferId, direction, name, bytes: 0, total: 0,
       samples: [], startedAt: Date.now(),
@@ -447,6 +453,9 @@
       if (p.done) {
         un();
         if (direction === "up") refresh();
+        if (p.skipped) {
+          toast.push("info", `${name}: ${p.skipped} link${p.skipped === 1 ? "" : "s"} or special file${p.skipped === 1 ? " was" : "s were"} not copied`);
+        }
         scheduleSweep();
       }
     });
@@ -544,6 +553,55 @@
     } catch (e: any) { error = errMsg(e); }
   }
 
+  // ---------- copy to another server ----------
+
+  let copying = $state<SftpEntry[] | null>(null);
+  function copySelected() {
+    const items = sorted.filter((e) => selected.has(e.path));
+    if (items.length) copying = items;
+  }
+
+  function onRowDrag(ev: DragEvent, e: SftpEntry) {
+    if (!ev.dataTransfer) return;
+    // A row outside the selection goes alone, as in a file manager.
+    const items = selected.has(e.path) ? sorted.filter((x) => selected.has(x.path)) : [e];
+    sftpDrag.cur = { sessionId, dir: cwd, items };
+    ev.dataTransfer.setData(SFTP_DRAG_TYPE, "1"); // WebKit starts no drag without data
+    ev.dataTransfer.effectAllowed = "copy";
+  }
+
+  let dropOver = $state(false);
+  const droppable = () => {
+    const d = sftpDrag.cur;
+    return !!d && !!cwd && !(d.sessionId === sessionId && d.dir === cwd);
+  };
+  function onCopyOver(ev: DragEvent) {
+    if (!droppable() || ev.dataTransfer?.types.includes("Files")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+    dropOver = true;
+  }
+  function onCopyLeave(ev: DragEvent) {
+    if (!(ev.currentTarget as HTMLElement).contains(ev.relatedTarget as Node | null)) dropOver = false;
+  }
+  async function onCopyDrop(ev: DragEvent) {
+    const d = sftpDrag.cur;
+    dropOver = false;
+    if (!d || !droppable() || ev.dataTransfer?.types.includes("Files")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    sftpDrag.cur = null;
+    error = null;
+    try {
+      const all = (await api.sshActiveSessions()) ?? [];
+      const nameOf = (id: string) => all.find((s) => s.session_id === id)?.name ?? "";
+      const id = await startCopy(d.sessionId, d.items, sessionId, cwd, nameOf(sessionId) || "this server");
+      const from = nameOf(d.sessionId);
+      if (id) watchTransfer(id, "copy", itemsLabel(d.items) + (from ? ` from ${from}` : ""));
+    } catch (e: any) { error = errMsg(e); }
+  }
+
   // Successful rows leave together, 4s after the LAST running transfer
   // ends. Removing each one 4s after its own finish took its bytes out of
   // the batch summary mid-batch and moved the percentage backwards.
@@ -616,12 +674,22 @@
   }
 </script>
 
+<!-- Any new drag forgets an old one: a row that was listed anew while it was
+     dragged never reports its end. -->
+<svelte:window ondragstartcapture={() => (sftpDrag.cur = null)} ondragend={() => (dropOver = false)} />
+
 <div
   class="sftp"
   bind:this={paneEl}
   data-file-drop-target="sftp-{sessionId}"
   data-sftp-session={sessionId}
   data-cwd={cwd || "/"}
+  class:copy-over={dropOver}
+  role="region"
+  aria-label="Files"
+  ondragover={onCopyOver}
+  ondragleave={onCopyLeave}
+  ondrop={onCopyDrop}
 >
   <div class="toolbar">
     <button onclick={() => load(parentDir())} disabled={!cwd || cwd === "/"} title="Parent directory">↑</button>
@@ -676,6 +744,7 @@
       <button onclick={uploadFolder} title="Upload folder (recursive)">⬆ Folder</button>
       <button onclick={viewSelected} disabled={selected.size !== 1} title="Quick view (Enter / double click)">View</button>
       <button onclick={downloadSelected} disabled={selected.size !== 1} title="Download selected (folder = recursive)">⬇ Download</button>
+      <button onclick={copySelected} disabled={selected.size === 0} title="Copy the selected files and folders to another server you have open. Dragging them into its file browser does the same.">Copy to server…</button>
       <button onclick={mkdir} title="New folder">＋ Folder</button>
       <button onclick={renameSelected} disabled={selected.size !== 1}>Rename</button>
       <button class="danger" onclick={deleteSelected} disabled={selected.size === 0}>Delete</button>
@@ -745,6 +814,9 @@
           }}
           role="button"
           tabindex="0"
+          draggable="true"
+          ondragstart={(ev) => onRowDrag(ev, e)}
+          ondragend={() => (sftpDrag.cur = null)}
         >
           <span class="col name">
             <span class="ico">
@@ -779,7 +851,7 @@
       {#each transfers as t (t.id)}
         {@const isDir = (t.filesTotal ?? 0) > 0}
         <div class="transfer" class:err={t.err}>
-          <span class="dir">{t.direction === "up" ? "⬆" : "⬇"}</span>
+          <span class="dir">{t.direction === "up" ? "⬆" : t.direction === "down" ? "⬇" : "→"}</span>
           <span class="tname">
             {t.name}
             {#if isDir && t.currentPath}
@@ -835,6 +907,10 @@
   {/if}
 </div>
 
+{#if copying}
+  <SftpCopyModal {sessionId} items={copying} onStarted={(id, label) => watchTransfer(id, "copy", label)} onClose={() => (copying = null)} />
+{/if}
+
 {#if viewing && expanded}
   {#key viewing.path}
     <SftpViewModal
@@ -867,6 +943,9 @@
      drop overlay so the user knows they're about to upload here. */
   :global(.sftp.file-drop-target-active)::after {
     content: "Drop to upload to " attr(data-cwd);
+  }
+  .sftp.copy-over::after { content: "Drop to copy to " attr(data-cwd); }
+  :global(.sftp.file-drop-target-active)::after, .sftp.copy-over::after {
     position: absolute; inset: 0;
     background: rgba(137, 180, 250, 0.12);
     border: 2px dashed var(--blue);

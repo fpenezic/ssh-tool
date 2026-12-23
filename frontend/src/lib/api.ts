@@ -2831,6 +2831,9 @@ export const api = {
     G.SftpStartDownloadDir(sessionId, remoteRoot, localRoot) as unknown as Promise<string>,
   sftpStartUploadDir: (sessionId: string, localRoot: string, remoteRoot: string) =>
     G.SftpStartUploadDir(sessionId, localRoot, remoteRoot) as unknown as Promise<string>,
+  /** Files and folders of one session's server into a directory of another's. */
+  sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string) =>
+    G.SftpStartCopy(fromSessionId, paths, toSessionId, toDir) as unknown as Promise<string>,
   sftpPickUploadDirSource: () =>
     G.SftpPickUploadDirSource() as unknown as Promise<string>,
   sftpPickDownloadDirDest: () =>
@@ -2875,6 +2878,8 @@ export interface SftpTransferProgress {
   files_done?: number;
   files_total?: number;
   current_path?: string;
+  /** Links and special files a copy to another server left out. */
+  skipped?: number;
 }
 
 export interface ExportSubtreeResult {

@@ -175,7 +175,7 @@ A tree of connections with folder-level inherited settings, an encrypted credent
 
 ### File transfer + forwarding
 
-- **SFTP browser** per session with native OS drag-and-drop upload.
+- **SFTP browser** per session with native OS drag-and-drop upload and copying from one server to another.
 - **Port forwards** - local / remote / SOCKS5 dynamic with byte
   counters and an **isolated-browser launcher** (Chromium / Firefox
   families, temporary profile, your main browser stays clean).

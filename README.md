@@ -42,7 +42,7 @@ build of your own (see below).
   Bitwarden and Infisical read at connect time; a TOTP from a Bitwarden
   or KeePass item answers SSH and VPN code prompts.
 - **opkssh** native (no external binary) certificate flow.
-- **SFTP** browser with native OS drag-and-drop upload, a paste-able
+- **SFTP** browser with native OS drag-and-drop upload, copying between servers, a paste-able
   path bar, owner/group names, and quick view + in-place editing with
   syntax highlighting (mode and CRLF/LF endings preserved on save).
 - **Port forwards** - local / remote / SOCKS5 dynamic with
