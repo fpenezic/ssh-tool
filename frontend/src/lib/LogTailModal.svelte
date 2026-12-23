@@ -11,7 +11,7 @@
   import { onMount, onDestroy } from "svelte";
   import { logtail } from "./logtailStore.svelte";
   import { errMsg } from "./connectErrors";
-  import { api, type TcpdumpProbeResult, type ContainerInfo } from "./api";
+  import { api, type TcpdumpProbeResult, type ContainerInfo, type LogTailLine, type LogTailActiveInfo, type LogTailSnapshotResult } from "./api";
   import { EventsOn } from "./wailsRuntime";
   import { clickOutside } from "./clickOutside";
   import { copyText } from "./clipboard";
@@ -61,21 +61,24 @@
   let probe = $state<TcpdumpProbeResult | null>(null);
   let probeErr = $state<string | null>(null);
   let useSavedPassword = $state(true);
-  // Password prompt (sudo). Shown when the backend signals needs_password and
-  // we have no saved candidate to auto-feed.
+  // Password prompt (sudo). Shown while the backend says needs_password: the
+  // login cannot read the log itself, and there is no saved password or sudo
+  // refused it.
   let pwdPrompt = $state(false);
+  let pwdMsg = $state("");
   let pwd = $state("");
 
   // ---- live state ----
   let running = $state(false);
   let tailId = $state<string | null>(null);
-  let rawLines = $state<string[]>([]);
+  // The kept lines, parsed as they come in. Raw: replaced, never changed.
+  let parsed = $state.raw<ParsedLine[]>([]);
   let totalLines = $state(0);
   let startErr = $state<string | null>(null);
   // Client-side filter. A bare word still greps (case-insensitive substring),
   // but the box also understands a tiny query language - level>=warn,
   // status=500, -noise, "quoted phrase" (see logparse.parseQuery). The filter
-  // never touches the backend stream: the full history stays in rawLines so
+  // never touches the backend stream: the full history stays in parsed so
   // clearing it restores everything.
   let filter = $state("");
   // View mode, like tcpdump's segment toggle. "parsed" colours by severity and
@@ -88,13 +91,16 @@
   // default.
   let grouped = $state(false);
   let showHelp = $state(false); // operators cheat-sheet popover
-  // Cap the retained lines so a long-running follow can't grow the DOM
-  // unbounded. Matches the backend ring cap.
+  // How many lines are kept and filtered (the backend ring's cap), and how
+  // many of them are drawn at most.
+  const KEEP_CAP = 5000;
   const RENDER_CAP = 2000;
 
-  // Dedupe watermark for re-attach: on attach we snapshot the ring and drop
-  // any live line whose seq <= this.
-  let attachWatermark = 0;
+  // Sequence number of the newest line held. The snapshot and the live
+  // batches overlap; a line at or below it is one we have.
+  let lastSeq = 0;
+  // Batches that came before the snapshot did; null once it is in.
+  let early: LogTailLine[] | null = null;
 
   let unsubLine: (() => void) | null = null;
   let unsubEvent: (() => void) | null = null;
@@ -118,8 +124,6 @@
     : "log",
   );
 
-  // Parse every retained line once; recomputed only when rawLines changes.
-  const parsed = $derived<ParsedLine[]>(rawLines.map(parseLine));
   // Compile the filter query once per keystroke, then apply.
   const compiled = $derived(parseQuery(filter));
   const matched = $derived(parsed.filter(compiled));
@@ -134,7 +138,12 @@
     const flat = matched.map((l) => ({ line: l, count: 1, lastTs: l.ts }));
     return flat.length > RENDER_CAP ? flat.slice(flat.length - RENDER_CAP) : flat;
   });
-  const visibleCount = $derived(matched.length);
+  const countText = $derived.by(() => {
+    const n = (x: number) => x.toLocaleString("en-US");
+    const kept = totalLines > parsed.length ? `last ${n(parsed.length)} of ${n(totalLines)} lines` : `${n(parsed.length)} lines`;
+    const out = filter.trim() ? `${n(matched.length)} match in ${kept}` : kept;
+    return visibleRows.length === RENDER_CAP ? `${out}, newest ${n(RENDER_CAP)} shown` : out;
+  });
 
   $effect(() => {
     onStats?.({ source: sourceLabel, lines: totalLines, running });
@@ -142,12 +151,12 @@
 
   // Stick to the bottom as new lines land, unless the user scrolled up.
   // Depend on totalLines (the cumulative backend counter, always growing) and
-  // rawLines - NOT visibleRows.length, which stays flat once the ring is at
+  // parsed - NOT visibleRows.length, which stays flat once the ring is at
   // its cap even as content changes, so the effect would never re-run. The
   // rAF waits out the DOM update so scrollHeight reflects the new lines.
   $effect(() => {
     void totalLines;
-    void rawLines;
+    void parsed;
     void filter;
     void grouped;
     void viewMode;
@@ -194,51 +203,89 @@
     unsubEvent?.(); unsubEvent = null;
   }
 
-  function bind(id: string) {
-    unsubLine = EventsOn(`logtail_line_batch:${id}`, (b: any) => {
-      const incoming: Array<{ text: string; seq: number }> = b?.lines ?? [];
-      const fresh = incoming.filter((l) => l.seq > attachWatermark).map((l) => l.text);
-      if (fresh.length) {
-        const next = rawLines.concat(fresh);
-        rawLines = next.length > RENDER_CAP ? next.slice(next.length - RENDER_CAP) : next;
-      }
-      totalLines = typeof b?.total === "number" ? b.total : totalLines + incoming.length;
-    });
-    unsubEvent = EventsOn(`logtail_event:${id}`, (e: any) => {
-      const ev = e?.event;
-      const msg = e?.msg ?? "";
-      if (ev === "needs_password") {
-        // If we didn't auto-feed a saved password, ask the user.
-        if (!useSavedPassword || !probe?.has_candidate_password) pwdPrompt = true;
-      } else if (ev === "started") {
-        pwdPrompt = false;
-        running = true;
-      } else if (ev === "reconnecting") {
-        // stream dropped, backend is retrying - keep running=true, note it.
-        startErr = msg || "reconnecting...";
-      } else if (ev === "ended") {
-        running = false;
-        if (msg) startErr = msg;
-      }
-    });
+  function addLines(incoming: LogTailLine[]) {
+    const fresh = incoming.filter((l) => l.seq > lastSeq);
+    if (!fresh.length) return;
+    lastSeq = fresh[fresh.length - 1].seq;
+    totalLines = lastSeq;
+    const next = parsed.concat(fresh.map((l) => parseLine(l.text)));
+    parsed = next.length > KEEP_CAP ? next.slice(next.length - KEEP_CAP) : next;
   }
 
-  async function attach(info: { tail_id: string; kind: string; unit: string; path: string; engine?: string; container?: string; project?: string }) {
-    tailId = info.tail_id;
+  function onState(ev: string, msg: string) {
+    if (ev === "needs_password") {
+      pwdMsg = msg;
+      pwdPrompt = true;
+      running = true;
+    } else if (ev === "started") {
+      pwdPrompt = false;
+      startErr = null;
+      running = true;
+    } else if (ev === "reconnecting") {
+      // stream dropped, backend is retrying - keep running=true, note it.
+      startErr = msg || "reconnecting...";
+    } else if (ev === "failed") {
+      backToForm(msg || "The log could not be read");
+    } else if (ev === "ended") {
+      running = false;
+      pwdPrompt = false;
+      if (msg) startErr = msg;
+    }
+  }
+
+  // Follow a tail that is already running in the backend. Subscribe first,
+  // then read what came before: the lines, and the state (sudo may have
+  // asked for a password before this window could hear it).
+  async function follow(id: string) {
+    cleanupSubs();
+    tailId = id;
+    parsed = [];
+    totalLines = 0;
+    lastSeq = 0;
+    early = [];
+    let heard = false;
+    running = true;
+    unsubLine = EventsOn(`logtail_line_batch:${id}`, (b: any) => {
+      const incoming: LogTailLine[] = b?.lines ?? [];
+      if (early) early.push(...incoming);
+      else addLines(incoming);
+    });
+    unsubEvent = EventsOn(`logtail_event:${id}`, (e: any) => {
+      heard = true;
+      onState(e?.event ?? "", e?.msg ?? "");
+    });
+    let snap: LogTailSnapshotResult | null = null;
+    try {
+      snap = await api.logtailSnapshot(id);
+    } catch { /* live lines only */ }
+    if (tailId !== id) return;
+    const waiting = early ?? [];
+    early = null;
+    addLines(snap?.lines ?? []);
+    addLines(waiting);
+    if (!heard && snap?.event) onState(snap.event, snap.msg);
+  }
+
+  // Ends the tail and shows the start form again.
+  function backToForm(msg: string | null = null) {
+    if (tailId) api.logtailStop(tailId).catch(() => {});
+    cleanupSubs();
+    tailId = null;
+    running = false;
+    pwdPrompt = false;
+    pwd = "";
+    parsed = [];
+    startErr = msg;
+  }
+
+  async function attach(info: LogTailActiveInfo) {
     kind = (info.kind as Kind) || "journal";
     unit = info.unit || "";
     path = info.path || "";
     engine = info.engine || engine;
     container = info.container || "";
     project = info.project || "";
-    try {
-      const snap = await api.logtailSnapshot(info.tail_id);
-      attachWatermark = snap.cum ?? 0;
-      rawLines = (snap.lines ?? []).map((l) => l.text);
-      totalLines = snap.cum ?? rawLines.length;
-    } catch { /* empty snapshot */ }
-    running = true;
-    bind(info.tail_id);
+    await follow(info.tail_id);
   }
 
   // Load running containers for the picker (also called by a refresh button).
@@ -294,12 +341,7 @@
         sudo_no_pwd: probe?.sudo_no_pwd ?? false,
         use_saved_password: useSavedPassword,
       });
-      tailId = id;
-      attachWatermark = 0;
-      rawLines = [];
-      totalLines = 0;
-      bind(id);
-      running = true;
+      await follow(id);
     } catch (e: any) {
       startErr = errMsg(e);
     }
@@ -307,10 +349,11 @@
 
   async function submitPassword() {
     if (!tailId || !pwd) return;
+    const p = pwd;
+    pwd = "";
+    pwdPrompt = false; // before the call: a refusal opens it again
     try {
-      await api.logtailProvidePassword(tailId, pwd);
-      pwd = "";
-      pwdPrompt = false;
+      await api.logtailProvidePassword(tailId, p);
     } catch (e: any) {
       startErr = errMsg(e);
     }
@@ -319,7 +362,7 @@
   function closeCapture() {
     if (tailId) api.logtailStop(tailId).catch(() => {});
     cleanupSubs();
-    rawLines = [];
+    parsed = [];
     tailId = null;
     running = false;
     onClose();
@@ -400,7 +443,7 @@
       <span class="auth-state">
         {#if probe?.root_user}<span class="ok">root</span>
         {:else if probe?.sudo_no_pwd}<span class="ok">sudo</span>
-        {:else if probe}<span class="warn">sudo may prompt</span>{/if}
+        {:else if probe}<span>sudo only if this login cannot read the log</span>{/if}
       </span>
       {#if onDetach}
         <button class="detach" onclick={onDetach} title="Open in a separate window - stream keeps running so you can watch it while you type">⧉</button>
@@ -476,10 +519,10 @@
         {#if listErr}<div class="err">{listErr}</div>{/if}
         <label class="fld">
           <span>Seed lines</span>
-          <input type="number" bind:value={lines} min="0" max="5000" />
+          <input type="number" bind:value={lines} min="1" max="5000" />
         </label>
         {#if probe && !probe.root_user && !probe.sudo_no_pwd && probe.has_candidate_password}
-          <label class="chk"><input type="checkbox" bind:checked={useSavedPassword} /> use saved password for sudo</label>
+          <label class="chk"><input type="checkbox" bind:checked={useSavedPassword} /> use the saved password if sudo is needed</label>
         {/if}
         {#if startErr}<div class="err">{startErr}</div>{/if}
         <button class="primary" onclick={start}>Start</button>
@@ -524,7 +567,7 @@
             <input type="checkbox" bind:checked={grouped} /> group
           </label>
         {/if}
-        <span class="count">{visibleCount}{filter.trim() ? ` / ${rawLines.length}` : ""} lines · {totalLines} total</span>
+        <span class="count" title={totalLines > parsed.length ? "Older lines are gone from this window; the filter searches the ones kept." : undefined}>{countText}</span>
         <button class="tb help-btn" onclick={() => (showHelp = !showHelp)} title="Filter operators">?</button>
         <button class="tb" onclick={copyAll} title="Copy visible lines"><IconCopy size={13} /></button>
       </div>
@@ -542,9 +585,11 @@
       {#if startErr}<div class="notice">{startErr}</div>{/if}
       {#if pwdPrompt}
         <div class="pwd">
-          <span>sudo password</span>
-          <input type="password" bind:value={pwd} onkeydown={(e) => { if (e.key === "Enter") submitPassword(); }} />
+          <span>{pwdMsg ? `${pwdMsg}.` : "This login cannot read the log."} sudo password</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input type="password" autofocus bind:value={pwd} onkeydown={(e) => { if (e.key === "Enter") submitPassword(); }} />
           <button onclick={submitPassword}>OK</button>
+          <button onclick={() => backToForm()}>Cancel</button>
         </div>
       {/if}
       <div class="lines" class:raw={viewMode === "raw"} bind:this={linesEl} onscroll={onScroll}>
@@ -559,7 +604,7 @@
             </div>
           {/if}
         {/each}
-        {#if visibleRows.length === 0}
+        {#if visibleRows.length === 0 && !pwdPrompt}
           <div class="empty">{filter.trim() ? "No lines match the filter." : "Waiting for log output..."}</div>
         {/if}
       </div>
@@ -602,7 +647,6 @@
   }
   .auth-state { flex: 1; font-size: var(--fs-sm); }
   .auth-state .ok { color: var(--green-text); }
-  .auth-state .warn { color: var(--yellow-text); }
   .detach, .minimize, .close {
     background: transparent; color: var(--subtext0); border: 0;
     cursor: pointer; font: inherit; padding: 0 0.4rem; line-height: 1;

@@ -28,6 +28,12 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
 - **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes.
 
+### Log tail
+
+- **Sudo only when it is needed.** A log your user can read opens without sudo. When it is needed and no saved password fits, the window reliably asks; before, it could sit at "Waiting for log output..." forever. A wrong password is asked for again, and a log that cannot be read says why instead of retrying without end.
+- **All the lines you ask for.** Up to 5000 are shown and searched; before, about 400 arrived and the filter searched only those without a word. The counter now says when older lines have dropped out.
+- **Packet capture** asks for the sudo password right away too.
+
 ### Editor and display
 
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.

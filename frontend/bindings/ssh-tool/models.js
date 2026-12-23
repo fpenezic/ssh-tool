@@ -7333,6 +7333,21 @@ export class LogTailSnapshotResult {
              */
             this["cum"] = 0;
         }
+        if (!("event" in $$source)) {
+            /**
+             * The last lifecycle event, for a window that was not there to hear it.
+             * @member
+             * @type {string}
+             */
+            this["event"] = "";
+        }
+        if (!("msg" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["msg"] = "";
+        }
 
         Object.assign(this, $$source);
     }

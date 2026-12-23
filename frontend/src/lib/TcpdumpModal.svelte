@@ -370,6 +370,8 @@
       dumpId = id;
       running = true;
       subscribe(id, insights);
+      // The question is asked before this window can hear it.
+      if (!probe.root_user && !probe.sudo_no_pwd && !(useSavedPassword && probe.has_candidate_password)) needsPassword = true;
     } catch (e: any) {
       errorMsg = errMsg(e);
     }

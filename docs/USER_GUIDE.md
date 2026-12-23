@@ -3765,12 +3765,11 @@ Pick a source in the start form:
   Compose projects; runs `<engine> compose -p <project> logs -f`, so
   every service streams together, each line prefixed with its service
   name.
-- **Seed lines** - how many existing lines to show before following
-  (default 200).
+- **Seed lines** - how many existing lines to show before following (default 200, up to 5000).
 
-Auth uses the same root/sudo probe as tcpdump (many logs need root);
-the connection's saved password is auto-fed to sudo when available,
-with a manual prompt as fallback.
+The log is read as the user you logged in with. Only when that user may not read it does sudo come in: the connection's saved password answers it when you allow that, otherwise the window asks for one, and asks again if sudo refuses it. When the log cannot be read at all, the reason is shown above the start form.
+
+The window keeps the last 5000 lines, and the filter searches all of them; older ones drop out and the counter says so ("last 5,000 of 12,300 lines"). At most the newest 2000 matching rows are drawn.
 
 Once running, the view understands the logs, it doesn't just scroll
 them:
