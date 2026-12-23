@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 )
 
@@ -55,7 +56,7 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) error {
 			_ = DeleteSidecar(v.path)
 		}
 	}
-	_ = os.Remove(ownPath(v.path)) // of an earlier swap: what is here is newer
+	_ = DropOwnAccounts(v.path) // of an earlier swap: what is here is newer
 	return nil
 }
 
@@ -161,9 +162,18 @@ func InstallOwnAccounts(vaultPath string, sealed []byte) error {
 	return os.WriteFile(ownPath(vaultPath), sealed, 0o600)
 }
 
+// DropOwnAccounts forgets waiting accounts: a restored backup brings its own.
+func DropOwnAccounts(vaultPath string) error {
+	if err := os.Remove(ownPath(vaultPath)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // takeOwn moves waiting accounts into the vault just unlocked and drops the
-// ones the swapped file brought from another machine. The file goes only once
-// all of it is saved. Best effort: the vault is open either way.
+// ones the swapped file brought from another machine, in one write. The file
+// goes once that is saved; one that cannot be read goes too, as it never will
+// be.
 func takeOwn(path string, uv *UnlockedVault) error {
 	sealed, err := os.ReadFile(ownPath(path))
 	if err != nil {
@@ -172,29 +182,81 @@ func takeOwn(path string, uv *UnlockedVault) error {
 		}
 		return err
 	}
-	raw, err := OpenForMachine(sealed)
-	if err != nil {
-		return err
-	}
-	defer wipeBytes(raw)
 	own := map[string]string{}
-	if err := json.Unmarshal(raw, &own); err != nil {
+	raw, err := OpenForMachine(sealed)
+	if err == nil {
+		defer wipeBytes(raw)
+		err = json.Unmarshal(raw, &own)
+	}
+	if err != nil {
+		log.Printf("vault: this machine's waiting secrets cannot be read, dropped: %v", err)
+		return DropOwnAccounts(path)
+	}
+	if err := uv.replaceOwn(own); err != nil {
 		return err
 	}
-	for _, acct := range uv.Accounts() {
-		if _, mine := own[acct]; !mine && isVaultMachineLocalAccount(acct) {
-			if err := uv.Delete(acct); err != nil {
-				return err
-			}
+	return DropOwnAccounts(path)
+}
+
+// replaceOwn swaps every machine-local entry for the given ones.
+func (v *UnlockedVault) replaceOwn(own map[string]string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	next := make(map[string]vaultItem, len(v.file.Entries))
+	for acct, it := range v.file.Entries {
+		if !isVaultMachineLocalAccount(acct) {
+			next[acct] = it
 		}
 	}
 	for acct, s := range own {
 		if !isVaultMachineLocalAccount(acct) {
 			continue
 		}
-		if err := uv.Put(acct, s); err != nil {
-			return err
+		it, err := encrypt(v.key, []byte(s))
+		if err != nil {
+			return fmt.Errorf("vault: encrypt %s: %w", acct, err)
 		}
+		next[acct] = it
 	}
-	return os.Remove(ownPath(path))
+	prev := v.file.Entries
+	v.file.Entries = next
+	if err := v.flush(); err != nil {
+		v.file.Entries = prev
+		return err
+	}
+	return nil
+}
+
+// settleOwn runs before a machine-local account is written: accounts still
+// waiting (their import failed at the unlock) go in first, or the next unlock
+// would put the older ones over this write.
+func (v *Vault) settleOwn(file *UnlockedVault, account string) error {
+	if !isVaultMachineLocalAccount(account) || !OwnAccountsWaiting(v.path) {
+		return nil
+	}
+	if err := takeOwn(v.path, file); err != nil {
+		return fmt.Errorf("this machine's own secrets are not back in the vault yet: %w", err)
+	}
+	return nil
+}
+
+// OnOwnChange calls fn after a machine-local account was written or removed
+// (a catalog sign-in rotates its token by itself), so a copy waiting for a
+// restart is kept up to date.
+func (v *Vault) OnOwnChange(fn func()) {
+	v.mu.Lock()
+	v.ownChanged = fn
+	v.mu.Unlock()
+}
+
+func (v *Vault) tellOwnChange(account string) {
+	if !isVaultMachineLocalAccount(account) {
+		return
+	}
+	v.mu.Lock()
+	fn := v.ownChanged
+	v.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }

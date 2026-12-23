@@ -190,7 +190,7 @@ class SyncStateStore {
     let wrong = false;
     for (;;) {
       const pass = await showPrompt(
-        `${wrong ? "That passphrase does not open it.\n\n" : ""}The passwords and keys from ${device || "the other machine"} are locked with a vault passphrase this app does not have, most likely a new one. ` +
+        `${wrong ? "That passphrase does not open it.\n\n" : ""}The passwords and keys from ${device || "the other machine"} are locked with a vault passphrase this app does not have at hand: a new one, or yours when it is not remembered here. ` +
         "Type it to apply them now. It becomes the vault passphrase on this machine too.",
         { password: true },
       );
@@ -201,7 +201,8 @@ class SyncStateStore {
         return false;
       }
       try {
-        await api.syncAdoptVault(pass);
+        const warning = await api.syncAdoptVault(pass);
+        if (warning) toast.err(warning, 15000);
         toast.ok("Passwords and keys applied. This machine's vault has the new passphrase now.", 6000);
         return true;
       } catch (e) {

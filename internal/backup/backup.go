@@ -501,6 +501,19 @@ func StagedVault(storeDBPath string) (string, error) {
 	return f.Name(), nil
 }
 
+// UpdateStagedOwn replaces the own secrets of a pending vault-only stage;
+// nothing happens without one.
+func UpdateStagedOwn(storeDBPath string, own []byte) error {
+	stageMu.Lock()
+	defer stageMu.Unlock()
+	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
+	raw, err := os.ReadFile(filepath.Join(dir, "READY"))
+	if err != nil || !readyVaultOnly(raw) || len(own) == 0 {
+		return nil
+	}
+	return atomicWrite(filepath.Join(dir, ownFile), own)
+}
+
 // ErrNoStagedVault: no pulled vault waits for its passphrase.
 var ErrNoStagedVault = errors.New("no pulled vault is waiting")
 
@@ -697,6 +710,10 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 			storeBytes, err := openStaged(storeBlob, passphrase)
 			if err != nil {
 				return false, fmt.Errorf("backup: decrypt staged store: %w", err)
+			}
+			// The backup's accounts are what was asked for.
+			if err := creds.DropOwnAccounts(vaultEncPath); err != nil {
+				return false, fmt.Errorf("backup: %w", err)
 			}
 			if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
 				return false, err

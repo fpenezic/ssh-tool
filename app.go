@@ -580,6 +580,20 @@ func (a *App) initialise() {
 	}
 	vault := creds.NewVault()
 	vault.SetPath(creds.DefaultPath())
+	// A pulled vault waiting for the restart: this machine's secrets that go
+	// with it follow every change (a catalog token works only once).
+	vault.OnOwnChange(func() {
+		if !backup.PendingVaultOnly(store.DefaultPath()) {
+			return
+		}
+		own, err := vault.SealOwnAccounts()
+		if err == nil {
+			err = backup.UpdateStagedOwn(store.DefaultPath(), own)
+		}
+		if err != nil {
+			log.Printf("sync: this machine's secrets for the pending vault are not up to date: %v", err)
+		}
+	})
 
 	a.db = db
 	a.vault = vault
@@ -2336,10 +2350,10 @@ func (a *App) VaultInit(passphrase string, rememberOnMachine bool) error {
 func (a *App) VaultUnlock(passphrase string, rememberOnMachine bool) error {
 	// Taking this machine's own secrets back in rewrites part of the vault;
 	// that is no edit to push.
-	restamp := creds.OwnAccountsWaiting(a.vault.VaultPath()) && !a.syncDirty()
+	restamp := creds.OwnAccountsWaiting(a.vault.VaultPath()) && a.syncedVaultUntouched()
 	err := a.vault.Unlock(passphrase, rememberOnMachine)
 	if err == nil && restamp {
-		a.recordSyncPushedFingerprint()
+		a.rebaseSyncVaultSegment()
 	}
 	if err != nil {
 		a.recordAudit("vault.unlock.failed", "", map[string]string{"error": err.Error()})
@@ -3510,7 +3524,12 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		// table from an older app).
 		own, err := a.vault.SealOwnAccounts()
 		if err != nil {
-			return nil, fmt.Errorf("keep this machine's own secrets: %w", err)
+			// Locked meanwhile, say. An earlier pull's pending vault is
+			// older than the store just applied.
+			if cerr := backup.ClearStaleStaging(store.DefaultPath()); cerr != nil {
+				return nil, fmt.Errorf("keep this machine's own secrets: %w; an older pending vault could not be dropped either (%v): pull again before you restart the app", err, cerr)
+			}
+			return nil, fmt.Errorf("keep this machine's own secrets: %w (pull again)", err)
 		}
 		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
@@ -3557,29 +3576,28 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 // included - a new passphrase on another machine is meant for all of them -
 // and the secrets that belong to this machine stay. "wrong passphrase" leaves
 // everything as it was.
-func (a *App) SyncAdoptVault(passphrase string) error {
+// The returned text is a warning about something left behind; the vault is
+// applied then too.
+func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
 	path, err := backup.StagedVault(store.DefaultPath())
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.Remove(path)
-	// Edits made since the pull stay unsynced ones.
-	clean := a.syncPushedFingerprint() == a.syncFingerprint()
 	if err := a.vault.AdoptSnapshotVault(path, passphrase); err != nil {
-		return err
+		return "", err
 	}
+	a.rebaseSyncVaultSegment()
 	// Left there, the next start would put the pulled vault over this one.
+	warning := ""
 	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
-		return fmt.Errorf("the vault is applied, but %w; pull again before you restart the app", err)
-	}
-	if clean {
-		a.recordSyncPushedFingerprint()
+		warning = fmt.Sprintf("The passwords and keys are applied, but: %v. Pull again before you restart the app.", err)
 	}
 	a.recordAudit("sync.vault_adopted", "", nil)
 	EventsEmit("profile_reloaded", 0)
-	return nil
+	return warning, nil
 }
 
 // AppRelaunch spawns a fresh instance of this binary and quits the

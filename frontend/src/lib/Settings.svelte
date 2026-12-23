@@ -7059,7 +7059,7 @@
       <div class="import-summary ok">
         <strong>Pulled - the passwords and keys are not applied yet.</strong>
         The connections are already live. The vault that came with them is
-        locked with another passphrase; type it now, or at the next start.
+        locked; type its passphrase now, or at the next start.
         <div style="margin-top:0.4rem">
           <button class="primary" onclick={async () => { if (await syncState.askVaultPassphrase("")) { syncPulled = false; await syncCheckStatus(); } }}>Enter the passphrase</button>
         </div>
