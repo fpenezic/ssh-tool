@@ -204,7 +204,7 @@ func (d *DB) WriteCredential(in UpdateCredential) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.conn.Exec(
+	res, err := d.conn.Exec(
 		`UPDATE credential_refs SET
 		   folder_id=?, name=?, kind=?, hint=?, tags_json=?, config_json=?, public_key=?,
 		   default_username=?, expires_at=?, rotation_reminder_days=?,
@@ -219,6 +219,9 @@ func (d *DB) WriteCredential(in UpdateCredential) error {
 			return fmt.Errorf("conflict: credential name already exists")
 		}
 		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

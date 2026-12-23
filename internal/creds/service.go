@@ -3,7 +3,9 @@ package creds
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -738,16 +740,18 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	// The vault and the row are two writes. If the row does not follow, the
 	// old key goes back, or connects would sign with a key whose public half
 	// is not the one shown and copied to hosts.
+	// An old entry that cannot be read does not stop the rotation: replacing
+	// it is how such a credential is repaired.
 	prev, hadPrev, err := s.Vault.Get(vk)
 	if err != nil {
-		return nil, err
+		hadPrev = false
 	}
 	if err := s.Vault.Put(vk, newPrivate); err != nil {
 		return nil, err
 	}
 	undo := func(err error) error {
 		var uerr error
-		if hadPrev {
+		if hadPrev && !errors.Is(err, store.ErrNotFound) { // deleted meanwhile: nothing to keep
 			uerr = s.Vault.Put(vk, prev)
 		} else {
 			uerr = s.Vault.Delete(vk)
@@ -778,8 +782,9 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	}); err != nil {
 		return nil, undo(err)
 	}
+	// The new key is in use from here on, so nothing below fails the rotation.
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
-		return nil, err
+		log.Printf("rotate key: rotation time: %v", err)
 	}
 	note := "key rotated (generated)"
 	if !generateNew {
@@ -787,7 +792,11 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	}
 	_, _ = s.DB.AppendHistory(id, note, "user", false)
 
-	return s.DB.GetCredential(id)
+	if now, err := s.DB.GetCredential(id); err == nil {
+		return now, nil
+	}
+	cred.VaultKey, cred.Config, cred.PublicKey = &vk, newCfg, &newPublic
+	return cred, nil
 }
 
 // secretHistoryRetention is how many previous secrets we keep

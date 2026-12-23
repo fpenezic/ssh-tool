@@ -264,9 +264,11 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   const fb = { user: tv.user, auth: tv.auth };
   const self = new Set(target.selfIds ?? []);
   out.push(...hopSteps(env, chain, chainFrom, self, fb, self));
-  // resolver.maxJumpHops
+  // resolver.maxJumpHops, checked only for a chain with a saved bastion.
+  let refs = false;
+  for (let c = chain ?? null, n = 0; c && n < 100; c = c.via ?? null, n++) refs ||= !!c.connection_id;
   const hops = out.filter((s) => s.kind === "jump").length;
-  if (hops > 16) out.push({ kind: "jump", name: "too many hops", address: { text: `${hops} hops`, from: "the connect refuses more than 16", tone: "warn" }, extra: [] });
+  if (refs && hops > 16) out.push({ kind: "jump", name: "too many hops", address: { text: `${hops} hops`, from: "the connect refuses more than 16", tone: "warn" }, extra: [] });
 
   const layers = tLayers;
   const own = target.own;
