@@ -174,7 +174,7 @@ task linux:build                   # bin/ssh-tool
 Tests + checks:
 ```bash
 go build ./...
-go test ./...                      # 34 packages carry tests
+go test ./...                      # 35 packages carry tests
 cd frontend && npm run check       # svelte-check, 0 errors expected
 cd frontend && npm run test        # vitest, 57 files / 475 cases
 ```
