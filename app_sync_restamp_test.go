@@ -10,7 +10,10 @@ import (
 // Taking a pulled vault over is no local change, but an edit made before it
 // still is one.
 func TestRestampSyncedVaultKeepsStoreEdits(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir := t.TempDir() // every platform's way to the data directory
+	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
+		t.Setenv(k, dir)
+	}
 	db, err := store.Open(store.DefaultPath())
 	if err != nil {
 		t.Fatal(err)

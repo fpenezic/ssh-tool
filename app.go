@@ -582,7 +582,10 @@ func (a *App) initialise() {
 	vault.SetPath(creds.DefaultPath())
 	// A pulled vault waiting for the restart: this machine's secrets that go
 	// with it follow every change (a catalog token works only once).
+	var ownMu sync.Mutex // the copy written last is the newest
 	vault.OnOwnChange(func() {
+		ownMu.Lock()
+		defer ownMu.Unlock()
 		if !backup.PendingVaultOnly(store.DefaultPath()) {
 			return
 		}

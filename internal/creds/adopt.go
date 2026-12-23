@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 )
 
 // AdoptSnapshotVault makes the vault of a pulled snapshot this machine's own,
@@ -170,11 +171,17 @@ func DropOwnAccounts(vaultPath string) error {
 	return nil
 }
 
+// takeOwnMu: a second caller finds the file gone instead of importing it over
+// what the first one saved after its import.
+var takeOwnMu sync.Mutex
+
 // takeOwn moves waiting accounts into the vault just unlocked and drops the
 // ones the swapped file brought from another machine, in one write. The file
 // goes once that is saved; one that cannot be read goes too, as it never will
 // be.
 func takeOwn(path string, uv *UnlockedVault) error {
+	takeOwnMu.Lock()
+	defer takeOwnMu.Unlock()
 	sealed, err := os.ReadFile(ownPath(path))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -189,8 +196,10 @@ func takeOwn(path string, uv *UnlockedVault) error {
 		err = json.Unmarshal(raw, &own)
 	}
 	if err != nil {
+		// The other machine's still go: a catalog token used twice ends the
+		// session there.
 		log.Printf("vault: this machine's waiting secrets cannot be read, dropped: %v", err)
-		return DropOwnAccounts(path)
+		own = nil
 	}
 	if err := uv.replaceOwn(own); err != nil {
 		return err
@@ -237,6 +246,14 @@ func (v *Vault) settleOwn(file *UnlockedVault, account string) error {
 	if err := takeOwn(v.path, file); err != nil {
 		return fmt.Errorf("this machine's own secrets are not back in the vault yet: %w", err)
 	}
+	v.mu.Lock()
+	for acct, b := range v.memory {
+		if isVaultMachineLocalAccount(acct) {
+			wipeBytes(b)
+			delete(v.memory, acct)
+		}
+	}
+	v.mu.Unlock()
 	return nil
 }
 

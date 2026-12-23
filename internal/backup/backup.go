@@ -508,6 +508,9 @@ func UpdateStagedOwn(storeDBPath string, own []byte) error {
 	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
 	raw, err := os.ReadFile(filepath.Join(dir, "READY"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err != nil || !readyVaultOnly(raw) || len(own) == 0 {
 		return nil
 	}

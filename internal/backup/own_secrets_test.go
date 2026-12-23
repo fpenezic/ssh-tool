@@ -137,7 +137,7 @@ func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"keepass:a", "keepass:b"} {
-		if err := v.Put(k, "old"); err != nil {
+		if err := v.Put(k, "waiting"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,8 +145,17 @@ func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := v.Put("keepass:a", "cached"); err != nil {
+		t.Fatal(err)
+	}
 	if err := creds.InstallOwnAccounts(path, own); err != nil { // as if still there after an unlock
 		t.Fatal(err)
+	}
+	if err := v.Put("keepass:b", "newer"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := v.Get("keepass:a"); got != "waiting" {
+		t.Errorf("keepass:a = %q from the cache, want the settled one", got)
 	}
 	if err := v.Put("keepass:a", "new"); err != nil {
 		t.Fatal(err)
@@ -155,7 +164,7 @@ func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
 	if err := v.Unlock("p", false); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"keepass:a": "new", "keepass:b": "old"} {
+	for k, want := range map[string]string{"keepass:a": "new", "keepass:b": "newer"} {
 		if got, _, _ := v.Get(k); got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
@@ -167,5 +176,8 @@ func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
 	v.Lock(false)
 	if err := v.Unlock("p", false); err != nil || creds.OwnAccountsWaiting(path) {
 		t.Errorf("unreadable waiting secrets: %v, still there %v", err, creds.OwnAccountsWaiting(path))
+	}
+	if _, ok, _ := v.Get("keepass:a"); ok {
+		t.Error("machine-local secrets of a swapped vault were kept without ours")
 	}
 }
