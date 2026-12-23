@@ -32,7 +32,9 @@ export function browseHost(addr: string | null | undefined): string {
  *  next time: the port of its host part becomes {port}. Only for the
  *  forward's own listener; another host's port is that host's. */
 export function withPortPlaceholder(url: string, addr: string | null | undefined, port: number): string {
-  const own = new Set([browseHost(addr).toLowerCase(), "localhost"]);
+  // As the browser writes it: IPv6 has many spellings.
+  const canon = (host: string) => { try { return new URL(`http://${host}/`).hostname; } catch { return host.toLowerCase(); } };
+  const own = new Set([canon(browseHost(addr)), "localhost"]);
   return url.replace(/^([a-z]+:\/\/)(\[[^\]]*\]|[^/?#:]+):(\d+)(?=[/?#]|$)/i,
-    (all, scheme, host, p) => (Number(p) === port && own.has(host.toLowerCase()) ? `${scheme}${host}:{port}` : all));
+    (all, scheme, host, p) => (Number(p) === port && own.has(canon(host)) ? `${scheme}${host}:{port}` : all));
 }

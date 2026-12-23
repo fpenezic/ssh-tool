@@ -58,6 +58,16 @@ func Same(db *store.DB, c *store.Connection, host, user string, port uint16) boo
 	return s.Port == port || port == 0 && s.Port == 22
 }
 
+// Port is the port a connection ends up with, its folders included; 0 when it
+// cannot be told.
+func Port(db *store.DB, id string) uint16 {
+	s, err := resolver.ResolveConnection(db, id)
+	if err != nil {
+		return 0
+	}
+	return s.Port
+}
+
 // Chain links hops, first dialled first.
 func Chain(hops []Hop) *store.JumpHostOverride {
 	var next *store.JumpHostSpec
