@@ -458,6 +458,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 	}
 	ids := map[string]string{} // alias -> connection to link to
 	created := map[string]bool{}
+	var made []string
 	for _, e := range cfg.Entries {
 		byAlias[e.Alias] = e
 		if c := byName[e.Alias]; c != nil {
@@ -479,6 +480,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		}
 		sum.ConnectionsCreated++
 		ids[e.Alias], created[e.Alias] = c.ID, true
+		made = append(made, c.ID)
 		alias(e, c.ID, ids)
 		sum.AliasesMerged += len(e.AlsoKnownAs)
 	}
@@ -513,7 +515,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 					// Written out, the first hop keeps its own way in; ssh
 					// sets that of the later ones itself.
 					if i == 0 && depth < 8 {
-						hops, _ = route(j, depth+1)
+						hops, linked = route(j, depth+1)
 					}
 				}
 			} else if !unresolved[h] {
@@ -542,10 +544,8 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		if len(hops) > 0 {
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
-			if err := carry.SetRoute(db, ids[e.Alias], o); err != nil {
-				sum.ConnectionsCreated--
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("%s was not imported, its jump host could not be saved: %v", e.Alias, err))
-				continue
+			if err := carry.SetRoute(db, e.Alias, ids[e.Alias], o, made); err != nil {
+				return nil, err
 			}
 			if linked {
 				sum.JumpLinked++

@@ -328,6 +328,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 	// Two passes: a session may name one further down as its proxy.
 	ids := map[string]string{} // session -> connection to link to
 	created := map[string]bool{}
+	var made []string
 	sessions := map[string]Entry{}
 	for _, e := range entries {
 		sessions[e.Name] = e
@@ -353,6 +354,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		}
 		sum.ConnectionsCreated++
 		ids[e.Name], created[e.Name] = c.ID, true
+		made = append(made, c.ID)
 	}
 
 	var left carry.Left
@@ -370,12 +372,10 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			hops := proxyHops(*e.Proxy, e.Name, entries, sessions, ids, 0)
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
-			if err := carry.SetRoute(db, ids[e.Name], o); err != nil {
-				sum.ConnectionsCreated--
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("%s was not imported, its jump host could not be saved: %v", e.Name, err))
-				continue
+			if err := carry.SetRoute(db, e.Name, ids[e.Name], o, made); err != nil {
+				return nil, err
 			}
-			if hops[len(hops)-1].ID != "" {
+			if slices.ContainsFunc(hops, func(h carry.Hop) bool { return h.ID != "" }) {
 				sum.JumpLinked++
 			}
 		}
