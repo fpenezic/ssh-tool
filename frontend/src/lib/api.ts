@@ -2879,7 +2879,7 @@ export interface CheckStep {
   kind: "network" | "jump" | "target";
   name: string;
   address: string;
-  state: "waiting" | "running" | "ok" | "failed" | "reached" | "unused";
+  state: "waiting" | "running" | "ok" | "failed" | "reached" | "more" | "unused";
   error?: string;
   ms: number;
 }

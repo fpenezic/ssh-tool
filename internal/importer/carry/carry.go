@@ -35,9 +35,10 @@ type Hop struct {
 
 // Same tells whether a connection that was there before the import can stand
 // for an imported host of its name: the same address, and the user and port it
-// ends up with, folders included, are the imported ones.
+// ends up with, folders included, are the imported ones. Only an SSH
+// connection can: a web page's hostname is its whole address.
 func Same(db *store.DB, c *store.Connection, host, user string, port uint16) bool {
-	if !strings.EqualFold(c.Hostname, host) {
+	if c.Protocol != "" && c.Protocol != "ssh" || !strings.EqualFold(c.Hostname, host) {
 		return false
 	}
 	s, err := resolver.ResolveConnection(db, c.ID)

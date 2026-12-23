@@ -24,7 +24,8 @@ type CheckStep struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	// State: "waiting", "running", "ok", "failed", "reached" (it answers, but
-	// no login is saved for it), "unused" (a VPN that was not needed).
+	// no login is saved for it), "more" (it asks for more than is saved),
+	// "unused" (a VPN that was not needed).
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
 	Ms    int64  `json:"ms"`
@@ -52,7 +53,7 @@ func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
 	if settings.Hostname == "" {
 		return nil, fmt.Errorf("connection has no hostname")
 	}
-	if conn.PasswordVaultKey != nil && a.vault.Status().Kind != creds.StatusUnlocked {
+	if (conn.PasswordVaultKey != nil || hopPasswordSaved(settings)) && a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("the vault is locked: unlock it first, the saved password is in it")
 	}
 	settings.TunnelOnly = true // no shell
@@ -71,6 +72,16 @@ func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
 	}
 	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(err == nil)})
 	return c.finish(err), nil
+}
+
+// hopPasswordSaved reports a jump host with a password of its own in the vault.
+func hopPasswordSaved(s *store.ResolvedSettings) bool {
+	for j := s.JumpHost; j != nil; j = j.Via {
+		if j.VaultAccount != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ConnectionCheckCancel stops a running check.
@@ -115,6 +126,12 @@ type vpnStartError struct{ err error }
 func (e *vpnStartError) Error() string { return e.err.Error() }
 func (e *vpnStartError) Unwrap() error { return e.err }
 
+// viaTunnelError is a host that a running VPN did not reach, nor a direct dial.
+type viaTunnelError struct{ err error }
+
+func (e *viaTunnelError) Error() string { return e.err.Error() }
+func (e *viaTunnelError) Unwrap() error { return e.err }
+
 // connCheck turns the events of a checked connect into its steps.
 type connCheck struct {
 	mu      sync.Mutex
@@ -122,6 +139,7 @@ type connCheck struct {
 	net     int  // 1 with a network step in front, 0 without
 	hop     int  // the hop being tried
 	reached bool // it answered
+	direct  bool // the first hop was dialled past the VPN
 	started time.Time
 	emit    func([]CheckStep)
 }
@@ -162,8 +180,8 @@ func (c *connCheck) event(ev sshlayer.CheckEvent) {
 			case "tunnel":
 				c.steps[0].State, c.steps[0].Ms = "ok", time.Since(c.started).Milliseconds()
 				c.started = time.Now() // the hop's own time from here
-			case "direct":
-				c.steps[0].State = "unused"
+			case "direct": // "unused" once that dial got there
+				c.direct = true
 			default:
 				return
 			}
@@ -173,7 +191,10 @@ func (c *connCheck) event(ev sshlayer.CheckEvent) {
 		st.State, st.Ms = "ok", time.Since(c.started).Milliseconds()
 	case "reached":
 		c.reached = true
-		return
+		if !c.direct || ev.Hop != 0 {
+			return
+		}
+		c.steps[0].State = "unused"
 	default:
 		return
 	}
@@ -192,9 +213,11 @@ func (c *connCheck) finish(err error) []CheckStep {
 		if c.net == 1 && c.hop == 0 && (errors.As(err, &silent) || errors.As(err, &start) || c.steps[0].State == "running" && strings.Contains(err.Error(), "network profile:")) {
 			at.State = "waiting"
 			at = &c.steps[0]
-		} else if c.net == 1 && c.hop == 0 && (c.steps[0].State == "running" || c.steps[0].State == "unused") && !c.reached {
-			// Whether the VPN would have helped is not known.
-			c.steps[0].State = "waiting"
+		} else if c.net == 1 && c.hop == 0 && !c.reached && c.steps[0].State == "running" {
+			c.steps[0].State = "waiting" // whether the VPN would have helped is not known
+			if both := (*viaTunnelError)(nil); errors.As(err, &both) {
+				c.steps[0].State = "ok" // it is up, the hop did not answer through it either
+			}
 		}
 		at.State, at.Error = "failed", err.Error()
 		if at.Ms == 0 { // a VPN step has its time already
@@ -202,6 +225,8 @@ func (c *connCheck) finish(err error) []CheckStep {
 		}
 		if errors.Is(err, sshlayer.ErrNoSavedLogin) {
 			at.State = "reached"
+		} else if errors.Is(err, sshlayer.ErrAsksMore) {
+			at.State = "more"
 		}
 	}
 	return append([]CheckStep{}, c.steps...)

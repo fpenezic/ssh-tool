@@ -15,6 +15,7 @@ describe("checkSummary", () => {
   });
   it("tells a missing login from a refused one", () => {
     expect(checkSummary([s("target", "t", "reached")])).toMatchObject({ tone: "warn" });
+    expect(checkSummary([s("target", "t", "more")])).toMatchObject({ tone: "warn" });
     expect(checkSummary([s("network", "v", "unused"), s("target", "t", "ok")])).toMatchObject({ tone: "ok" });
   });
 });
