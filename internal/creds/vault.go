@@ -256,14 +256,23 @@ func (v *Vault) Put(account, secret string) error {
 			return err
 		}
 	}
+	v.mu.Lock()
+	gen := v.gen
+	v.mu.Unlock()
 	if err := file.Put(account, secret); err != nil {
 		return err
 	}
 	defer v.tellOwnChange(account)
 	v.mu.Lock()
-	// Locked (or relocked) while the file write ran: Lock wiped the
+	// Taken over by a pulled vault, or locked (or relocked), while the file write ran: Lock wiped the
 	// mirror, and a locked vault must not hold plaintext.
-	if v.file == file {
+	if v.gen != gen {
+		// Contents replaced around this write: the next read takes the file's.
+		if prev, ok := v.memory[account]; ok {
+			wipeBytes(prev)
+			delete(v.memory, account)
+		}
+	} else if v.file == file {
 		if prev, ok := v.memory[account]; ok {
 			wipeBytes(prev)
 		}

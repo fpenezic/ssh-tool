@@ -119,11 +119,16 @@ func registerMobileBiometricBridge() {
 // stored the old one goes, and the user types it once.
 func refreshRememberedPass(pass string) {
 	_, found, err := application.Android.SecureGet(vaultSecureKey)
+	if err != nil {
+		log.Printf("vault: the remembered passphrase could not be read, so not renewed: %v", err)
+	}
 	if err != nil || !found {
 		return
 	}
 	if err := application.Android.SecureSet(vaultSecureKey, pass); err != nil {
 		log.Printf("vault: the new passphrase is not remembered: %v", err)
-		_ = application.Android.SecureDelete(vaultSecureKey)
+		if derr := application.Android.SecureDelete(vaultSecureKey); derr != nil {
+			log.Printf("vault: the old remembered passphrase could not be removed, biometric unlock will ask for the new one: %v", derr)
+		}
 	}
 }
