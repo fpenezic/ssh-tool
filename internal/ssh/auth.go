@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,10 +209,12 @@ type hopLogin struct {
 
 // asksMore reports that the login ended because the server wants something
 // nothing is saved for (a one-time code), not because it refused what is.
-func (l *hopLogin) asksMore() bool {
+// err is how the handshake ended: a lost connection, or a server that hangs up
+// at a refused password, is neither.
+func (l *hopLogin) asksMore(err error) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.unanswered || l.partial > 0 && l.rejected == 0
+	return l.unanswered || l.partial > 0 && l.rejected == 0 && strings.Contains(err.Error(), "no supported methods remain")
 }
 
 // nextMethod ends the handshake (ssh.ClientConfig.AuthCallback) once a prompt was

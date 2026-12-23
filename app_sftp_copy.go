@@ -28,16 +28,6 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 	a.metaMu.Lock()
 	fromMeta, toMeta := a.sessionMeta[fromSessionID], a.sessionMeta[toSessionID]
 	a.metaMu.Unlock()
-	// By login and address: a cloned connection leads to the same server.
-	server := func(m sessionMetaEntry, session string) string {
-		switch {
-		case m.endpoint != "":
-			return m.endpoint
-		case m.connectionID != "":
-			return m.connectionID
-		}
-		return session
-	}
 	transferID := uuid.NewString()
 	cancel := make(chan struct{})
 	a.transfersMu.Lock()
@@ -55,7 +45,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 				CurrentPath: last.CurrentPath,
 			}
 		}
-		res, err := sshlayer.SftpCopy(from, paths, to, toDir, replace, server(fromMeta, fromSessionID), server(toMeta, toSessionID), func(p sshlayer.DirProgress) {
+		res, err := sshlayer.SftpCopy(from, paths, to, toDir, replace, copyServer(fromMeta, fromSessionID), copyServer(toMeta, toSessionID), func(p sshlayer.DirProgress) {
 			last = p
 			EventsEmit(eventName, payload())
 			a.transferProgress(transferID, p.BytesDone, p.BytesTotal)
@@ -78,4 +68,17 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 		EventsEmit("sftp_changed", map[string]string{"session_id": toSessionID, "dir": toDir})
 	}()
 	return transferID, nil
+}
+
+// copyServer names a session's server for a copy, by address and the way to
+// it, whoever is signed in: a cloned connection, or one opened as another
+// user, leads to the same server.
+func copyServer(m sessionMetaEntry, session string) string {
+	switch {
+	case m.endpoint != "":
+		return loginAddress(endpointLogin(m.endpoint))
+	case m.connectionID != "":
+		return m.connectionID
+	}
+	return session
 }
