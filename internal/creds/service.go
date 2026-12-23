@@ -771,19 +771,12 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	newCfg["fingerprint_sha256"] = newFingerprint
 	newCfg["has_passphrase"] = passphrase != nil && *passphrase != ""
 
-	updated, err := s.DB.UpdateCredential(store.UpdateCredential{
+	if err := s.DB.WriteCredential(store.UpdateCredential{
 		ID:        id,
 		Config:    &newCfg,
 		PublicKey: &newPublic,
-	})
-	if err != nil {
-		// UpdateCredential reads the row back after writing it: an error from
-		// there leaves the new public key saved, and the new key is right.
-		now, gerr := s.DB.GetCredential(id)
-		if gerr != nil || now == nil || now.PublicKey == nil || *now.PublicKey != newPublic {
-			return nil, undo(err)
-		}
-		updated = now
+	}); err != nil {
+		return nil, undo(err)
 	}
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
 		return nil, err
@@ -794,10 +787,7 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	}
 	_, _ = s.DB.AppendHistory(id, note, "user", false)
 
-	if now, err := s.DB.GetCredential(id); err == nil && now != nil {
-		updated = now // with the rotation time
-	}
-	return updated, nil
+	return s.DB.GetCredential(id)
 }
 
 // secretHistoryRetention is how many previous secrets we keep
