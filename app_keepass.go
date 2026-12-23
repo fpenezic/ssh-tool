@@ -254,6 +254,9 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if err != nil {
 		return nil, err
 	}
+	// Secrets the edit clears go after the row stopped naming them: failing
+	// half way must not leave a registration that points at a removed one.
+	var drop []string
 	existing.Name = in.Name
 	existing.Source = store.KeepassSource(in.Source)
 	existing.Path = in.Path
@@ -268,9 +271,7 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetMaster {
 		acct := a.keepassSecretAccountMaster(in.ID)
 		if in.Master == "" {
-			if err := a.vault.Delete(acct); err != nil {
-				return nil, err
-			}
+			drop = append(drop, acct)
 			existing.MasterRef = ""
 		} else {
 			if err := a.vault.Put(acct, in.Master); err != nil {
@@ -282,9 +283,7 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetKeyFile {
 		acct := a.keepassKeyfileAccount(in.ID)
 		if in.KeyFile == "" {
-			if err := a.vault.Delete(acct); err != nil {
-				return nil, err
-			}
+			drop = append(drop, acct)
 			existing.KeyfileRef = ""
 		} else {
 			if err := a.vault.Put(acct, in.KeyFile); err != nil {
@@ -296,9 +295,7 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	if in.SetRemote {
 		acct := a.keepassRemotePassAccount(in.ID)
 		if in.RemotePass == "" {
-			if err := a.vault.Delete(acct); err != nil {
-				return nil, err
-			}
+			drop = append(drop, acct)
 			delete(existing.RemoteConfig, "password_ref")
 		} else {
 			if err := a.vault.Put(acct, in.RemotePass); err != nil {
@@ -318,6 +315,11 @@ func (a *App) keepassUpdate(in KeepassSaveInput) (*store.KeepassDatabase, error)
 	a.keepass.DeleteCache(in.ID)
 	a.recordAudit("keepass.update", updated.ID, map[string]string{"name": updated.Name})
 	EventsEmit("keepass_dbs_changed", nil)
+	for _, acct := range drop {
+		if err := a.vault.Delete(acct); err != nil {
+			return nil, fmt.Errorf("saved, but a cleared secret could not be removed from the vault (clear it again): %w", err)
+		}
+	}
 	return updated, nil
 }
 

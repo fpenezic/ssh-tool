@@ -3467,6 +3467,11 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 			// vault and store wholesale, taking its own secrets and
 			// registrations with them. Fail the pull instead; the remote
 			// stays ahead and the next pull merges what is missing.
+			// An earlier pull's pending vault is older than the store just
+			// applied: left there, the next start would install it.
+			if cerr := backup.ClearStaleStaging(store.DefaultPath()); cerr != nil {
+				log.Printf("sync live pull: drop the pending vault: %v", cerr)
+			}
 			return nil, fmt.Errorf("merge the pulled secrets: %w (pull again)", err)
 		}
 		// Snapshot vault is under a different passphrase than this

@@ -183,6 +183,12 @@ func (a *App) presencePublish(profileID, kind string) {
 		})
 	})
 	a.ensurePresencePoll()
+	// Publishing runs next to the start. A tunnel stopped meanwhile (paused
+	// while it came up) has cleared its claim already, so take this one back
+	// rather than renew it for a tunnel that is down.
+	if !a.tunnelStatus(profileID).Running {
+		a.presenceClear(profileID)
+	}
 }
 
 // presenceClear drops this machine's ownership of a profile (clean
