@@ -107,6 +107,13 @@ const RULES: Rule[] = [
     },
   },
   {
+    match: "authentication took longer than", // before "i/o timeout", which it ends with
+    to: {
+      summary: "Signing in did not finish",
+      hint: "The host answered, but the login got no reply in time. Look at how the server checks logins (a directory, a key command, a push to a phone).",
+    },
+  },
+  {
     match: "i/o timeout",
     to: {
       summary: "Connection timed out",
