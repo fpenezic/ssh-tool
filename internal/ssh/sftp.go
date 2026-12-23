@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pkg/sftp"
 )
 
@@ -608,19 +609,30 @@ func dropAfterHole(cli *sftp.Client, part *sftp.File) {
 // renameReplacing moves a finished .part onto its destination. Plain
 // SFTP v3 RENAME fails when the target exists (OpenSSH follows the spec
 // there), so the posix-rename extension goes first: atomic, and it
-// replaces. Servers without it get remove-then-rename, which leaves a
-// short window with no file under the name - acceptable, since the only
-// alternative is failing a transfer that already completed.
+// replaces. On servers without it the old file steps aside first, which
+// leaves a short window with no file under the name, and comes back when the
+// new one cannot take its place.
 func renameReplacing(cli *sftp.Client, from, to string) error {
 	if err := cli.PosixRename(from, to); err == nil {
 		return nil
 	}
-	if _, err := cli.Lstat(to); err == nil {
-		if err := cli.Remove(to); err != nil {
-			return err
-		}
+	if _, err := cli.Lstat(to); err != nil {
+		return cli.Rename(from, to)
 	}
-	return cli.Rename(from, to)
+	aside := to + "." + uuid.NewString()[:8] + ".old"
+	if err := cli.Rename(to, aside); err != nil {
+		return err
+	}
+	if err := cli.Rename(from, to); err != nil {
+		if berr := cli.Rename(aside, to); berr != nil {
+			return fmt.Errorf("%w; the file that was there is now %s", err, aside)
+		}
+		return err
+	}
+	if err := cli.Remove(aside); err != nil {
+		log.Printf("sftp: the replaced %s stayed as %s: %v", to, aside, err)
+	}
+	return nil
 }
 
 // ErrTransferCancelled is returned when the cancel channel fires mid-copy.

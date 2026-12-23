@@ -22,9 +22,10 @@ func TestConnCheckSteps(t *testing.T) {
 		want   string
 	}{
 		"all good":          {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "tunnel"), ev(0, "ok", ""), ev(1, "start", ""), ev(1, "ok", "")}, nil, "ok ok ok"},
-		"vpn not needed":    {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "direct"), ev(0, "ok", ""), ev(1, "start", "")}, errors.New("target: x"), "unused ok failed"},
+		"vpn not needed":    {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "direct"), ev(0, "reached", ""), ev(0, "ok", ""), ev(1, "start", "")}, errors.New("target: x"), "unused ok failed"},
 		"vpn does not open": {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "")}, errors.New("jump edge: dial: network profile: login"), "failed waiting waiting"},
 		"vpn peer silent":   {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "tunnel")}, fmt.Errorf("jump edge: dial: %w", &wg.SilentError{Name: "office", Err: errors.New("timeout")}), "failed waiting waiting"},
+		"vpn after a probe": {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "direct")}, fmt.Errorf("jump edge: dial: direct dial failed (x) and tunnel failed: %w", &vpnStartError{errors.New("login")}), "failed waiting waiting"},
 		"bastion refuses":   {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "tunnel")}, errors.New("jump edge: dial: refused"), "ok failed waiting"},
 		"no login saved":    {[]sshlayer.CheckEvent{ev(0, "start", ""), ev(0, "dialed", "tunnel"), ev(0, "reached", "")}, fmt.Errorf("jump edge: %w", sshlayer.ErrNoSavedLogin), "ok reached waiting"},
 	} {

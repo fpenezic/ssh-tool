@@ -784,7 +784,7 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 				return direct(ctx, network, addr)
 			}
 			if terr != nil {
-				return nil, fmt.Errorf("direct dial failed (%v) and tunnel failed: %w", derr, terr)
+				return nil, fmt.Errorf("direct dial failed (%v) and tunnel failed: %w", derr, &vpnStartError{terr})
 			}
 			log.Printf("net: %s not reachable directly, dialing via tunnel %s", addr, row.Name)
 			report(ctx, "tunnel")

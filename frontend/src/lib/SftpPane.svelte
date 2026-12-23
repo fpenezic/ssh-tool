@@ -430,7 +430,10 @@
       samples: [], startedAt: Date.now(),
     };
     transfers = [...transfers, t];
-    const un = EventsOn(`sftp_progress:${transferId}`, (p: SftpTransferProgress) => {
+    let over = false;
+    const onProgress = (p: SftpTransferProgress) => {
+      if (over) return;
+      over = p.done;
       const at = Date.now();
       now = at;
       transfers = transfers.map((x) =>
@@ -456,7 +459,10 @@
         if (p.notes?.length) toast.push("info", `${name}: ${p.notes.join(". ")}`);
         scheduleSweep();
       }
-    });
+    };
+    const un = EventsOn(`sftp_progress:${transferId}`, onProgress);
+    // One that failed at once was over before this listened.
+    void api.sftpTransferResult(transferId).then((p) => { if (p) onProgress(p); }).catch(() => {});
     eventUnsubs.push(un);
   }
 
@@ -872,7 +878,7 @@
               {pct(t)}% ({fmtSize(t.bytes)}/{fmtSize(t.total)}){speedText(t)}
             {/if}
           </span>
-          {#if !t.err && !t.cancelled && t.bytes < t.total}
+          {#if isRunning(t)}
             <button class="x" onclick={() => cancelTransfer(t.id)} title="Cancel">✕</button>
           {/if}
         </div>

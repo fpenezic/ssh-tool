@@ -65,7 +65,7 @@ func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
 	defer cancel()
 	defer a.registerConnectCancel(checkCancelKey(connectionID), cancel)()
 	sess, err := sshlayer.Connect(sshlayer.WithCheck(ctx, c.event), a.db, a.vault, settings, sshChanNullSink{},
-		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
+		a.makeHostKeyCallbackCtx(ctx), a.makeAlgoLookup(), a.connectTimeout(), nil)
 	if sess != nil {
 		sess.Disconnect()
 	}
@@ -109,12 +109,19 @@ func (a *App) networkProfileName(id *string) string {
 	return "network profile"
 }
 
+// vpnStartError is a VPN that did not come up after the direct dial failed.
+type vpnStartError struct{ err error }
+
+func (e *vpnStartError) Error() string { return e.err.Error() }
+func (e *vpnStartError) Unwrap() error { return e.err }
+
 // connCheck turns the events of a checked connect into its steps.
 type connCheck struct {
 	mu      sync.Mutex
 	steps   []CheckStep
-	net     int // 1 with a network step in front, 0 without
-	hop     int // the hop being tried
+	net     int  // 1 with a network step in front, 0 without
+	hop     int  // the hop being tried
+	reached bool // it answered
 	started time.Time
 	emit    func([]CheckStep)
 }
@@ -144,7 +151,7 @@ func (c *connCheck) event(ev sshlayer.CheckEvent) {
 	st := &c.steps[c.net+ev.Hop]
 	switch ev.Phase {
 	case "start":
-		c.hop, c.started = ev.Hop, time.Now()
+		c.hop, c.started, c.reached = ev.Hop, time.Now(), false
 		st.State = "running"
 		if ev.Hop == 0 && c.net == 1 { // its tunnel comes up in the first dial
 			st.State, c.steps[0].State = "waiting", "running"
@@ -164,6 +171,9 @@ func (c *connCheck) event(ev sshlayer.CheckEvent) {
 		}
 	case "ok":
 		st.State, st.Ms = "ok", time.Since(c.started).Milliseconds()
+	case "reached":
+		c.reached = true
+		return
 	default:
 		return
 	}
@@ -176,12 +186,14 @@ func (c *connCheck) finish(err error) []CheckStep {
 	if err != nil {
 		at := &c.steps[c.net+c.hop]
 		var silent *wg.SilentError
+		var start *vpnStartError
 		// A VPN that did not come up, or whose own peer does not answer: the
 		// first hop was never tried.
-		if c.net == 1 && c.hop == 0 && (errors.As(err, &silent) || c.steps[0].State == "running" && strings.Contains(err.Error(), "network profile:")) {
+		if c.net == 1 && c.hop == 0 && (errors.As(err, &silent) || errors.As(err, &start) || c.steps[0].State == "running" && strings.Contains(err.Error(), "network profile:")) {
 			at.State = "waiting"
 			at = &c.steps[0]
-		} else if c.net == 1 && c.steps[0].State == "running" {
+		} else if c.net == 1 && c.hop == 0 && (c.steps[0].State == "running" || c.steps[0].State == "unused") && !c.reached {
+			// Whether the VPN would have helped is not known.
 			c.steps[0].State = "waiting"
 		}
 		at.State, at.Error = "failed", err.Error()

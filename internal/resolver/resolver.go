@@ -124,6 +124,7 @@ func mergeSettings(base, over store.InheritableSettings) store.InheritableSettin
 		TunnelOnly:         firstNonNilBool(over.TunnelOnly, base.TunnelOnly),
 		TunnelAutostart:    firstNonNilBool(over.TunnelAutostart, base.TunnelAutostart),
 		KafkaEnabled:       firstNonNilBool(over.KafkaEnabled, base.KafkaEnabled),
+		KafkaInTree:        firstNonNilBool(over.KafkaInTree, base.KafkaInTree),
 		KafkaBootstrap:     firstNonNil(over.KafkaBootstrap, base.KafkaBootstrap),
 		KafkaUseTunnel:     firstNonNilBool(over.KafkaUseTunnel, base.KafkaUseTunnel),
 		KafkaDefault:       firstNonNilBool(over.KafkaDefault, base.KafkaDefault),

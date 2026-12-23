@@ -2330,6 +2330,10 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 224. **A setting that is each user's own choice has to be kept out of catalogs in every direction.** (`confirm_open`, `kafka_in_tree`) Not published and kept in the publisher's layer (`settings`, `localChoice` in `publish.go`), not taken from a catalog (`droppedKeys` in `materialise.go`), personal in Match my connections (`matchPersonal`), and cleared by the editor while a catalog record is edited (`recordMode` in `DetailPane.svelte`).
 
+225. **A partial file is a beginning only of the source it was made from.** (`copier.partName` in `internal/ssh/sftp_copy.go`) A copy between servers names it after the source server, path, size and time, so an ordinary `x.part`, an upload's, or the rest of another version is neither resumed nor overwritten. Uploads and downloads still use the plain `<name>.part` and compare its tail.
+
+226. **A check of a login must not go over what is already signed in.** (`WithCheck` in `internal/ssh/check.go`) The shared bastion pool holds a connection made with the old password, so Connect skips it there. A hop with nothing saved is dialled and left alone: a try with an empty login can get the address banned.
+
 
 ---
 

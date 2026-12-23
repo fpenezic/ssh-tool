@@ -57,7 +57,7 @@ export async function startCopy(from: string, items: SftpEntry[], to: string, to
     danger: true,
     focusCancel: true,
   }))) return null;
-  return api.sftpStartCopy(from, items.map((i) => i.path), to, there.path);
+  return api.sftpStartCopy(from, items.map((i) => i.path), to, there.path, [...c.files, ...c.folders, ...c.links]);
 }
 
 /** "nginx.conf", "logs/" or "5 items". */

@@ -27,5 +27,6 @@ export {
     RouteResult,
     ServerStats,
     SftpEntry,
+    TransferProgress,
     UnitInfo
 } from "./models.js";

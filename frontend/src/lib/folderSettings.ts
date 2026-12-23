@@ -17,7 +17,19 @@ const LABEL = {
 } as const satisfies Partial<Record<keyof InheritableSettings, string>>;
 export type OwnKey = keyof typeof LABEL;
 
-const set = (v: unknown) => v !== undefined && v !== null && v !== "";
+const set = (v: unknown) => v !== undefined && v !== null;
+
+// What the folders give, nearest first. An explicit "" on a reference is a
+// value ("Direct", no credential); an empty user name is none.
+function folderGives(folderId: string | null, k: OwnKey): unknown {
+  let f = tree.folderById(folderId);
+  for (let i = 0; f && i < 10000; i++) {
+    const v = f.settings?.[k];
+    if (set(v) && !(k === "username" && v === "")) return v;
+    f = tree.folderById(f.parent_id ?? null);
+  }
+  return undefined;
+}
 
 /** The connection's own settings that differ from what its folders give. */
 export function ownOverFolder(own: InheritableSettings | null | undefined, folder: (k: OwnKey) => unknown): OwnKey[] {
@@ -38,7 +50,7 @@ function pending(ids: string[]): { conn: Connection; keys: OwnKey[] }[] {
   return ids.flatMap((id) => {
     const conn = tree.connectionById(id);
     if (!conn || conn.catalog_id || !conn.folder_id || (conn.protocol && conn.protocol !== "ssh")) return [];
-    const keys = ownOverFolder(conn.overrides, (k) => tree.inheritedFieldForConnection(id, k).value);
+    const keys = ownOverFolder(conn.overrides, (k) => folderGives(conn.folder_id ?? null, k));
     return keys.length ? [{ conn, keys }] : [];
   });
 }
