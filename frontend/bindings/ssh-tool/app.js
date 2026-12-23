@@ -5784,8 +5784,10 @@ export function SuperPuttyImport(text, rootFolderID) {
  * included - a new passphrase on another machine is meant for all of them -
  * and the secrets that belong to this machine stay. "wrong passphrase" leaves
  * everything as it was.
+ * The returned text is a warning about something left behind; the vault is
+ * applied then too.
  * @param {string} passphrase
- * @returns {$CancellablePromise<void>}
+ * @returns {$CancellablePromise<string>}
  */
 export function SyncAdoptVault(passphrase) {
     return $Call.ByID(4139322672, passphrase);
