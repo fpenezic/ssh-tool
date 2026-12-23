@@ -25,7 +25,8 @@ class PromptModalStore {
   confirm(value: string) {
     const p = this.pending;
     this.pending = null;
-    const v = value.trim();
+    // A password is taken as typed: spaces at its ends belong to it.
+    const v = p?.password ? value : value.trim();
     p?.resolve(v || (p.allowEmpty ? "" : null));
   }
 

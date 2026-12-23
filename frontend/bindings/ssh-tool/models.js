@@ -10235,8 +10235,9 @@ export class SyncPullLiveResult {
              * VaultRestartNeeded is true when the store was mirrored live but
              * the vault couldn't be merged in-place (the snapshot's secrets are
              * under a different vault passphrase than this machine's). The
-             * store changes are already applied; the secrets need a staged
-             * restart. False = fully applied, no restart.
+             * store changes are already applied; the secrets wait for that
+             * passphrase (SyncAdoptVault), or for a restart that swaps the vault
+             * file and asks for it then. False = fully applied.
              * @member
              * @type {boolean}
              */

@@ -2334,7 +2334,13 @@ func (a *App) VaultInit(passphrase string, rememberOnMachine bool) error {
 }
 
 func (a *App) VaultUnlock(passphrase string, rememberOnMachine bool) error {
+	// Taking this machine's own secrets back in rewrites part of the vault;
+	// that is no edit to push.
+	restamp := creds.OwnAccountsWaiting(a.vault.VaultPath()) && !a.syncDirty()
 	err := a.vault.Unlock(passphrase, rememberOnMachine)
+	if err == nil && restamp {
+		a.recordSyncPushedFingerprint()
+	}
 	if err != nil {
 		a.recordAudit("vault.unlock.failed", "", map[string]string{"error": err.Error()})
 		return err
@@ -3379,8 +3385,9 @@ type SyncPullLiveResult struct {
 	// VaultRestartNeeded is true when the store was mirrored live but
 	// the vault couldn't be merged in-place (the snapshot's secrets are
 	// under a different vault passphrase than this machine's). The
-	// store changes are already applied; the secrets need a staged
-	// restart. False = fully applied, no restart.
+	// store changes are already applied; the secrets wait for that
+	// passphrase (SyncAdoptVault), or for a restart that swaps the vault
+	// file and asks for it then. False = fully applied.
 	VaultRestartNeeded bool `json:"vault_restart_needed"`
 }
 
@@ -3393,8 +3400,9 @@ type SyncPullLiveResult struct {
 // user with the same passphrase everywhere that's the local one (read
 // from the machine sidecar), so it's silent. If that doesn't open the
 // snapshot's vault (different passphrase across machines), the store is
-// still applied and VaultRestartNeeded is returned so the caller can
-// stage a restart for the secrets - never a passphrase prompt.
+// still applied, the vault is staged and VaultRestartNeeded is returned:
+// the UI asks for the new passphrase (SyncAdoptVault) or leaves it to the
+// next start.
 func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
@@ -3500,7 +3508,11 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		// on restart, undo what changed here meanwhile (an edit, a link)
 		// and bring back rows the live mirror left out (an unstamped late
 		// table from an older app).
-		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath()); err != nil {
+		own, err := a.vault.SealOwnAccounts()
+		if err != nil {
+			return nil, fmt.Errorf("keep this machine's own secrets: %w", err)
+		}
+		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
 	}
@@ -3538,6 +3550,36 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		UpdatedAt:          meta.UpdatedAt,
 		VaultRestartNeeded: restartNeeded,
 	}, nil
+}
+
+// SyncAdoptVault applies the vault a pull left waiting, given the passphrase
+// it is locked with. The pulled vault takes this one's place, passphrase
+// included - a new passphrase on another machine is meant for all of them -
+// and the secrets that belong to this machine stay. "wrong passphrase" leaves
+// everything as it was.
+func (a *App) SyncAdoptVault(passphrase string) error {
+	a.syncPullMu.Lock()
+	defer a.syncPullMu.Unlock()
+	path, err := backup.StagedVault(store.DefaultPath())
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	// Edits made since the pull stay unsynced ones.
+	clean := a.syncPushedFingerprint() == a.syncFingerprint()
+	if err := a.vault.AdoptSnapshotVault(path, passphrase); err != nil {
+		return err
+	}
+	// Left there, the next start would put the pulled vault over this one.
+	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+		return fmt.Errorf("the vault is applied, but %w; pull again before you restart the app", err)
+	}
+	if clean {
+		a.recordSyncPushedFingerprint()
+	}
+	a.recordAudit("sync.vault_adopted", "", nil)
+	EventsEmit("profile_reloaded", 0)
+	return nil
 }
 
 // AppRelaunch spawns a fresh instance of this binary and quits the

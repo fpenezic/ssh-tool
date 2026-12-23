@@ -479,3 +479,6 @@ func hostnameEnvs() []string {
 	}
 	return []string{"HOSTNAME", "COMPUTERNAME"}
 }
+
+// machineSealEncrypts: SealForMachine encrypts here; on android it does not.
+const machineSealEncrypts = true

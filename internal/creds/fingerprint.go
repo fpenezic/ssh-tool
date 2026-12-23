@@ -14,7 +14,7 @@ import (
 // SyncFingerprint is the vault's part of the profile-sync change signal:
 // per kind of account (the name up to its first ":"), how many there are
 // and a hash of their sealed entries. Accounts that stay on this machine
-// (isVaultMachineLocalAccount: catalog refresh tokens, which rotate on
+// (isFingerprintLocalAccount: catalog refresh tokens, which rotate on
 // every refresh, and the KeePass / Bitwarden secrets) are left out, so they
 // never make a push. Read from the file, so it works while locked; a
 // missing or unreadable file gives "none". Names of kinds only, never
@@ -30,7 +30,7 @@ func SyncFingerprint(path string) string {
 	}
 	accts := make([]string, 0, len(f.Entries))
 	for a := range f.Entries {
-		if a == sentinelKey || isVaultMachineLocalAccount(a) {
+		if a == sentinelKey || isFingerprintLocalAccount(a) {
 			continue
 		}
 		accts = append(accts, a)
