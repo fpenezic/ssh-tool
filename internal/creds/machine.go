@@ -482,3 +482,28 @@ func hostnameEnvs() []string {
 
 // machineSealEncrypts: SealForMachine encrypts here; on android it does not.
 const machineSealEncrypts = true
+
+// The waiting copy is sealed like the auto-unlock sidecar, which guards as
+// much: the platform's strong way where there is one. The first byte says how.
+func sealOwn(raw []byte) ([]byte, error) {
+	if platformHasStrongSidecar() {
+		if b, err := sealStrong(raw); err == nil {
+			return append([]byte{2}, b...), nil
+		}
+	}
+	b, err := SealForMachine(raw)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte{1}, b...), nil
+}
+
+func openOwn(sealed []byte) ([]byte, error) {
+	if len(sealed) > 0 && sealed[0] == 2 {
+		return openStrong(sealed[1:])
+	}
+	if len(sealed) > 0 && sealed[0] == 1 {
+		return OpenForMachine(sealed[1:])
+	}
+	return nil, errors.New("unknown format")
+}

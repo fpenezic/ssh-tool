@@ -133,13 +133,6 @@ func (a *App) recordSyncPushedFingerprint() {
 
 const syncStampVaultPart = "vault="
 
-// syncedVaultUntouched: the vault is the one the last sync left.
-func (a *App) syncedVaultUntouched() bool {
-	st := a.syncPushedFingerprint()
-	i := strings.LastIndex(st, syncStampVaultPart)
-	return i >= 0 && st[i+len(syncStampVaultPart):] == creds.SyncFingerprint(creds.DefaultPath())
-}
-
 // syncRepushPrefix marks a stamp that no fingerprint equals, written when a
 // pull kept local data the remote lacks (terminal sessions over an older
 // app's snapshot): the profile stays dirty until the next push, also across
@@ -477,6 +470,20 @@ func fpValue(v string, ok bool) string {
 		return "(none)"
 	}
 	return v
+}
+
+// rebaseSyncStampVault moves only the vault part of the recorded sync baseline
+// (stamp) from one vault fingerprint to another; from "" is whatever it was. A
+// stamp that holds something else, or asks for a push, stays: that is an edit.
+func rebaseSyncStampVault(stamp, from, to string) {
+	i := strings.LastIndex(stamp, syncStampVaultPart)
+	if i < 0 || strings.HasPrefix(stamp, syncRepushPrefix) {
+		return
+	}
+	i += len(syncStampVaultPart)
+	if from == "" || stamp[i:] == from {
+		writeSyncStamp(stamp[:i] + to)
+	}
 }
 
 // rebaseSyncVaultSegment moves only the vault part of the recorded sync

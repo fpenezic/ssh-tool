@@ -14,11 +14,16 @@ import (
 // that one counts from here on. The accounts that belong to this machine
 // (isVaultMachineLocalAccount) stay, and the snapshot's are not taken. One
 // file write, so a failure leaves the vault as it was. ErrWrongPassphrase when
-// passphrase does not open the snapshot.
-func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) error {
+// passphrase does not open the snapshot. It returns the SyncFingerprint of what
+// it wrote: read from the file later, that could hold another save already.
+func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) (string, error) {
 	src, err := UnlockVault(srcVaultPath, passphrase)
 	if err != nil {
-		return err
+		return "", err
+	}
+	// The accounts to keep may still wait next to the vault.
+	if err := v.settleOwn(); err != nil {
+		return "", err
 	}
 	next := map[string]string{}
 	for _, acct := range src.Accounts() {
@@ -27,7 +32,7 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) error {
 		}
 		s, ok, err := src.Get(acct)
 		if err != nil {
-			return fmt.Errorf("read the pulled vault: %w", err)
+			return "", fmt.Errorf("read the pulled vault: %w", err)
 		}
 		if ok {
 			next[acct] = s
@@ -39,12 +44,14 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.file == nil {
-		return errors.New("vault is locked; unlock it first")
+		return "", errors.New("vault is locked; unlock it first")
 	}
 	before := v.file.Accounts()
-	if err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase); err != nil {
-		return err
+	fp, err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase)
+	if err != nil {
+		return "", err
 	}
+	v.gen++
 	for _, acct := range before {
 		if b, ok := v.memory[acct]; ok {
 			wipeBytes(b)
@@ -57,25 +64,24 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) error {
 			_ = DeleteSidecar(v.path)
 		}
 	}
-	_ = DropOwnAccounts(v.path) // of an earlier swap: what is here is newer
-	return nil
+	return fp, nil
 }
 
 // replaceAll writes the vault anew under passphrase: entries, plus the present
 // ones keep says yes to.
-func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase string) error {
+func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase string) (string, error) {
 	if passphrase == "" {
-		return errors.New("vault: empty passphrase")
+		return "", errors.New("vault: empty passphrase")
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	kdf, err := freshKDFParams()
 	if err != nil {
-		return err
+		return "", err
 	}
 	key, err := deriveKey([]byte(passphrase), kdf)
 	if err != nil {
-		return err
+		return "", err
 	}
 	out := make(map[string]vaultItem, len(entries)+1)
 	put := func(acct string, pt []byte) error {
@@ -87,11 +93,11 @@ func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) 
 		return nil
 	}
 	if err := put(sentinelKey, sentinelPlaintext); err != nil {
-		return err
+		return "", err
 	}
 	for acct, s := range entries {
 		if err := put(acct, []byte(s)); err != nil {
-			return err
+			return "", err
 		}
 	}
 	for acct, it := range v.file.Entries {
@@ -100,19 +106,19 @@ func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) 
 		}
 		pt, err := decrypt(v.key, it)
 		if err != nil {
-			return fmt.Errorf("vault: re-decrypt %s: %w", acct, err)
+			return "", fmt.Errorf("vault: re-decrypt %s: %w", acct, err)
 		}
 		if err := put(acct, pt); err != nil {
-			return err
+			return "", err
 		}
 	}
 	prevKDF, prevEntries, prevKey := v.file.KDF, v.file.Entries, v.key
 	v.file.KDF, v.file.Entries, v.key = kdf, out, key
 	if err := v.flush(); err != nil {
 		v.file.KDF, v.file.Entries, v.key = prevKDF, prevEntries, prevKey
-		return err
+		return "", err
 	}
-	return nil
+	return fingerprintOf(out), nil
 }
 
 // The other way in is a restart that swaps the vault file (backup.
@@ -127,6 +133,9 @@ func ownPath(vaultPath string) string { return vaultPath + ".own" }
 func (v *Vault) SealOwnAccounts() ([]byte, error) {
 	if !machineSealEncrypts {
 		return nil, nil
+	}
+	if err := v.settleOwn(); err != nil {
+		return nil, err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -151,7 +160,7 @@ func (v *Vault) SealOwnAccounts() ([]byte, error) {
 		return nil, err
 	}
 	defer wipeBytes(raw)
-	return SealForMachine(raw)
+	return sealOwn(raw)
 }
 
 // OwnAccountsWaiting reports accounts that wait for the first unlock.
@@ -179,10 +188,10 @@ var takeOwnMu sync.Mutex
 // ones the swapped file brought from another machine, in one write. The file
 // goes once that is saved; one that cannot be read goes too, as it never will
 // be.
-func takeOwn(path string, uv *UnlockedVault) error {
+func (v *Vault) takeOwn(uv *UnlockedVault) error {
 	takeOwnMu.Lock()
 	defer takeOwnMu.Unlock()
-	sealed, err := os.ReadFile(ownPath(path))
+	sealed, err := os.ReadFile(ownPath(v.path))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -190,7 +199,7 @@ func takeOwn(path string, uv *UnlockedVault) error {
 		return err
 	}
 	own := map[string]string{}
-	raw, err := OpenForMachine(sealed)
+	raw, err := openOwn(sealed)
 	if err == nil {
 		defer wipeBytes(raw)
 		err = json.Unmarshal(raw, &own)
@@ -201,14 +210,19 @@ func takeOwn(path string, uv *UnlockedVault) error {
 		log.Printf("vault: this machine's waiting secrets cannot be read, dropped: %v", err)
 		own = nil
 	}
-	if err := uv.replaceOwn(own); err != nil {
+	before, after, err := uv.replaceOwn(own)
+	if err != nil {
 		return err
 	}
-	return DropOwnAccounts(path)
+	if fn := v.ownTaken; fn != nil {
+		fn(before, after)
+	}
+	return DropOwnAccounts(v.path)
 }
 
-// replaceOwn swaps every machine-local entry for the given ones.
-func (v *UnlockedVault) replaceOwn(own map[string]string) error {
+// replaceOwn swaps every machine-local entry for the given ones. It returns
+// the SyncFingerprint from before and after.
+func (v *UnlockedVault) replaceOwn(own map[string]string) (before, after string, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	next := make(map[string]vaultItem, len(v.file.Entries))
@@ -223,7 +237,7 @@ func (v *UnlockedVault) replaceOwn(own map[string]string) error {
 		}
 		it, err := encrypt(v.key, []byte(s))
 		if err != nil {
-			return fmt.Errorf("vault: encrypt %s: %w", acct, err)
+			return "", "", fmt.Errorf("vault: encrypt %s: %w", acct, err)
 		}
 		next[acct] = it
 	}
@@ -231,22 +245,30 @@ func (v *UnlockedVault) replaceOwn(own map[string]string) error {
 	v.file.Entries = next
 	if err := v.flush(); err != nil {
 		v.file.Entries = prev
-		return err
+		return "", "", err
 	}
-	return nil
+	return fingerprintOf(prev), fingerprintOf(next), nil
 }
 
-// settleOwn runs before a machine-local account is written: accounts still
-// waiting (their import failed at the unlock) go in first, or the next unlock
-// would put the older ones over this write.
-func (v *Vault) settleOwn(file *UnlockedVault, account string) error {
-	if !isVaultMachineLocalAccount(account) || !OwnAccountsWaiting(v.path) {
+// settleOwn runs before a machine-local account is read or written: accounts
+// still waiting (their import failed at the unlock) go in first. Read before,
+// it would be the other machine's; written before, the next unlock would put
+// the older one over it.
+func (v *Vault) settleOwn() error {
+	if !OwnAccountsWaiting(v.path) {
 		return nil
 	}
-	if err := takeOwn(v.path, file); err != nil {
+	v.mu.Lock()
+	file := v.file
+	v.mu.Unlock()
+	if file == nil {
+		return errors.New("vault is locked; unlock it first")
+	}
+	if err := v.takeOwn(file); err != nil {
 		return fmt.Errorf("this machine's own secrets are not back in the vault yet: %w", err)
 	}
 	v.mu.Lock()
+	v.gen++
 	for acct, b := range v.memory {
 		if isVaultMachineLocalAccount(acct) {
 			wipeBytes(b)
@@ -256,6 +278,11 @@ func (v *Vault) settleOwn(file *UnlockedVault, account string) error {
 	v.mu.Unlock()
 	return nil
 }
+
+// OnOwnTaken calls fn after waiting accounts went in, with the vault's
+// SyncFingerprint from before and after: that is no edit to push. Set it
+// before the first unlock; fn must not use the vault.
+func (v *Vault) OnOwnTaken(fn func(before, after string)) { v.ownTaken = fn }
 
 // OnOwnChange calls fn after a machine-local account was written or removed
 // (a catalog sign-in rotates its token by itself), so a copy waiting for a

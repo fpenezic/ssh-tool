@@ -32,19 +32,19 @@ func TestRestampSyncedVaultKeepsStoreEdits(t *testing.T) {
 	if !a.syncDirty() {
 		t.Fatal("the vault change is not seen")
 	}
-	a.rebaseSyncVaultSegment()
+	rebaseSyncStampVault(a.syncPushedFingerprint(), "", creds.SyncFingerprint(creds.DefaultPath()))
 	if a.syncDirty() {
 		t.Error("the adopted vault counts as a local change")
 	}
 	if _, err := db.CreateConnection(store.NewConnection{Name: "n", Hostname: "h.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	a.rebaseSyncVaultSegment()
+	rebaseSyncStampVault(a.syncPushedFingerprint(), "", creds.SyncFingerprint(creds.DefaultPath()))
 	if !a.syncDirty() {
 		t.Error("the edit was taken for synced")
 	}
 	writeSyncStamp(syncRepushPrefix + "x")
-	a.rebaseSyncVaultSegment()
+	rebaseSyncStampVault(a.syncPushedFingerprint(), "", creds.SyncFingerprint(creds.DefaultPath()))
 	if a.syncPushedFingerprint() != syncRepushPrefix+"x" {
 		t.Error("a repush mark was lost")
 	}

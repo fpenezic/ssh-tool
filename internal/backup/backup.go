@@ -714,12 +714,12 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 			if err != nil {
 				return false, fmt.Errorf("backup: decrypt staged store: %w", err)
 			}
+			if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
+				return false, err
+			}
 			// The backup's accounts are what was asked for.
 			if err := creds.DropOwnAccounts(vaultEncPath); err != nil {
 				return false, fmt.Errorf("backup: %w", err)
-			}
-			if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
-				return false, err
 			}
 		}
 		_ = os.Remove(stagedStore)

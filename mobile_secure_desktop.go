@@ -12,3 +12,6 @@ func (a *App) localAutoUnlockPass() string {
 	pass, _ := creds.ReadSidecar(creds.DefaultPath())
 	return pass
 }
+
+// refreshRememberedPass: the sidecar follows the vault by itself here.
+func refreshRememberedPass(string) {}
