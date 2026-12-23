@@ -162,7 +162,7 @@
   }
 
   function startAll() {
-    for (const t of stoppedShown) void tunnels.start(t.connection_id);
+    void tunnels.startMany(stoppedShown.map((t) => t.connection_id));
   }
   function stopAll() {
     for (const t of runningShown) void tunnels.stop(t.connection_id);

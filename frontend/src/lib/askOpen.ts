@@ -62,27 +62,8 @@ export function askingIds(ids: string[]): string[] {
   });
 }
 
-// Answered for a whole set already (askOpenSet), while it is being opened.
-const agreed = new Map<string, number>();
-
-/** askOpen for a set that is opened one by one through the usual openers: they
- *  do not ask again until the returned function is called. Null: open nothing. */
-export async function askOpenSet(ids: string[]): Promise<(() => void) | null> {
-  if (!(await askOpen(ids))) return null;
-  const mine = [...new Set(ids)];
-  for (const id of mine) agreed.set(id, (agreed.get(id) ?? 0) + 1);
-  return () => {
-    for (const id of mine) {
-      const n = (agreed.get(id) ?? 1) - 1;
-      if (n > 0) agreed.set(id, n);
-      else agreed.delete(id);
-    }
-  };
-}
-
 /** Asks when any of the connections wants it. False: open nothing. */
 export async function askOpen(ids: string[]): Promise<boolean> {
-  ids = ids.filter((id) => !agreed.has(id));
   const all = askingIds(ids).map((id) => openTarget(id)!);
   if (all.length === 0) return true;
   if (all.length === 1 && new Set(ids).size === 1) {
@@ -99,17 +80,19 @@ export async function askOpen(ids: string[]): Promise<boolean> {
 
 /** For a workspace or the last session: asks once about the connections in it
  *  that want it, and gives the tabs back without them on a no. The rest opens
- *  either way. Several lists (one per window) get one question. */
-export async function askRestore(lists: TabSpec[][], what: string): Promise<TabSpec[][]> {
+ *  either way. Several lists (one per window) get one question. onAsk runs
+ *  just before it, for what must not wait for the answer. */
+export async function askRestore(lists: TabSpec[][], what: string, onAsk?: () => void): Promise<TabSpec[][]> {
   const target = (s: SessionSpec): OpenTarget | null =>
     s.kind === "dyn" ? { name: s.entryName || "host", folderId: s.folderId ?? null }
       : s.connectionId ? openTarget(s.connectionId) : null;
   const wants = (s: SessionSpec) => { const t = target(s); return !!t && asks(t); };
   const names = [...new Set(lists.flat().flatMap((t) => t.sessions ?? []).filter(wants).map((s) => label(target(s)!)))];
   if (names.length === 0) return lists;
+  onAsk?.();
   const ok = await showConfirm({
     title: "Open these too?",
-    message: `${what} holds connections that ask before being opened:\n\n${listed(names)}`,
+    message: `${what} holds connections that ask before being opened:\n\n${listed(names)}${onAsk ? "\n\nWhat you leave out is not offered again at the next start." : ""}`,
     okLabel: "Open them",
     cancelLabel: "Leave them out",
     focusCancel: true,

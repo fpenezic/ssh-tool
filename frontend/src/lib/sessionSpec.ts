@@ -8,6 +8,7 @@
 // Pairs with paneSpec.ts, which handles the TREE; this module handles a single
 // leaf's session.
 
+import { askOpen } from "./askOpen";
 import { api } from "./api";
 import { sessions, tree } from "./stores.svelte";
 import { connectionActions, isTransientConnectError } from "./connectionActions.svelte";
@@ -215,6 +216,9 @@ export async function connectSpec(spec: SessionSpec): Promise<string | null> {
       toast.err(`${spec.entryName || "dynamic host"}: not in the inventory anymore`);
       return null;
     }
+    // The question before the restore looked at the folder saved with the
+    // tab; found in another one, the host may ask after all.
+    if (folderId !== spec.folderId && !(await askOpen(["dyn:" + entry.id]))) return null;
     // Same single retry the saved-connection path gets: restoring 25 hosts
     // back to back reliably turns up one transient DNS/refused/timeout, and
     // without a retry that host is simply missing after a restart. Auth and

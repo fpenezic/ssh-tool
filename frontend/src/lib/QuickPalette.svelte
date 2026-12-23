@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-  import { askOpen, askOpenSet } from "./askOpen";
+  import { askOpen } from "./askOpen";
   import { forwardBookmarks } from "./forwardBookmarks";
   import { tree, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { catalogs } from "./catalog.svelte";
@@ -675,11 +675,10 @@
   // rather than one per host, which on a bad subnet would bury the screen.
   async function connectMany(set: Mark[]) {
     // One question for the whole set; a disabled one is not opened anyway.
-    const done = await askOpenSet(set
+    const ok = await askOpen(set
       .filter((m) => (m.kind === "connection" ? !tree.sessionDisabledHint(m.id, m.name) : !tree.isDynamicEntryDisabled(m.folderId, m.entryId)))
       .map((m) => (m.kind === "connection" ? m.id : "dyn:" + m.entryId)));
-    if (!done) return;
-    try { await connectSet(set); } finally { done(); }
+    if (ok) await connectSet(set);
   }
 
   async function connectSet(set: Mark[]) {
@@ -697,7 +696,7 @@
         continue;
       }
       if (m.kind === "connection") {
-        const ok = await connectionActions.connectDefault(m.id);
+        const ok = await connectionActions.connectDefault(m.id, true);
         if (!ok) {
           const last = connectionActions.lastConnectError[m.id];
           failed.push(`${m.name}: ${last?.message ?? "connect failed"}`);

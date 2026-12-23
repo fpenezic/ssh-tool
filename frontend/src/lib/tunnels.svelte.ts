@@ -122,6 +122,12 @@ class TunnelsStore {
     return this.list.filter((t) => t.state === "error" || t.state === "reconnecting" || t.degraded).length;
   }
 
+  // Several at once: one question for all of them.
+  async startMany(ids: string[]) {
+    if (!(await askOpen(ids))) return;
+    for (const id of ids) void this.start(id, true);
+  }
+
   // A start by hand: the outcome is announced (see announce).
   async start(connectionId: string, asked = false) {
     if (!asked && !(await askOpen([connectionId]))) return;

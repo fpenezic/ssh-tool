@@ -158,7 +158,8 @@ class LastSessionStore {
   // tabs the backend session-recovery already brought back (UI reload
   // case) - if anything survived, this was not a cold start and
   // restoring on top would duplicate tabs.
-  async restoreOnStartup(recovered: number) {
+  // onAsk: see askRestore.
+  async restoreOnStartup(recovered: number, onAsk?: () => void) {
     if (this.restoreDone) return;
     this.restoreDone = true;
     // A UI reload: the detached windows are still open and saving.
@@ -200,7 +201,12 @@ class LastSessionStore {
       if (!ok) return;
     }
 
-    [saved, ...windows] = await askRestore([saved, ...windows], "The last session");
+    this.restoring = true; // nothing is saved over the snapshot meanwhile
+    try {
+      [saved, ...windows] = await askRestore([saved, ...windows], "The last session", onAsk ?? (() => {}));
+    } finally {
+      this.restoring = false;
+    }
     windows = windows.filter((w) => w.length > 0);
     if (saved.length + windows.reduce((n, w) => n + w.length, 0) === 0) return;
 
