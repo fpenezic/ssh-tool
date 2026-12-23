@@ -48,10 +48,23 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if err := StageVaultOnly(snap, "sync phrase", db2, v2, own); err != nil {
 		t.Fatal(err)
 	}
+	// A change after the stage reaches the waiting copy.
+	b.OnOwnChange(func() {
+		o, err := b.SealOwnAccounts()
+		if err == nil {
+			err = UpdateStagedOwn(db2, o)
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if err := b.Put("keepass:x", "B's newer"); err != nil {
+		t.Fatal(err)
+	}
 	b.Lock(false)
 	want := func(v *creds.Vault) {
 		t.Helper()
-		for k, x := range map[string]string{"cred:a": "from A", "cred:b": "", "keepass:x": "B's own", "keepass:only-a": "", "sync:passphrase": "sync phrase", "sync:sftp_key": "B's key", "sync:sftp_password": ""} {
+		for k, x := range map[string]string{"cred:a": "from A", "cred:b": "", "keepass:x": "B's newer", "keepass:only-a": "", "sync:passphrase": "sync phrase", "sync:sftp_key": "B's key", "sync:sftp_password": ""} {
 			if got, _, err := v.Get(k); got != x || err != nil {
 				t.Errorf("%s = %q %v, want %q", k, got, err, x)
 			}
@@ -111,5 +124,48 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	}
 	if _, err := StagedVault(db2); !errors.Is(err, ErrNoStagedVault) {
 		t.Errorf("staged vault after the swap: %v", err)
+	}
+}
+
+// Own secrets whose import failed at the unlock go in before a later write, so
+// they cannot come back over it.
+func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	v := creds.NewVault()
+	v.SetPath(path)
+	if err := v.Init("p", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"keepass:a", "keepass:b"} {
+		if err := v.Put(k, "old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own, err := v.SealOwnAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := creds.InstallOwnAccounts(path, own); err != nil { // as if still there after an unlock
+		t.Fatal(err)
+	}
+	if err := v.Put("keepass:a", "new"); err != nil {
+		t.Fatal(err)
+	}
+	v.Lock(false)
+	if err := v.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"keepass:a": "new", "keepass:b": "old"} {
+		if got, _, _ := v.Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	// One nobody can read does not lock the user out.
+	if err := creds.InstallOwnAccounts(path, []byte("garbage")); err != nil {
+		t.Fatal(err)
+	}
+	v.Lock(false)
+	if err := v.Unlock("p", false); err != nil || creds.OwnAccountsWaiting(path) {
+		t.Errorf("unreadable waiting secrets: %v, still there %v", err, creds.OwnAccountsWaiting(path))
 	}
 }

@@ -2241,7 +2241,7 @@ export const api = {
     nn(G.SyncPull()) as Promise<{ generation: number; device: string; updated_at: string }>,
   /** Applies the vault a pull left waiting, given its passphrase; that one is
    *  this machine's from then on. */
-  syncAdoptVault: (passphrase: string) => G.SyncAdoptVault(passphrase),
+  syncAdoptVault: (passphrase: string) => G.SyncAdoptVault(passphrase) as unknown as Promise<string>,
   syncPullLive: () =>
     nn(G.SyncPullLive()) as Promise<{ generation: number; device: string; updated_at: string; vault_restart_needed: boolean }>,
   syncAutoApplySet: (enabled: boolean) => G.SyncAutoApplySet(enabled),

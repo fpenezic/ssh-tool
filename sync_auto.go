@@ -84,7 +84,7 @@ func (a *App) syncFingerprint() string {
 }
 
 func (a *App) syncFingerprintBodyNow() string {
-	return a.db.ContentFingerprint() + "vault=" + creds.SyncFingerprint(creds.DefaultPath())
+	return a.db.ContentFingerprint() + syncStampVaultPart + creds.SyncFingerprint(creds.DefaultPath())
 }
 
 // fp4BodyNow is the body an fp4 build stamped (vault mtime), so an
@@ -129,6 +129,15 @@ func (a *App) syncPushedFingerprint() string {
 // the profile; the stamp simply records the post-push content state.
 func (a *App) recordSyncPushedFingerprint() {
 	writeSyncStamp(a.syncFingerprint())
+}
+
+const syncStampVaultPart = "vault="
+
+// syncedVaultUntouched: the vault is the one the last sync left.
+func (a *App) syncedVaultUntouched() bool {
+	st := a.syncPushedFingerprint()
+	i := strings.LastIndex(st, syncStampVaultPart)
+	return i >= 0 && st[i+len(syncStampVaultPart):] == creds.SyncFingerprint(creds.DefaultPath())
 }
 
 // syncRepushPrefix marks a stamp that no fingerprint equals, written when a
@@ -480,7 +489,7 @@ func (a *App) rebaseSyncVaultSegment() {
 		return
 	}
 	cur := a.syncFingerprint()
-	oi, ci := strings.LastIndex(old, "vault="), strings.LastIndex(cur, "vault=")
+	oi, ci := strings.LastIndex(old, syncStampVaultPart), strings.LastIndex(cur, syncStampVaultPart)
 	if oi < 0 || ci < 0 {
 		return
 	}

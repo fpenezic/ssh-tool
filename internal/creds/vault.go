@@ -28,7 +28,8 @@ import (
 
 // Vault is a process-wide singleton (constructed once in app.go).
 type Vault struct {
-	mu sync.Mutex
+	ownChanged func() // see OnOwnChange; under mu
+	mu         sync.Mutex
 	// memory mirrors decrypted secrets as []byte so Lock() can
 	// scrub them in place before GC. string values would be
 	// immutable on the Go heap with no wipe path; bytes give us
@@ -243,9 +244,13 @@ func (v *Vault) Put(account, secret string) error {
 	if file == nil {
 		return errors.New("vault is locked; unlock it before saving secrets")
 	}
+	if err := v.settleOwn(file, account); err != nil {
+		return err
+	}
 	if err := file.Put(account, secret); err != nil {
 		return err
 	}
+	defer v.tellOwnChange(account)
 	v.mu.Lock()
 	// Locked (or relocked) while the file write ran: Lock wiped the
 	// mirror, and a locked vault must not hold plaintext.
@@ -346,9 +351,16 @@ func (v *Vault) Delete(account string) error {
 	file := v.file
 	v.mu.Unlock()
 
-	if file != nil {
-		return file.Delete(account)
+	if file == nil {
+		return nil
 	}
+	if err := v.settleOwn(file, account); err != nil {
+		return err
+	}
+	if err := file.Delete(account); err != nil {
+		return err
+	}
+	v.tellOwnChange(account)
 	return nil
 }
 

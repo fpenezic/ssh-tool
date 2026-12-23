@@ -9,22 +9,27 @@ interface PromptState {
 
 class PromptModalStore {
   pending = $state<PromptState | null>(null);
+  // Asked while another prompt is open: shown after it, or that one would
+  // vanish and its caller wait forever.
+  private waiting: PromptState[] = [];
 
   show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean }): Promise<string | null> {
     return new Promise((resolve) => {
-      this.pending = {
+      const next: PromptState = {
         message,
         defaultValue: opts?.defaultValue ?? "",
         password: opts?.password ?? false,
         allowEmpty: opts?.allowEmpty ?? false,
         resolve,
       };
+      if (this.pending) this.waiting.push(next);
+      else this.pending = next;
     });
   }
 
   confirm(value: string) {
     const p = this.pending;
-    this.pending = null;
+    this.pending = this.waiting.shift() ?? null;
     // A password is taken as typed: spaces at its ends belong to it.
     const v = p?.password ? value : value.trim();
     p?.resolve(v || (p.allowEmpty ? "" : null));
@@ -32,7 +37,7 @@ class PromptModalStore {
 
   cancel() {
     const p = this.pending;
-    this.pending = null;
+    this.pending = this.waiting.shift() ?? null;
     p?.resolve(null);
   }
 }
