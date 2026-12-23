@@ -10,3 +10,10 @@ export function isOnTop(el: Element | null | undefined): boolean {
   const hit = document.elementFromPoint(x, y);
   return !!hit && el.contains(hit);
 }
+
+// Whether the focus is in a dialog that el is not part of: one opened over it
+// by a shortcut (Ctrl+K), which may leave el's centre visible.
+export function focusInOtherDialog(el: Element | null | undefined): boolean {
+  const dialog = document.activeElement?.closest('[aria-modal="true"]');
+  return !!dialog && !!el && !dialog.contains(el);
+}

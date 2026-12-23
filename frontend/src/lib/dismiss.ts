@@ -9,6 +9,8 @@
 // for a wrapper that is mounted while its menu is closed.
 // blur: false for a menu holding a native select, whose popup takes the
 // focus on some platforms.
+import { focusInOtherDialog } from "./onTop";
+
 type Opts = { onDismiss: () => void; enabled?: boolean; blur?: boolean };
 
 export function dismiss(node: HTMLElement, opts: Opts) {
@@ -18,8 +20,7 @@ export function dismiss(node: HTMLElement, opts: Opts) {
     if (!on() || e.key !== "Escape") return;
     // A dialog opened over the menu by its shortcut has the focus: the menu
     // goes, and the key stays the dialog's.
-    const dialog = document.activeElement?.closest('[aria-modal="true"]');
-    if (dialog && !dialog.contains(node)) { opts.onDismiss(); return; }
+    if (focusInOtherDialog(node)) { opts.onDismiss(); return; }
     // The menu's own: not also the terminal's or the dialog's behind it.
     e.preventDefault();
     e.stopPropagation();
