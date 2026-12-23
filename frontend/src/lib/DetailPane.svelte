@@ -1445,6 +1445,8 @@
     if (!id) return null;
     return { np: networkProfiles.list.find((p) => p.id === id) ?? null, id, from };
   });
+  // Outside any folder there is nothing to inherit from: the default applies.
+  const inheritLabel = $derived(conn?.folder_id ? "(inherit from folder)" : "(not set)");
   let netSelectEl = $state<HTMLSelectElement | null>(null);
   const connChain = $derived(connChainState.hops);
   const connChainNote = $derived(connChainState.note);
@@ -3181,7 +3183,7 @@
       <label title={isWeb ? "Which VPN's browser opens this page. Direct = your normal browser." : "Route the first SSH hop through a userspace VPN tunnel (no TUN adapter, no admin rights)."}>
         Network
         <select bind:value={editing.networkProfile}>
-          <option value="">(inherit from folder)</option>
+          <option value="">{inheritLabel}</option>
           <option value="__direct__">Direct - no tunnel</option>
           {#each networkProfiles.list as np (np.id)}
             <option value={np.id}>via {np.name} ({profileKindTitle(np)})</option>
@@ -3593,7 +3595,7 @@
       <label title={isWeb ? "Which VPN's browser opens this page. Direct = your normal browser." : "Route the first SSH hop through a userspace VPN tunnel (no TUN adapter, no admin rights)."}>
         Network
         <select bind:this={netSelectEl} bind:value={editing.networkProfile}>
-          <option value="">(inherit from folder)</option>
+          <option value="">{inheritLabel}</option>
           <option value="__direct__">Direct - no tunnel</option>
           {#each networkProfiles.list as np (np.id)}
             <option value={np.id}>via {np.name} ({profileKindTitle(np)})</option>
@@ -3607,7 +3609,7 @@
       </label>
       <label>Auto-reconnect
         <select bind:value={editing.autoReconnect}>
-          <option value="">(inherit from folder)</option>
+          <option value="">{inheritLabel}</option>
           <option value="on">On - retry with backoff after drop</option>
           <option value="off">Off - drop = closed</option>
         </select>
@@ -3751,7 +3753,7 @@
           </label>
           <label>Reach the port
             <select bind:value={editing.vncTunnel}>
-              <option value="">(inherit from folder)</option>
+              <option value="">{inheritLabel}</option>
               <option value="off">Direct - dial host:port</option>
               <option value="on">Through SSH - dial 127.0.0.1:port on the remote</option>
             </select>
@@ -3785,7 +3787,7 @@
     <div class="form">
       <DbSettingsEditor
         bind:draft={editing.db}
-        inheritLabel="(inherit from folder)"
+        {inheritLabel}
         inheritedOn={dbInheritedFrom(conn?.folder_id, "db_enabled") === true}
         savedEnabled={encodeBool(conn?.overrides?.db_enabled)}
         effectiveOn={connDbOn}
@@ -3800,7 +3802,7 @@
       />
       <KafkaSettingsEditor
         bind:draft={editing.kafka}
-        inheritLabel="(inherit from folder)"
+        {inheritLabel}
         inheritedOn={kafkaInheritedFrom(conn?.folder_id)}
         savedEnabled={encodeBool(conn?.overrides?.kafka_enabled)}
         effectiveOn={editing.kafka.enabled === "on" || (editing.kafka.enabled === "" && kafkaInheritedFrom(conn?.folder_id))}
@@ -3820,7 +3822,7 @@
     <div class="form">
       <label>Verbose connect log
         <select bind:value={editing.verbose}>
-          <option value="">(inherit from folder)</option>
+          <option value="">{inheritLabel}</option>
           <option value="on">On - show TCP / handshake / auth diagnostics</option>
           <option value="off">Off</option>
         </select>

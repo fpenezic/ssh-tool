@@ -4,6 +4,8 @@
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
   import { api, type Connection, type InheritableSettings, type JumpHostOverride } from "./api";
+  import { networkProfiles } from "./networkProfiles.svelte";
+  import { profileKindTitle } from "./networkKind";
   import JumpChainEditor from "./JumpChainEditor.svelte";
   import ColorPicker from "./ColorPicker.svelte";
   import { IconHost } from "./iconMap";
@@ -36,6 +38,9 @@
   let authVal = $state("");
   let jumpMode = $state<"leave" | "inherit" | "none" | "set">("leave");
   let jumpChain = $state<JumpHostOverride | undefined>(undefined);
+  let netMode = $state<"leave" | "inherit" | "none" | "set">("leave");
+  let netVal = $state("");
+  $effect(() => { void networkProfiles.load(); });
   let colorMode = $state<Mode>("leave");
   let colorVal = $state("");
   let keepaliveMode = $state<Mode>("leave");
@@ -66,6 +71,7 @@
     portMode = "leave"; portVal = "";
     authMode = "leave"; authVal = "";
     jumpMode = "leave"; jumpChain = undefined;
+    netMode = "leave"; netVal = "";
     colorMode = "leave"; colorVal = "";
     keepaliveMode = "leave"; keepaliveVal = "";
     autoMode = "leave";
@@ -104,6 +110,10 @@
     else if (jumpMode === "set" && jumpChain?.kind === "chain") {
       patch.jump_host = jumpChain;
     }
+
+    if (netMode === "inherit") clear.push("network_profile_id");
+    else if (netMode === "none") patch.network_profile_id = "";
+    else if (netMode === "set" && netVal) patch.network_profile_id = netVal;
 
     if (colorMode === "inherit") clear.push("color_tag");
     else if (colorMode === "set") patch.color_tag = colorVal;
@@ -250,6 +260,22 @@
         <option value="">(pick a credential)</option>
         {#each credentials.flatGrouped() as g (g.cred.id)}
           <option value={g.cred.id}>{g.label}</option>
+        {/each}
+      </select>
+    </div>
+
+    <div class="field">
+      <span class="lbl">Network</span>
+      <div class="modes">
+        <label><input type="radio" bind:group={netMode} value="leave" /> leave</label>
+        <label><input type="radio" bind:group={netMode} value="inherit" /> inherit</label>
+        <label><input type="radio" bind:group={netMode} value="none" /> direct (no VPN)</label>
+        <label><input type="radio" bind:group={netMode} value="set" /> set</label>
+      </div>
+      <select class="val" disabled={netMode !== "set"} bind:value={netVal}>
+        <option value="">(pick a network profile)</option>
+        {#each networkProfiles.list as np (np.id)}
+          <option value={np.id}>{np.name} ({profileKindTitle(np)})</option>
         {/each}
       </select>
     </div>
