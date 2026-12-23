@@ -645,15 +645,6 @@ func (s *Service) Delete(id string) error {
 	if len(uses) > 0 {
 		return fmt.Errorf("in use by %d entities; reassign or remove them first", len(uses))
 	}
-	// Wipe vault material if managed; file_ref untouched (just metadata).
-	if cred.StorageMode == store.StorageManaged ||
-		(cred.StorageMode == store.StorageFileRef && cred.VaultKey != nil) {
-		if cred.VaultKey != nil {
-			if err := s.Vault.DeleteStored(*cred.VaultKey); err != nil {
-				return err
-			}
-		}
-	}
 	// Purge sealed secret history vault entries. The DB rows
 	// disappear via ON DELETE CASCADE; the vault entries are
 	// disjoint storage and we delete them explicitly so we don't
@@ -665,6 +656,17 @@ func (s *Service) Delete(id string) error {
 	for _, h := range hist {
 		if err := s.Vault.DeleteStored(h.VaultAccount); err != nil {
 			return err
+		}
+	}
+	// The current secret last: until then the credential still works, should
+	// one of the removals fail.
+	// Wipe vault material if managed; file_ref untouched (just metadata).
+	if cred.StorageMode == store.StorageManaged ||
+		(cred.StorageMode == store.StorageFileRef && cred.VaultKey != nil) {
+		if cred.VaultKey != nil {
+			if err := s.Vault.DeleteStored(*cred.VaultKey); err != nil {
+				return err
+			}
 		}
 	}
 	return s.DB.DeleteCredential(id)

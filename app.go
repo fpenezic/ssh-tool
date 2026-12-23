@@ -3475,7 +3475,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 			// An earlier pull's pending vault is older than the store just
 			// applied: left there, the next start would install it.
 			if cerr := backup.ClearStaleStaging(store.DefaultPath()); cerr != nil {
-				log.Printf("sync live pull: drop the pending vault: %v", cerr)
+				return nil, fmt.Errorf("merge the pulled secrets: %w; an older pending vault could not be dropped either (%v): pull again before you restart the app", err, cerr)
 			}
 			return nil, fmt.Errorf("merge the pulled secrets: %w (pull again)", err)
 		}
