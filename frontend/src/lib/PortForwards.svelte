@@ -1057,10 +1057,10 @@
                     class="bm-input bm-url"
                   />
                   <label class="bm-tree" title="Show this bookmark under the connection in the tree">
-                    <input type="checkbox" bind:checked={newBmInTree} /> In tree
+                    <input type="checkbox" bind:checked={newBmInTree} /> Show in tree
                   </label>
                   <button class="bm-save" onclick={() => saveBookmark(spec)}>{editBmIndex !== null ? "Save" : "Add"}</button>
-                  <button onclick={() => { addBookmarkFor = null; editBmIndex = null; }}>✕</button>
+                  <button class="bm-cancel" onclick={() => { addBookmarkFor = null; editBmIndex = null; }}>Cancel</button>
                   </fieldset>
                 </span>
                 {#if spec.kind === "local" && !spec.local_port}
@@ -1285,9 +1285,11 @@
   }
   .bm-pin:hover, .bm-pin.on { color: var(--mauve-text); }
   .bm-tree {
-    display: inline-flex; align-items: center; gap: 0.2rem;
+    /* Row: the component's plain label stacks its text over the field. */
+    display: inline-flex; flex-direction: row; align-items: center; gap: 0.35rem;
     font-size: var(--fs-sm); color: var(--subtext0); white-space: nowrap; cursor: pointer;
   }
+  .bm-tree input { margin: 0; padding: 0; }
   .bm-del {
     background: transparent; border: 0; border-left: 1px solid var(--surface0);
     color: var(--overlay0); padding: 0.2rem 0.35rem;
@@ -1295,9 +1297,9 @@
   }
   .bm-del:hover { color: var(--red-text); }
   .bm-add-form {
-    display: inline-flex; align-items: center; gap: 0.25rem;
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem;
     background: var(--mantle); border: 1px solid var(--surface1);
-    border-radius: var(--r-sm); padding: 0.15rem 0.35rem;
+    border-radius: var(--r-sm); padding: 0.3rem 0.5rem;
   }
   .bm-input {
     background: transparent; border: 0; border-bottom: 1px solid var(--surface0);
@@ -1307,12 +1309,15 @@
   /* Wide enough for a prefilled http://127.0.0.1:{port}/path without
      the user having to scroll inside the field to see what they typed. */
   .bm-url { width: 16rem; }
-  .bm-save {
-    background: var(--surface0); color: var(--green-text); border: 0;
-    padding: 0.15rem 0.45rem; border-radius: var(--r-sm);
-    font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  .bm-save, .bm-cancel {
+    background: var(--surface0); color: var(--text); border: 0;
+    padding: 0.2rem 0.6rem; border-radius: var(--r-sm);
+    font: inherit; font-size: var(--fs-sm); line-height: 1.3; cursor: pointer;
   }
-  .bm-save:hover { background: var(--surface1); }
+  .bm-save { color: var(--green-text); font-weight: 600; }
+  /* The two belong together; the row's gap is wider. */
+  .bm-cancel { margin-left: -0.3rem; background: transparent; color: var(--subtext0); }
+  .bm-save:hover, .bm-cancel:hover { background: var(--surface1); }
   .bm-new {
     background: transparent; border: 1px dashed var(--surface1);
     color: var(--overlay0); padding: 0.2rem 0.5rem; border-radius: var(--r-sm);
