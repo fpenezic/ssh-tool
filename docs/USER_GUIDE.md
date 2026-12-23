@@ -1415,11 +1415,19 @@ transfer in the queue. Folders upload recursively.
 Multi-pane SFTP works - each pane filters drops by its own session
 id so the right pane gets the upload.
 
+### Copy to another server
+
+Select one or more files and folders and click **Copy to server...**. Choose a server and a folder there, then **Copy here**. The list holds the servers you have a terminal open to; for another one, open it first. Dragging the rows into another server's file browser in the same window does the same, into the folder shown there.
+
+- The data goes through your computer and is not stored on it. The two servers need no connection to each other, and each is reached the way its own session is (jump hosts and VPN included).
+- When something with the same name is there already, you are asked first. A file is replaced; a folder is merged into, and files in it with the same name are replaced.
+- Files and new folders get the permissions they have on the source. A file that is replaced keeps the permissions it had on the target. The owner is the user you are signed in as there.
+- Links inside a folder and special files (sockets, devices) are left out, and you are told how many.
+- A copy that broke off continues where it stopped when you start it again, as uploads and downloads do.
+
 ### Transfer queue
 
-Bottom panel shows active and recent transfers with direction (↑/↓),
-filename, progress bar, and bytes/files-done counters. Cancel button
-on each row.
+Bottom panel shows active and recent transfers with direction (↑ upload, ↓ download, → copy between servers), filename, progress bar, and bytes/files-done counters. Cancel button on each row.
 
 On Windows the taskbar button fills behind the app icon while
 transfers run, the way a browser shows a download - so you can watch a

@@ -331,6 +331,8 @@ type TransferProgress struct {
 	FilesDone   int    `json:"files_done,omitempty"`
 	FilesTotal  int    `json:"files_total,omitempty"`
 	CurrentPath string `json:"current_path,omitempty"`
+	// Skipped: links and special files a server to server copy left out.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // progress throttles progress callbacks to every emitEvery or every
@@ -572,6 +574,9 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	prog.bytes = off
 	// 0 = the client's maximum (64 requests in flight).
 	n, err := dst.ReadFromWithConcurrency(&progressReader{r: src, p: prog, cancel: cancel}, 0)
+	if err != nil {
+		dropAfterHole(dst)
+	}
 	if cerr := dst.Close(); err == nil {
 		err = cerr
 	}
@@ -579,6 +584,15 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 		return off + n, err
 	}
 	return off + n, renameReplacing(cli, part, remotePath)
+}
+
+// dropAfterHole cuts a .part after a failed concurrent write to what is there
+// without a gap: writes behind the failed one may have landed, and a resume
+// compares only the tail. The library leaves the offset at the first error.
+func dropAfterHole(part *sftp.File) {
+	if safe, err := part.Seek(0, io.SeekCurrent); err == nil {
+		_ = part.Truncate(safe)
+	}
 }
 
 // renameReplacing moves a finished .part onto its destination. Plain

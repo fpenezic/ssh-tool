@@ -4981,6 +4981,20 @@ export function SftpRename(sessionID, oldPath, newPath) {
 }
 
 /**
+ * SftpStartCopy copies files and folders from one session's server into a
+ * directory of another's, through this machine, as one transfer. Progress as in the other transfers; at the
+ * end "sftp_changed" tells an open file browser there to list again.
+ * @param {string} fromSessionID
+ * @param {string[]} paths
+ * @param {string} toSessionID
+ * @param {string} toDir
+ * @returns {$CancellablePromise<string>}
+ */
+export function SftpStartCopy(fromSessionID, paths, toSessionID, toDir) {
+    return $Call.ByID(992515185, fromSessionID, paths, toSessionID, toDir);
+}
+
+/**
  * SftpStartDownload begins streaming a remote file to localPath, emitting
  * progress as "sftp_progress:<transferId>" events. Returns the
  * transferId so the frontend can correlate the events and call
