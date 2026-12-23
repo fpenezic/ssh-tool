@@ -43,6 +43,12 @@ func TestSilentPeer(t *testing.T) {
 	if st := m.Status("p"); !st.Running || st.LastHandshake != 0 {
 		t.Errorf("status %+v", st)
 	}
+	// No peer carries this address: the VPN is not what is wrong.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel2()
+	if _, err = tun.DialContext(ctx2, "tcp", "10.8.0.1:22"); errors.As(err, &se) {
+		t.Errorf("address outside every peer: %v", err)
+	}
 	// The user's own cancel is not the VPN's fault.
 	gone, stop := context.WithCancel(context.Background())
 	stop()

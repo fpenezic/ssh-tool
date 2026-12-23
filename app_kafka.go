@@ -255,7 +255,7 @@ func (a *App) kafkaReady(clusterID string) (*kafkaCluster, error) {
 	if err := kc.gate.wait(context.Background()); err != nil {
 		return nil, err
 	}
-	return kc, nil
+	return a.kafkaGet(clusterID) // it may be closed by now
 }
 
 // KafkaClose closes a handle: its consumers, its client and its SSH session.
@@ -273,6 +273,9 @@ func (a *App) KafkaClose(clusterID string) {
 	a.kafkaMu.Unlock()
 	if !ok {
 		return
+	}
+	if kc.gate != nil {
+		kc.gate.close()
 	}
 	if a.mcp != nil {
 		a.clearMcpGrant(clusterID)

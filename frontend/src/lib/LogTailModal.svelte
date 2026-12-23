@@ -350,11 +350,13 @@
   async function submitPassword() {
     if (!tailId || !pwd) return;
     const p = pwd;
+    const id = tailId;
     pwd = "";
     pwdPrompt = false; // before the call: a refusal opens it again
     try {
-      await api.logtailProvidePassword(tailId, p);
+      await api.logtailProvidePassword(id, p);
     } catch (e: any) {
+      if (tailId === id && running) pwdPrompt = true;
       startErr = errMsg(e);
     }
   }

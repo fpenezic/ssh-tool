@@ -62,3 +62,45 @@ func TestTransportGate(t *testing.T) {
 		t.Errorf("after the answer: %v", err)
 	}
 }
+
+// A closed tab, or the caller's own cancel, ends the wait at once, also for a
+// caller queued behind another one's dial.
+func TestTransportGateCancel(t *testing.T) {
+	a := &App{}
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	g := a.newTransportGate(&store.ResolvedSettings{JumpHost: &store.JumpHostSpec{Hostname: "edge"}}, nil, dial, "a:1")
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- g.wait(context.Background()) }()
+	for g.busy.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { second <- g.wait(ctx) }()
+	for g.busy.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-second:
+		if err == nil {
+			t.Error("the cancelled caller passed")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the cancelled caller still waits")
+	}
+	g.close()
+	select {
+	case err := <-first:
+		if err == nil {
+			t.Error("passed on a closed tab")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("still waits after the close")
+	}
+	if g.wait(context.Background()) == nil {
+		t.Error("a closed tab lets calls through")
+	}
+}

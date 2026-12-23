@@ -128,13 +128,17 @@ type transportGate struct {
 	dial  func(ctx context.Context, network, addr string) (net.Conn, error)
 	addrs []string // any one that answers will do
 
-	mu     sync.Mutex
-	passed bool
+	turn   chan struct{} // holds one token: one caller tries at a time
+	passed bool          // with the token
 	busy   atomic.Int32
+	life   context.Context // over when the tab is closed
+	close  context.CancelFunc
 }
 
 func (a *App) newTransportGate(settings *store.ResolvedSettings, lazy *sshchan.LazySSH, dial func(context.Context, string, string) (net.Conn, error), addrs ...string) *transportGate {
-	g := &transportGate{lazy: lazy}
+	g := &transportGate{lazy: lazy, turn: make(chan struct{}, 1)}
+	g.turn <- struct{}{}
+	g.life, g.close = context.WithCancel(context.Background())
 	if lazy == nil && (settings.JumpHost != nil || settings.NetworkProfileID != nil) {
 		g.dial, g.addrs = dial, addrs
 	}
@@ -142,19 +146,32 @@ func (a *App) newTransportGate(settings *store.ResolvedSettings, lazy *sshchan.L
 }
 
 func (g *transportGate) wait(ctx context.Context) error {
-	if g == nil || (g.lazy == nil && g.dial == nil) {
+	if g == nil {
+		return nil
+	}
+	if err := g.life.Err(); err != nil {
+		return err
+	}
+	if g.lazy == nil && g.dial == nil {
 		return nil
 	}
 	g.busy.Add(1)
 	defer g.busy.Add(-1)
 	ctx, cancel := context.WithTimeout(ctx, transportWait)
 	defer cancel()
+	defer context.AfterFunc(g.life, cancel)()
 	if g.lazy != nil {
-		_, err := g.lazy.Client(ctx)
-		return err
+		if _, err := g.lazy.Client(ctx); err != nil {
+			return err
+		}
+		return ctx.Err()
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	select {
+	case <-g.turn:
+		defer func() { g.turn <- struct{}{} }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	if g.passed {
 		return nil
 	}

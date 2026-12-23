@@ -1706,11 +1706,7 @@ nothing is run again - and can be shared with an LLM.
 
 ### The tree
 
-The left column lists the databases (system ones behind the **system**
-box) with their size. Expanding one lists its tables and views - grouped by
-schema on PostgreSQL - with a row count ("~" marks the server's own estimate; **Count rows** in the menu counts them); the filter box narrows
-them. A click on a table opens it in a tab; the icon next to a database
-opens a new query tab on it.
+The left column lists the databases (system ones behind the **system** box) with their size. Expanding one lists its tables and views - grouped by schema on PostgreSQL - with a row count ("~" marks the server's own estimate; **Count rows** in the menu counts them); the filter box narrows them. A click on a table opens it in a tab; the icon next to a database opens a new query tab on it.
 
 ### Queries
 
@@ -2445,27 +2441,7 @@ NetBird tailnet) without setting up a system-wide VPN. Everything runs in
 **userspace**: no TUN adapter, no admin rights, no system routes, and
 several profiles can be up at once toward different networks.
 
-Manage profiles in **Settings > Network profiles**: the list on the
-left holds **Plugins & proxy** (plugins, defaults, the app proxy), your profiles
-(a green dot when the tunnel is up, yellow while a WireGuard server has not answered yet, **via proxy** when it is reachable
-through the app proxy) and **New profile**. A profile opens on four tabs:
-**Overview** (mode, idle stop, how many connections and web bookmarks use
-it, when the session ends), **Settings** (the profile itself, and Delete),
-**Proxy** and **Details**. Above them: **Connect** brings the tunnel
-up now (it turns into **Disconnect** while the tunnel runs), **Pause** /
-**Resume** shows the pause switch's state (yellow while paused). Pause
-sends connections through the profile direct and keeps the tunnel down
-(stopping it if it runs), also on a profile that is down, where it stops
-the next connection from bringing the tunnel up. Resume lifts the pause
-without connecting: the tunnel comes up with the next connection
-through it, or with Connect. And
-**Browser**, after a divider, opens a browser through the
-profile. Assign a profile to a
-folder or a connection via its **Network** setting (in the detail
-pane); the setting inherits down the tree like the others, so a whole
-"client-X" folder can go through one tunnel. A pane whose first hop
-went through a tunnel shows a small VPN badge with the profile name,
-and the status bar shows which tunnels are up.
+Manage profiles in **Settings > Network profiles**: the list on the left holds **Plugins & proxy** (plugins, defaults, the app proxy), your profiles (a green dot when the tunnel is up, yellow while a WireGuard server has not answered yet, **via proxy** when it is reachable through the app proxy) and **New profile**. A profile opens on four tabs: **Overview** (mode, idle stop, how many connections and web bookmarks use it, when the session ends), **Settings** (the profile itself, and Delete), **Proxy** and **Details**. Above them: **Connect** brings the tunnel up now (it turns into **Disconnect** while the tunnel runs), **Pause** / **Resume** shows the pause switch's state (yellow while paused). Pause sends connections through the profile direct and keeps the tunnel down (stopping it if it runs), also on a profile that is down, where it stops the next connection from bringing the tunnel up. Resume lifts the pause without connecting: the tunnel comes up with the next connection through it, or with Connect. And **Browser**, after a divider, opens a browser through the profile. Assign a profile to a folder or a connection via its **Network** setting (in the detail pane); the setting inherits down the tree like the others, so a whole "client-X" folder can go through one tunnel. A pane whose first hop went through a tunnel shows a small VPN badge with the profile name, and the status bar shows which tunnels are up.
 
 Tunnels start on demand (first connection through them) and stop on
 their own after the last session using them closes. **Stop an idle

@@ -604,17 +604,21 @@
     }
     // Typed by hand: offer to keep it.
     const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === target);
-    offerSave = !url && !known ? { spec: spec.id, url: target } : null;
+    const port = spec.kind === "local" && !spec.local_port ? statusOf(spec.id)?.local_port : 0;
+    offerSave = !url && !known ? { spec: spec.id, url: port ? withPortPlaceholder(target, port) : target, opened: target } : null;
+  }
+
+  // An auto port is another one next time: a saved page keeps the placeholder.
+  function withPortPlaceholder(url: string, port: number): string {
+    return url.replace(/^([a-z]+:\/\/[^/?#:]+):(\d+)(?=[/?#]|$)/i, (all, host, p) => (Number(p) === port ? `${host}:{port}` : all));
   }
 
   // The page just opened by hand, offered as a bookmark on its forward.
-  let offerSave = $state<{ spec: string; url: string } | null>(null);
+  let offerSave = $state<{ spec: string; url: string; opened: string } | null>(null);
   async function saveOffered(spec: PortForward, url: string) {
     await openAddBookmark(spec);
     if (addBookmarkFor !== spec.id || editBmIndex !== null) return;
-    // An auto port is another one next time: keep the placeholder instead.
-    const live = statusOf(spec.id)?.local_port;
-    newBmUrl = !spec.local_port && live ? url.replace(`:${live}`, ":{port}") : url;
+    newBmUrl = url;
     offerSave = null;
   }
 
@@ -1074,7 +1078,7 @@
                 <button class="bm-new" onclick={() => openAddBookmark(spec)} title="Save a web page that opens through this tunnel">+ Bookmark</button>
                 {#if offerSave?.spec === spec.id}
                   {@const url = offerSave.url}
-                  <span class="bm-offer">Opened {url} <button class="bm-new" onclick={() => saveOffered(spec, url)}>Save this page</button></span>
+                  <span class="bm-offer">Opened {offerSave.opened} <button class="bm-new" onclick={() => saveOffered(spec, url)}>Save this page</button></span>
                 {/if}
               {/if}
             </div>
