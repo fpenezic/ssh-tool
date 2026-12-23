@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ImportNotCarried from "./ImportNotCarried.svelte";
   import { parseNetbirdKey } from "./netbirdKey";
   import { ocFlavorTitle, pluginTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { onMount, tick, untrack } from "svelte";
@@ -7248,12 +7249,13 @@
   <div class="group">
     <h2>OpenSSH config (~/.ssh/config)</h2>
     <p class="hint">
-      Paste an OpenSSH client config. Each non-wildcard Host block becomes
-      a connection; ProxyJump turns into a jump chain (resolved against
-      other hosts in the same paste, otherwise carried as a raw hostname).
-      IdentityFile paths are NOT auto-imported - for security we record
-      them in the connection's Notes so you can attach the right key
-      from the credentials manager.
+      Paste an OpenSSH client config. Each host becomes a connection with
+      everything that applies to it, <code>Host *</code> and
+      <code>Host web-*</code> included. ProxyJump becomes a jump host linked
+      to its connection, LocalForward and the like become port forwards.
+      Keys are not read: IdentityFile paths go to the connection's Notes, so
+      you can attach the right key from Credentials. After the import you
+      see what was not taken over.
     </p>
     <label>Target folder
       <select bind:value={sshConfigTargetFolderID}>
@@ -7278,16 +7280,23 @@
         <ul>
           <li>Connections created: {sshConfigSummary.connections_created}</li>
           <li>Skipped (name conflict): {sshConfigSummary.connections_skipped}</li>
-          <li>Jump hops resolved: {sshConfigSummary.jump_resolved}</li>
-          <li>Jump hops unresolved (kept as raw hostname): {sshConfigSummary.jump_unresolved.length}</li>
+          {#if sshConfigSummary.aliases_merged}
+            <li>Second names of a host, kept as its tags: {sshConfigSummary.aliases_merged}</li>
+          {/if}
+          <li>Connections with a linked jump host: {sshConfigSummary.jump_linked}</li>
+          <li>Port forwards created: {sshConfigSummary.forwards_created}</li>
+          {#if sshConfigSummary.jump_unresolved.length}
+            <li>Jump hosts not in this config, kept as typed: {sshConfigSummary.jump_unresolved.length}</li>
+          {/if}
           <li>IdentityFile paths recorded in notes: {sshConfigSummary.identity_files_noted}</li>
           {#if sshConfigSummary.warnings.length}
             <li class="warn">Warnings: {sshConfigSummary.warnings.length}</li>
           {/if}
         </ul>
+        <ImportNotCarried items={sshConfigSummary.not_carried} note="These settings have no match here or are left out on purpose. Lines that belong to a connection are in its Notes; Match blocks and included files were not read." />
         {#if sshConfigSummary.jump_unresolved.length}
           <details>
-            <summary>Unresolved jumps</summary>
+            <summary>Jump hosts not in this config</summary>
             <ul>{#each sshConfigSummary.jump_unresolved as j}<li>{j}</li>{/each}</ul>
           </details>
         {/if}
@@ -7362,8 +7371,10 @@
     <pre class="cmd">reg export "HKCU\Software\SimonTatham\PuTTY\Sessions" putty-sessions.reg</pre>
     <p class="hint">
       KiTTY exports work too (<code>HKCU\Software\9bis.com\KiTTY\Sessions</code>).
-      Only <code>Protocol=ssh</code> sessions are imported; PuTTY never
-      stores passwords, so nothing is lost.
+      Only <code>Protocol=ssh</code> sessions are imported. An SSH proxy
+      becomes a jump host and tunnels become port forwards. PuTTY stores no
+      passwords, and key files are not read: their paths go to the
+      connection's Notes.
     </p>
     <label>Target folder
       <select bind:value={puttyTargetFolderID} disabled={puttyBusy}>
@@ -7391,10 +7402,14 @@
           <li>Connections created: {puttySummary.connections_created}</li>
           <li>Skipped (name conflict): {puttySummary.connections_skipped}</li>
           <li>Skipped (not SSH): {puttySummary.skipped_non_ssh}</li>
+          <li>Connections with a linked jump host: {puttySummary.jump_linked}</li>
+          <li>Port forwards created: {puttySummary.forwards_created}</li>
+          <li>Key files recorded in notes: {puttySummary.key_files_noted}</li>
           {#if puttySummary.warnings.length}
             <li class="warn">Warnings: {puttySummary.warnings.length}</li>
           {/if}
         </ul>
+        <ImportNotCarried items={puttySummary.not_carried} note="Set these up by hand on the connections that need them." />
         {#if puttySummary.warnings.length}
           <details>
             <summary>Warnings</summary>

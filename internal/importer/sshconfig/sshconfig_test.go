@@ -1,16 +1,45 @@
 package sshconfig
 
-import "testing"
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
 
-func TestParseBlocks(t *testing.T) {
-	text := `
+	"ssh-tool/internal/store"
+)
+
+const sample = `
+ServerAliveInterval 30
+
 Host web
   HostName web.example.com
   User deploy
+  LocalForward 8080 admin.example.com:80
+  LocalForward 127.0.0.1:9000 [2001:db8::5]:90
+  RemoteForward 2222 localhost:22
+  DynamicForward *:1080
+  LocalForward /tmp/s.sock db:5432
 
-Host a b
-  HostName shared.example.com
+Host app-*  !app-3
+  User ops
+  ProxyJump bastion
+
+Host app-1 app-2 app-3
+  HostName %h.example.com
   Port 2222
+
+Host old
+  ProxyCommand ssh -q -W %h:%p me@bastion
+
+Host odd
+  ProxyCommand nc -x proxy:1080 %h %p
+
+Host direct
+  ProxyJump none
+
+Host behind
+  ProxyJump gate@outer.example.com:2200,bastion
 
 Match host *.internal
   User matchuser
@@ -18,30 +47,120 @@ Match host *.internal
 Host *
   User root
   ProxyJump bastion
+  ForwardAgent yes
 
 Host web
   User later
   IdentityFile ~/.ssh/one
+
+Host bastion
+  HostName bastion.example.com
+  User jump
+
+Host two-names second
+  HostName two.example.com
+Host via-second
+  HostName v.example.com
+Include conf.d/*
 `
-	es, err := Parse(text)
+
+func TestParseAppliesPatternsInOrder(t *testing.T) {
+	cfg, err := Parse(sample)
 	if err != nil {
 		t.Fatal(err)
 	}
 	by := map[string]Entry{}
-	for _, e := range es {
+	for _, e := range cfg.Entries {
 		by[e.Alias] = e
 	}
-	if len(es) != 3 {
-		t.Fatalf("entries %+v", es)
+	for alias, want := range map[string]string{
+		"web":     "web.example.com deploy 0 bastion",
+		"app-1":   "app-1.example.com ops 2222 bastion",
+		"app-3":   "app-3.example.com root 2222 bastion", // negated for app-*, caught by *
+		"old":     " root 0 me@bastion",
+		"odd":     " root 0 ",
+		"direct":  " root 0 ",
+		"bastion": "bastion.example.com root 0 bastion",
+	} {
+		e := by[alias]
+		if got := strings.Join([]string{e.HostName, e.User, strconv.Itoa(e.Port), strings.Join(e.ProxyJump, ",")}, " "); got != want {
+			t.Errorf("%s: %q, want %q", alias, got, want)
+		}
+		if e.KeepAlive != 30 {
+			t.Errorf("%s: a line before the first Host applies to all: %d", alias, e.KeepAlive)
+		}
 	}
 	web := by["web"]
-	if web.HostName != "web.example.com" || web.User != "deploy" || len(web.ProxyJump) != 0 || len(web.IdentFile) != 1 {
+	if len(web.Forwards) != 4 || len(web.IdentFile) != 1 {
 		t.Fatalf("web: %+v", web)
 	}
-	for _, a := range []string{"a", "b"} {
-		if e := by[a]; e.HostName != "shared.example.com" || e.Port != 2222 || e.User != "" {
-			t.Fatalf("%s: %+v", a, e)
+	if r := web.Forwards[2]; r.Kind != "remote" || r.RemotePort != 2222 || r.LocalAddr != "localhost" || r.LocalPort != 22 {
+		t.Errorf("remote forward: %+v", r)
+	}
+	if d := web.Forwards[3]; d.LocalAddr != "0.0.0.0" || d.LocalPort != 1080 {
+		t.Errorf("dynamic forward: %+v", d)
+	}
+	if len(cfg.Left) != 2 {
+		t.Errorf("left out of the file: %q", cfg.Left)
+	}
+}
+
+func TestApplyLinksJumpHosts(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, err := Parse(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Apply(db, cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.ConnectionsCreated != len(cfg.Entries) || len(sum.Warnings) != 0 || sum.ForwardsCreated != 4 {
+		t.Fatalf("summary %+v", sum)
+	}
+	conns, _ := db.ListConnections(nil)
+	by := map[string]store.Connection{}
+	for _, c := range conns {
+		by[c.Name] = c
+	}
+	id := by["bastion"].ID
+	for _, n := range []string{"web", "app-1", "app-3"} {
+		j := by[n].Overrides.JumpHost
+		if j == nil || j.Chain == nil || j.Chain.ConnectionID == nil || *j.Chain.ConnectionID != id {
+			t.Errorf("%s: jump host is not the bastion's connection: %+v", n, j)
 		}
+	}
+	if j := by["bastion"].Overrides.JumpHost; j != nil {
+		t.Errorf("the bastion jumps through itself: %+v", j)
+	}
+	// Another user than the bastion's own: not the same login, so no link.
+	if j := by["old"].Overrides.JumpHost.Chain; j.ConnectionID != nil || j.Hostname != "bastion.example.com" || *j.Username != "me" {
+		t.Errorf("old: %+v", j)
+	}
+	b := by["behind"].Overrides.JumpHost.Chain
+	if *b.Port != 2200 || b.Hostname != "outer.example.com" || b.Via == nil || *b.Via.ConnectionID != id {
+		t.Errorf("behind: %+v", b)
+	}
+	left := map[string]int{}
+	for _, l := range sum.NotCarried {
+		left[l.What] = len(l.Hosts)
+	}
+	if left["ForwardAgent"] != len(cfg.Entries) || left["ProxyCommand"] != 1 || left["LocalForward"] != 1 {
+		t.Errorf("not carried: %v", left)
+	}
+
+	if c, ok := by["two-names"]; !ok || len(c.Tags) != 1 || c.Tags[0] != "second" || by["second"].ID != "" || sum.AliasesMerged != 1 {
+		t.Errorf("two names of one host: %+v", c)
+	}
+
+	// A second run adds nothing, and says so.
+	again, err := Apply(db, cfg, "")
+	if err != nil || again.ConnectionsCreated != 0 || again.ForwardsCreated != 0 || again.ConnectionsSkipped != len(cfg.Entries) {
+		t.Errorf("second run: %+v %v", again, err)
 	}
 }
 

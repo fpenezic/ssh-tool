@@ -6294,7 +6294,7 @@ func (a *App) RdmImport(jsonText string, rootFolderID string) (*rdm.Summary, err
 // ----- ssh_config import -----
 
 // SshConfigImport parses an OpenSSH client config and writes one
-// connection per non-wildcard Host block. rootFolderID groups the
+// connection per host alias, with what its patterns set. rootFolderID groups the
 // imports under an existing folder (empty = DB root).
 func (a *App) SshConfigImport(text string, rootFolderID string) (*sshconfig.Summary, error) {
 	if a.isCatalogFolder(rootFolderID) {
@@ -6303,11 +6303,11 @@ func (a *App) SshConfigImport(text string, rootFolderID string) (*sshconfig.Summ
 	if text == "" {
 		return nil, fmt.Errorf("empty config text")
 	}
-	entries, err := sshconfig.Parse(text)
+	cfg, err := sshconfig.Parse(text)
 	if err != nil {
 		return nil, err
 	}
-	return sshconfig.Apply(a.db, entries, rootFolderID)
+	return sshconfig.Apply(a.db, cfg, rootFolderID)
 }
 
 // MobaXtermImport parses a MobaXterm .mxtsessions export and creates
@@ -6330,7 +6330,7 @@ func (a *App) MobaXtermImport(text string, rootFolderID string) (*mobaxterm.Summ
 
 // PuttyRegImport parses a PuTTY registry export (.reg, also KiTTY)
 // and creates one connection per Protocol=ssh session, flat under
-// rootFolderID. PuTTY stores no passwords, so nothing is lost.
+// rootFolderID, with its SSH proxy and tunnels. PuTTY stores no passwords.
 func (a *App) PuttyRegImport(text string, rootFolderID string) (*puttyreg.Summary, error) {
 	if a.isCatalogFolder(rootFolderID) {
 		return nil, errCatalogFolder
