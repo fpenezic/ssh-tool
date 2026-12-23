@@ -1237,3 +1237,32 @@ func TestPublishSkipsOneUsername(t *testing.T) {
 		t.Fatalf("resolves differently:\n before %s\n after  %s", before, got)
 	}
 }
+
+// What a publish keeps back is neither sent nor listed for review.
+func TestPublishKeepsLocalChoices(t *testing.T) {
+	e := newSyncEnv(t)
+	x := publishFixture(t, e.db)
+	root, err := e.db.GetFolder(x.root)
+	if err != nil || root.ParentID == nil {
+		t.Fatalf("fixture root: %+v %v", root, err)
+	}
+	outer, err := e.db.GetFolder(*root.ParentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	s := outer.Settings
+	s.ConfirmOpen = &on
+	if err := e.db.WithTx(func(tx *sql.Tx) error { return e.db.UpdateFolderSettingsTx(tx, outer.ID, s) }); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := BuildPublish(e.db, PublishOptions{CatalogID: e.cat.ID, RootID: x.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range plan.FreeText {
+		if f.Field == "confirm_open" {
+			t.Errorf("listed for review: %+v", f)
+		}
+	}
+}
