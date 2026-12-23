@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import FleetBar from "./FleetBar.svelte";
   import { tree, credentials, selection } from "./stores.svelte";
   import { errMsg } from "./connectErrors";
@@ -40,7 +41,7 @@
   let jumpChain = $state<JumpHostOverride | undefined>(undefined);
   let netMode = $state<"leave" | "inherit" | "none" | "set">("leave");
   let netVal = $state("");
-  $effect(() => { void networkProfiles.load(); });
+  onMount(() => { void networkProfiles.load(); });
   let colorMode = $state<Mode>("leave");
   let colorVal = $state("");
   let keepaliveMode = $state<Mode>("leave");

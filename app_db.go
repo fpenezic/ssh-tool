@@ -74,7 +74,12 @@ type dbHandle struct {
 	// guarded by App.dbMu.
 	stop chan struct{}
 	down string
+	// waits are the runs held back by gate, with their query tab, for
+	// DbCancel. Guarded by App.dbMu.
+	waits map[*context.CancelFunc]string
 }
+
+var errDbStopped = errors.New("stopped before it ran")
 
 var errDbClosed = errors.New("database tab is not open")
 
@@ -315,9 +320,12 @@ func (a *App) dbReady(ctx context.Context, id string) (*dbHandle, error) {
 		return nil, err
 	}
 	if err := dh.gate.wait(ctx); err != nil {
+		if _, gone := a.dbGet(id); gone != nil {
+			return nil, gone // closed while waiting
+		}
 		return nil, err
 	}
-	return dh, nil
+	return a.dbGet(id)
 }
 
 func dbCtx() (context.Context, context.CancelFunc) {
@@ -364,6 +372,9 @@ func (a *App) DbClose(id string) {
 	}
 	if dh.stop != nil {
 		close(dh.stop)
+	}
+	if dh.gate != nil {
+		dh.gate.close()
 	}
 	if a.mcp != nil {
 		a.clearMcpGrant(id)
@@ -507,7 +518,27 @@ func (a *App) DbRun(id, tabKey, database, script string, maxRows int) (*DbRunRes
 // dbRun is DbRun with a context that ends the run (the LLM's calls), the
 // run options and the audit source ("" = the user, "mcp" = the LLM).
 func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, opts dbx.RunOptions, source string) (*DbRunResult, error) {
-	dh, err := a.dbReady(ctx, id)
+	// Stop has no running statement to end while the way to the server is
+	// not there yet: it ends this wait, and the script does not run.
+	waitCtx, stopWait := context.WithCancel(ctx)
+	defer stopWait()
+	a.dbMu.Lock()
+	if dh := a.dbHandles[id]; dh != nil {
+		if dh.waits == nil {
+			dh.waits = map[*context.CancelFunc]string{}
+		}
+		dh.waits[&stopWait] = tabKey
+		defer func() {
+			a.dbMu.Lock()
+			delete(dh.waits, &stopWait)
+			a.dbMu.Unlock()
+		}()
+	}
+	a.dbMu.Unlock()
+	dh, err := a.dbReady(waitCtx, id)
+	if waitCtx.Err() != nil && ctx.Err() == nil {
+		return nil, errDbStopped
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -569,6 +600,13 @@ func (a *App) DbCancel(id, tabKey string) {
 	if err != nil {
 		return
 	}
+	a.dbMu.Lock()
+	for stop, tab := range dh.waits {
+		if tab == tabKey {
+			(*stop)()
+		}
+	}
+	a.dbMu.Unlock()
 	if s := dh.h.Session(tabKey); s != nil {
 		go s.Cancel()
 	}

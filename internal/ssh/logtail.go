@@ -67,7 +67,7 @@ type LogTailLifecycleHandler func(event string, msg string)
 
 // sudoPrompt is the password prompt sudo is told to print on stderr. Seeing it
 // tells the app that sudo is waiting, and seeing it again that the password
-// was refused.
+// was refused. Each tail adds a random part: the log itself may hold any text.
 const sudoPrompt = "ssh-tool:sudo-password"
 
 // logTailRingCap bounds the server-side line history kept per tail so a window
@@ -284,19 +284,20 @@ func StartLogTail(
 	go func() {
 		defer close(h.done)
 		defer cancel()
-		cmd := baseCmd
+		cmd, prompt := baseCmd, "" // prompt "" = sudo has nothing to ask
 		if !rootUser && logTailNeedsRoot(client, opts) {
 			if sudoNoPwd {
 				cmd = "sudo -n " + baseCmd
 			} else {
-				cmd = "sudo -S -p '" + sudoPrompt + "' " + baseCmd
+				prompt = sudoPrompt + ":" + uuid.NewString()
+				cmd = "sudo -S -p '" + prompt + "' " + baseCmd
 			}
 		}
 		for attempt := 0; ; attempt++ {
 			if ctx.Err() != nil {
 				return
 			}
-			res := h.runOnce(ctx, client, cmd, signal)
+			res := h.runOnce(ctx, client, cmd, prompt, signal)
 			if ctx.Err() != nil {
 				return
 			}
@@ -340,7 +341,7 @@ func (r tailRun) reason() string {
 }
 
 // runOnce opens one exec session and streams until it ends or ctx cancels.
-func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd string, signal LogTailLifecycleHandler) tailRun {
+func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, prompt string, signal LogTailLifecycleHandler) tailRun {
 	sess, err := client.NewSession()
 	if err != nil {
 		return tailRun{err: err}
@@ -438,11 +439,13 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd str
 	go func() {
 		defer wg.Done()
 		sc := newLineScanner(stderr)
-		sc.Split(splitPrompt)
+		if prompt != "" {
+			sc.Split(splitPrompt(prompt))
+		}
 		asked := 0
 		for sc.Scan() {
 			line := sc.Text()
-			if strings.Contains(line, sudoPrompt) {
+			if prompt != "" && strings.Contains(line, prompt) {
 				asked++
 				mu.Lock()
 				waiting = true
@@ -475,14 +478,16 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd str
 
 // splitPrompt splits into lines, and right after a sudo prompt, which has no
 // line end.
-func splitPrompt(data []byte, atEOF bool) (int, []byte, error) {
-	if i := bytes.Index(data, []byte(sudoPrompt)); i >= 0 {
-		if nl := bytes.IndexByte(data, '\n'); nl < 0 || nl > i {
-			end := i + len(sudoPrompt)
-			return end, data[:end], nil
+func splitPrompt(prompt string) bufio.SplitFunc {
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		if i := bytes.Index(data, []byte(prompt)); i >= 0 {
+			if nl := bytes.IndexByte(data, '\n'); nl < 0 || nl > i {
+				end := i + len(prompt)
+				return end, data[:end], nil
+			}
 		}
+		return bufio.ScanLines(data, atEOF)
 	}
-	return bufio.ScanLines(data, atEOF)
 }
 
 func newLineScanner(r io.Reader) *bufio.Scanner {

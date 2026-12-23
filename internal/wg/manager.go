@@ -23,6 +23,8 @@ type Tunnel struct {
 	Name      string // profile display name, for logs / UI
 	dev       *device.Device
 	tnet      *netstack.Net
+	dns       []netip.Addr
+	routes    []peerRoute
 	search    []string // the profile's search domains, for short names
 	startedAt time.Time
 }
@@ -37,7 +39,9 @@ type Tunnel struct {
 func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	c, err := t.dial(ctx, network, addr)
 	if err != nil && timedOut(err) {
-		if st := t.status(); !st.answersSince(time.Now().Add(-handshakeFresh)) {
+		// Only the peer the packets went to counts: another one may answer,
+		// and an address no peer carries never leaves this machine.
+		if st, ok := t.peerFor(addr); ok && st.LastHandshake < time.Now().Add(-handshakeFresh).Unix() {
 			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
 		}
 	}
@@ -213,10 +217,43 @@ func (m *Manager) Status(profileID string) Status {
 	return t.status()
 }
 
-func (s Status) answersSince(at time.Time) bool { return s.LastHandshake >= at.Unix() }
+// peerFor is the state of the peer whose allowed IPs carry addr, or, for a
+// name, the tunnel's resolver.
+func (t *Tunnel) peerFor(addr string) (Status, bool) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return Status{}, false
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		if len(t.dns) == 0 {
+			return Status{}, false
+		}
+		ip = t.dns[0]
+	}
+	key, bits := "", -1
+	for _, r := range t.routes {
+		if r.net.Contains(ip.Unmap()) && r.net.Bits() > bits {
+			key, bits = r.peer, r.net.Bits()
+		}
+	}
+	if bits < 0 {
+		return Status{}, false
+	}
+	return t.statusOf(key), true
+}
 
-func (t *Tunnel) status() Status {
+type peerRoute struct {
+	net  netip.Prefix
+	peer string // public key, hex
+}
+
+func (t *Tunnel) status() Status { return t.statusOf("") }
+
+// statusOf adds up the peers, or reads the one with the given key.
+func (t *Tunnel) statusOf(peer string) Status {
 	st := Status{ProfileID: t.ProfileID, Running: true, StartedAt: t.startedAt.Unix()}
+	cur := ""
 	dump, err := t.dev.IpcGet()
 	if err != nil {
 		return st
@@ -224,6 +261,12 @@ func (t *Tunnel) status() Status {
 	for _, line := range strings.Split(dump, "\n") {
 		k, v, ok := strings.Cut(line, "=")
 		if !ok {
+			continue
+		}
+		if k == "public_key" {
+			cur = v
+		}
+		if peer != "" && cur != peer {
 			continue
 		}
 		switch k {
@@ -302,7 +345,15 @@ func startTunnel(p *Profile, bindPhysical bool) (*Tunnel, error) {
 	}
 	// WireGuard shakes hands only once there is something to send. Do it now,
 	// so the status says whether the other side answers.
+	var routes []peerRoute
 	for _, peer := range p.Peers {
+		if h, err := keyToHex(peer.PublicKey); err == nil {
+			for _, c := range peer.AllowedIPs {
+				if n, err := netip.ParsePrefix(normalizeCIDR(c)); err == nil {
+					routes = append(routes, peerRoute{n.Masked(), h})
+				}
+			}
+		}
 		var pk device.NoisePublicKey
 		if h, err := keyToHex(peer.PublicKey); err == nil && pk.FromHex(h) == nil {
 			if dp := dev.LookupPeer(pk); dp != nil {
@@ -310,7 +361,7 @@ func startTunnel(p *Profile, bindPhysical bool) (*Tunnel, error) {
 			}
 		}
 	}
-	return &Tunnel{ProfileID: p.ID, Name: p.Name, dev: dev, tnet: tnet, search: p.Search, startedAt: time.Now()}, nil
+	return &Tunnel{ProfileID: p.ID, Name: p.Name, dev: dev, tnet: tnet, dns: dns, routes: routes, search: p.Search, startedAt: time.Now()}, nil
 }
 
 // buildUAPI renders the device.IpcSet key=value block: hex keys,
