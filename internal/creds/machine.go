@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"os/user"
@@ -487,9 +488,11 @@ const machineSealEncrypts = true
 // much: the platform's strong way where there is one. The first byte says how.
 func sealOwn(raw []byte) ([]byte, error) {
 	if platformHasStrongSidecar() {
-		if b, err := sealStrong(raw); err == nil {
+		b, err := sealStrong(raw)
+		if err == nil {
 			return append([]byte{2}, b...), nil
 		}
+		log.Printf("vault: strong machine seal failed, using the basic one: %v", err)
 	}
 	b, err := SealForMachine(raw)
 	if err != nil {

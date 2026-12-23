@@ -3501,7 +3501,13 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 			return nil, fmt.Errorf("the pull is applied, but %w; pull again", err)
 		}
 	}
+	stageDone := func() {}
 	if restartNeeded {
+		// Until the generation is recorded: a change to one of this machine's
+		// secrets waits, and then finds both the stage and its generation.
+		a.stagedOwnMu.Lock()
+		stageDone = sync.OnceFunc(a.stagedOwnMu.Unlock)
+		defer stageDone()
 		// Stage only the vault for a restart-time swap: the store is
 		// already applied live. Staging the snapshot's store as well would,
 		// on restart, undo what changed here meanwhile (an edit, a link)
@@ -3519,9 +3525,6 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
-		// One that changed between the copy and the stage (a catalog token
-		// rotates by itself) had no stage to go to.
-		a.refreshStagedOwn()
 	}
 
 	// New clean baseline - the live store now equals the snapshot. Write the
@@ -3538,7 +3541,15 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	} else {
 		a.recordSyncPushedFingerprint()
 	}
+	if restartNeeded {
+		// One of this machine's secrets that changed between the copy and the
+		// stage (a catalog token rotates by itself) had no stage to go to.
+		if !a.refreshStagedOwnLocked() {
+			return nil, fmt.Errorf("the connections are up to date, but the pulled passwords and keys could not be kept ready: pull again")
+		}
+	}
 	_ = a.setSyncGeneration(meta.Generation)
+	stageDone() // what follows may save such secrets itself
 	a.syncNotifiedGen = 0
 	// The remote lacks the catalog data this machine kept: push it back
 	// once so this user's other up-to-date machines get it (see
@@ -3560,20 +3571,39 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 }
 
 // refreshStagedOwn brings this machine's secrets that wait with a pulled vault
-// for the restart up to date; nothing happens without one.
+// for the restart up to date; nothing happens without one. When that fails the
+// pending vault is taken back and its pull counts as not done, so the next one
+// brings it again.
 func (a *App) refreshStagedOwn() {
 	a.stagedOwnMu.Lock() // the copy written last is the newest
 	defer a.stagedOwnMu.Unlock()
+	a.refreshStagedOwnLocked()
+}
+
+// refreshStagedOwnLocked is false when the pending vault had to go: the restart
+// would put older secrets over what was just saved (a used catalog token ends
+// the sign-in). Call with stagedOwnMu held.
+func (a *App) refreshStagedOwnLocked() bool {
 	if !backup.PendingVaultOnly(store.DefaultPath()) {
-		return
+		return true
 	}
 	own, err := a.vault.SealOwnAccounts()
 	if err == nil {
 		err = backup.UpdateStagedOwn(store.DefaultPath(), own)
 	}
-	if err != nil {
-		log.Printf("sync: this machine's secrets for the pending vault are not up to date: %v", err)
+	if err == nil {
+		return true
 	}
+	log.Printf("sync: this machine's secrets for the pending vault are not up to date, taking it back: %v", err)
+	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+		log.Printf("sync: the pending vault could not be taken back: %v", err)
+	}
+	if g := a.syncGeneration(); g > 0 {
+		if err := a.setSyncGeneration(g - 1); err != nil {
+			log.Printf("sync: pull again for the passwords and keys, the need for it could not be recorded: %v", err)
+		}
+	}
+	return false
 }
 
 // SyncAdoptVault applies the vault a pull left waiting, given the passphrase

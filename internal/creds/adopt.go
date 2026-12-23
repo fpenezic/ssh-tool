@@ -258,6 +258,10 @@ func (v *Vault) settleOwn() error {
 	if !OwnAccountsWaiting(v.path) {
 		return nil
 	}
+	// Not while an unlock reads the file: it would publish the vault from
+	// before the import.
+	v.unlockMu.Lock()
+	defer v.unlockMu.Unlock()
 	v.mu.Lock()
 	file := v.file
 	v.mu.Unlock()
