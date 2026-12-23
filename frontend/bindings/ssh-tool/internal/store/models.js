@@ -2421,6 +2421,17 @@ export class InheritableSettings {
              */
             this["disabled"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * ConfirmOpen asks before a session to the host is opened by hand, for
+             * production one does not want to land on by a slip. The question is the
+             * UI's (askOpen.ts); nothing is refused here. A local choice like
+             * Disabled: a catalog publish never sends it.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["confirm_open"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -3373,6 +3384,14 @@ export class ResolvedSettings {
              * @type {boolean}
              */
             this["disabled"] = false;
+        }
+        if (!("confirm_open" in $$source)) {
+            /**
+             * ConfirmOpen: see InheritableSettings. Defaults to false.
+             * @member
+             * @type {boolean}
+             */
+            this["confirm_open"] = false;
         }
 
         Object.assign(this, $$source);

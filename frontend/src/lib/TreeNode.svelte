@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { askOpen } from "./askOpen";
   import { splitHostInput } from "./hostInput";
   import { fleet, folderHostIds, folderHostIdsLoaded, unloadedDynamicUnder, TLS_WARN_DAYS, type FleetTool } from "./fleetStore.svelte";
   import { IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
@@ -144,6 +145,7 @@
       });
       if (!ok) return;
     }
+    if (!(await askOpen(["dyn:" + entry.id]))) return;
     const untrack = connectionActions.trackConnect("dyn:" + entry.id);
     try {
       // The folder's network profile live on another machine: offer the

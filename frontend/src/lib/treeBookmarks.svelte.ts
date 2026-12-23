@@ -4,6 +4,7 @@
 // The list is fetched in one IPC (forwardsListAll) when the tree loads and
 // after the forwards editor saves; nothing polls.
 
+import { askOpen } from "./askOpen";
 import { api, type PortForward, type ProxyBookmark } from "./api";
 import { sessions, paneTabs, tree } from "./stores.svelte";
 import { collapsedBookmarks } from "./treeState.svelte";
@@ -115,6 +116,7 @@ export async function connectOwner(connectionId: string): Promise<string | null>
   if (!host && !c) throw new Error("Connection not found.");
   const name = host?.name ?? c!.name;
   const hostname = host?.hostname ?? c!.hostname;
+  if (!(await askOpen([connectionId]))) return null;
   const untrack = connectionActions.trackConnect(connectionId);
   try {
     let sid: string;

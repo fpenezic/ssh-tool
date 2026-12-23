@@ -4,6 +4,7 @@
   import { claimKeyboard } from "./paneFocus";
 
   let okBtn = $state<HTMLButtonElement | null>(null);
+  let cancelBtn = $state<HTMLButtonElement | undefined>();
   let modalEl = $state<HTMLDivElement | null>(null);
   // The dialog often opens on a click (the unsaved prompt on a row), and
   // the second click of a double-click would land on whatever button sits
@@ -58,7 +59,7 @@
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onAnyKey, true);
     const before = document.activeElement as HTMLElement | null;
-    setTimeout(() => okBtn?.focus(), 0);
+    setTimeout(() => (confirmModal.pending?.focusCancel ? cancelBtn : okBtn)?.focus(), 0);
     return () => {
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerdown", onDown, true);
@@ -87,7 +88,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Enter")  { e.preventDefault(); onConfirm(); }
+    if (e.key === "Enter")  { e.preventDefault(); if (confirmModal.pending?.focusCancel) onCancel(); else onConfirm(); }
     if (e.key === "Escape") { e.preventDefault(); onCancel(); }
   }
 </script>
@@ -118,7 +119,7 @@
       </label>
     {/if}
     <div class="row">
-      <button onclick={onCancel}>{confirmModal.pending.cancelLabel}</button>
+      <button bind:this={cancelBtn} onclick={onCancel}>{confirmModal.pending.cancelLabel}</button>
       {#if confirmModal.pending.altLabel}
         <button class="danger" onclick={onAlt}>{confirmModal.pending.altLabel}</button>
       {/if}

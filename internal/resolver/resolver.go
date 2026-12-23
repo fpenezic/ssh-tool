@@ -144,6 +144,7 @@ func mergeSettings(base, over store.InheritableSettings) store.InheritableSettin
 		DbCredentialRef:    firstNonNil(over.DbCredentialRef, base.DbCredentialRef),
 		Sensitive:          firstNonNilBool(over.Sensitive, base.Sensitive),
 		Disabled:           firstNonNilBool(over.Disabled, base.Disabled),
+		ConfirmOpen:        firstNonNilBool(over.ConfirmOpen, base.ConfirmOpen),
 		// A folder's databases, then the connection's own.
 		DbTargets: mergeTargets(base.DbTargets, over.DbTargets),
 		DbLabel:   over.DbLabel,
@@ -373,6 +374,7 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 		DbDefaultTarget:    dbDefaultTarget(s),
 		Sensitive:          s.Sensitive != nil && *s.Sensitive,
 		Disabled:           s.Disabled != nil && *s.Disabled,
+		ConfirmOpen:        s.ConfirmOpen != nil && *s.ConfirmOpen,
 	}
 }
 

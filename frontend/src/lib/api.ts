@@ -129,6 +129,7 @@ export interface InheritableSettings {
   // LLM until enabled again. Inherited; false on a connection opts it out.
   // Never sent to a catalog.
   disabled?: boolean;
+  confirm_open?: boolean;
 }
 
 export interface Folder {
@@ -235,6 +236,7 @@ export interface ResolvedSettings {
   db_default_target: string;
   sensitive: boolean;
   disabled: boolean;
+  confirm_open: boolean;
 }
 
 export interface DbTarget {

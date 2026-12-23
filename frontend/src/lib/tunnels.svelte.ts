@@ -6,6 +6,7 @@
 // it, so the default action knows without a round trip whether a
 // double-click means "open a terminal" or "start the tunnel".
 
+import { askOpen } from "./askOpen";
 import { api, type TunnelInfo } from "./api";
 import { EventsOn } from "./wailsRuntime";
 import { errMsg } from "./connectErrors";
@@ -122,7 +123,8 @@ class TunnelsStore {
   }
 
   // A start by hand: the outcome is announced (see announce).
-  async start(connectionId: string) {
+  async start(connectionId: string, asked = false) {
+    if (!asked && !(await askOpen([connectionId]))) return;
     // Every caller is a click; unbound catalog slots are asked for here.
     if (!(await catalogBindGate([connectionId]))) return;
     // Starting one that is already up is a no-op with nothing to report.

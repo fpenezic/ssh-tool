@@ -19,6 +19,7 @@
 // The pane tree lives in paneSpec.ts and the per-session translation in
 // sessionSpec.ts, both shared with reopen-last-session.
 
+import { askRestore } from "./askOpen";
 import { api, type Workspace } from "./api";
 import { paneTabs, sessions, view, type PaneTab } from "./stores.svelte";
 import { detachTabsToWindow } from "./detachTabs";
@@ -278,13 +279,21 @@ class WorkspaceStore {
     } catch {
       throw new Error("workspace layout is corrupt");
     }
-    const tabs = upgradeWorkspaceTabs(layout);
+    let tabs = upgradeWorkspaceTabs(layout);
     if (!tabs.length) {
       // Empty workspace - just touch + return.
       await api.workspaceTouchLastOpened(id);
       await this.load();
       return;
     }
+
+    this.opening.add(id); // from the question on: a second click waits for it
+    try {
+      [tabs] = await askRestore([tabs], `The workspace "${ws.name}"`);
+    } finally {
+      this.opening.delete(id);
+    }
+    if (!tabs.length) return;
 
     // Rebuild each tab: one connect per pane, then the tree around them.
     // A pane that cannot be reconnected is dropped and its split collapsed,

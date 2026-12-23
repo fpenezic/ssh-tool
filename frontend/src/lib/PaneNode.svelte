@@ -2,6 +2,7 @@
   // Recursive component: renders either one Terminal (leaf) or two PaneNodes
   // with a resize handle between them (split).
 
+  import { askOpen } from "./askOpen";
   import Terminal from "./Terminal.svelte";
   import SftpPane from "./SftpPane.svelte";
   import VncPane from "./VncPane.svelte";
@@ -205,6 +206,7 @@
     const targetWasBroadcasting =
       node.kind === "pane" && broadcast.hasInAnyGroup(node.sessionId);
 
+    if (!(await askOpen([connId]))) return;
     const untrack = connectionActions.trackConnect(connId);
     try {
       const r = await api.sshConnect(connId);
