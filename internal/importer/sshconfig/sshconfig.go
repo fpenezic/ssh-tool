@@ -21,6 +21,9 @@
 //   IdentityFile p      -> Connection.Notes (informational; we never
 //                          slurp private keys off disk automatically)
 //
+// Match blocks on host, originalhost, user and all are worked out; one that
+// asks for more (exec, network) is listed with the hosts it may apply to.
+//
 // All other keywords are recorded as Notes and listed in the summary, so
 // the user can decide what to do about them.
 
@@ -62,13 +65,130 @@ type Entry struct {
 	noFwd    bool
 }
 
-type directive struct{ key, val, raw string }
+// directive is one line: its words as ssh splits them (quotes and a trailing
+// comment gone), and val, the rest of the line, for the few that take it whole.
+type directive struct {
+	key, val, raw string
+	args          []string
+}
 
-// block is one Host section; the lines before the first Host are one that
+func (d directive) arg() string {
+	if len(d.args) == 0 {
+		return ""
+	}
+	return d.args[0]
+}
+
+// words splits the rest of a line the way ssh does: quotes group, a backslash
+// escapes a quote, a space or itself, and a word that starts with # begins a
+// comment. A quote left open, which ssh refuses, is taken as it stands.
+func words(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		if s[i] == ' ' || s[i] == '\t' {
+			i++
+			continue
+		}
+		if s[i] == '#' {
+			break
+		}
+		var w strings.Builder
+		quote := byte(0)
+		for ; i < len(s); i++ {
+			c := s[i]
+			switch {
+			case c == '\\' && i+1 < len(s) && (strings.IndexByte(`"'\`, s[i+1]) >= 0 || quote == 0 && s[i+1] == ' '):
+				i++
+				w.WriteByte(s[i])
+				continue
+			case quote == 0 && (c == ' ' || c == '\t'):
+			case quote == 0 && (c == '"' || c == '\''):
+				quote = c
+				continue
+			case quote != 0 && c == quote:
+				quote = 0
+				continue
+			default:
+				w.WriteByte(c)
+				continue
+			}
+			break
+		}
+		if quote != 0 {
+			return strings.Fields(s)
+		}
+		out = append(out, w.String())
+	}
+	return out
+}
+
+// block is one Host or Match section; the lines before the first are one that
 // matches everything.
 type block struct {
 	patterns []string
+	match    []criterion // of a Match section; patterns is nil then
+	raw      string      // its line, for a Match section
 	lines    []directive
+}
+
+// criterion is one condition of a Match line.
+type criterion struct {
+	key, val string
+	neg      bool
+}
+
+// criteria reads the conditions of a Match line: "host a,b !user x", "all".
+func criteria(args []string) []criterion {
+	var out []criterion
+	for i := 0; i < len(args); i++ {
+		c := criterion{key: strings.ToLower(strings.TrimPrefix(args[i], "!")), neg: strings.HasPrefix(args[i], "!")}
+		if k, v, ok := strings.Cut(c.key, "="); ok {
+			c.key, c.val = k, v
+		} else if !slices.Contains([]string{"all", "final", "canonical"}, c.key) && i+1 < len(args) {
+			i++
+			c.val = args[i]
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// applies reports whether the block applies to the entry as read so far, and
+// whether that could be told: ssh looks at the HostName and User set above a
+// Match line, not at the ones below it.
+func (b block) applies(e *Entry) (yes, known bool) {
+	if b.match == nil {
+		return b.matches(e.Alias), true
+	}
+	known = true
+	for _, c := range b.match {
+		var hit bool
+		switch c.key {
+		case "all":
+			hit = true
+		case "host":
+			hit = matchList(c.val, strings.NewReplacer("%%", "%", "%h", e.Alias).Replace(e.host()))
+		case "originalhost":
+			hit = matchList(c.val, e.Alias)
+		case "user":
+			if e.User == "" { // the name of whoever runs ssh
+				known = false
+				continue
+			}
+			hit = matchList(c.val, e.User)
+		default:
+			known = false
+			continue
+		}
+		if hit == c.neg {
+			return false, true
+		}
+	}
+	return known, known
+}
+
+func matchList(list, name string) bool {
+	return block{patterns: strings.Split(list, ",")}.matches(name)
 }
 
 // matches reports whether the block applies to alias: one pattern matches
@@ -97,8 +217,9 @@ func escapeClass(p string) string {
 // Parsed is the outcome of Parse.
 type Parsed struct {
 	Entries []Entry
-	// Left names what in the file as a whole was not read (Match, Include).
-	Left []string
+	// Left is what in the file as a whole was not read: included files, and
+	// Match blocks with the hosts they may apply to.
+	Left []carry.NotCarried
 }
 
 // Parse reads the config text and returns one Entry per host alias that is
@@ -108,15 +229,9 @@ func Parse(text string) (*Parsed, error) {
 	scanner.Buffer(make([]byte, 1024), 1024*1024)
 
 	blocks := []block{{patterns: []string{"*"}}}
-	skip := false // inside a Match block that is not "Match all"
-	var aliases, left []string
-	seen, leftSeen := map[string]bool{}, map[string]bool{}
-	leave := func(what string) {
-		if !leftSeen[what] {
-			leftSeen[what] = true
-			left = append(left, what)
-		}
-	}
+	var aliases []string
+	var left carry.Left
+	seen := map[string]bool{}
 	for scanner.Scan() {
 		raw := scanner.Text()
 		line := strings.TrimSpace(raw)
@@ -129,21 +244,15 @@ func Parse(text string) (*Parsed, error) {
 		}
 		switch strings.ToLower(key) {
 		case "match":
-			// Conditions (user, exec, network) are not evaluated here.
-			if skip = !strings.EqualFold(val, "all"); skip {
-				leave(line)
-			} else {
-				blocks = append(blocks, block{patterns: []string{"*"}})
-			}
+			blocks = append(blocks, block{match: criteria(words(val)), raw: line})
 			continue
 		case "include":
-			leave(line)
+			left.Add(line, "")
 			continue
 		case "host":
-			skip = false
 			// One Host line can name several aliases; each becomes a
 			// connection of its own.
-			ps := strings.Fields(strings.ReplaceAll(val, `"`, ""))
+			ps := words(val)
 			blocks = append(blocks, block{patterns: ps})
 			for _, a := range ps {
 				if !strings.ContainsAny(a, "*?!") && !seen[a] {
@@ -153,19 +262,21 @@ func Parse(text string) (*Parsed, error) {
 			}
 			continue
 		}
-		if !skip {
-			b := &blocks[len(blocks)-1]
-			b.lines = append(b.lines, directive{key, val, line})
-		}
+		b := &blocks[len(blocks)-1]
+		b.lines = append(b.lines, directive{key: key, val: val, raw: line, args: words(val)})
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	out := &Parsed{Left: left}
+	out := &Parsed{}
 	for _, a := range aliases {
 		e := Entry{Alias: a}
 		for _, b := range blocks {
-			if !b.matches(a) {
+			yes, known := b.applies(&e)
+			if !known {
+				left.Add(b.summary(), a)
+			}
+			if !yes {
 				continue
 			}
 			for _, d := range b.lines {
@@ -191,7 +302,22 @@ func Parse(text string) (*Parsed, error) {
 		}
 		out.Entries = append(out.Entries, e)
 	}
+	out.Left = left.List()
 	return out, nil
+}
+
+// summary is a Match line with the settings under it.
+func (b block) summary() string {
+	var keys []string
+	for _, d := range b.lines {
+		if !slices.Contains(keys, d.key) {
+			keys = append(keys, d.key)
+		}
+	}
+	if len(keys) == 0 {
+		return b.raw
+	}
+	return b.raw + " (" + strings.Join(keys, ", ") + ")"
 }
 
 // sameHost finds the entry that e is another name of: named on one Host
@@ -232,7 +358,7 @@ var repeatable = map[string]bool{"certificatefile": true, "sendenv": true}
 // value read wins for single-valued keys; IdentityFile and the forwards
 // accumulate.
 func applyDirective(e *Entry, d directive) {
-	val := strings.Trim(d.val, `"`)
+	val := d.arg()
 	other := func() {
 		for _, l := range e.OtherLines {
 			if l == d.raw || strings.EqualFold(firstWord(l), d.key) && !repeatable[strings.ToLower(d.key)] {
@@ -242,7 +368,7 @@ func applyDirective(e *Entry, d directive) {
 		e.OtherLines = append(e.OtherLines, d.raw)
 	}
 	forward := func(kind string) {
-		f := strings.Fields(val)
+		f := d.args
 		var target string
 		if len(f) > 1 {
 			target = f[1]
@@ -267,7 +393,9 @@ func applyDirective(e *Entry, d directive) {
 			e.User = val
 		}
 	case "port":
-		if n, err := strconv.Atoi(val); err == nil && n > 0 && n <= 65535 && e.Port == 0 {
+		if n, err := strconv.Atoi(val); err != nil || n <= 0 || n > 65535 {
+			other()
+		} else if e.Port == 0 {
 			e.Port = n
 		}
 	case "serveraliveinterval":
@@ -353,19 +481,34 @@ func firstWord(line string) string {
 }
 
 // jumpOfCommand returns the jump host of the old way to write ProxyJump,
-// "ssh [-q] -W %h:%p [-p port] [user@]host", and "" for any other command.
+// "ssh [-q] -W %h:%p [-p port] [-l user] [user@]host", and "" for any other
+// command.
 func jumpOfCommand(cmd string) string {
 	f := strings.Fields(strings.Trim(cmd, `"`))
-	if len(f) == 0 || path.Base(f[0]) != "ssh" {
+	if len(f) > 0 && f[0] == "exec" {
+		f = f[1:]
+	}
+	if n := len(f); n > 0 && (f[n-1] == "2>/dev/null" || strings.EqualFold(f[n-1], "2>nul")) {
+		f = f[:n-1]
+	}
+	if len(f) == 0 {
 		return ""
 	}
-	host, port, w := "", "", false
+	prog := strings.ToLower(strings.Trim(f[0], `"`))
+	if prog = prog[strings.LastIndexAny(prog, `/\`)+1:]; prog != "ssh" && prog != "ssh.exe" {
+		return ""
+	}
+	host, port, user, w := "", "", "", false
 	for i := 1; i < len(f); i++ {
 		switch {
 		case f[i] == "-W" && i+1 < len(f) && strings.Trim(f[i+1], "[]") != "" && strings.ReplaceAll(strings.ReplaceAll(f[i+1], "[", ""), "]", "") == "%h:%p":
 			w = true
 			i++
-		case f[i] == "-q":
+		// Quiet, agent and terminal: nothing about the way.
+		case slices.Contains([]string{"-q", "-A", "-a", "-T", "-x"}, f[i]):
+		case f[i] == "-l" && i+1 < len(f):
+			user = f[i+1]
+			i++
 		case f[i] == "-p" && i+1 < len(f):
 			port = f[i+1]
 			i++
@@ -377,6 +520,9 @@ func jumpOfCommand(cmd string) string {
 	}
 	if !w || host == "" {
 		return ""
+	}
+	if user != "" && !strings.Contains(host, "@") {
+		host = user + "@" + host
 	}
 	if port != "" {
 		return host + ":" + port
@@ -418,6 +564,7 @@ type Summary struct {
 	AliasesMerged      int                `json:"aliases_merged"`
 	JumpLinked         int                `json:"jump_linked"` // connections whose jump hosts are links
 	JumpUnresolved     []string           `json:"jump_unresolved"`
+	JumpExisting       []string           `json:"jump_existing"` // linked to a connection from before, by name
 	ForwardsCreated    int                `json:"forwards_created"`
 	IdentityFilesNoted int                `json:"identity_files_noted"`
 	NotCarried         []carry.NotCarried `json:"not_carried"`
@@ -433,10 +580,13 @@ type Summary struct {
 // every host behind it. Any other one is written out, and named in
 // Summary.JumpUnresolved.
 func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
-	sum := &Summary{JumpUnresolved: []string{}, Warnings: []string{}}
+	sum := &Summary{JumpUnresolved: []string{}, JumpExisting: []string{}, Warnings: []string{}}
 	var left carry.Left
 	for _, l := range cfg.Left {
-		left.Add(l, "")
+		left.Add(l.What, "")
+		for _, h := range l.Hosts {
+			left.Add(l.What, h)
+		}
 	}
 
 	// Existing connections by name: a duplicate is skipped, but can still be
@@ -446,9 +596,27 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		return nil, fmt.Errorf("list connections: %w", err)
 	}
 	byName := map[string]*store.Connection{}
+	count := map[string]int{}
 	for i := range existing {
 		byName[existing[i].Name] = &existing[i]
+		count[existing[i].Name]++
 	}
+	// before finds the connection a hop means that this config does not
+	// describe: a config brought over in parts names its bastion the same.
+	before := func(user, name string, port uint16) string {
+		c := byName[name]
+		if c == nil || count[name] != 1 || c.Protocol == "local" {
+			return ""
+		}
+		if port == 0 {
+			port = carry.Port(db, c.ID)
+		}
+		if !carry.Same(db, c, c.Hostname, user, port) {
+			return ""
+		}
+		return c.ID
+	}
+	fromBefore := map[string]bool{}
 
 	byAlias := map[string]Entry{}
 	alias := func(e Entry, id string, ids map[string]string) {
@@ -518,6 +686,12 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 						hops, linked = route(j, depth+1)
 					}
 				}
+			} else if id := before(user, host, port); id != "" {
+				hop.ID, linked = id, true
+				if !fromBefore[h] {
+					fromBefore[h] = true
+					sum.JumpExisting = append(sum.JumpExisting, h)
+				}
 			} else if !unresolved[h] {
 				unresolved[h] = true
 				sum.JumpUnresolved = append(sum.JumpUnresolved, h)
@@ -536,6 +710,9 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		for _, l := range e.OtherLines {
 			if k := firstWord(l); minor[strings.ToLower(k)] {
 				left.AddMinor(k, e.Alias)
+			} else if strings.HasSuffix(strings.ToLower(k), "forward") && !strings.EqualFold(k, "ForwardAgent") {
+				// Others of the host may well have come along: which one did not.
+				left.Add(l, e.Alias)
 			} else {
 				left.Add(k, e.Alias)
 			}

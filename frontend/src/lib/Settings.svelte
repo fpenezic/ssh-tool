@@ -7287,27 +7287,24 @@
         <strong>ssh_config import:</strong>
         <ul>
           <li>Connections created: {sshConfigSummary.connections_created}</li>
-          <li>Skipped (name conflict): {sshConfigSummary.connections_skipped}</li>
+          <li>Skipped, a connection of that name was there already: {sshConfigSummary.connections_skipped}</li>
           {#if sshConfigSummary.aliases_merged}
             <li>Second names of a host, kept as its tags: {sshConfigSummary.aliases_merged}</li>
           {/if}
           <li>Connections with a linked jump host: {sshConfigSummary.jump_linked}</li>
+          {#if sshConfigSummary.jump_existing.length}
+            <li>Jump hosts linked to connections you already had: {sshConfigSummary.jump_existing.join(", ")}</li>
+          {/if}
           <li>Port forwards created: {sshConfigSummary.forwards_created}</li>
           {#if sshConfigSummary.jump_unresolved.length}
-            <li>Jump hosts not in this config, kept as typed: {sshConfigSummary.jump_unresolved.length}</li>
+            <li class="warn">Jump hosts neither in this config nor among your connections: {sshConfigSummary.jump_unresolved.join(", ")}. The name is used as the address; if it is only a name from another config, edit the jump host.</li>
           {/if}
           <li>IdentityFile paths recorded in notes: {sshConfigSummary.identity_files_noted}</li>
           {#if sshConfigSummary.warnings.length}
             <li class="warn">Warnings: {sshConfigSummary.warnings.length}</li>
           {/if}
         </ul>
-        <ImportNotCarried items={sshConfigSummary.not_carried} note="These settings have no match here or are left out on purpose. Lines that belong to a connection are in its Notes; Match blocks and included files were not read." />
-        {#if sshConfigSummary.jump_unresolved.length}
-          <details>
-            <summary>Jump hosts not in this config</summary>
-            <ul>{#each sshConfigSummary.jump_unresolved as j}<li>{j}</li>{/each}</ul>
-          </details>
-        {/if}
+        <ImportNotCarried items={sshConfigSummary.not_carried} note="Each line with the connections it is about; their Notes have it too. An Include names a file that was not read: paste that file as well. A Match block is listed when it depends on more than the host name and user; its settings, in brackets, may be missing on the connections named." />
         {#if sshConfigSummary.warnings.length}
           <details>
             <summary>Warnings</summary>
@@ -7353,7 +7350,7 @@
         <ul>
           <li>Connections created: {mobaSummary.connections_created}</li>
           <li>Folders created: {mobaSummary.folders_created}</li>
-          <li>Skipped (name conflict): {mobaSummary.connections_skipped}</li>
+          <li>Skipped, a connection of that name was there already: {mobaSummary.connections_skipped}</li>
           <li>Skipped (not SSH): {mobaSummary.skipped_non_ssh}</li>
           {#if mobaSummary.warnings.length}
             <li class="warn">Warnings: {mobaSummary.warnings.length}</li>
@@ -7408,7 +7405,7 @@
         <strong>PuTTY import:</strong>
         <ul>
           <li>Connections created: {puttySummary.connections_created}</li>
-          <li>Skipped (name conflict): {puttySummary.connections_skipped}</li>
+          <li>Skipped, a connection of that name was there already: {puttySummary.connections_skipped}</li>
           <li>Skipped (not SSH): {puttySummary.skipped_non_ssh}</li>
           <li>Connections with a linked jump host: {puttySummary.jump_linked}</li>
           <li>Port forwards created: {puttySummary.forwards_created}</li>
@@ -7463,7 +7460,7 @@
         <ul>
           <li>Connections created: {superSummary.connections_created}</li>
           <li>Folders created: {superSummary.folders_created}</li>
-          <li>Skipped (name conflict): {superSummary.connections_skipped}</li>
+          <li>Skipped, a connection of that name was there already: {superSummary.connections_skipped}</li>
           <li>Skipped (not SSH): {superSummary.skipped_non_ssh}</li>
           {#if superSummary.warnings.length}
             <li class="warn">Warnings: {superSummary.warnings.length}</li>

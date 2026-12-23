@@ -1999,7 +1999,7 @@ tunnel popover on a pane header, and in the quick palette.
 **Web pages through this tunnel** on a forward's card holds its bookmarks. After **Open URL...** with an address typed by hand, **Save this page** keeps it there. Stopping a forward also ends the connections open through it, so a page already loaded stops working too.
 
 **Bookmarks in the connection tree.** The bookmark button on a
-bookmark's chip (or **In tree** when adding one) shows it as a row under
+bookmark's chip (or **Show in tree** when adding one) shows it as a row under
 its connection, with a mauve bookmark icon and the URL's host on the
 right. It behaves like a connection row: click selects, double-click or
 Enter opens it - connecting and starting the tunnel first if they are
@@ -3929,12 +3929,14 @@ never auto-import for security).
 Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes a connection with everything that applies to it, worked out as ssh does: from the top, every block that matches, the first value wins. `Host *` and `Host web-*` are not connections, but what they set reaches the hosts they match.
 
 - `HostName`, `User`, `Port` and `ServerAliveInterval` (keepalive) land on the connection.
-- `ProxyJump`, and the older `ProxyCommand ssh -W %h:%p <host>`, become the jump host. A bastion from the same config is linked to its connection, so a VPN or a password you set there counts for every host behind it. Any other is kept as typed.
+- `ProxyJump`, and the older `ProxyCommand ssh -W %h:%p <host>`, become the jump host. A bastion from the same config is linked to its connection, so a VPN or a password you set there counts for every host behind it. One that is not in the config is linked to a connection you already have by that name, when there is exactly one and its user and port are not others than the line asks for; the summary names these. Any other name is used as the address.
 - `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards that start with the connection.
 - Two names on one `Host` line that lead to the same `HostName` are one connection; the second name becomes a tag.
 - `IdentityFile` paths go to the connection's notes - **we do not auto-import private keys off disk**. Other settings go to the notes too.
 
-The summary lists what was not taken over, by setting and connection. `Match` blocks (other than `Match all`) and `Include` files are not read.
+`Match` blocks on `host`, `originalhost`, `user` and `all` are followed. One that asks for more (`exec`, a network, or `user` where the config sets none) is not applied, and the summary names it with its settings and the connections it may be about.
+
+The summary lists what was not taken over, by setting and connection. `Include` files are not read: paste them one after the other.
 
 ### MobaXterm import
 

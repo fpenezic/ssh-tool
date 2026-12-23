@@ -41,7 +41,7 @@ Host direct
 Host behind
   ProxyJump gate@outer.example.com:2200,bastion
 
-Match host *.internal
+Match exec "test -f /tmp/x" user root
   User matchuser
 
 Host *
@@ -101,7 +101,7 @@ func TestParseAppliesPatternsInOrder(t *testing.T) {
 		t.Errorf("dynamic forward: %+v", d)
 	}
 	if len(cfg.Left) != 2 {
-		t.Errorf("left out of the file: %q", cfg.Left)
+		t.Errorf("left out of the file: %+v", cfg.Left)
 	}
 }
 
@@ -149,7 +149,7 @@ func TestApplyLinksJumpHosts(t *testing.T) {
 	for _, l := range sum.NotCarried {
 		left[l.What] = len(l.Hosts)
 	}
-	if left["ForwardAgent"] != len(cfg.Entries) || left["ProxyCommand"] != 1 || left["LocalForward"] != 1 {
+	if left["ForwardAgent"] != len(cfg.Entries) || left["ProxyCommand"] != 1 || left["LocalForward /tmp/s.sock db:5432"] != 1 {
 		t.Errorf("not carried: %v", left)
 	}
 
@@ -325,5 +325,128 @@ func TestExplicitPortBeatsTheFolder(t *testing.T) {
 				t.Errorf("jump host: %+v", j)
 			}
 		}
+	}
+}
+
+func TestTrailingCommentsAndQuotes(t *testing.T) {
+	cfg, err := Parse(`
+Host c "two words" # not a host
+  HostName c.example.com # x
+  User "quoted user" # x
+  Port 2022   # x
+  ServerAliveInterval 20 # secs
+  ProxyJump gw # via the gateway
+  LocalForward 5001 localhost:5001 # x
+  LocalForward 5002 /run/a.sock # x
+Host bad
+  Port ssh
+`)
+	if err != nil || len(cfg.Entries) != 2 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	e := cfg.Entries[0]
+	if e.HostName != "c.example.com" || e.User != "quoted user" || e.Port != 2022 || e.KeepAlive != 20 ||
+		len(e.ProxyJump) != 1 || e.ProxyJump[0] != "gw" || len(e.Forwards) != 1 || len(e.OtherLines) != 1 {
+		t.Errorf("%+v", e)
+	}
+	if n := e.AlsoKnownAs; len(n) != 1 || n[0] != "two words" {
+		t.Errorf("other names %q", n)
+	}
+	if o := cfg.Entries[1].OtherLines; len(o) != 1 || o[0] != "Port ssh" {
+		t.Errorf("a port that is none: %q", o)
+	}
+}
+
+func TestMatchBlocks(t *testing.T) {
+	cfg, err := Parse(`
+Host db
+  HostName 10.1.1.1
+Host web
+  HostName %h.example.com
+  User deploy
+Host plain
+Match host 10.1.1.*
+  Port 2299
+Match originalhost web,x !host *.internal
+  Port 2200
+Match user deploy
+  ServerAliveInterval 10
+Match host 10.1.1.* exec "true"
+  Compression yes
+Match all
+  User late
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]Entry{}
+	for _, e := range cfg.Entries {
+		by[e.Alias] = e
+	}
+	if by["db"].Port != 2299 || by["web"].Port != 2200 || by["plain"].Port != 0 || by["web"].KeepAlive != 10 || by["db"].User != "late" || by["web"].User != "deploy" {
+		t.Errorf("%+v", by)
+	}
+	got := map[string]string{}
+	for _, l := range cfg.Left {
+		got[l.What] = strings.Join(l.Hosts, " ")
+	}
+	// Whose user is not set, that depends on who runs ssh.
+	if len(got) != 2 || got[`Match host 10.1.1.* exec "true" (Compression)`] != "db" || got["Match user deploy (ServerAliveInterval)"] != "db plain" {
+		t.Errorf("left: %v", got)
+	}
+}
+
+func TestJumpOfCommandForms(t *testing.T) {
+	for cmd, want := range map[string]string{
+		"ssh -p 2022 -l hopper -W %h:%p mid":              "hopper@mid:2022",
+		"ssh -W %h:%p gw 2>/dev/null":                     "gw",
+		"exec ssh -A -W %h:%p gw":                         "gw",
+		`C:\Windows\System32\OpenSSH\ssh.exe -W %h:%p gw`: "gw",
+		"ssh -l a -W %h:%p b@gw":                          "b@gw",
+		"ssh gw nc %h %p":                                 "",
+		"ssh -o ProxyCommand=x -W %h:%p gw":               "",
+		"notssh -W %h:%p gw":                              "",
+	} {
+		if got := jumpOfCommand(cmd); got != want {
+			t.Errorf("%s: %q, want %q", cmd, got, want)
+		}
+	}
+}
+
+// A second config names a bastion the first one brought.
+func TestJumpHostFromBefore(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	user, port := "ops", uint16(2200)
+	mk := func(name string) string {
+		c, err := db.CreateConnection(store.NewConnection{Name: name, Hostname: name + ".example.com", Overrides: store.InheritableSettings{Username: &user, Port: &port}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	gw := mk("gw")
+	mk("twice")
+	mk("twice")
+	cfg, _ := Parse("Host a\n ProxyJump gw\nHost b\n ProxyJump ops@gw:2200\nHost c\n ProxyJump other@gw\nHost d\n ProxyJump twice\nHost e\n ProxyJump gw:22\n")
+	sum, err := Apply(db, cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns, _ := db.ListConnections(nil)
+	for _, c := range conns {
+		if len(c.Name) > 1 {
+			continue
+		}
+		id := c.Overrides.JumpHost.Chain.ConnectionID
+		if linked := id != nil && *id == gw; linked != (c.Name == "a" || c.Name == "b") {
+			t.Errorf("%s linked: %v", c.Name, linked)
+		}
+	}
+	if strings.Join(sum.JumpExisting, " ") != "gw ops@gw:2200" || strings.Join(sum.JumpUnresolved, " ") != "other@gw twice gw:22" {
+		t.Errorf("%+v", sum)
 	}
 }
