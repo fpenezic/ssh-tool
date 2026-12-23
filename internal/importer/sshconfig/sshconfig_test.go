@@ -178,3 +178,72 @@ func TestSplitHop(t *testing.T) {
 		}
 	}
 }
+
+func TestTokensTimesAndRepeatedLines(t *testing.T) {
+	cfg, err := Parse(`Host app
+  HostName app.example.com
+  User deploy
+  ProxyCommand ssh -W %h:%p %r@bastion
+  ServerAliveInterval 1m
+  CertificateFile ~/.ssh/a-cert.pub
+  CertificateFile ~/.ssh/b-cert.pub
+
+Host nouser
+  HostName nouser.example.com
+  ProxyCommand ssh -W %h:%p %r@bastion
+
+Host *
+  ServerAliveInterval 30
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := cfg.Entries[0]
+	if app.ProxyJump[0] != "deploy@bastion" || app.KeepAlive != 60 || len(app.OtherLines) != 2 {
+		t.Errorf("app: %+v", app)
+	}
+	if e := cfg.Entries[1]; e.ProxyJump[0] != "bastion" || e.KeepAlive != 30 {
+		t.Errorf("nouser: %+v", e)
+	}
+	for in, want := range map[string]int{"0": 0, "90": 90, "1h30m": 5400, "2M10": 130, "": -1, "m": -1, "5x": -1, "99999999999999999999w": -1} {
+		n, ok := seconds(in)
+		if !ok {
+			n = -1
+		}
+		if n != want {
+			t.Errorf("seconds(%q) = %d, want %d", in, n, want)
+		}
+	}
+}
+
+// A connection that was there before is linked only when it is the same login.
+func TestExistingBastionWithAnotherLogin(t *testing.T) {
+	for user, linked := range map[string]bool{"jump": true, "other": false} {
+		db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		had, err := db.CreateConnection(store.NewConnection{Name: "edge", Hostname: "edge.example.com", Overrides: store.InheritableSettings{Username: &user}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, _ := Parse("Host edge\n HostName edge.example.com\n User jump\nHost app\n HostName app.example.com\n ProxyJump edge\n")
+		if _, err := Apply(db, cfg, ""); err != nil {
+			t.Fatal(err)
+		}
+		conns, _ := db.ListConnections(nil)
+		for _, c := range conns {
+			if c.Name != "app" {
+				continue
+			}
+			j := c.Overrides.JumpHost.Chain
+			if got := j.ConnectionID != nil && *j.ConnectionID == had.ID; got != linked {
+				t.Errorf("existing user %s: linked %v, want %v", user, got, linked)
+			}
+			if !linked && *j.Username != "jump" {
+				t.Errorf("the imported user is lost: %+v", j)
+			}
+		}
+	}
+}

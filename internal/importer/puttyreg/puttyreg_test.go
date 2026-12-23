@@ -191,3 +191,31 @@ func TestProxyTunnelsAndKey(t *testing.T) {
 		t.Errorf("not carried: %+v", sum.NotCarried)
 	}
 }
+
+// Two sessions on one endpoint: the proxy goes to the one it names.
+func TestProxyNamedSessionFirst(t *testing.T) {
+	const s = `[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\`
+	entries, sum, err := Parse("Windows Registry Editor Version 5.00\n\n" +
+		s + "a%20first]\n\"HostName\"=\"edge.example.com\"\n\"Protocol\"=\"ssh\"\n\n" +
+		s + "edge]\n\"HostName\"=\"edge.example.com\"\n\"Protocol\"=\"ssh\"\n\n" +
+		s + "web]\n\"HostName\"=\"web.example.com\"\n\"Protocol\"=\"ssh\"\n\"ProxyMethod\"=dword:00000006\n\"ProxyHost\"=\"edge\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := Apply(db, entries, sum, ""); err != nil {
+		t.Fatal(err)
+	}
+	conns, _ := db.ListConnections(nil)
+	by := map[string]store.Connection{}
+	for _, c := range conns {
+		by[c.Name] = c
+	}
+	if j := by["web"].Overrides.JumpHost; j == nil || *j.Chain.ConnectionID != by["edge"].ID {
+		t.Errorf("web: %+v", j)
+	}
+}

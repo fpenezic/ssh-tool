@@ -303,7 +303,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		sessions[e.Name] = e
 		if c := byName[e.Name]; c != nil {
 			sum.ConnectionsSkipped++
-			if strings.EqualFold(c.Hostname, e.Host) {
+			if carry.Same(c, e.Host, e.User, e.Port) {
 				ids[e.Name] = c.ID
 			}
 			continue
@@ -368,6 +368,10 @@ func linkProxy(p carry.Hop, self string, entries []Entry, sessions map[string]En
 			p.User = e.User
 		}
 		p.Host, p.Port = e.Host, e.Port
+		if p.User == e.User && ids[e.Name] != "" {
+			p.ID = ids[e.Name]
+			return p
+		}
 	}
 	port := func(n uint16) uint16 {
 		if n == 0 {
