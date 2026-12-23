@@ -3,8 +3,10 @@ package creds
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // newVaultAt returns an initialized, unlocked vault backed by a tempdir file.
@@ -223,5 +225,46 @@ func TestSaveFromBeforeALockDoesNotUndoLaterOnes(t *testing.T) {
 	}
 	if s, ok, err := fresh.Get("a"); s != "1" || !ok || err != nil {
 		t.Errorf("saved after the unlock: %q %v %v", s, ok, err)
+	}
+}
+
+// Unlocking a vault that is unlocked already replaces the instance too; saves
+// running meanwhile must all be in the file afterwards.
+func TestSavesDuringASecondUnlockAreKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	v := NewVault()
+	v.SetPath(path)
+	if err := v.Init("p", false); err != nil {
+		t.Fatal(err)
+	}
+	const n = 40
+	done := make(chan error, 1)
+	go func() {
+		for i := range n {
+			if err := v.Put(fmt.Sprint("a", i), "x"); err != nil {
+				done <- err
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		done <- nil
+	}()
+	for range 3 {
+		if err := v.Unlock("p", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	fresh := NewVault()
+	fresh.SetPath(path)
+	if err := fresh.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		if _, ok, err := fresh.Get(fmt.Sprint("a", i)); !ok || err != nil {
+			t.Errorf("a%d is gone (%v)", i, err)
+		}
 	}
 }

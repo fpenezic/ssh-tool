@@ -137,11 +137,16 @@ func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
 	if err != nil {
 		return err
 	}
+	if v.file != nil {
+		// Unlocked already: a save may have reached the file after that read.
+		v.file.retire()
+		v.file = nil
+		if uv, err = UnlockVault(v.path, passphrase); err != nil {
+			return err
+		}
+	}
 	if err := v.takeOwn(uv); err != nil {
 		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
-	}
-	if v.file != nil {
-		v.file.retire()
 	}
 	v.file = uv
 	if rememberOnMachine {
