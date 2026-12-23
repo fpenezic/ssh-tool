@@ -108,8 +108,11 @@ func TestCheckTellsMoreFromRefused(t *testing.T) {
 		pw   string
 		more bool
 	}{
-		"password, then a code":       {ssh.ServerConfig{PasswordCallback: password(code)}, "pw", true},
-		"password, then a key":        {ssh.ServerConfig{PasswordCallback: password(key)}, "pw", true},
+		"password, then a code": {ssh.ServerConfig{PasswordCallback: password(code)}, "pw", true},
+		"password, then a key":  {ssh.ServerConfig{PasswordCallback: password(key)}, "pw", true},
+		"hangs up after the key": {ssh.ServerConfig{MaxAuthTries: 1, KeyboardInteractiveCallback: func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return nil, &ssh.PartialSuccessError{Next: ssh.ServerAuthCallbacks{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, denied }}}
+		}}, "old", false},
 		"wrong password":              {ssh.ServerConfig{PasswordCallback: password(code)}, "old", false},
 		"one dialog, with a code":     {ssh.ServerConfig{KeyboardInteractiveCallback: pam("Password: ", "Verification code: ")}, "pw", true},
 		"one dialog, wrong password":  {ssh.ServerConfig{KeyboardInteractiveCallback: pam("Password: ")}, "old", false},

@@ -41,11 +41,26 @@ export function clashQuestion(c: CopyClash): string {
   return parts.join("\n\n");
 }
 
+/** The listing, plus what a server that ignores case (macOS, Windows) has under
+ *  an item's name in other letters: only the server can tell. */
+async function underOtherCase(items: Pick<SftpEntry, "name">[], to: string, dir: string, there: SftpEntry[]): Promise<SftpEntry[]> {
+  const exact = new Set(there.map((e) => e.name));
+  const folded = new Map(there.map((e) => [e.name.toLowerCase(), e]));
+  const more: SftpEntry[] = [];
+  for (const { name } of items) {
+    const t = folded.get(name.toLowerCase());
+    if (!t || exact.has(name)) continue;
+    const same = await api.sftpStat(to, `${dir.replace(/\/$/, "")}/${name}`).then(() => true, () => false);
+    if (same) more.push({ ...t, name });
+  }
+  return more.length ? [...there, ...more] : there;
+}
+
 /** Starts the copy and returns its transfer id; null when the user said no.
  *  Throws when it cannot start. */
 export async function startCopy(from: string, items: SftpEntry[], to: string, toDir: string, toName: string): Promise<string | null> {
   const there = await api.sftpList(to, toDir);
-  const c = copyClash(items, there.entries ?? []);
+  const c = copyClash(items, await underOtherCase(items, to, there.path, there.entries ?? []));
   if (c.blocked.length) {
     throw new Error(`Nothing was copied. In ${there.path} a file and a folder share a name: ${c.blocked.join(", ")}`);
   }

@@ -78,11 +78,17 @@ var writing sync.Map
 // beginning.
 func (c *copier) partName(src string, fi os.FileInfo, dst string) string {
 	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", c.source, src, fi.Size(), fi.ModTime().Unix()))
-	base := path.Base(dst)
-	if len(base) > 200 { // file names end at 255 bytes
-		base = base[:200]
+	return fmt.Sprintf("%s.%x%s", shortName(dst), h[:5], PartSuffix)
+}
+
+// shortName leaves room in a path's last name for an addition: file names end
+// at 255 bytes.
+func shortName(p string) string {
+	dir, base := path.Split(p)
+	if len(base) > 200 {
+		base = strings.ToValidUTF8(base[:200], "")
 	}
-	return path.Join(path.Dir(dst), fmt.Sprintf("%s.%x%s", base, h[:5], PartSuffix))
+	return dir + base
 }
 
 func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, sameServer bool) error {
@@ -105,7 +111,9 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 		if err != nil {
 			return fmt.Errorf("source: %s: %w", src, err)
 		}
-		if _, err := dc.Lstat(dst); err == nil && !slices.Contains(c.replace, path.Base(src)) && !(sameServer && path.Clean(src) == dst) {
+		_, err = dc.Lstat(dst)
+		fresh := err != nil
+		if !fresh && !slices.Contains(c.replace, path.Base(src)) && !(sameServer && path.Clean(src) == dst) {
 			return fmt.Errorf("target: %s appeared there meanwhile, nothing was copied", dst)
 		}
 		if sameServer {
@@ -122,7 +130,7 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 		}
 		if !fi.IsDir() {
 			if len(srcs) == 1 {
-				_, err := c.file(src, dst, func(w, total int64) {
+				_, err := c.file(src, dst, fresh, func(w, total int64) {
 					c.onProgress(DirProgress{BytesDone: w, BytesTotal: total})
 				})
 				return err
@@ -131,11 +139,11 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 				c.res.Skipped++
 				continue
 			}
-			c.files = append(c.files, copyItem{src: src, dst: dst, rel: path.Base(src), size: fi.Size()})
+			c.files = append(c.files, copyItem{src: src, dst: dst, rel: path.Base(src), size: fi.Size(), fresh: fresh})
 			c.bytes += fi.Size()
 			continue
 		}
-		if err := c.addTree(path.Clean(src), dst); err != nil {
+		if err := c.addTree(path.Clean(src), dst, fresh); err != nil {
 			return err
 		}
 	}
@@ -149,7 +157,9 @@ func underRemote(root, p string) bool {
 
 // file is downloadFile and uploadFile end to end: concurrent reads on one
 // side, concurrent writes on the other, with the same .part and resume rules.
-func (c *copier) file(srcPath, dstPath string, onProgress func(written, total int64)) (int64, error) {
+// fresh: dstPath was not there when the copy began, so nobody agreed to
+// replace it.
+func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(written, total int64)) (int64, error) {
 	sc, dc, cancel := c.sc, c.dc, c.cancel
 	fi, err := sc.Stat(srcPath)
 	if err != nil {
@@ -160,8 +170,11 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	}
 	mode := fi.Mode().Perm()
 	var old *sftp.FileStat
-	_, err = dc.Lstat(dstPath)
-	isNew := err != nil
+	if fresh {
+		if err := c.appeared(dstPath); err != nil {
+			return 0, err
+		}
+	}
 	if di, err := dc.Stat(dstPath); err == nil {
 		if di.IsDir() {
 			return 0, errors.New("target: there is a folder with that name")
@@ -273,17 +286,18 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	if err := dst.Close(); err != nil {
 		return off + n, fmt.Errorf("target: %w", err)
 	}
+	if fresh {
+		if err := c.appeared(dstPath); err != nil {
+			return off + n, err
+		}
+	}
 	if mode&0o200 == 0 && kept {
 		if kept, err = setMode(dc, part, mode|0o200, mode); err != nil {
 			return off + n, fmt.Errorf("target: %w", err)
 		}
 	}
-	if isNew {
-		if _, err := dc.Lstat(dstPath); err == nil {
-			return off + n, fmt.Errorf("target: %s appeared there meanwhile and was not replaced", dstPath)
-		}
-	}
 	if err := renameReplacing(dc, part, dstPath); err != nil {
+		_ = dc.Chmod(part, mode|0o200) // the next try opens it again
 		return off + n, fmt.Errorf("target: %w", err)
 	}
 	if !kept {
@@ -293,6 +307,15 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 		c.res.LostGroup++
 	}
 	return off + n, nil
+}
+
+// appeared is the error for a file or folder that is there now and was not
+// when the copy began.
+func (c *copier) appeared(p string) error {
+	if _, err := c.dc.Lstat(p); err != nil {
+		return nil
+	}
+	return fmt.Errorf("target: %s appeared there meanwhile and was not replaced", p)
 }
 
 // keepOwner gives a file the owner and group of the one it replaces, or the
@@ -332,10 +355,11 @@ type copyItem struct {
 	src, dst, rel string
 	size          int64
 	mode          os.FileMode
+	fresh         bool // what it came with was not there when the copy began
 }
 
 // addTree plans a whole tree, before anything is written.
-func (c *copier) addTree(srcRoot, dstRoot string) error {
+func (c *copier) addTree(srcRoot, dstRoot string, fresh bool) error {
 	// "/.": a walk does not follow a link it starts at.
 	walker := c.sc.Walk(srcRoot + "/.")
 	for walker.Step() {
@@ -355,7 +379,7 @@ func (c *copier) addTree(srcRoot, dstRoot string) error {
 		}
 		sub := strings.TrimPrefix(strings.TrimPrefix(p, srcRoot), "/")
 		fi := walker.Stat()
-		it := copyItem{src: p, dst: path.Join(dstRoot, sub), rel: path.Join(path.Base(srcRoot), sub), size: fi.Size(), mode: fi.Mode().Perm()}
+		it := copyItem{src: p, dst: path.Join(dstRoot, sub), rel: path.Join(path.Base(srcRoot), sub), size: fi.Size(), mode: fi.Mode().Perm(), fresh: fresh}
 		switch {
 		case fi.IsDir():
 			c.dirs = append(c.dirs, it)
@@ -397,6 +421,9 @@ func (c *copier) run() (err error) {
 			if !fi.IsDir() {
 				return fmt.Errorf("target: %s is not a folder", d.dst)
 			}
+			if d.fresh {
+				return c.appeared(d.dst)
+			}
 			// Merged into, its permissions stay. Where they cannot be opened
 			// for the copy, the first file says so.
 			if have := fi.Mode().Perm(); have&0o700 != 0o700 {
@@ -428,7 +455,7 @@ func (c *copier) run() (err error) {
 		prog.CurrentPath, prog.FilesDone = it.rel, i
 		c.onProgress(prog)
 		base := prog.BytesDone
-		n, err := c.file(it.src, it.dst, func(w, _ int64) {
+		n, err := c.file(it.src, it.dst, it.fresh, func(w, _ int64) {
 			prog.BytesDone = base + w
 			c.onProgress(prog)
 		})

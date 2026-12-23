@@ -359,3 +359,42 @@ func TestSftpCopyDoesNotReplaceWhatAppeared(t *testing.T) {
 		t.Errorf("replaced: %q %v", got, err)
 	}
 }
+
+// The same for one that appeared before its turn in a copy of several items,
+// and a read-only file can be tried again afterwards.
+func TestSftpCopyDoesNotReplaceWhatAppearedBeforeItsTurn(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	srcs := []string{filepath.Join(dir, "big"), filepath.Join(dir, "conf")}
+	writeRandom(t, srcs[0], 1<<20)
+	want := writeRandom(t, srcs[1], 2<<20)
+	theirs := filepath.Join(into, "conf")
+	put := func(DirProgress) { _ = os.WriteFile(theirs, []byte("theirs"), 0o600) }
+	_, err := SftpCopy(a, srcs, b, into, nil, "a", "b", put, nil)
+	if got, _ := os.ReadFile(theirs); err == nil || string(got) != "theirs" {
+		t.Errorf("replaced: %q %v", got, err)
+	}
+	_ = os.Remove(theirs)
+	if err := os.Chmod(srcs[1], 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SftpCopy(a, srcs[1:], b, into, nil, "a", "b", put, nil); err == nil {
+		t.Error("a read-only one replaced it")
+	}
+	if _, err := SftpCopy(a, srcs[1:], b, into, []string{"conf"}, "a", "b", noProgress, nil); err != nil {
+		t.Errorf("again: %v", err)
+	}
+	if got, _ := os.ReadFile(theirs); !bytes.Equal(got, want) {
+		t.Error("the agreed copy did not arrive")
+	}
+}
+
+func TestShortName(t *testing.T) {
+	long := strings.Repeat("a", 199) + "\u010d" + strings.Repeat("b", 50)
+	if got := shortName("/d/" + long); got != "/d/"+strings.Repeat("a", 199) {
+		t.Errorf("%q", got)
+	}
+	if got := shortName("/d/x"); got != "/d/x" {
+		t.Errorf("%q", got)
+	}
+}

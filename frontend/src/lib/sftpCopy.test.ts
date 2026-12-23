@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SftpEntry } from "./api";
-import { clashQuestion, copyClash, itemsLabel } from "./sftpCopy";
+import { clashQuestion, copyClash, itemsLabel, startCopy } from "./sftpCopy";
+
+const mock = vi.hoisted(() => ({ ignoresCase: true, asked: 0 }));
+const start = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "t1"));
+vi.mock("./api", () => ({ api: {
+  sftpList: async () => ({ path: "/srv", entries: [{ name: "README.md", is_dir: false, is_link: false }] }),
+  sftpStat: async (_: string, p: string) => { if (!mock.ignoresCase) throw new Error("not there"); return { path: p }; },
+  sftpStartCopy: start,
+} }));
+vi.mock("./confirmModal.svelte.ts", () => ({ showConfirm: async () => { mock.asked++; return true; } }));
 
 const e = (name: string, is_dir = false, is_link = false) => ({ name, is_dir, is_link }) as SftpEntry;
 
@@ -34,4 +43,12 @@ describe("clashQuestion", () => {
 
 it("itemsLabel", () => {
   expect([itemsLabel([e("a")]), itemsLabel([e("d", true)]), itemsLabel([e("a"), e("b")])]).toEqual(["a", "d/", "2 items"]);
+});
+
+it("asks about a name in other letters only where the server takes it for the same", async () => {
+  await startCopy("a", [e("Readme.md")], "b", "/srv", "mac");
+  expect([mock.asked, start.mock.calls[0][4]]).toEqual([1, ["Readme.md"]]);
+  mock.ignoresCase = false;
+  await startCopy("a", [e("Readme.md")], "b", "/srv", "linux");
+  expect([mock.asked, start.mock.calls[1][4]]).toEqual([1, []]);
 });
