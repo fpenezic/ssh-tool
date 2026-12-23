@@ -2659,7 +2659,11 @@ func (a *App) syncGenerationFor(transport string) int64 {
 }
 
 func (a *App) setSyncGeneration(gen int64) error {
-	return a.db.SetSetting(a.syncGenerationKey(a.syncTransportName()), strconv.FormatInt(gen, 10))
+	return a.setSyncGenerationFor(a.syncTransportName(), gen)
+}
+
+func (a *App) setSyncGenerationFor(transport string, gen int64) error {
+	return a.db.SetSetting(a.syncGenerationKey(transport), strconv.FormatInt(gen, 10))
 }
 
 func (a *App) SyncConfigGet() SyncConfig {
@@ -2916,7 +2920,10 @@ func (a *App) SyncSftpConfigSet(in SyncSftpConfigInput) error {
 // Returns a syncer.Transport interface so Push/Pull/FetchMeta are
 // transport-agnostic. Errors are user-actionable ("set X first").
 func (a *App) syncClient() (syncer.Transport, string, error) {
-	cfg := a.SyncConfigGet()
+	return a.syncClientFor(a.SyncConfigGet())
+}
+
+func (a *App) syncClientFor(cfg SyncConfig) (syncer.Transport, string, error) {
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, "", fmt.Errorf("unlock the vault first - sync credentials live in it")
 	}
@@ -3408,7 +3415,10 @@ type SyncPullLiveResult struct {
 func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
-	dav, phrase, err := a.syncClient()
+	// Which transport this pull is for is settled here: another can be
+	// selected while it runs.
+	cfg := a.SyncConfigGet()
+	dav, phrase, err := a.syncClientFor(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -3511,7 +3521,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		a.stagedOwnMu.Lock()
 		stageDone = sync.OnceFunc(a.stagedOwnMu.Unlock)
 		defer stageDone()
-		a.stagedTransport = a.syncTransportName()
+		a.stagedTransport = cfg.Transport
 		// Stage only the vault for a restart-time swap: the store is
 		// already applied live. Staging the snapshot's store as well would,
 		// on restart, undo what changed here meanwhile (an edit, a link)
@@ -3552,7 +3562,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 			return nil, fmt.Errorf("the connections are up to date, but the pulled passwords and keys could not be kept ready: pull again")
 		}
 	}
-	_ = a.setSyncGeneration(meta.Generation)
+	_ = a.setSyncGenerationFor(cfg.Transport, meta.Generation)
 	stageDone() // what follows may save such secrets itself
 	a.syncNotifiedGen = 0
 	// The remote lacks the catalog data this machine kept: push it back
@@ -3604,7 +3614,7 @@ func (a *App) refreshStagedOwnLocked() bool {
 	}
 	// The transport may have been switched since that pull.
 	if g := a.syncGenerationFor(a.stagedTransport); g > 0 {
-		if err := a.db.SetSetting(a.syncGenerationKey(a.stagedTransport), strconv.FormatInt(g-1, 10)); err != nil {
+		if err := a.setSyncGenerationFor(a.stagedTransport, g-1); err != nil {
 			log.Printf("sync: pull again for the passwords and keys, the need for it could not be recorded: %v", err)
 		}
 	}

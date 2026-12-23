@@ -142,6 +142,7 @@ func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
 		v.file.retire()
 		v.file = nil
 		if uv, err = UnlockVault(v.path, passphrase); err != nil {
+			v.wipeMemory() // locked now, and that holds no plaintext
 			return err
 		}
 	}
@@ -240,12 +241,17 @@ func (v *Vault) Lock(forgetSidecar bool) {
 		v.file.retire()
 	}
 	v.file = nil
+	v.wipeMemory()
+	if forgetSidecar {
+		_ = DeleteSidecar(v.path)
+	}
+}
+
+// wipeMemory drops the mirror. Call with mu held.
+func (v *Vault) wipeMemory() {
 	for k, b := range v.memory {
 		wipeBytes(b)
 		delete(v.memory, k)
-	}
-	if forgetSidecar {
-		_ = DeleteSidecar(v.path)
 	}
 }
 
@@ -405,14 +411,31 @@ func (v *Vault) Delete(account string) error {
 			return err
 		}
 	}
-	if err := file.Delete(account); err != nil {
-		if errors.Is(err, errRetired) && v.replaced(file) {
-			return v.Delete(account)
-		}
+	if err := v.deleteFrom(file, account); err != nil {
 		return err
 	}
 	v.tellOwnChange(account)
 	return nil
+}
+
+// deleteFrom removes account through file, or through the instance that took
+// its place meanwhile. Locked meanwhile it is an error, not the no-op of a
+// vault that was locked from the start: the account is still stored.
+func (v *Vault) deleteFrom(file *UnlockedVault, account string) error {
+	for {
+		err := file.Delete(account)
+		if !errors.Is(err, errRetired) {
+			return err
+		}
+		v.mu.Lock()
+		next := v.file
+		delete(v.memory, account)
+		v.mu.Unlock()
+		if next == nil || next == file {
+			return err
+		}
+		file = next
+	}
 }
 
 // VaultAccountKey is the canonical "current value" account name for a
