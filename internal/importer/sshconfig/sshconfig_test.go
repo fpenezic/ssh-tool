@@ -229,8 +229,9 @@ func TestExistingBastionWithAnotherLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, _ := Parse("Host edge\n HostName edge.example.com\n User jump\nHost app\n HostName app.example.com\n ProxyJump edge\n")
-		if _, err := Apply(db, cfg, ""); err != nil {
-			t.Fatal(err)
+		sum, err := Apply(db, cfg, "")
+		if err != nil || sum.ConnectionsCreated != 1 || len(sum.Warnings) != 0 {
+			t.Fatalf("apply: %+v %v", sum, err)
 		}
 		conns, _ := db.ListConnections(nil)
 		for _, c := range conns {
