@@ -502,7 +502,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			if known {
 				hop.Host = j.host()
 				sameUser := user == "" || user == j.User
-				samePort := port == 0 || int(port) == j.Port || (port == 22 && j.Port == 0)
+				samePort := port == 0 || int(port) == j.Port || (port == 22 && j.Port == 0 && carry.Port(db, ids[host]) == 22)
 				if id := ids[host]; id != "" && sameUser && samePort {
 					hop.ID, linked = id, true
 				} else {

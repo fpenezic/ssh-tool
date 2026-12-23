@@ -272,3 +272,26 @@ func TestLogTailStopDuringProbe(t *testing.T) {
 		t.Error("still running")
 	}
 }
+
+// A sudo that asks nothing may still not allow tail: the login user then waits
+// for the file, as it would without sudo.
+func TestLogTailMissingFileWithoutSudoRight(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(fakeSudo), 0o755); err != nil { // refuses -n
+		t.Fatal(err)
+	}
+	later := filepath.Join(dir, "later.log")
+	h, err := StartLogTail(execServer(t, dir), false, true, LogTailOptions{Kind: LogTailFile, Path: later}, nil, func(string, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Stop()
+	waitTail(t, h, "tail's note", func() bool { _, n := h.Snapshot(); return n > 0 })
+	if err := os.WriteFile(later, []byte("here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitTail(t, h, "the line", func() bool { l, _ := h.Snapshot(); return l[len(l)-1].Text == "here" })
+	if _, err := os.Stat(filepath.Join(dir, "sudo.log")); err != nil {
+		t.Error("sudo was not tried first")
+	}
+}

@@ -542,16 +542,13 @@ func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, op
 	if err != nil {
 		return nil, err
 	}
-	before := dh.h.Session(tabKey)
-	sess, err := a.dbSession(dh, tabKey, database)
+	sess, opened, err := a.dbSession(dh, tabKey, database)
 	if err != nil {
 		return nil, err
 	}
 	if waitCtx.Err() != nil && ctx.Err() == nil {
-		// Opened for this run, and not taken over by a newer one: the tab
-		// may be gone.
-		if sess != before && dh.h.Session(tabKey) == sess {
-			dh.h.CloseSession(tabKey)
+		if opened { // for this run: the tab may be gone
+			dh.h.DropSession(tabKey, sess)
 		}
 		return nil, errDbStopped
 	}
@@ -581,18 +578,19 @@ func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, op
 // dbSession returns the tab's session on database, opening it (or
 // reopening it on another database) as needed. A session holding an open
 // transaction is not swapped out from under it.
-func (a *App) dbSession(dh *dbHandle, tabKey, database string) (*dbx.Session, error) {
+func (a *App) dbSession(dh *dbHandle, tabKey, database string) (sess *dbx.Session, opened bool, err error) {
 	if s := dh.h.Session(tabKey); s != nil {
 		if s.Database == database {
-			return s, nil
+			return s, false, nil
 		}
 		if s.InTx() {
-			return nil, fmt.Errorf("this tab has an open transaction on %s: commit or roll back before switching database", s.Database)
+			return nil, false, fmt.Errorf("this tab has an open transaction on %s: commit or roll back before switching database", s.Database)
 		}
 	}
 	ctx, cancel := dbCtx()
 	defer cancel()
-	return dh.h.OpenSession(ctx, tabKey, database)
+	sess, err = dh.h.OpenSession(ctx, tabKey, database)
+	return sess, err == nil, err
 }
 
 func clip(s string, n int) string {

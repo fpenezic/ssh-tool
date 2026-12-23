@@ -298,3 +298,32 @@ Host web
 		t.Errorf("web: %+v via %+v", j, j.Via)
 	}
 }
+
+// "bastion:22" names a port; a folder with another one must not win.
+func TestExplicitPortBeatsTheFolder(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	port := uint16(2222)
+	f, err := db.CreateFolder(store.NewFolder{Name: "f", Settings: store.InheritableSettings{Port: &port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := Parse("Host edge\n HostName edge.example.com\nHost web\n HostName web.example.com\n ProxyJump edge:22\n")
+	if _, err := Apply(db, cfg, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	conns, err := db.ListConnections(nil)
+	if err != nil || len(conns) != 2 {
+		t.Fatalf("%d connections, %v", len(conns), err)
+	}
+	for _, c := range conns {
+		if c.Name == "web" {
+			if j := c.Overrides.JumpHost.Chain; j.ConnectionID != nil || j.Port == nil || *j.Port != 22 {
+				t.Errorf("jump host: %+v", j)
+			}
+		}
+	}
+}

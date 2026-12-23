@@ -135,6 +135,9 @@ func (t *Tunnel) dialName(ctx context.Context, network, host, port string, went 
 		if first == nil {
 			first = err
 		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: ctx.Err()} // not a timeout, whatever came before
+		}
 		if ctx.Err() != nil {
 			break
 		}

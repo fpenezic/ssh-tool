@@ -602,6 +602,20 @@ func (h *Handle) Session(id string) *Session {
 	return h.sessions[id]
 }
 
+// DropSession closes the key's session if it still is s; one that took its
+// place is left alone.
+func (h *Handle) DropSession(key string, s *Session) {
+	h.mu.Lock()
+	same := h.sessions[key] == s
+	if same {
+		delete(h.sessions, key)
+	}
+	h.mu.Unlock()
+	if same {
+		s.close()
+	}
+}
+
 // CloseSession closes the session open under id.
 func (h *Handle) CloseSession(id string) {
 	h.mu.Lock()

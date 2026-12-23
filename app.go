@@ -9611,7 +9611,11 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 			if at == "" || a.savedEndpoint(sid) != at {
 				return ""
 			}
-			return a.resolveSudoCandidate(sid)
+			pass := a.resolveSudoCandidate(sid)
+			if a.savedEndpoint(sid) != at { // edited while it was read
+				return ""
+			}
+			return pass
 		}
 	}
 	pump = newLogTailPump(func(b LogTailLineBatch) { EventsEmit("logtail_line_batch:"+tailID, b) })

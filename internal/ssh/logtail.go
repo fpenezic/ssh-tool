@@ -289,9 +289,13 @@ func StartLogTail(
 		defer close(h.done)
 		defer cancel()
 		cmd, prompt := baseCmd, "" // prompt "" = sudo has nothing to ask
+		fallback := ""
 		if !rootUser && logTailNeedsRoot(ctx, client, opts, sudoNoPwd) {
 			if sudoNoPwd {
 				cmd = "sudo -n " + baseCmd
+				if opts.Kind == LogTailFile {
+					fallback = baseCmd // sudo may allow some commands only
+				}
 			} else {
 				prompt = sudoPrompt + ":" + uuid.NewString()
 				cmd = "sudo -S -p '" + prompt + "' " + baseCmd
@@ -310,6 +314,10 @@ func StartLogTail(
 			if !clientAlive(client) {
 				signal("ended", "connection lost")
 				return
+			}
+			if attempt == 0 && res.neverRan && fallback != "" {
+				cmd, fallback, attempt = fallback, "", -1
+				continue
 			}
 			if attempt == 0 && res.neverRan {
 				signal("failed", res.reason())
