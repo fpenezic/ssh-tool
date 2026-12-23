@@ -3969,11 +3969,7 @@ first:
 reg export "HKCU\Software\SimonTatham\PuTTY\Sessions" putty-sessions.reg
 ```
 
-then load the `.reg` file in **Settings > Import > PuTTY / KiTTY**.
-Only `Protocol=ssh` sessions import (serial / telnet are skipped);
-`user@host` in the HostName box is split into username + hostname.
-KiTTY registry exports parse identically. UTF-16 `.reg` files (the
-`reg.exe` default) are handled.
+then load the `.reg` file in **Settings > Import > PuTTY / KiTTY**. Only `Protocol=ssh` sessions import (serial / telnet are skipped); `user@host` in the HostName box is split into username + hostname. KiTTY registry exports parse identically. UTF-16 `.reg` files (the `reg.exe` default) are handled.
 
 An SSH proxy (**SSH to proxy and use port forwarding**) becomes the jump host, linked to the imported session it names or matches. Tunnels become port forwards that start with the connection. PuTTY stores no passwords; key files are not read, their paths go to the connection's notes. Other proxy types are listed after the import as not taken over.
 

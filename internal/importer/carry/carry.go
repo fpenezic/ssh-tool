@@ -33,6 +33,26 @@ type Hop struct {
 	Port uint16
 }
 
+// Same tells whether a connection that was there before the import can stand
+// for an imported host of its name: the same address, and no user or port of
+// its own that says otherwise. What it inherits from a folder is left to it,
+// except that an imported port other than 22 has to be its own.
+func Same(c *store.Connection, host, user string, port uint16) bool {
+	if !strings.EqualFold(c.Hostname, host) {
+		return false
+	}
+	if u := c.Overrides.Username; u != nil && *u != "" && user != "" && *u != user {
+		return false
+	}
+	if port == 0 {
+		port = 22
+	}
+	if p := c.Overrides.Port; p != nil && *p != 0 {
+		return *p == port
+	}
+	return port == 22
+}
+
 // Chain links hops, first dialled first.
 func Chain(hops []Hop) *store.JumpHostOverride {
 	var next *store.JumpHostSpec

@@ -170,6 +170,15 @@ func Parse(text string) (*Parsed, error) {
 			}
 		}
 		e.HostName = strings.NewReplacer("%%", "%", "%h", a).Replace(e.HostName)
+		// "ssh -W %h:%p %r@bastion": the hop is dialled as the host's user.
+		port := e.Port
+		if port == 0 {
+			port = 22
+		}
+		tokens := strings.NewReplacer("%%", "%", "%r", e.User, "%h", e.host(), "%n", a, "%p", strconv.Itoa(port))
+		for i, h := range e.ProxyJump {
+			e.ProxyJump[i] = strings.TrimPrefix(tokens.Replace(h), "@")
+		}
 		if i := sameHost(out.Entries, e, blocks); i >= 0 {
 			out.Entries[i].AlsoKnownAs = append(out.Entries[i].AlsoKnownAs, a)
 			continue
@@ -186,16 +195,15 @@ func sameHost(entries []Entry, e Entry, blocks []block) int {
 	if e.HostName == "" {
 		return -1
 	}
+	own := slices.DeleteFunc(slices.Clone(blocks), func(b block) bool { return !slices.Contains(b.patterns, e.Alias) })
 	for i, o := range entries {
-		x, y := e, o
-		x.Alias, y.Alias, y.AlsoKnownAs = "", "", nil
-		if !reflect.DeepEqual(x, y) {
+		if !slices.ContainsFunc(own, func(b block) bool { return slices.Contains(b.patterns, o.Alias) }) {
 			continue
 		}
-		for _, b := range blocks {
-			if slices.Contains(b.patterns, e.Alias) && slices.Contains(b.patterns, o.Alias) {
-				return i
-			}
+		x, y := e, o
+		x.Alias, y.Alias, y.AlsoKnownAs = "", "", nil
+		if reflect.DeepEqual(x, y) {
+			return i
 		}
 	}
 	return -1
@@ -211,6 +219,9 @@ var minor = map[string]bool{
 	"preferredauthentications": true, "exitonforwardfailure": true, "batchmode": true, "ignoreunknown": true,
 }
 
+// repeatable are settings ssh collects instead of taking the first one.
+var repeatable = map[string]bool{"certificatefile": true, "sendenv": true}
+
 // applyDirective sets one directive on an entry. As in OpenSSH the first
 // value read wins for single-valued keys; IdentityFile and the forwards
 // accumulate.
@@ -218,7 +229,7 @@ func applyDirective(e *Entry, d directive) {
 	val := strings.Trim(d.val, `"`)
 	other := func() {
 		for _, l := range e.OtherLines {
-			if strings.EqualFold(firstWord(l), d.key) {
+			if l == d.raw || strings.EqualFold(firstWord(l), d.key) && !repeatable[strings.ToLower(d.key)] {
 				return // the first one wins
 			}
 		}
@@ -254,8 +265,14 @@ func applyDirective(e *Entry, d directive) {
 			e.Port = n
 		}
 	case "serveraliveinterval":
-		if n, err := strconv.Atoi(val); err == nil && n >= 0 && !e.aliveSet {
-			e.KeepAlive, e.aliveSet = n, true
+		if e.aliveSet {
+			return
+		}
+		e.aliveSet = true
+		if n, ok := seconds(val); ok {
+			e.KeepAlive = n
+		} else {
+			other()
 		}
 	case "proxyjump":
 		if e.proxySet {
@@ -289,6 +306,35 @@ func applyDirective(e *Entry, d directive) {
 	default:
 		other()
 	}
+}
+
+// seconds reads an ssh time: "30", "1m", "1h30m".
+func seconds(s string) (int, bool) {
+	units := map[byte]int{'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
+	const limit = 1 << 30
+	total, n, digits := 0, 0, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			n, digits = n*10+int(c-'0'), true
+			if n > limit {
+				return 0, false
+			}
+			continue
+		}
+		u := units[c|0x20]
+		if u == 0 || !digits || n > limit/u {
+			return 0, false
+		}
+		if total += n * u; total > limit {
+			return 0, false
+		}
+		n, digits = 0, false
+	}
+	if s == "" {
+		return 0, false
+	}
+	return total + n, true
 }
 
 func firstWord(line string) string {
@@ -406,7 +452,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		byAlias[e.Alias] = e
 		if c := byName[e.Alias]; c != nil {
 			sum.ConnectionsSkipped++
-			if strings.EqualFold(c.Hostname, e.host()) {
+			if carry.Same(c, e.host(), e.User, uint16(e.Port)) {
 				ids[e.Alias] = c.ID
 			}
 			alias(e, ids[e.Alias], ids)
