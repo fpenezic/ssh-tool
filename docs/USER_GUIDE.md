@@ -760,9 +760,7 @@ When a credential is selected:
   seconds, then auto-hides. Password / passphrase / token-secret
   input fields throughout the credential editor carry an inline eye
   toggle to unmask what you're typing before saving.
-- **Rotate** - generates a new key (with optional passphrase) or
-  imports a pasted private key in PEM/OpenSSH format. For password
-  credentials, rotate writes a new password into the vault.
+- **Rotate** - generates a new key or imports a pasted private key in PEM/OpenSSH format (with its passphrase, if it has one). For password credentials, rotate writes a new password into the vault.
 - **PuTTY .ppk keys** - the key importer accepts a PuTTY `.ppk` (v2 or
   v3) as well as OpenSSH/PEM: paste it into the private-key box, or use
   **Browse .ppk** on the file-reference kind. It is converted to OpenSSH
@@ -810,11 +808,9 @@ chip field as connections):
   symbols, avoid common words / keyboard sequences). The same
   meter shows up under the rotate-password flow in the credential
   detail panel and the per-connection password override editor.
-- **Generate key** - choose ed25519 / rsa / ecdsa, optional bits +
-  comment + passphrase. The new private key is stored in the vault;
-  the public key is shown to copy to remote `authorized_keys`.
-- **Import pasted key** - paste a PEM / OpenSSH private key. Used
-  for migrating existing keys into the vault.
+- **Generate key** - choose ed25519 / rsa / ecdsa, optional bits + comment. The new private key is stored in the vault; the public key is shown to copy to remote `authorized_keys`.
+- **Import pasted key** - paste a PEM / OpenSSH private key, and its passphrase if it has one. Used for migrating existing keys into the vault.
+- **Keys and passphrases** - a key in the vault is stored without its passphrase: the vault encrypts it, and a revealed copy has no passphrase either. A key with a passphrase that was saved in v1.7.0 or earlier cannot sign in; use **Rotate** and paste it again.
 - **Reference key on disk** - file_ref mode; we record a path,
   never copy the file content.
 - **Agent** - optional socket path + fingerprint hint.

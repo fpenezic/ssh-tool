@@ -204,7 +204,9 @@ function hopSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, chainFro
       const v = addressValue(env, e.hostname, pref, "remembered for this host", env.layers(folderId), fb, true);
       // The provider's own host settings (Ansible host vars) are applied by
       // the backend only.
-      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [], note: "inventory host; its provider's host settings and its folder's bastion apply at connect" });
+      out.push({ kind: "jump", name: e.name, address: v.address, signIn: v.signIn, extra: [],
+        // Its own route counts only when it is dialled first.
+        note: `inventory host; its provider's host settings${out.length === 0 ? " and its folder's bastion" : ""} apply at connect` });
       continue;
     }
     if (ref) {
@@ -261,7 +263,10 @@ export function pathSteps(env: PathEnv, chain: JumpHostSpec | null | undefined, 
   const tv = addressValue(env, target.hostname, target.own, "on this connection", tLayers);
   const fb = { user: tv.user, auth: tv.auth };
   const self = new Set(target.selfIds ?? []);
-  out.push(...hopSteps(env, chain, chainFrom, self, fb));
+  out.push(...hopSteps(env, chain, chainFrom, self, fb, self));
+  // resolver.maxJumpHops
+  const hops = out.filter((s) => s.kind === "jump").length;
+  if (hops > 16) out.push({ kind: "jump", name: "too many hops", address: { text: `${hops} hops`, from: "the connect refuses more than 16", tone: "warn" }, extra: [] });
 
   const layers = tLayers;
   const own = target.own;

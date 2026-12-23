@@ -125,9 +125,18 @@ type UpdateCredential struct {
 }
 
 func (d *DB) UpdateCredential(in UpdateCredential) (*CredentialRef, error) {
+	if err := d.WriteCredential(in); err != nil {
+		return nil, err
+	}
+	return d.GetCredential(in.ID)
+}
+
+// WriteCredential is UpdateCredential without reading the row back: an
+// error means nothing was saved.
+func (d *DB) WriteCredential(in UpdateCredential) error {
 	existing, err := d.GetCredential(in.ID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	newKind := existing.Kind
 	if in.Kind != nil {
@@ -144,7 +153,7 @@ func (d *DB) UpdateCredential(in UpdateCredential) (*CredentialRef, error) {
 		newName = *in.Name
 	}
 	if strings.TrimSpace(newName) == "" {
-		return nil, fmt.Errorf("validation: credential name is empty")
+		return fmt.Errorf("validation: credential name is empty")
 	}
 	newHint := existing.Hint
 	if in.Hint != nil {
@@ -189,11 +198,11 @@ func (d *DB) UpdateCredential(in UpdateCredential) (*CredentialRef, error) {
 
 	tagsJSON, err := json.Marshal(newTags)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	cfgJSON, err := json.Marshal(newCfg)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, err = d.conn.Exec(
 		`UPDATE credential_refs SET
@@ -207,11 +216,11 @@ func (d *DB) UpdateCredential(in UpdateCredential) (*CredentialRef, error) {
 	)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, fmt.Errorf("conflict: credential name already exists")
+			return fmt.Errorf("conflict: credential name already exists")
 		}
-		return nil, err
+		return err
 	}
-	return d.GetCredential(in.ID)
+	return nil
 }
 
 func (d *DB) SetCredentialIcon(id, imageID string) error {

@@ -590,5 +590,6 @@
     font: inherit;
     font-size: var(--fs-xs);
   }
-  .gi-copy:hover { background: var(--surface2); }
+  /* The outline: in high contrast surface2 is the section's own colour. */
+  .gi-copy:hover { background: var(--surface2); outline: 1px solid var(--overlay0); }
 </style>
