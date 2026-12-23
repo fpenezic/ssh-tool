@@ -254,7 +254,7 @@
     margin: 0;
     font-size: var(--fs-md);
     text-transform: uppercase; letter-spacing: 0.05em;
-    color: var(--peach);
+    color: var(--peach-text);
   }
   .close {
     background: transparent; border: 0; color: var(--subtext0); cursor: pointer;
@@ -284,7 +284,7 @@
     cursor: pointer; font: inherit; font-size: var(--fs-sm);
   }
   .group-row button:hover { background: var(--surface1); }
-  .group-row button.danger { color: var(--red); }
+  .group-row button.danger { color: var(--red-text); }
   .group-row button.danger:hover { background: var(--red); color: var(--on-accent); }
   .other-groups { display: inline-flex; gap: 0.25rem; flex-wrap: wrap; }
   .gchip {

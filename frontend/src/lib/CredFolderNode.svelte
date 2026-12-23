@@ -248,7 +248,7 @@
   .cred-expiry.expired { background: var(--red); color: var(--on-accent); }
   /* External store not registered on this machine: outlined, so it does
      not read as the filled expiry badges. */
-  .cred-unavail { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; border: 1px solid var(--yellow); color: var(--yellow); }
+  .cred-unavail { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; border: 1px solid var(--yellow); color: var(--yellow-text); }
   .count { color: var(--overlay0); font-size: var(--fs-sm); }
   .row.drop-inside {
     background: var(--blue)33;

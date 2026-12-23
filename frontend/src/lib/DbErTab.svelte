@@ -306,7 +306,7 @@
   .muted { color: var(--subtext0); }
   .pad { padding: 1rem; }
   .note { margin: 0; padding: 0.3rem 0.6rem; font-size: var(--fs-sm); color: var(--subtext0); background: var(--mantle); border-bottom: 1px solid var(--surface0); }
-  .err { color: var(--red); padding: 1rem; white-space: pre-wrap; }
+  .err { color: var(--red-text); padding: 1rem; white-space: pre-wrap; }
   .canvas { flex: 1 1 auto; min-height: 0; width: 100%; cursor: grab; background: var(--base); user-select: none; touch-action: none; }
   .canvas:active { cursor: grabbing; }
   .frame { fill: var(--mantle); stroke: var(--surface2); stroke-width: 1; }

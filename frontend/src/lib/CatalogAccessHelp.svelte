@@ -40,7 +40,7 @@
     font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere;
   }
   .linklike {
-    background: none; border: none; padding: 0; color: var(--sapphire);
+    background: none; border: none; padding: 0; color: var(--sapphire-text);
     font: inherit; cursor: pointer; text-decoration: underline;
   }
 </style>

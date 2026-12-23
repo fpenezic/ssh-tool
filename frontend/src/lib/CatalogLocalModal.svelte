@@ -142,7 +142,7 @@
   .item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; text-align: left; background: var(--mantle); border: 1px solid var(--surface0); border-radius: var(--r-sm); padding: 4px 8px; font-size: var(--fs-sm); color: var(--text); cursor: pointer; }
   .item:hover { border-color: var(--blue); }
   .where { margin-left: auto; }
-  .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; }
+  .err { color: var(--red-text); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
-  button.primary { background: var(--blue); color: var(--base); border: 0; }
+  button.primary { background: var(--primary); color: var(--base); border: 0; }
 </style>

@@ -356,5 +356,5 @@
   .hint.sub { margin: 0; font-size: var(--fs-sm); }
   .danger { color: var(--danger, #e66); }
   .bw-hint code { font-size: var(--fs-sm); }
-  .linklike { background: none; border: none; padding: 0; color: var(--sapphire); cursor: pointer; font-size: inherit; text-decoration: underline; }
+  .linklike { background: none; border: none; padding: 0; color: var(--sapphire-text); cursor: pointer; font-size: inherit; text-decoration: underline; }
 </style>

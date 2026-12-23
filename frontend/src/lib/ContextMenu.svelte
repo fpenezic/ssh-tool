@@ -130,7 +130,7 @@
   }
   .item:hover:not(:disabled) { background: var(--surface0); }
   .item:disabled { color: var(--overlay0); cursor: not-allowed; }
-  .item.danger { color: var(--red); }
+  .item.danger { color: var(--red-text); }
   .item.danger:hover { background: var(--red); color: var(--on-accent); }
   .sep { height: 1px; margin: 0.25rem 0.3rem; background: var(--surface0); }
   .ico { width: 1.2rem; display: inline-flex; align-items: center; justify-content: center; }

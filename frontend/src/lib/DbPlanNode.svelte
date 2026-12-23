@@ -96,7 +96,7 @@
   .cost { color: var(--subtext0); font-size: var(--fs-xs); }
   .detail, .leaf { color: var(--subtext1); font-size: var(--fs-sm); }
   .leaf.strong { color: var(--text); font-weight: 600; }
-  .key { color: var(--blue); }
+  .key { color: var(--blue-text); }
   .mono { font-family: var(--mono-font, ui-monospace, monospace); }
   .pg, .gen, .leaf, .detail { line-height: 1.55; }
 </style>
