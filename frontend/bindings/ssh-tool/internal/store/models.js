@@ -2267,6 +2267,16 @@ export class InheritableSettings {
         }
         if (/** @type {any} */(false)) {
             /**
+             * KafkaInTree shows Kafka as a row under the connection in the tree (nil
+             * = shown). Only the tree reads it, so it is not in ResolvedSettings. How
+             * one's own tree looks: a catalog publish never sends it.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["kafka_in_tree"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * DbEnabled shows the "Open database" action and the editor's
              * Database section. Opt-in like Kafka. Tri-state inheritance, so a
              * folder of database hosts sets engine, port and login once.
@@ -2444,7 +2454,7 @@ export class InheritableSettings {
     static createFrom($$source = {}) {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType0;
-        const $$createField48_0 = $$createType10;
+        const $$createField49_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ssh_options" in $$parsedSource) {
             $$parsedSource["ssh_options"] = $$createField5_0($$parsedSource["ssh_options"]);
@@ -2453,7 +2463,7 @@ export class InheritableSettings {
             $$parsedSource["env_vars"] = $$createField6_0($$parsedSource["env_vars"]);
         }
         if ("db_targets" in $$parsedSource) {
-            $$parsedSource["db_targets"] = $$createField48_0($$parsedSource["db_targets"]);
+            $$parsedSource["db_targets"] = $$createField49_0($$parsedSource["db_targets"]);
         }
         return new InheritableSettings(/** @type {Partial<InheritableSettings>} */($$parsedSource));
     }

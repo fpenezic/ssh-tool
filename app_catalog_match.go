@@ -123,7 +123,7 @@ type CatalogMatchUndoResult struct {
 var matchPersonal = map[string]bool{
 	"username": true, "auth_ref": true, "otp_ref": true, "network_profile_id": true,
 	"jump_host": true, "kafka_credential_ref": true, "db_credential_ref": true, "become_auth_ref": true,
-	"broadcast_group_id": true, "tunnel_autostart": true, "disabled": true, "confirm_open": true,
+	"broadcast_group_id": true, "tunnel_autostart": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true,
 }
 
 // fields that are the match key, never moved.
@@ -138,7 +138,7 @@ var matchSlotType = map[string]string{
 var matchFieldLabel = map[string]string{
 	"username": "User", "auth_ref": "Credential", "otp_ref": "One-time code", "network_profile_id": "Network",
 	"jump_host": "Jump host", "kafka_credential_ref": "Kafka login", "db_credential_ref": "Database login", "become_auth_ref": "Become password",
-	"broadcast_group_id": "Broadcast group", "tunnel_autostart": "Start tunnels on launch", "disabled": "Disabled", "confirm_open": "Ask before opening",
+	"broadcast_group_id": "Broadcast group", "tunnel_autostart": "Start tunnels on launch", "disabled": "Disabled", "confirm_open": "Ask before opening", "kafka_in_tree": "Kafka in the tree",
 	"ssh_options": "SSH options", "env_vars": "Environment", "initial_command": "Initial command",
 	"db_targets": "Databases",
 }
