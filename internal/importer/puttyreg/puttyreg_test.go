@@ -219,3 +219,44 @@ func TestProxyNamedSessionFirst(t *testing.T) {
 		t.Errorf("web: %+v", j)
 	}
 }
+
+func TestFamilyDuplicatesAndNestedProxy(t *testing.T) {
+	for in, want := range map[string]string{"6D1080": "::1", "4D1080": "127.0.0.1", "6L*:80=x:1": "::", "6L10.0.0.1:80=x:1": ""} {
+		f, ok := parseForward(in)
+		if (want != "") != ok || ok && f.LocalAddr != want {
+			t.Errorf("%s: %+v %v", in, f, ok)
+		}
+	}
+	const s = `[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\`
+	host := func(root, name, h, more string) string {
+		return root + name + "]\n\"HostName\"=\"" + h + "\"\n\"Protocol\"=\"ssh\"\n" + more + "\n"
+	}
+	proxy := func(h, user string) string {
+		return "\"ProxyMethod\"=dword:00000006\n\"ProxyHost\"=\"" + h + "\"\n\"ProxyUsername\"=\"" + user + "\"\n"
+	}
+	entries, sum, err := Parse("Windows Registry Editor Version 5.00\n\n" +
+		host(s, "front", "front.example.com", "") +
+		host(s, "edge", "edge.example.com", "\"UserName\"=\"jump\"\n"+proxy("front", "")) +
+		host(s, "web", "web.example.com", proxy("edge", "other")+"\"PortForwardings\"=\"D1080=\"\n") +
+		host(`[HKEY_CURRENT_USER\Software\9bis.com\KiTTY\Sessions\`, "web", "elsewhere.example.com", "\"PortForwardings\"=\"D1081=\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if sum, err = Apply(db, entries, sum, ""); err != nil || sum.ConnectionsCreated != 3 || sum.ConnectionsSkipped != 1 || sum.ForwardsCreated != 1 {
+		t.Fatalf("%+v %v", sum, err)
+	}
+	conns, _ := db.ListConnections(nil)
+	by := map[string]store.Connection{}
+	for _, c := range conns {
+		by[c.Name] = c
+	}
+	j := by["web"].Overrides.JumpHost.Chain
+	if by["web"].Hostname != "web.example.com" || *j.ConnectionID != by["front"].ID || j.Via == nil || j.Via.Hostname != "edge.example.com" || *j.Via.Username != "other" {
+		t.Errorf("web: %+v via %+v", j, j.Via)
+	}
+}

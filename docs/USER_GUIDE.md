@@ -289,6 +289,7 @@ their own, but not ones that only inherit their folder's.
   - **Leave** - touch nothing (default)
   - **Inherit** - strip the override so it inherits from parent
   - **Set** - write this value to all selected
+  - **Direct** (Network and Jump host only) - none at all, also when the folder sets one; Inherit instead takes the folder's
 - Batch panel also exposes:
   - **Connect all** - opens a terminal tab per selected connection.
   - **▶ Run command...** - fan out a single one-off command to every
@@ -3777,11 +3778,7 @@ them:
 - The stream **auto-reconnects** if the remote command drops while
   the SSH session is still up (you'll see a brief "reconnecting"
   note), so a flaky link doesn't end the tail.
-- **Detach** (`⧉`) pops the tail into its own window so you can
-  watch it beside the terminal; closing that window brings it back
-  as a background chip. **Minimise** (`-`) keeps it running in the
-  background. Both re-attach through a 2000-line backend ring, same
-  model as tcpdump.
+- **Detach** (`⧉`) pops the tail into its own window so you can watch it beside the terminal; closing that window ends the tail. **Minimise** (`-`) keeps it running in the background. Both re-attach with the last 5000 lines.
 
 ---
 

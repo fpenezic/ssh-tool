@@ -19,7 +19,7 @@
   import { toast } from "./toast.svelte";
   import { copyText } from "./clipboard";
   import { IconGlobe, IconBookmark, IconUsers, IconAlertTriangle } from "./iconMap";
-  import { sharedBookmarks } from "./forwardBookmarks";
+  import { browseHost, sharedBookmarks, withPortPlaceholder } from "./forwardBookmarks";
   import { treeBookmarks, connectOwner } from "./treeBookmarks.svelte";
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
@@ -569,7 +569,7 @@
   // bookmark saved from this prompt keeps working across restarts.
   function defaultURL(spec: PortForward): string {
     if (spec.kind !== "local") return "https://";
-    const host = spec.local_addr && spec.local_addr !== "0.0.0.0" ? spec.local_addr : "127.0.0.1";
+    const host = browseHost(spec.local_addr);
     if (spec.local_port) return `http://${host}:${spec.local_port}`;
     // Auto port. The live one is the more useful thing to open right
     // now, but {port} is the more useful thing to SAVE, so offer the
@@ -603,14 +603,10 @@
       return;
     }
     // Typed by hand: offer to keep it.
-    const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === target);
     const port = spec.kind === "local" && !spec.local_port ? statusOf(spec.id)?.local_port : 0;
-    offerSave = !url && !known ? { spec: spec.id, url: port ? withPortPlaceholder(target, port) : target, opened: target } : null;
-  }
-
-  // An auto port is another one next time: a saved page keeps the placeholder.
-  function withPortPlaceholder(url: string, port: number): string {
-    return url.replace(/^([a-z]+:\/\/[^/?#:]+):(\d+)(?=[/?#]|$)/i, (all, host, p) => (Number(p) === port ? `${host}:{port}` : all));
+    const save = port ? withPortPlaceholder(target, port) : target;
+    const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === save || b.url === target);
+    offerSave = !url && !known ? { spec: spec.id, url: save, opened: target } : null;
   }
 
   // The page just opened by hand, offered as a bookmark on its forward.

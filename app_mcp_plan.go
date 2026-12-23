@@ -619,12 +619,16 @@ func (a *App) planAddForward(connection, kind, localAddr string, localPort uint1
 }
 
 // planConnName names the connection a plan item is for: a wrong id shows here,
-// not first in the user's approval window.
+// not first in the user's approval window. The name only: a saved connection's
+// host stays hidden until the user approves a connect.
 func (a *App) planConnName(connection string) string {
 	ref := parsePlanRef(connection)
 	if ref.Existing != "" {
 		if c, err := a.db.GetConnection(ref.Existing); err == nil && c != nil {
-			return fmt.Sprintf("%q (%s)", c.Name, c.Hostname)
+			if a.isSensitive(c) {
+				return "the connection"
+			}
+			return fmt.Sprintf("%q", c.Name)
 		}
 		return "a connection that does not exist (check the id)"
 	}

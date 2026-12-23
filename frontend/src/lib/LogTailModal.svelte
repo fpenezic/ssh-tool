@@ -236,7 +236,9 @@
   // Follow a tail that is already running in the backend. Subscribe first,
   // then read what came before: the lines, and the state (sudo may have
   // asked for a password before this window could hear it).
+  let followGen = 0; // Start and a re-attach can both follow; the later one counts
   async function follow(id: string) {
+    const gen = ++followGen;
     cleanupSubs();
     tailId = id;
     parsed = [];
@@ -258,7 +260,7 @@
     try {
       snap = await api.logtailSnapshot(id);
     } catch { /* live lines only */ }
-    if (tailId !== id) return;
+    if (tailId !== id || gen !== followGen) return;
     const waiting = early ?? [];
     early = null;
     addLines(snap?.lines ?? []);

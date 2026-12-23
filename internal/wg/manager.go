@@ -41,7 +41,7 @@ func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil && timedOut(err) {
 		// Only the peer the packets went to counts: another one may answer,
 		// and an address no peer carries never leaves this machine.
-		if st, ok := t.peerFor(addr); ok && st.LastHandshake < time.Now().Add(-handshakeFresh).Unix() {
+		if st, silent := t.silentPeer(addr, err); silent {
 			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
 		}
 	}
@@ -217,30 +217,84 @@ func (m *Manager) Status(profileID string) Status {
 	return t.status()
 }
 
-// peerFor is the state of the peer whose allowed IPs carry addr, or, for a
-// name, the tunnel's resolver.
-func (t *Tunnel) peerFor(addr string) (Status, bool) {
+// silentPeer finds the peer a timed out dial waited for and tells whether it
+// has not answered lately: the resolver's when the name lookup timed out, the
+// destination's otherwise.
+func (t *Tunnel) silentPeer(addr string, dialErr error) (Status, bool) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return Status{}, false
 	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		if len(t.dns) == 0 {
+	var ips []netip.Addr
+	var dnsErr *net.DNSError
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ips = []netip.Addr{ip}
+	} else if errors.As(dialErr, &dnsErr) || len(t.dns) == 0 {
+		ips = t.dns
+	} else {
+		ips = t.lookup(host)
+	}
+	var last Status
+	found := false
+	for _, ip := range ips {
+		st, ok := t.peerFor(ip)
+		if !ok {
+			continue
+		}
+		if st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
 			return Status{}, false
 		}
-		ip = t.dns[0]
+		last, found = st, true
 	}
-	key, bits := "", -1
-	for _, r := range t.routes {
-		if r.net.Contains(ip.Unmap()) && r.net.Bits() > bits {
-			key, bits = r.peer, r.net.Bits()
+	return last, found
+}
+
+// lookup resolves a name again after its dial failed, the way dial does; the
+// resolver has just answered, so this is quick.
+func (t *Tunnel) lookup(host string) []netip.Addr {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	names := []string{host}
+	if !strings.Contains(host, ".") {
+		names = nil
+		for _, d := range t.search {
+			names = append(names, host+"."+d)
+		}
+		names = append(names, host)
+	}
+	for _, n := range names {
+		var out []netip.Addr
+		as, err := t.tnet.LookupContextHost(ctx, n)
+		for _, a := range as {
+			if ip, perr := netip.ParseAddr(a); perr == nil {
+				out = append(out, ip)
+			}
+		}
+		if err == nil && len(out) > 0 {
+			return out
 		}
 	}
-	if bits < 0 {
+	return nil
+}
+
+// peerFor is the state of the peer whose allowed IPs carry ip. The longest
+// prefix wins, and of two equal ones the later peer, as in the device.
+func (t *Tunnel) peerFor(ip netip.Addr) (Status, bool) {
+	key, ok := t.routeFor(ip)
+	if !ok {
 		return Status{}, false
 	}
 	return t.statusOf(key), true
+}
+
+func (t *Tunnel) routeFor(ip netip.Addr) (string, bool) {
+	key, bits := "", -1
+	for _, r := range t.routes {
+		if r.net.Contains(ip.Unmap()) && r.net.Bits() >= bits {
+			key, bits = r.peer, r.net.Bits()
+		}
+	}
+	return key, bits >= 0
 }
 
 type peerRoute struct {

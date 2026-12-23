@@ -8,6 +8,7 @@ package ssh
 // the UI shows an empty list).
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -121,11 +122,17 @@ func ProbeContainerAccess(client *ssh.Client, rootUser, sudoNoPwd bool) (*Contai
 
 // runProbe runs a command and reports success plus the first stderr line.
 func runProbe(client *ssh.Client, cmd string) (bool, string) {
+	return runProbeCtx(context.Background(), client, cmd)
+}
+
+// runProbeCtx is runProbe that ends with ctx.
+func runProbeCtx(ctx context.Context, client *ssh.Client, cmd string) (bool, string) {
 	sess, err := client.NewSession()
 	if err != nil {
 		return false, ""
 	}
 	defer sess.Close()
+	defer context.AfterFunc(ctx, func() { _ = sess.Close() })()
 	var stderr strings.Builder
 	sess.Stderr = &stderr
 	runErr := sess.Run(cmd)

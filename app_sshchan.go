@@ -118,6 +118,9 @@ func (c *cleanupConn) Close() error {
 // a host key or login question may be on the screen all that while.
 const transportWait = 10 * time.Minute
 
+// gateHold is how long the connection that proved the way stays open.
+const gateHold = 15 * time.Second
+
 // transportGate holds a Database or Kafka call back until the way to the
 // host stands, so the call's own time (and the 20 s a driver gives one dial)
 // does not run while the user answers a question.
@@ -179,7 +182,14 @@ func (g *transportGate) wait(ctx context.Context) error {
 	for _, addr := range g.addrs {
 		var c net.Conn
 		if c, err = g.dial(ctx, "tcp", addr); err == nil {
-			_ = c.Close()
+			// Kept for a moment: it holds the bastion login the user may
+			// just have typed until the real connection rides on it too.
+			hold := time.AfterFunc(gateHold, func() { _ = c.Close() })
+			context.AfterFunc(g.life, func() {
+				if hold.Stop() {
+					_ = c.Close()
+				}
+			})
 			g.passed = true
 			return nil
 		}

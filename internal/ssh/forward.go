@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,14 +93,19 @@ type activeForward struct {
 
 	done chan struct{}
 
-	// Accepted connections, so a stop ends them too: a browser keeps one open
+	// Both sides of every connection, so a stop ends them too: a browser keeps one open
 	// for minutes and would go on loading pages through a stopped forward.
 	connMu  sync.Mutex
 	conns   map[net.Conn]struct{}
 	stopped bool
 }
 
-// hold keeps an accepted connection until release. False when the forward was
+// hostPort joins an address and a port; IPv6 may come with brackets or not.
+func hostPort(host string, port uint16) string {
+	return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(int(port)))
+}
+
+// hold keeps a connection until release. False when the forward was
 // stopped meanwhile; the connection is closed then.
 func (f *activeForward) hold(c net.Conn) bool {
 	f.connMu.Lock()
@@ -121,8 +127,7 @@ func (f *activeForward) release(c net.Conn) {
 	f.connMu.Unlock()
 }
 
-// closeConns ends what is open. Closing the accepted side is enough: the
-// copy loops close the other one.
+// closeConns ends what is open.
 func (f *activeForward) closeConns() {
 	f.connMu.Lock()
 	open := f.conns
@@ -291,13 +296,17 @@ func (p *ForwardPool) acceptLocal(af *activeForward, client *ssh.Client) {
 				return
 			}
 			defer af.release(local)
-			remoteAddr := fmt.Sprintf("%s:%d", af.remoteHost, af.remotePort)
+			remoteAddr := hostPort(af.remoteHost, af.remotePort)
 			remote, err := client.Dial("tcp", remoteAddr)
 			if err != nil {
 				log.Printf("forward %s: dial %s: %v", af.id, remoteAddr, err)
 				_ = local.Close()
 				return
 			}
+			if !af.hold(remote) {
+				return
+			}
+			defer af.release(remote)
 			tunnel(local, remote, &af.bytesIn, &af.bytesOut)
 		}(conn)
 	}
@@ -374,6 +383,10 @@ func (p *ForwardPool) acceptDynamic(af *activeForward, client *ssh.Client) {
 				log.Printf("forward %s: dial %s: %v", af.id, dest, err)
 				return
 			}
+			if !af.hold(remote) {
+				return
+			}
+			defer af.release(remote)
 			if err := writeReply(local, replySuccess); err != nil {
 				_ = remote.Close()
 				log.Printf("forward %s: socks5 reply: %v", af.id, err)
@@ -394,7 +407,7 @@ func (p *ForwardPool) StartRemote(
 		remoteAddr = "127.0.0.1"
 	}
 	client := lastClient(sess)
-	addr := fmt.Sprintf("%s:%d", remoteAddr, remotePort)
+	addr := hostPort(remoteAddr, remotePort)
 	listener, err := client.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("remote listen %s: %w", addr, err)
@@ -444,13 +457,17 @@ func (p *ForwardPool) acceptRemote(af *activeForward) {
 				return
 			}
 			defer af.release(remote)
-			localAddr := net.JoinHostPort(af.remoteHost, strconv.Itoa(int(af.remotePort)))
+			localAddr := hostPort(af.remoteHost, af.remotePort)
 			local, err := net.DialTimeout("tcp", localAddr, 10*time.Second)
 			if err != nil {
 				log.Printf("forward %s: local dial %s: %v", af.id, localAddr, err)
 				_ = remote.Close()
 				return
 			}
+			if !af.hold(local) {
+				return
+			}
+			defer af.release(local)
 			// For remote forwards "in" means data arriving from the remote
 			// side; "out" is data we send back. Keep counters consistent.
 			tunnel(remote, local, &af.bytesIn, &af.bytesOut)
@@ -474,7 +491,7 @@ func (p *ForwardPool) StartReverseProxy(
 	if client == nil {
 		return nil, fmt.Errorf("reverse proxy: session has no live client")
 	}
-	addr := fmt.Sprintf("%s:%d", remoteAddr, remotePort)
+	addr := hostPort(remoteAddr, remotePort)
 	listener, err := client.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("remote listen %s: %w", addr, err)
@@ -562,6 +579,10 @@ func (p *ForwardPool) acceptReverseProxy(af *activeForward) {
 				return
 			}
 			defer origin.Close()
+			if !af.hold(origin) {
+				return
+			}
+			defer af.release(origin)
 			if tgt.connect {
 				if _, err := remote.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n")); err != nil {
 					return

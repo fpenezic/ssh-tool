@@ -5313,17 +5313,20 @@ func (a *App) ForwardsOverview() []ActiveForward {
 		if spec, err := a.db.GetPortForward(st.ID); err == nil && spec != nil {
 			f.Description = spec.Description
 		}
-		r, ok := routes[meta.connectionID]
+		r, ok := routes[st.SessionID]
 		if !ok {
 			if s, err := resolver.ResolveConnection(a.db, meta.connectionID); err == nil {
-				if s.NetworkProfileID != nil {
-					if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil && !parsePolicy(np.ConfigJSON).Paused {
+				// What the session took, not what is set: an auto profile
+				// may have gone direct.
+				sess, live := a.pool.Get(st.SessionID)
+				if s.NetworkProfileID != nil && live && sess.NetworkVia == "tunnel" {
+					if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil {
 						r = append(r, np.Name)
 					}
 				}
 				r = append(r, sshlayer.JumpNames(s)...)
 			}
-			routes[meta.connectionID] = r
+			routes[st.SessionID] = r
 		}
 		f.Route = append(append([]string{}, r...), meta.name)
 		out = append(out, f)
@@ -9600,7 +9603,10 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 	}
 	var savedPwd func() string
 	if in.UseSavedPassword {
-		savedPwd = func() string { return a.resolveSudoCandidate(sid) }
+		// Read now, for the connection as it is now: by the time sudo asks
+		// it may have been edited to be another host's.
+		pass := a.resolveSudoCandidate(sid)
+		savedPwd = func() string { return pass }
 	}
 	pump = newLogTailPump(func(b LogTailLineBatch) { EventsEmit("logtail_line_batch:"+tailID, b) })
 	h, err := sshlayer.StartLogTail(target, in.RootUser, in.SudoNoPwd, opts, savedPwd, onLifecycle)

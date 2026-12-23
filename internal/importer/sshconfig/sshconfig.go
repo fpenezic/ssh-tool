@@ -57,6 +57,9 @@ type Entry struct {
 
 	proxySet bool // ProxyJump / ProxyCommand decided, "none" included
 	aliveSet bool
+	aliveOK  bool // KeepAlive holds a value, 0 = off included
+	clearSet bool // ClearAllForwardings decided
+	noFwd    bool
 }
 
 type directive struct{ key, val, raw string }
@@ -179,6 +182,9 @@ func Parse(text string) (*Parsed, error) {
 		for i, h := range e.ProxyJump {
 			e.ProxyJump[i] = strings.TrimPrefix(tokens.Replace(h), "@")
 		}
+		if e.noFwd { // ssh would not open them either
+			e.Forwards = nil
+		}
 		if i := sameHost(out.Entries, e, blocks); i >= 0 {
 			out.Entries[i].AlsoKnownAs = append(out.Entries[i].AlsoKnownAs, a)
 			continue
@@ -270,9 +276,13 @@ func applyDirective(e *Entry, d directive) {
 		}
 		e.aliveSet = true
 		if n, ok := seconds(val); ok {
-			e.KeepAlive = n
+			e.KeepAlive, e.aliveOK = n, true
 		} else {
 			other()
+		}
+	case "clearallforwardings":
+		if !e.clearSet {
+			e.clearSet, e.noFwd = true, strings.EqualFold(val, "yes") || strings.EqualFold(val, "true")
 		}
 	case "proxyjump":
 		if e.proxySet {
@@ -476,36 +486,15 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 	// The jump hosts once every connection has an id: a config may name a
 	// bastion below the hosts behind it.
 	unresolved := map[string]bool{}
-	for _, e := range cfg.Entries {
-		if !created[e.Alias] {
-			continue
-		}
-		if len(e.IdentFile) > 0 {
-			sum.IdentityFilesNoted++
-		}
-		for _, l := range e.OtherLines {
-			if k := firstWord(l); minor[strings.ToLower(k)] {
-				left.AddMinor(k, e.Alias)
-			} else {
-				left.Add(k, e.Alias)
-			}
-		}
-		n, errs := carry.CreateForwards(db, ids[e.Alias], e.Forwards)
-		sum.ForwardsCreated += n
-		for _, m := range errs {
-			sum.Warnings = append(sum.Warnings, e.Alias+": "+m)
-		}
-
-		var hops []carry.Hop
-		linked := false
-		for _, h := range e.ProxyJump {
+	var route func(e Entry, depth int) (hops []carry.Hop, linked bool)
+	route = func(e Entry, depth int) (hops []carry.Hop, linked bool) {
+		for i, h := range e.ProxyJump {
 			user, host, port := splitHop(h)
 			j, known := byAlias[host]
 			if known && j.Alias == e.Alias {
 				// "Host * / ProxyJump bastion" reaches the bastion too; ssh
 				// does not jump through a host to itself.
-				hops, linked = nil, false
-				break
+				return nil, false
 			}
 			hop := carry.Hop{Host: host, User: user, Port: port}
 			if known {
@@ -521,6 +510,11 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 					if hop.Port == 0 {
 						hop.Port = uint16(j.Port)
 					}
+					// Written out, the first hop keeps its own way in; ssh
+					// sets that of the later ones itself.
+					if i == 0 && depth < 8 {
+						hops, _ = route(j, depth+1)
+					}
 				}
 			} else if !unresolved[h] {
 				unresolved[h] = true
@@ -528,17 +522,39 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			}
 			hops = append(hops, hop)
 		}
-		if len(hops) == 0 {
+		return hops, linked
+	}
+	for _, e := range cfg.Entries {
+		if !created[e.Alias] {
 			continue
 		}
-		o := e.overrides()
-		o.JumpHost = carry.Chain(hops)
-		if _, err := db.UpdateConnection(store.UpdateConnection{ID: ids[e.Alias], Overrides: &o}); err != nil {
-			sum.Warnings = append(sum.Warnings, fmt.Sprintf("jump host of %s: %v", e.Alias, err))
-			continue
+		if len(e.IdentFile) > 0 {
+			sum.IdentityFilesNoted++
 		}
-		if linked {
-			sum.JumpLinked++
+		for _, l := range e.OtherLines {
+			if k := firstWord(l); minor[strings.ToLower(k)] {
+				left.AddMinor(k, e.Alias)
+			} else {
+				left.Add(k, e.Alias)
+			}
+		}
+		hops, linked := route(e, 0)
+		if len(hops) > 0 {
+			o := e.overrides()
+			o.JumpHost = carry.Chain(hops)
+			if err := carry.SetRoute(db, ids[e.Alias], o); err != nil {
+				sum.ConnectionsCreated--
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("%s was not imported, its jump host could not be saved: %v", e.Alias, err))
+				continue
+			}
+			if linked {
+				sum.JumpLinked++
+			}
+		}
+		n, errs := carry.CreateForwards(db, ids[e.Alias], e.Forwards)
+		sum.ForwardsCreated += n
+		for _, m := range errs {
+			sum.Warnings = append(sum.Warnings, e.Alias+": "+m)
 		}
 	}
 	sum.NotCarried = left.List()
@@ -561,7 +577,7 @@ func (e Entry) overrides() store.InheritableSettings {
 		p := uint16(e.Port)
 		o.Port = &p
 	}
-	if e.KeepAlive > 0 {
+	if e.aliveOK {
 		k := uint32(e.KeepAlive)
 		o.KeepaliveInterval = &k
 	}

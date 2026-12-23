@@ -80,6 +80,19 @@ func Chain(hops []Hop) *store.JumpHostOverride {
 	return &store.JumpHostOverride{Kind: "chain", Chain: next}
 }
 
+// SetRoute gives a connection this import created its jump hosts. When that
+// fails the connection goes again: without its way in it would be dialled
+// directly, and the next import would skip it as already there.
+func SetRoute(db *store.DB, id string, o store.InheritableSettings) error {
+	_, err := db.UpdateConnection(store.UpdateConnection{ID: id, Overrides: &o})
+	if err != nil {
+		if derr := db.DeleteConnection(id); derr != nil {
+			return fmt.Errorf("%w (and the unfinished connection could not be removed: %v)", err, derr)
+		}
+	}
+	return err
+}
+
 // CreateForwards adds the forwards to a connection. They start with the
 // connection, as they did in the program they come from. It returns how many
 // were created and what failed.

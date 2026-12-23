@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,18 @@ func TestSilentPeer(t *testing.T) {
 	stop()
 	if _, err = tun.DialContext(gone, "tcp", "10.9.0.1:22"); errors.As(err, &se) {
 		t.Errorf("cancelled dial: %v", err)
+	}
+}
+
+// Longest prefix first; of equal ones the peer configured last, as the device
+// has it.
+func TestPeerForRoutes(t *testing.T) {
+	tun := &Tunnel{routes: []peerRoute{
+		{netip.MustParsePrefix("10.0.0.0/8"), "a"}, {netip.MustParsePrefix("10.1.0.0/16"), "b"}, {netip.MustParsePrefix("10.0.0.0/8"), "c"},
+	}}
+	for ip, want := range map[string]string{"10.1.2.3": "b", "10.2.0.1": "c", "192.0.2.1": ""} {
+		if got, ok := tun.routeFor(netip.MustParseAddr(ip)); got != want || ok != (want != "") {
+			t.Errorf("%s: peer %q", ip, got)
+		}
 	}
 }

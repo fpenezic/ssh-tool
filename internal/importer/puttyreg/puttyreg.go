@@ -18,6 +18,7 @@ package puttyreg
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -134,7 +135,10 @@ func dword(v string) uint64 {
 // parseForward reads one entry of PortForwardings: an optional 4 or 6 (the
 // address family), L, R or D, the listening side, and "=target".
 func parseForward(s string) (carry.Forward, bool) {
-	s = strings.TrimLeft(s, "46")
+	family := ""
+	if s != "" && (s[0] == '4' || s[0] == '6') {
+		family, s = s[:1], s[1:]
+	}
 	if s == "" {
 		return carry.Forward{}, false
 	}
@@ -143,7 +147,22 @@ func parseForward(s string) (carry.Forward, bool) {
 		return carry.Forward{}, false
 	}
 	listen, target, _ := strings.Cut(s[1:], "=")
-	return carry.Parse(kind, listen, target)
+	f, ok := carry.Parse(kind, listen, target)
+	if !ok || family != "6" {
+		return f, ok
+	}
+	// Listens on IPv6: the same place there.
+	addr := &f.LocalAddr
+	if kind == "remote" {
+		addr = &f.RemoteHost
+	}
+	switch *addr {
+	case "127.0.0.1":
+		*addr = "::1"
+	case "0.0.0.0":
+		*addr = "::"
+	}
+	return f, strings.Contains(*addr, ":")
 }
 
 // Parse extracts SSH sessions from .reg text.
@@ -295,6 +314,17 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		byName[existing[i].Name] = &existing[i]
 	}
 
+	// PuTTY and KiTTY can both hold a session of one name: the first counts.
+	seen := map[string]bool{}
+	entries = slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool {
+		if seen[e.Name] {
+			sum.ConnectionsSkipped++
+			return true
+		}
+		seen[e.Name] = true
+		return false
+	})
+
 	// Two passes: a session may name one further down as its proxy.
 	ids := map[string]string{} // session -> connection to link to
 	created := map[string]bool{}
@@ -336,27 +366,38 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		if e.KeyFile != "" {
 			sum.KeyFilesNoted++
 		}
+		if e.Proxy != nil {
+			hops := proxyHops(*e.Proxy, e.Name, entries, sessions, ids, 0)
+			o := e.overrides()
+			o.JumpHost = carry.Chain(hops)
+			if err := carry.SetRoute(db, ids[e.Name], o); err != nil {
+				sum.ConnectionsCreated--
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("%s was not imported, its jump host could not be saved: %v", e.Name, err))
+				continue
+			}
+			if hops[len(hops)-1].ID != "" {
+				sum.JumpLinked++
+			}
+		}
 		n, errs := carry.CreateForwards(db, ids[e.Name], e.Forwards)
 		sum.ForwardsCreated += n
 		for _, m := range errs {
 			sum.Warnings = append(sum.Warnings, e.Name+": "+m)
 		}
-		if e.Proxy == nil {
-			continue
-		}
-		hop := linkProxy(*e.Proxy, e.Name, entries, sessions, ids)
-		o := e.overrides()
-		o.JumpHost = carry.Chain([]carry.Hop{hop})
-		if _, err := db.UpdateConnection(store.UpdateConnection{ID: ids[e.Name], Overrides: &o}); err != nil {
-			sum.Warnings = append(sum.Warnings, fmt.Sprintf("jump host of %s: %v", e.Name, err))
-			continue
-		}
-		if hop.ID != "" {
-			sum.JumpLinked++
-		}
 	}
 	sum.NotCarried = left.List()
 	return sum, nil
+}
+
+// proxyHops is the way to an SSH proxy: the proxy alone when it is linked (its
+// connection knows its own way), else with the proxies of the session it names
+// in front of it.
+func proxyHops(p carry.Hop, self string, entries []Entry, sessions map[string]Entry, ids map[string]string, depth int) []carry.Hop {
+	hop := linkProxy(p, self, entries, sessions, ids)
+	if e, ok := sessions[p.Host]; ok && hop.ID == "" && p.Host != self && e.Proxy != nil && depth < 8 {
+		return append(proxyHops(*e.Proxy, e.Name, entries, sessions, ids, depth+1), hop)
+	}
+	return []carry.Hop{hop}
 }
 
 // linkProxy points an SSH proxy at the imported session it stands for: the

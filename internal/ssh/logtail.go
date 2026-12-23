@@ -232,7 +232,7 @@ const (
 
 // logTailNeedsRoot tells whether the login itself cannot read the log. sh -c
 // because the login shell may not be a POSIX one.
-func logTailNeedsRoot(client *ssh.Client, opts LogTailOptions) bool {
+func logTailNeedsRoot(ctx context.Context, client *ssh.Client, opts LogTailOptions) bool {
 	var probe string
 	switch opts.Kind {
 	case LogTailFile:
@@ -242,7 +242,7 @@ func logTailNeedsRoot(client *ssh.Client, opts LogTailOptions) bool {
 	default:
 		probe = containerEngine(opts.Engine) + " version --format '{{.Server.Version}}'"
 	}
-	ok, _ := runProbe(client, probe)
+	ok, _ := runProbeCtx(ctx, client, probe)
 	return !ok
 }
 
@@ -285,7 +285,7 @@ func StartLogTail(
 		defer close(h.done)
 		defer cancel()
 		cmd, prompt := baseCmd, "" // prompt "" = sudo has nothing to ask
-		if !rootUser && logTailNeedsRoot(client, opts) {
+		if !rootUser && logTailNeedsRoot(ctx, client, opts) {
 			if sudoNoPwd {
 				cmd = "sudo -n " + baseCmd
 			} else {
@@ -381,8 +381,16 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, pr
 		waiting bool // for a password
 		since   = time.Now()
 		got     bool // a line of stdout
+		over    bool // the run ended: a late answer has nothing to say
 		lastErr string
 	)
+	tell := func(event, msg string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !over {
+			signal(event, msg)
+		}
+	}
 	// answer sends sudo a password: the known one the first time it asks,
 	// then what the user types.
 	answer := func(ask int) {
@@ -404,7 +412,7 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, pr
 			if ask > 1 {
 				msg = "sudo did not accept the password"
 			}
-			signal("needs_password", msg)
+			tell("needs_password", msg)
 			select {
 			case pass = <-h.awaitPwd:
 				typed = true
@@ -419,7 +427,7 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, pr
 		waiting, since = false, time.Now()
 		mu.Unlock()
 		if typed {
-			signal("started", "")
+			tell("started", "")
 		}
 		_, _ = stdin.Write([]byte(pass + "\n"))
 	}
@@ -443,20 +451,29 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, pr
 			sc.Split(splitPrompt(prompt))
 		}
 		asked := 0
+		blank, sorry := false, false // sudo's own words may follow a prompt
 		for sc.Scan() {
 			line := sc.Text()
 			if prompt != "" && strings.Contains(line, prompt) {
 				asked++
+				blank, sorry = true, true
 				mu.Lock()
 				waiting = true
 				mu.Unlock()
 				go answer(asked)
 				continue
 			}
-			// sudo's own words around a prompt.
-			if t := strings.TrimSpace(line); asked > 0 && (t == "" || t == "Sorry, try again.") {
+			// A line end after the typed password, and the refusal: right
+			// after a prompt and once each. The rest is the log's.
+			switch t := strings.TrimSpace(line); {
+			case blank && t == "":
+				blank = false
+				continue
+			case sorry && t == "Sorry, try again.":
+				sorry = false
 				continue
 			}
+			blank, sorry = false, false
 			mu.Lock()
 			lastErr = line
 			mu.Unlock()
@@ -468,6 +485,7 @@ func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd, pr
 
 	mu.Lock()
 	defer mu.Unlock()
+	over = true
 	var exit *ssh.ExitError
 	return tailRun{
 		err:      err,
