@@ -2,7 +2,7 @@
   import { quickConnect, type QuickTarget } from "./quickConnect.svelte";
   import { tree, credentials } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
-  import { isOnTop } from "./onTop";
+  import { focusInOtherDialog, isOnTop } from "./onTop";
   import { errMsg } from "./connectErrors";
 
   let target = $state("");
@@ -94,7 +94,10 @@
   // then falls out of the dialog.
   let modalEl = $state<HTMLElement>();
   function onKey(e: KeyboardEvent) {
-    if (quickConnect.open && e.key === "Escape" && isOnTop(modalEl)) { e.preventDefault(); e.stopPropagation(); quickConnect.close(); }
+    if (!quickConnect.open || e.key !== "Escape" || !isOnTop(modalEl) || focusInOtherDialog(modalEl)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!busy) quickConnect.close(); // as for a click outside
   }
 </script>
 

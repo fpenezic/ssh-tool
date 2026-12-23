@@ -1620,7 +1620,7 @@
     <div class="term-menu-wrap" use:dismiss={{ onDismiss: () => (termMenuOpen = false), enabled: termMenuOpen, blur: false }}>
       <button
         class="search-btn"
-        onclick={() => openLocalShell()}
+        onclick={() => { termMenuOpen = false; openLocalShell(); }}
         title="Open the default local shell as a tab (set the default in Settings > Shells)"
       >
         <IconTerminal size={14} /> {localShellButtonLabel}

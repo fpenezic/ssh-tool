@@ -1048,7 +1048,7 @@ certificate your OS trusts.
 
 ### Quick connect
 
-For a host you only need once. Open it from the tab bar's **+** menu (**Quick connect...**), or type an address such as `root@203.0.113.10` or `admin@host.example.com:2222` into Ctrl+K and pick **Quick connect to ...**. Escape closes the dialog, also after a failed connect.
+For a host you only need once. Open it from the tab bar's **+** menu (**Quick connect...**), or type an address such as `root@203.0.113.10` or `admin@host.example.com:2222` into Ctrl+K and pick **Quick connect to ...**. Escape closes the dialog, also after a failed connect; while it connects the dialog stays.
 
 The **+** menu, the tab and workspace menus and the menu next to **Local shell** close on Escape or when you press anywhere else; all but the last also close when you switch to another window.
 
