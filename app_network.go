@@ -295,12 +295,25 @@ func (a *App) startAllowed(id string, start func() (tunnelDialer, error)) (tunne
 		return nil, err
 	}
 	if err := a.tunnelAllowed(id); err != nil {
-		a.tunnelStop(id)
-		EventsEmit("network_tunnel_changed", id)
+		// Only the tunnel this start brought up: resumed meanwhile, the
+		// profile may already run another one.
+		if a.isRunningTunnel(id, t) {
+			a.tunnelStop(id)
+			EventsEmit("network_tunnel_changed", id)
+		}
 		return nil, err
 	}
 	tunnelStarted(id)
 	return t, nil
+}
+
+// isRunningTunnel reports whether t is the tunnel the profile runs now.
+func (a *App) isRunningTunnel(id string, t tunnelDialer) bool {
+	if w := a.wgman.Get(id); w != nil && tunnelDialer(w) == t {
+		return true
+	}
+	p := a.nbman.Get(id)
+	return p != nil && tunnelDialer(p) == t
 }
 
 // errProfilePaused: connections of a paused profile dial directly and its
@@ -724,7 +737,11 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 			dl, hasDL := ctx.Deadline()
 			roomForBoth := !hasDL || time.Until(dl) > directProbeTimeout
 			if roomForBoth && a.tunnelStatus(row.ID).Running {
-				if t, terr := a.ensureTunnelCtx(ctx, row); terr == nil {
+				t, terr := a.ensureTunnelCtx(ctx, row)
+				if errors.Is(terr, errProfilePaused) {
+					return direct(ctx, network, addr)
+				}
+				if terr == nil {
 					sshlayer.ReportProgress(ctx, "Connecting to "+addr+" via VPN "+row.Name+" (already up)")
 					tctx, tcancel := ctx, context.CancelFunc(func() {})
 					if hasDL {
@@ -1389,6 +1406,8 @@ func (a *App) NetworkProfileDelete(id string) error {
 	}
 	a.tunnelStop(id)
 	stopLocalProxy(id)
+	// Also when a secret below cannot be removed and the profile stays.
+	defer EventsEmit("network_tunnel_changed", id)
 	if err := a.vault.Delete(localProxyVaultKey(id)); err != nil {
 		return err
 	}
@@ -1423,7 +1442,6 @@ func (a *App) NetworkProfileDelete(id string) error {
 		return err
 	}
 	a.recordAudit("network.profile.delete", id, map[string]string{"name": row.Name})
-	EventsEmit("network_tunnel_changed", id)
 	// A network slot bound to it falls back to its unbound marker.
 	go a.rematerialiseCatalogs()
 	return nil

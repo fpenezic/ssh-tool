@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ssh-tool/internal/inventory"
@@ -18,13 +19,13 @@ import (
 // A Proxmox guest disabled while its console is open is not connected again
 // by Reconnect, which asks the console's own factory, not the open call.
 func TestProxmoxConsoleReconnectAsksDisabled(t *testing.T) {
-	sockets := 0
+	var sockets atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/vncproxy") {
 			_, _ = w.Write([]byte(`{"data":{"ticket":"tick","port":"5900"}}`))
 			return
 		}
-		sockets++ // the websocket dial
+		sockets.Add(1) // the websocket dial
 		http.Error(w, "no console here", http.StatusTeapot)
 	}))
 	defer srv.Close()
@@ -47,14 +48,14 @@ func TestProxmoxConsoleReconnectAsksDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := a.vncSessions[vs.SessionID].open
-	if _, err := open(context.Background()); err == nil || errors.Is(err, errConnectionDisabled) || sockets != 1 {
-		t.Fatalf("enabled guest: err = %v, %d dials", err, sockets)
+	if _, err := open(context.Background()); err == nil || errors.Is(err, errConnectionDisabled) || sockets.Load() != 1 {
+		t.Fatalf("enabled guest: err = %v, %d dials", err, sockets.Load())
 	}
 	if err := a.db.SetDynamicEntryDisabled(inv.ID, "qemu:100", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := open(context.Background()); !errors.Is(err, errConnectionDisabled) || sockets != 1 {
-		t.Errorf("disabled guest: err = %v, %d dials", err, sockets)
+	if _, err := open(context.Background()); !errors.Is(err, errConnectionDisabled) || sockets.Load() != 1 {
+		t.Errorf("disabled guest: err = %v, %d dials", err, sockets.Load())
 	}
 	if got := a.VncLastError(vs.SessionID); got != errConnectionDisabled.Error() {
 		t.Errorf("shown error = %q", got)
