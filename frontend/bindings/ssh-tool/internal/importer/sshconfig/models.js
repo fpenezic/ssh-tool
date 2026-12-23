@@ -56,6 +56,14 @@ export class Summary {
              */
             this["jump_unresolved"] = [];
         }
+        if (!("jump_existing" in $$source)) {
+            /**
+             * linked to a connection from before, by name
+             * @member
+             * @type {string[]}
+             */
+            this["jump_existing"] = [];
+        }
         if (!("forwards_created" in $$source)) {
             /**
              * @member
@@ -95,17 +103,21 @@ export class Summary {
      */
     static createFrom($$source = {}) {
         const $$createField4_0 = $$createType0;
-        const $$createField7_0 = $$createType2;
-        const $$createField8_0 = $$createType0;
+        const $$createField5_0 = $$createType0;
+        const $$createField8_0 = $$createType2;
+        const $$createField9_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_unresolved" in $$parsedSource) {
             $$parsedSource["jump_unresolved"] = $$createField4_0($$parsedSource["jump_unresolved"]);
         }
+        if ("jump_existing" in $$parsedSource) {
+            $$parsedSource["jump_existing"] = $$createField5_0($$parsedSource["jump_existing"]);
+        }
         if ("not_carried" in $$parsedSource) {
-            $$parsedSource["not_carried"] = $$createField7_0($$parsedSource["not_carried"]);
+            $$parsedSource["not_carried"] = $$createField8_0($$parsedSource["not_carried"]);
         }
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField8_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField9_0($$parsedSource["warnings"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }

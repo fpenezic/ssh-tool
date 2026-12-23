@@ -95,7 +95,7 @@ html {
     --broadcast:    var(--peach);
 
     /* The same hues as text, and the primary button. In the dark themes
-       they are the plain colours; the light theme darkens them to 4.5:1.
+       they are the plain colours; the light theme darkens them (see there).
        Use these for `color:` on words, the plain ones for icons, dots,
        borders and backgrounds. */
     --blue-text:     var(--blue);
@@ -154,14 +154,17 @@ html.theme-light {
     --pink:     #ea76cb;
     --flamingo: #dd7878;
     --rosewater:#dc8a78;
-    --blue-text:     #0a55e8;
-    --green-text:    #2d701e;
-    --yellow-text:   #8a5812;
-    --red-text:      #c40e35;
-    --teal-text:     #116d72;
-    --peach-text:    #ac4001;
-    --sapphire-text: #166c7b;
-    --mauve-text:    #7f2bee;
+    /* Full saturation, about 4.5:1 on the page and 3.8:1 on the sidebar.
+       Darker ones (4.5:1 there too) read well but looked like plain text at
+       a glance: what is connected has to stand out in the tree. */
+    --blue-text:     #1060ff;
+    --green-text:    #0f8400;
+    --yellow-text:   #a25e00;
+    --red-text:      #d20f39;
+    --teal-text:     #007b82;
+    --peach-text:    #c14700;
+    --sapphire-text: #00798e;
+    --mauve-text:    #8839ef;
     /* On a tint of its own hue no shade of it reads well: plain text. Unset
        in the dark themes, where the hue does. */
     --tint-text:     var(--text);
