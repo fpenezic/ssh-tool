@@ -761,7 +761,7 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 					dc, derr := probe(pctx, network, addr)
 					cancel()
 					if derr != nil {
-						return nil, fmt.Errorf("via tunnel %s: %w (direct dial failed too: %v)", row.Name, err, derr)
+						return nil, &viaTunnelError{fmt.Errorf("via tunnel %s: %w (direct dial failed too: %v)", row.Name, err, derr)}
 					}
 					log.Printf("net: %s not reachable via running tunnel %s, reached directly", addr, row.Name)
 					return dc, nil

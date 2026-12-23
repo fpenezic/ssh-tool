@@ -198,15 +198,35 @@ type hopLogin struct {
 	as         string
 	hostKey    []byte // the key accepted in this attempt
 	stop       error  // set once a prompt was cancelled or the account changed
+
+	// What a check reads when the login was not finished (asksMore).
+	unanswered bool // the server asked something nothing is saved for
+	partial    int  // methods the server took and wants more after
+	rejected   int  // methods it refused since the last of those
+	triedThen  int
+}
+
+// asksMore reports that the login ended because the server wants something
+// nothing is saved for (a one-time code), not because it refused what is.
+func (l *hopLogin) asksMore() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.unanswered || l.partial > 0 && l.rejected == 0
 }
 
 // nextMethod ends the handshake (ssh.ClientConfig.AuthCallback) once a prompt was
 // cancelled or the account changed. An error from one auth method is not
 // enough: x/crypto goes on to the next method the server takes, which
 // would ask again, or send a stored password for the account just left.
-func (l *hopLogin) nextMethod(*ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+func (l *hopLogin) nextMethod(c *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if c != nil {
+		if n := len(c.PartialSuccessMethods); n > l.partial {
+			l.partial, l.triedThen = n, len(c.TriedMethods)
+		}
+		l.rejected = len(c.TriedMethods) - l.triedThen
+	}
 	return nil, l.stop
 }
 
@@ -441,6 +461,11 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 			return answers, nil
 		}
 		if InteractiveAuthHook == nil || l == nil || (fill != nil && fill.noPrompt) {
+			if l != nil && slices.ContainsFunc(missing, func(i int) bool { return !fill.refused(questions[i]) }) {
+				l.mu.Lock()
+				l.unanswered = true
+				l.mu.Unlock()
+			}
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
@@ -526,6 +551,18 @@ func (f *kiAutofill) answer(questions []string, echos []bool) ([]string, []int) 
 	f.pwUsed = f.pwUsed || usedPw
 	f.totpUsed = f.totpUsed || usedTotp
 	return answers, missing
+}
+
+// refused reports that q asks again for what was answered before: the
+// server did not take the saved password or code.
+func (f *kiAutofill) refused(q string) bool {
+	if f == nil {
+		return false
+	}
+	if otpQuestionRe.MatchString(q) {
+		return f.totpUsed
+	}
+	return f.pwUsed && pwQuestionRe.MatchString(q) && !pwChangeRe.MatchString(q)
 }
 
 func interactivePasswordPrompt(l *hopLogin) func() (string, error) {

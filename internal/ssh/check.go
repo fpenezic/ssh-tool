@@ -36,6 +36,10 @@ func checkOf(ctx context.Context) func(CheckEvent) {
 // itself was reached.
 var ErrNoSavedLogin = errors.New("no login is saved, it is asked for at connect")
 
+// ErrAsksMore ends a check at a hop that wants more than is saved, such as a
+// one-time code. Whether it takes what is saved may not be known.
+var ErrAsksMore = errors.New("the server asks for more than is saved, such as a one-time code")
+
 // Hop names one step of a connect.
 type Hop struct {
 	Name     string // "" for a typed jump host

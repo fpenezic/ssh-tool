@@ -620,7 +620,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 	// describe: a config brought over in parts names its bastion the same.
 	before := func(user, name string, port uint16) string {
 		c := byName[name]
-		if c == nil || count[name] != 1 || c.Protocol == "local" {
+		if c == nil || count[name] != 1 {
 			return ""
 		}
 		if port == 0 {

@@ -1004,6 +1004,9 @@ func Connect(
 				_ = conn.Close()
 				cleanup(clients)
 				log.Printf("ssh: %s handshake failed: %v", h.Label, err)
+				if check != nil && ctx.Err() == nil && login.asksMore() {
+					return nil, fmt.Errorf("%s: %w", h.Label, ErrAsksMore)
+				}
 				return nil, fmt.Errorf("%s: ssh handshake: %w", h.Label, err)
 			}
 			debug("%s: handshake OK in %s server=%q", h.Label, time.Since(t0).Round(time.Millisecond), string(sshConn.ServerVersion()))
@@ -1045,6 +1048,9 @@ func Connect(
 				_ = netConn.Close()
 				cleanup(clients)
 				log.Printf("ssh: %s handshake failed: %v", h.Label, err)
+				if check != nil && ctx.Err() == nil && login.asksMore() {
+					return nil, fmt.Errorf("%s: %w", h.Label, ErrAsksMore)
+				}
 				return nil, fmt.Errorf("%s: ssh handshake: %w", h.Label, err)
 			}
 			debug("%s: handshake OK in %s server=%q", h.Label, time.Since(t0).Round(time.Millisecond), string(sshConn.ServerVersion()))

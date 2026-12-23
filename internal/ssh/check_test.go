@@ -2,7 +2,10 @@ package ssh
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,5 +71,70 @@ func TestCheckReportsWhereItStops(t *testing.T) {
 	s.Port, s.PasswordOverride = 1, &right
 	if got, err := runCheck(t, &s); err == nil || errors.Is(err, ErrNoSavedLogin) || got != "0start 0dialed" {
 		t.Errorf("closed port: %q %v", got, err)
+	}
+}
+
+// A server that wants more than is saved is not a failed login; one that
+// refuses what is saved is.
+func TestCheckTellsMoreFromRefused(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	hostKey, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied := errors.New("denied")
+	pam := func(questions ...string) func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+		return func(_ ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			for _, q := range questions {
+				if a, err := ask("", "", []string{q}, []bool{false}); err != nil || a[0] != "pw" {
+					return nil, denied
+				}
+			}
+			return nil, nil
+		}
+	}
+	password := func(next ssh.ServerAuthCallbacks) func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+		return func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+			if string(pw) == "pw" {
+				return nil, &ssh.PartialSuccessError{Next: next}
+			}
+			return nil, denied
+		}
+	}
+	code := ssh.ServerAuthCallbacks{KeyboardInteractiveCallback: pam("Verification code: ")}
+	key := ssh.ServerAuthCallbacks{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, denied }}
+	for name, c := range map[string]struct {
+		cfg  ssh.ServerConfig
+		pw   string
+		more bool
+	}{
+		"password, then a code":       {ssh.ServerConfig{PasswordCallback: password(code)}, "pw", true},
+		"password, then a key":        {ssh.ServerConfig{PasswordCallback: password(key)}, "pw", true},
+		"wrong password":              {ssh.ServerConfig{PasswordCallback: password(code)}, "old", false},
+		"one dialog, with a code":     {ssh.ServerConfig{KeyboardInteractiveCallback: pam("Password: ", "Verification code: ")}, "pw", true},
+		"one dialog, wrong password":  {ssh.ServerConfig{KeyboardInteractiveCallback: pam("Password: ")}, "old", false},
+		"asks the password once more": {ssh.ServerConfig{KeyboardInteractiveCallback: pam("Password: ", "Password: ")}, "pw", false},
+	} {
+		cfg := c.cfg
+		cfg.AddHostKey(hostKey)
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for {
+				nc, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() { defer nc.Close(); _, _, _, _ = ssh.NewServerConn(nc, &cfg) }()
+			}
+		}()
+		user := "u"
+		_, err = runCheck(t, &store.ResolvedSettings{Hostname: "127.0.0.1", Port: uint16(ln.Addr().(*net.TCPAddr).Port), TunnelOnly: true, Username: &user, PasswordOverride: &c.pw})
+		_ = ln.Close()
+		if err == nil || errors.Is(err, ErrAsksMore) != c.more {
+			t.Errorf("%s: %v, more should be %v", name, err, c.more)
+		}
 	}
 }

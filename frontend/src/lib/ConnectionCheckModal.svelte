@@ -40,12 +40,13 @@
   const summary = $derived(running ? null : checkSummary(steps));
   const failed = $derived(steps.find((s) => s.state === "failed"));
   const why = $derived(failed?.error ? explain(failed.error) : null);
-  const MARK: Record<CheckStep["state"], string> = { waiting: "", running: "…", ok: "✓", failed: "✕", reached: "?", unused: "-" };
+  const MARK: Record<CheckStep["state"], string> = { waiting: "", running: "…", ok: "✓", failed: "✕", reached: "?", more: "?", unused: "-" };
   function said(s: CheckStep): string {
     switch (s.state) {
       case "ok": return s.kind === "network" ? "up" : "signed in";
       case "failed": return "failed";
       case "reached": return "answers, login is asked for";
+      case "more": return "answers, asks for more";
       case "running": return s.kind === "network" ? "bringing it up" : "connecting";
       case "unused": return "not needed, reached directly";
       default: return running ? "" : "not tried";
@@ -91,6 +92,6 @@
   .ms { margin-left: 0.6rem; }
   li.ok .mark, li.ok .said { color: var(--green-text); }
   li.failed .mark, li.failed .said { color: var(--red-text); }
-  li.reached .mark, li.reached .said { color: var(--yellow-text); }
+  li.reached .mark, li.reached .said, li.more .mark, li.more .said { color: var(--yellow-text); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--mantle); padding: 0.5rem; border-radius: var(--r-sm); }
 </style>

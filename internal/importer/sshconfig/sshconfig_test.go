@@ -453,6 +453,22 @@ func TestJumpHostFromBefore(t *testing.T) {
 	}
 }
 
+// A web page entry keeps its whole address as the hostname: no jump host.
+func TestWebEntryIsNoJumpHost(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.CreateConnection(store.NewConnection{Name: "gitlab", Hostname: "https://gitlab.example.com", Protocol: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := Parse("Host a\n ProxyJump gitlab\n")
+	if sum, err := Apply(db, cfg, ""); err != nil || len(sum.JumpExisting) != 0 || strings.Join(sum.JumpUnresolved, " ") != "gitlab" {
+		t.Errorf("%+v %v", sum, err)
+	}
+}
+
 func TestCaseInPatterns(t *testing.T) {
 	cfg, err := Parse("Host x\n User Admin\nHost X*\n Port 2100\nMatch user admin\n Port 2200\nMatch user=Admin host X\n Port 2300\n")
 	if err != nil || cfg.Entries[0].Port != 2300 || len(cfg.Left) != 0 {
