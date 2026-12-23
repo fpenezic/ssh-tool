@@ -82,8 +82,8 @@
   .card.warn { border-color: color-mix(in srgb, var(--yellow) 45%, transparent); }
   .card.bad { border-color: color-mix(in srgb, var(--red) 45%, transparent); }
   .h { color: var(--subtext0); font-size: var(--fs-xs); margin-bottom: 0.15rem; }
-  .card.warn .h { color: var(--yellow); }
-  .card.bad .h { color: var(--red); }
-  .link { background: none; border: 0; padding: 0; margin-top: 0.15rem; color: var(--blue); font: inherit; cursor: pointer; }
+  .card.warn .h { color: var(--yellow-text); }
+  .card.bad .h { color: var(--red-text); }
+  .link { background: none; border: 0; padding: 0; margin-top: 0.15rem; color: var(--blue-text); font: inherit; cursor: pointer; }
   .link:hover { text-decoration: underline; }
 </style>

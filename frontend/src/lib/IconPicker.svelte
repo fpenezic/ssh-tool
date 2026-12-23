@@ -495,7 +495,7 @@
     cursor: pointer; margin-bottom: -1px; border-radius: 0;
   }
   .ptab:hover { color: var(--text); background: transparent; }
-  .ptab.active { color: var(--blue); border-bottom-color: var(--blue); }
+  .ptab.active { color: var(--blue-text); border-bottom-color: var(--primary); }
 
   .swatches { display: flex; align-items: center; gap: 0.3rem; margin-bottom: 0.6rem; flex-wrap: wrap; }
   .swatch-label { color: var(--subtext0); font-size: var(--fs-sm); margin-right: 0.2rem; }
@@ -521,7 +521,7 @@
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   button.danger:hover { background: var(--red); color: var(--on-accent); }
-  .err { color: var(--red); font-size: var(--fs-sm); }
+  .err { color: var(--red-text); font-size: var(--fs-sm); }
 
   /* Picker modal */
   .picker-overlay {
@@ -586,7 +586,7 @@
   .grid.deleting .cell:hover { border-color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
   .lib-tools { display: flex; gap: 0.4rem; margin-bottom: 0.5rem; }
   .lib-tools button { font-size: var(--fs-sm); }
-  .lib-tools button.danger-on { color: var(--red); border-color: var(--red); }
+  .lib-tools button.danger-on { color: var(--red-text); border-color: var(--red); }
   .cell .badge {
     position: absolute; bottom: 2px; right: 3px;
     background: var(--surface0); color: var(--subtext0);

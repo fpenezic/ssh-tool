@@ -369,7 +369,7 @@
   }
   .label mark {
     background: transparent;
-    color: var(--blue);
+    color: var(--blue-text);
     font-weight: 600;
   }
   .sub {
@@ -384,7 +384,7 @@
   .scope {
     font-size: var(--fs-xs);
     background: var(--surface0);
-    color: var(--yellow);
+    color: var(--yellow-text);
     padding: 0.05rem 0.35rem;
     border-radius: 999px;
     text-transform: uppercase;
@@ -399,7 +399,7 @@
     color: var(--overlay0);
     font-size: var(--fs-sm);
   }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
   footer {
     display: flex;
     gap: 0.9rem;
@@ -437,7 +437,7 @@
     text-align: right;
     font-family: ui-monospace, monospace;
     font-size: var(--fs-sm);
-    color: var(--mauve);
+    color: var(--mauve-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -471,7 +471,7 @@
     cursor: pointer;
   }
   .varform-actions .send {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--crust);
     border-color: var(--blue);
   }

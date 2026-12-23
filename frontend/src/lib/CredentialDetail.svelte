@@ -1303,7 +1303,7 @@
   }
   .field-hint code { background: var(--mantle); padding: 0 0.25rem; border-radius: var(--r-sm); }
   .ok-hint {
-    color: var(--green); font-size: var(--fs-sm);
+    color: var(--tint-text, var(--green-text)); font-size: var(--fs-sm);
     background: color-mix(in oklab, var(--green) 12%, var(--bg-panel)); border: 1px solid color-mix(in oklab, var(--green) 30%, var(--bg-panel));
     padding: 0.3rem 0.55rem; border-radius: var(--r-sm);
   }
@@ -1321,11 +1321,11 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; align-self: flex-start; }
-  button.primary:hover:not(:disabled) { background: var(--lavender); }
-  button.danger { background: transparent; color: var(--red); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; align-self: flex-start; }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  button.danger { background: transparent; color: var(--red-text); }
   button.danger:hover { background: var(--red); color: var(--on-accent); }
-  .err { color: var(--red); background: var(--crust); padding: 0.5rem 0.75rem; border-radius: var(--r-sm); border-left: 3px solid var(--red); }
+  .err { color: var(--red-text); background: var(--crust); padding: 0.5rem 0.75rem; border-radius: var(--r-sm); border-left: 3px solid var(--red); }
   .inline-err { margin-bottom: 0.5rem; }
   .secret-box { display: flex; flex-direction: column; gap: 0.4rem; max-width: 560px; }
   .secret-ta { width: 100%; }
@@ -1389,7 +1389,7 @@
   }
   .history-actions .danger.small {
     background: transparent;
-    color: var(--red);
+    color: var(--red-text);
     border: 1px solid var(--surface0);
     padding: 0.1rem 0.4rem;
     font-size: var(--fs-sm);
@@ -1406,7 +1406,7 @@
   .row-btns { display: flex; gap: 0.5rem; align-items: center; }
   .type-row { display: flex; align-items: center; gap: 0.75rem; }
   .link-btn {
-    background: transparent; color: var(--blue); border: 0;
+    background: transparent; color: var(--blue-text); border: 0;
     padding: 0; font: inherit; font-size: var(--fs-sm);
     text-decoration: underline; cursor: pointer;
   }
@@ -1431,7 +1431,7 @@
   }
   .store-issue { margin-bottom: 0.6rem; }
   .warn-text {
-    color: var(--yellow); font-size: var(--fs-sm);
+    color: var(--yellow-text); font-size: var(--fs-sm);
     background: var(--base); border-left: 3px solid var(--yellow);
     padding: 0.4rem 0.6rem; border-radius: var(--r-sm); margin: 0;
   }

@@ -618,10 +618,10 @@
   /* Fixed height: with no tab left only the + button would set it. */
   .tabs { display: flex; align-items: stretch; gap: 1px; height: 30px; border-bottom: 1px solid var(--surface0); background: var(--mantle); overflow-x: auto; overflow-y: hidden; flex: 0 0 auto; }
   .tab { display: flex; align-items: center; background: var(--surface0); border-bottom: 2px solid transparent; }
-  .tab.on { background: var(--base); border-bottom-color: var(--blue); }
+  .tab.on { background: var(--base); border-bottom-color: var(--primary); }
   .tab-btn { display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: none; color: var(--text); cursor: pointer; padding: 0.3rem 0.2rem 0.3rem 0.55rem; font-size: var(--fs-sm); white-space: nowrap; }
   .tab-x { background: none; border: none; color: var(--overlay1); cursor: pointer; padding: 0.2rem 0.4rem; display: inline-flex; }
-  .tab-x:hover { color: var(--red); }
+  .tab-x:hover { color: var(--red-text); }
   .tab-add { background: none; border: none; color: var(--overlay1); cursor: pointer; padding: 0 0.5rem; display: inline-flex; align-items: center; }
   .tab-add:hover { color: var(--text); }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
@@ -631,7 +631,7 @@
   .ex-text { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .export-bar button { font-size: var(--fs-xs); padding: 0.1rem 0.45rem; background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); cursor: pointer; }
   .muted { margin: 0.6rem 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); }
-  pre.err { margin: 0.5rem; color: var(--red); white-space: pre-wrap; font-size: var(--fs-sm); }
+  pre.err { margin: 0.5rem; color: var(--red-text); white-space: pre-wrap; font-size: var(--fs-sm); }
   .retry { margin: 0 0.5rem; font-size: var(--fs-sm); background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); cursor: pointer; padding: 0.15rem 0.5rem; }
   @media (max-width: 640px) {
     .db-pane { flex-direction: column; }

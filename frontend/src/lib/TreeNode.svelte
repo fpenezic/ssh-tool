@@ -1554,11 +1554,11 @@
     background: none; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; cursor: pointer;
   }
   .cat-state:disabled { cursor: default; }
-  .cat-state.tone-warn { color: var(--yellow); border: 1px solid color-mix(in srgb, var(--yellow) 45%, transparent); }
-  .cat-state.tone-err { color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); }
-  .cat-state.tone-busy { color: var(--sapphire); border: 1px solid color-mix(in srgb, var(--sapphire) 45%, transparent); }
+  .cat-state.tone-warn { color: var(--yellow-text); border: 1px solid color-mix(in srgb, var(--yellow) 45%, transparent); }
+  .cat-state.tone-err { color: var(--red-text); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); }
+  .cat-state.tone-busy { color: var(--sapphire-text); border: 1px solid color-mix(in srgb, var(--sapphire) 45%, transparent); }
   .cat-mark { display: inline-flex; align-items: center; margin-left: 3px; }
-  .cat-mark.warn { color: var(--yellow); }
+  .cat-mark.warn { color: var(--yellow-text); }
   .cat-mark.muted { opacity: 0.5; }
   .cat-chip {
     display: inline-flex; align-items: center; gap: 3px; margin-left: 5px; padding: 0 5px;
@@ -1648,17 +1648,17 @@
   /* Filled dot = a live session on this dynamic entry, mirroring the static
      connection row. Dynamic sessions key on the synthetic "dyn:<entryID>"
      connection id (see gotcha 50), which is what liveConnIds holds. */
-  .dyn-probe.live { color: var(--green); }
+  .dyn-probe.live { color: var(--green-text); }
   /* A connect in flight, including one queued behind another host's opkssh
      browser sign-in. Pulsing so it reads as "working" rather than a third
      steady probe state. */
-  .dyn-probe.connecting { color: var(--yellow); animation: dyn-pulse 1s ease-in-out infinite; }
+  .dyn-probe.connecting { color: var(--yellow-text); animation: dyn-pulse 1s ease-in-out infinite; }
   /* Waiting its turn behind the bulk-connect throttle - shown, but calmer
      than an attempt that is actually running, so the two read differently. */
   .dyn-probe.queued { color: var(--overlay1); }
   @keyframes dyn-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-  .dyn-probe.probe-up { color: var(--green); }
-  .dyn-probe.probe-down { color: var(--red); }
+  .dyn-probe.probe-up { color: var(--green-text); }
+  .dyn-probe.probe-down { color: var(--red-text); }
   /* Touch: bigger rows + a wider chevron hit area so folders are easy to
      expand with a fingertip. The whole folder row also toggles on tap
      (see onFolderRowClick), this just makes the chevron itself forgiving. */
@@ -1686,23 +1686,23 @@
   }
   .cert-badge {
     flex-shrink: 0; font-size: var(--fs-xs); padding: 0 0.35rem; border-radius: var(--r-md); margin-right: 0.2rem;
-    color: var(--yellow); background: color-mix(in srgb, var(--yellow) 16%, transparent);
+    color: var(--tint-text, var(--yellow-text)); background: color-mix(in srgb, var(--yellow) 16%, transparent);
   }
   .jump-mark {
     flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.15rem;
     font-size: var(--fs-xs); margin-right: 0.25rem; color: var(--overlay1);
   }
-  .jump-mark.folder-jump { color: var(--teal); }
+  .jump-mark.folder-jump { color: var(--teal-text); }
   .jump-mark.bastion {
-    color: var(--teal); padding: 0 0.3rem; border-radius: var(--r-md);
+    color: var(--tint-text, var(--teal-text)); padding: 0 0.3rem; border-radius: var(--r-md);
     background: color-mix(in srgb, var(--teal) 14%, transparent);
   }
-  .cert-badge.bad { color: var(--red); background: color-mix(in srgb, var(--red) 16%, transparent); }
+  .cert-badge.bad { color: var(--tint-text, var(--red-text)); background: color-mix(in srgb, var(--red) 16%, transparent); }
   .name { flex: 1; min-width: 4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { color: var(--overlay1); font-size: var(--fs-sm); }
   /* .host doubles as the local-shell Command, which can be arbitrarily long -
      cap it and ellipsise, and let it give up space before the name does. */
-  .selected > .host { color: var(--subtext1); }
+  .selected > .host { color: var(--tint-text, var(--subtext1)); }
   .host {
     color: var(--overlay1);
     font-size: var(--fs-sm);
@@ -1715,30 +1715,30 @@
     max-width: 60%;
   }
   .row.connecting { opacity: 0.7; cursor: wait; }
-  .row.conn.live .name { font-weight: 600; color: var(--green); }
+  .row.conn.live .name { font-weight: 600; color: var(--green-text); }
   .row.conn.live .chev { color: var(--green); }
   /* Dynamic entries get the same live emphasis as saved connections - the
      row is the same kind of thing to the user, so it should not read
      differently just because the host came from an inventory. */
-  .row.dyn-entry.live .dyn-name { font-weight: 600; color: var(--green); }
-  .name.has-live { color: var(--green); font-weight: 600; }
+  .row.dyn-entry.live .dyn-name { font-weight: 600; color: var(--green-text); }
+  .name.has-live { color: var(--green-text); font-weight: 600; }
   .live-badge {
-    color: var(--green);
+    color: var(--tint-text, var(--green-text));
     font-size: var(--fs-xs);
     background: color-mix(in oklab, var(--green) 12%, var(--bg-panel));
     padding: 0.05rem 0.4rem;
     border-radius: 999px;
     margin-left: 0.3rem;
   }
-  .conn-hint { color: var(--yellow); font-size: var(--fs-xs); margin-left: 0.3rem; }
+  .conn-hint { color: var(--yellow-text); font-size: var(--fs-xs); margin-left: 0.3rem; }
   /* Tunnel-only connection: state of its tunnel (app_tunnels.go). */
   .tun-badge { display: inline-flex; align-items: center; margin-left: 0.3rem; color: var(--overlay0); flex-shrink: 0; }
-  .tun-badge.tun-connected { color: var(--green); }
-  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow); }
-  .tun-badge.tun-error { color: var(--red); }
-  .tun-badge.tun-connected.tun-degraded { color: var(--yellow); }
-  .fav { color: var(--yellow); font-size: var(--fs-sm); margin-left: 0.25rem; }
-  .conn-err  { color: var(--red); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
+  .tun-badge.tun-connected { color: var(--green-text); }
+  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow-text); }
+  .tun-badge.tun-error { color: var(--red-text); }
+  .tun-badge.tun-connected.tun-degraded { color: var(--yellow-text); }
+  .fav { color: var(--yellow-text); font-size: var(--fs-sm); margin-left: 0.25rem; }
+  .conn-err  { color: var(--red-text); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
 
   /* Drop indicators */
   .row.drop-before::before,
@@ -1760,9 +1760,9 @@
   }
   /* Dynamic folder accent: globe icon + tinted name + provider pill */
   .icon.dyn-icon { color: var(--teal); }
-  .name.dyn-name { color: var(--teal); }
+  .name.dyn-name { color: var(--teal-text); }
   .dyn-tag {
-    color: var(--teal);
+    color: var(--tint-text, var(--teal-text));
     background: color-mix(in oklab, var(--teal) 16%, var(--bg-panel));
     font-size: var(--fs-xs);
     text-transform: uppercase;
@@ -1839,7 +1839,7 @@
     font-family: ui-monospace, monospace;
   }
   .row.dyn-entry .dyn-status {
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
     font-size: var(--fs-xs);
     background: color-mix(in oklab, var(--yellow) 14%, var(--bg-panel));
     padding: 0.05rem 0.3rem;

@@ -213,7 +213,7 @@
   .summary { color: var(--overlay1); font-size: var(--fs-sm); font-weight: 600; }
   .warn {
     background: var(--crust); border-left: 3px solid var(--yellow);
-    color: var(--yellow); font-size: var(--fs-sm); padding: 0.4rem 0.6rem;
+    color: var(--yellow-text); font-size: var(--fs-sm); padding: 0.4rem 0.6rem;
     border-radius: var(--r-sm); margin: 0.5rem 0;
   }
   .tree {
@@ -293,6 +293,6 @@
     padding: 0.4rem 0.85rem; border-radius: var(--r-sm); cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
 </style>

@@ -423,7 +423,7 @@
   }
   :global(:where(.kafka-pane) button:hover:not(:disabled)) { background: var(--surface1); }
   :global(:where(.kafka-pane) button:disabled) { opacity: 0.5; cursor: default; }
-  :global(:where(.kafka-pane) button.primary) { background: var(--blue); color: var(--crust); }
+  :global(:where(.kafka-pane) button.primary) { background: var(--primary); color: var(--crust); }
   .kafka-pane { display: grid; grid-template-columns: minmax(13rem, 18rem) 1fr; height: 100%; min-height: 0; background: var(--base); color: var(--text); }
   .side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--surface0); background: var(--mantle); }
   .bar { display: flex; gap: 0.25rem; padding: 0.35rem 0.4rem 0.15rem; }
@@ -435,28 +435,28 @@
   .item.sel { background: color-mix(in srgb, var(--blue) 20%, transparent); }
   .tname { font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tmeta { font-size: var(--fs-xs); color: var(--subtext0); }
-  .bad { color: var(--red); }
-  .warn { color: var(--peach); }
+  .bad { color: var(--red-text); }
+  .warn { color: var(--peach-text); }
   .foot { font-size: var(--fs-xs); color: var(--overlay1); padding: 0.25rem 0.6rem; border-top: 1px solid var(--surface0); }
   .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .tabs { display: flex; gap: 0.1rem; overflow-x: auto; flex: none; padding: 0.3rem 0.4rem 0; border-bottom: 1px solid var(--surface0); background: var(--mantle); }
   .tab { display: inline-flex; align-items: center; gap: 0.3rem; flex: none; max-width: 16rem; padding: 0.22rem 0.5rem; font-size: var(--fs-sm); color: var(--subtext0); background: none; border: 1px solid transparent; border-bottom: none; border-radius: 4px 4px 0 0; cursor: pointer; user-select: none; }
   .tab:hover { background: var(--surface0); }
   .tab.on { color: var(--text); background: var(--base); border-color: var(--surface1); }
-  .tab.pin.on { color: var(--blue); }
+  .tab.pin.on { color: var(--blue-text); }
   .tlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cnt { font-size: var(--fs-xs); color: var(--green); }
+  .cnt { font-size: var(--fs-xs); color: var(--green-text); }
   .tab .x { padding: 0.1rem; border-radius: var(--r-sm); background: none; opacity: 0.6; }
   .tab .x:hover { opacity: 1; background: var(--surface1); }
   .ldot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 0.2rem; }
   .ldot.bad { background: var(--red); }
-  .item.open .tname { color: var(--blue); }
+  .item.open .tname { color: var(--blue-text); }
   .views { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .views > :global(.view) { flex: 1; min-height: 0; }
   .views > :global(.view.off) { display: none; }
   .views > :global(.center) { flex: 1; }
   .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; color: var(--overlay1); padding: 2rem; text-align: center; }
-  .error { color: var(--red); font-size: var(--fs-sm); max-width: 40rem; white-space: pre-wrap; }
+  .error { color: var(--red-text); font-size: var(--fs-sm); max-width: 40rem; white-space: pre-wrap; }
   .hint { color: var(--overlay1); font-size: var(--fs-sm); }
   .meta { font-size: var(--fs-sm); color: var(--subtext0); }
   .scroll { overflow: auto; padding: 0.6rem 0.8rem; }

@@ -1026,7 +1026,7 @@
     color: var(--subtext0);
     white-space: nowrap;
   }
-  .kafka-badge.ro { color: var(--peach); }
+  .kafka-badge.ro { color: var(--peach-text); }
   /* VNC status pill in the header (connected / connecting / error). */
   .vnc-pill {
     font-size: var(--fs-xs);
@@ -1034,16 +1034,16 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .vnc-pill.ok { color: var(--green); }
-  .vnc-pill.err { color: var(--red); }
+  .vnc-pill.ok { color: var(--green-text); }
+  .vnc-pill.err { color: var(--red-text); }
   .reconnecting {
-    color: var(--peach);
+    color: var(--peach-text);
     font-size: var(--fs-xs);
     margin-left: 0.4rem;
     flex-shrink: 0;
   }
   .disc-hint {
-    color: var(--red);
+    color: var(--red-text);
     font-size: var(--fs-xs);
     margin-left: 0.3rem;
   }
@@ -1053,7 +1053,7 @@
     gap: 0.3rem;
     margin-left: 0.5rem;
     padding: 0.15rem 0.5rem;
-    background: var(--blue);
+    background: var(--primary);
     color: var(--on-accent);
     border: 0;
     border-radius: var(--r-sm);
@@ -1103,7 +1103,7 @@
   }
   /* Broadcast button gets an orange tint by default + brighter when
      active so the eye finds it without the icon. */
-  .pane-actions button.bcast-btn { color: var(--peach); }
+  .pane-actions button.bcast-btn { color: var(--peach-text); }
   .pane-actions button.bcast-btn.active {
     background: var(--peach);
     color: var(--on-accent);
@@ -1131,17 +1131,17 @@
     color: var(--text);
   }
   /* Semantic accents - Catppuccin palette */
-  .pane-actions button.openSftp  { color: var(--yellow); }
-  .pane-actions button.reconnect { color: var(--teal); }
+  .pane-actions button.openSftp  { color: var(--yellow-text); }
+  .pane-actions button.reconnect { color: var(--teal-text); }
   @keyframes td-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-  .pane-actions button.snippets  { color: var(--yellow); }
+  .pane-actions button.snippets  { color: var(--yellow-text); }
   /* Robot colour encodes the grant level, so the risk is visible without
      opening the popover: blue = read-only (the default share), yellow =
      read + run (each command still gated), red = auto-run/YOLO (only
      catastrophic commands prompt). Matches the popover's own accents. */
-  .pane-actions button.llm-share.has-active { color: var(--blue); }
-  .pane-actions button.llm-share.lvl-run { color: var(--yellow); }
-  .pane-actions button.llm-share.lvl-yolo { color: var(--red); }
+  .pane-actions button.llm-share.has-active { color: var(--blue-text); }
+  .pane-actions button.llm-share.lvl-run { color: var(--yellow-text); }
+  .pane-actions button.llm-share.lvl-yolo { color: var(--red-text); }
   .tunnel-anchor { position: relative; display: inline-flex; }
   /* Labelled dropdowns: text, not an icon, so they read as menus. */
   .pane-actions button.cp, .pane-actions button.tools {
@@ -1177,8 +1177,8 @@
   .pane-actions .hdr-menu button.c-tls :global(svg) { color: var(--green); }
   .pane-actions .hdr-menu button.c-tunnels :global(svg) { color: var(--lavender); }
   .hdr-menu .hint { margin-left: auto; padding-left: 0.8rem; font-size: var(--fs-xs); color: var(--subtext0); }
-  .hdr-menu .hint.live { color: var(--green); }
-  .hdr-menu .hint.warn { color: var(--yellow); }
+  .hdr-menu .hint.live { color: var(--green-text); }
+  .hdr-menu .hint.warn { color: var(--yellow-text); }
   .menu-head { padding: 0.3rem 0.55rem 0.15rem; font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--subtext0); }
   .menu-sep { height: 1px; background: var(--surface0); margin: 0.2rem 0.3rem; }
   .pane-actions button.close:hover {
@@ -1206,7 +1206,7 @@
     border-radius: var(--r-sm);
     padding: 0.4rem 0.6rem;
     font-size: var(--fs-sm);
-    color: var(--green);
+    color: var(--green-text);
     z-index: 10;
     box-shadow: 0 2px 6px rgba(0,0,0,0.4);
     /* "copied" is two words, but the no-password explanation is a

@@ -668,12 +668,12 @@
   .cat-actions { display: flex; gap: 6px; flex-shrink: 0; }
   .cat-actions button { display: inline-flex; align-items: center; gap: 4px; }
   .cat-meta { font-size: var(--fs-sm); opacity: 0.75; margin-top: 4px; }
-  .warn-text { color: var(--yellow); display: inline-flex; align-items: center; gap: 3px; }
+  .warn-text { color: var(--yellow-text); display: inline-flex; align-items: center; gap: 3px; }
   .chip { font-size: var(--fs-sm); padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
-  .tone-ok { color: var(--green); border: 1px solid color-mix(in srgb, var(--green) 40%, transparent); }
-  .tone-warn { color: var(--yellow); border: 1px solid color-mix(in srgb, var(--yellow) 40%, transparent); }
-  .tone-err { color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); }
-  .tone-busy { color: var(--sapphire); border: 1px solid color-mix(in srgb, var(--sapphire) 40%, transparent); }
+  .tone-ok { color: var(--green-text); border: 1px solid color-mix(in srgb, var(--green) 40%, transparent); }
+  .tone-warn { color: var(--yellow-text); border: 1px solid color-mix(in srgb, var(--yellow) 40%, transparent); }
+  .tone-err { color: var(--red-text); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); }
+  .tone-busy { color: var(--sapphire-text); border: 1px solid color-mix(in srgb, var(--sapphire) 40%, transparent); }
   .cat-form { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
   .cat-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
   .cat-form-actions { display: flex; gap: 8px; }
@@ -699,7 +699,7 @@
   .hint-inline { font-weight: 400; opacity: 0.6; font-size: var(--fs-sm); }
   .hint.sub { margin: 0; font-size: var(--fs-sm); }
   .danger { color: var(--danger, #e66); }
-  .linklike { background: none; border: none; padding: 0; color: var(--sapphire); cursor: pointer; font-size: inherit; text-decoration: underline; }
+  .linklike { background: none; border: none; padding: 0; color: var(--sapphire-text); cursor: pointer; font-size: inherit; text-decoration: underline; }
   .match { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .match h3 { margin: 0; }
   .slot-act, .slot-toggle, .slot-add {
@@ -709,7 +709,7 @@
   }
   .slot-act:hover, .slot-toggle:hover, .slot-add:hover { background: var(--surface1); }
   .slot-act { padding: 0 6px; }
-  .slot-act.danger { color: var(--red); }
+  .slot-act.danger { color: var(--red-text); }
   .slot-add { align-self: flex-start; margin-top: 4px; }
   .device-row { display: flex; gap: 0.4rem; align-items: center; }
   .device-row input { flex: 1; }

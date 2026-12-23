@@ -205,7 +205,7 @@
 </div>
 
 <style>
-  .new-row { border-top: 1px solid var(--surface0); color: var(--blue); }
+  .new-row { border-top: 1px solid var(--surface0); color: var(--blue-text); }
   .search-select { position: relative; }
   .trigger {
     display: flex;
@@ -275,7 +275,7 @@
     max-width: 45%;
   }
   .row.active { background: var(--surface0); border-left-color: var(--blue); }
-  .row.selected { color: var(--blue); font-weight: 500; }
+  .row.selected { color: var(--blue-text); font-weight: 500; }
   .row.inherit { color: var(--subtext0); font-style: italic; }
   .empty {
     padding: 0.55rem 0.6rem;

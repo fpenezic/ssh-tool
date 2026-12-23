@@ -84,17 +84,17 @@
   }
   .modal :global(.fbtn:hover:not(:disabled)) { background: var(--surface1); }
   .modal :global(.fbtn:disabled) { opacity: 0.55; cursor: default; }
-  .modal :global(.fbtn.primary) { background: var(--blue); color: var(--crust); border-color: var(--blue); font-weight: 600; }
-  .modal :global(.fbtn.danger) { background: none; color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+  .modal :global(.fbtn.primary) { background: var(--primary); color: var(--crust); border-color: var(--blue); font-weight: 600; }
+  .modal :global(.fbtn.danger) { background: none; color: var(--red-text); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
   .modal :global(.finput), .modal :global(.fselect) {
     background: var(--mantle); color: var(--text); border: 1px solid var(--surface1);
     border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); padding: 0.3rem 0.5rem;
   }
   .modal :global(.fmono) { font-family: ui-monospace, monospace; }
   .modal :global(.fdim) { color: var(--subtext0); }
-  .modal :global(.fwarn) { color: var(--yellow); }
-  .modal :global(.ferr) { color: var(--red); }
-  .modal :global(.fok) { color: var(--green); }
+  .modal :global(.fwarn) { color: var(--yellow-text); }
+  .modal :global(.ferr) { color: var(--red-text); }
+  .modal :global(.fok) { color: var(--green-text); }
   .modal :global(.ftable) { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   .modal :global(.ftable th) {
     text-align: left; font-weight: 500; color: var(--subtext0); font-size: var(--fs-xs);
@@ -103,7 +103,7 @@
   .modal :global(.ftable td) { padding: 0.32rem 0.5rem; border-bottom: 1px solid var(--surface0); vertical-align: top; }
   .modal :global(.ftable tr.group td) { background: var(--mantle); color: var(--subtext0); font-size: var(--fs-xs); }
   .modal :global(.chip) { display: inline-block; padding: 0.05rem 0.5rem; border-radius: var(--r-pill); background: var(--surface0); font-size: var(--fs-sm); }
-  .modal :global(.chip.warn) { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); }
-  .modal :global(.chip.bad) { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+  .modal :global(.chip.warn) { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--tint-text, var(--yellow-text)); }
+  .modal :global(.chip.bad) { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--tint-text, var(--red-text)); }
   footer { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; padding: 0.6rem 1rem; border-top: 1px solid var(--surface0); }
 </style>

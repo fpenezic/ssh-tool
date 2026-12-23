@@ -53,5 +53,5 @@
     cursor: pointer;
   }
   .chip:hover { background: var(--surface1); }
-  .chip.on { border-color: var(--blue); color: var(--blue); }
+  .chip.on { border-color: var(--blue); color: var(--blue-text); }
 </style>

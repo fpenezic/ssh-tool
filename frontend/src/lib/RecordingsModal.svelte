@@ -287,12 +287,12 @@
     margin-left: 0.3rem;
     padding: 0.15rem 0.55rem;
   }
-  .danger { color: var(--red); }
+  .danger { color: var(--red-text); }
   .empty, .error {
     color: var(--subtext0);
     padding: 1rem 0;
   }
-  .error { color: var(--red); }
+  .error { color: var(--red-text); }
   footer {
     display: flex;
     gap: 0.5rem;

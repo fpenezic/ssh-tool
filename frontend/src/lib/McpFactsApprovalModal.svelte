@@ -103,7 +103,7 @@
   h1 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
   p { margin: 0.4rem 0; font-size: var(--fs-sm); line-height: 1.5; }
   .summary { color: var(--overlay1); font-size: var(--fs-sm); font-weight: 600; }
-  .warn { background: var(--crust); border-left: 3px solid var(--yellow); color: var(--yellow); font-size: var(--fs-sm); padding: 0.4rem 0.6rem; border-radius: var(--r-sm); margin: 0.4rem 0; }
+  .warn { background: var(--crust); border-left: 3px solid var(--yellow); color: var(--yellow-text); font-size: var(--fs-sm); padding: 0.4rem 0.6rem; border-radius: var(--r-sm); margin: 0.4rem 0; }
   .cols { display: grid; grid-template-columns: 3fr 2fr; gap: 0.6rem; min-height: 0; flex: 1 1 auto; overflow: hidden; margin: 0.4rem 0; }
   .box { overflow-y: auto; border: 1px solid var(--surface0); border-radius: var(--r-sm); background: var(--mantle); padding: 0.5rem 0.7rem; font-size: var(--fs-sm); }
   .section-label { display: flex; gap: 0.4rem; align-items: center; color: var(--subtext0); font-size: var(--fs-xs); letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 0.3rem; }
@@ -111,12 +111,12 @@
   .folder { color: var(--overlay1); font-size: var(--fs-sm); margin: 0.4rem 0 0.1rem; }
   .host { display: flex; gap: 0.4rem; align-items: center; cursor: pointer; padding: 0.05rem 0; }
   .fact { padding: 0.08rem 0; }
-  .link { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .link { background: none; border: 0; padding: 0; color: var(--blue-text); font: inherit; cursor: pointer; text-transform: none; letter-spacing: 0; }
   .link:hover { text-decoration: underline; }
   .script-toggle { margin-top: 0.5rem; font-size: var(--fs-sm); }
   .script { max-height: 10rem; overflow: auto; background: var(--crust); border-radius: var(--r-sm); padding: 0.5rem; font-size: var(--fs-xs); white-space: pre-wrap; word-break: break-all; margin: 0 0 0.4rem; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
   .btn { background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); padding: 0.35rem 0.9rem; cursor: pointer; font: inherit; font-size: var(--fs-sm); }
-  .btn.primary { background: var(--blue); color: var(--base); border-color: var(--blue); font-weight: 600; }
+  .btn.primary { background: var(--primary); color: var(--base); border-color: var(--blue); font-weight: 600; }
   .btn:disabled { opacity: 0.5; cursor: default; }
 </style>

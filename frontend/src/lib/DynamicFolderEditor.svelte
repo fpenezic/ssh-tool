@@ -1084,7 +1084,7 @@
   .form label.check { flex-direction: row; align-items: center; gap: 0.45rem; }
   .form .hint { color: var(--overlay0); font-size: var(--fs-xs); line-height: 1.4; }
   /* A hint that reports a problem with what the user typed, not just guidance. */
-  .form .hint.bad { color: var(--warn); }
+  .form .hint.bad { color: var(--yellow-text); }
   fieldset {
     border: 1px solid var(--surface0);
     border-radius: var(--r-sm);
@@ -1106,7 +1106,7 @@
   .err {
     background: color-mix(in oklab, var(--red) 12%, var(--bg-panel));
     border-left: 3px solid var(--red);
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     padding: 0.5rem 0.7rem;
     border-radius: 0 3px 3px 0;
     font-size: var(--fs-sm);
@@ -1121,8 +1121,8 @@
     cursor: pointer;
   }
   .actions button:hover { background: var(--surface1); }
-  .actions button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  .actions button.primary:hover { background: var(--lavender); }
+  .actions button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  .actions button.primary:hover { background: var(--primary-hover); }
   .actions .convert-btn {
     margin-right: auto;
     background: var(--surface1);
@@ -1163,12 +1163,12 @@
     background: var(--crust);
   }
   .inline-new .primary {
-    background: var(--blue); color: var(--on-accent); font-weight: 600;
+    background: var(--primary); color: var(--on-accent); font-weight: 600;
     border: 0; border-radius: var(--r-sm);
     padding: 0.4rem 0.8rem;
     cursor: pointer;
     font: inherit; font-size: var(--fs-sm);
     align-self: flex-start;
   }
-  .inline-new .primary:hover { background: var(--lavender); }
+  .inline-new .primary:hover { background: var(--primary-hover); }
 </style>

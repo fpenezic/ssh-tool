@@ -355,8 +355,8 @@
   .bar button.stop { background: color-mix(in srgb, var(--red) 22%, var(--surface0)); border-color: color-mix(in srgb, var(--red) 50%, var(--surface1)); }
   .limit { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-sm); color: var(--subtext0); }
   .spacer { flex: 1 1 auto; }
-  .tx { font-size: var(--fs-xs); padding: 0.05rem 0.4rem; border-radius: var(--r-sm); background: color-mix(in srgb, var(--yellow) 25%, transparent); color: var(--yellow); }
-  .ro { font-size: var(--fs-xs); color: var(--peach); }
+  .tx { font-size: var(--fs-xs); padding: 0.05rem 0.4rem; border-radius: var(--r-sm); background: color-mix(in srgb, var(--yellow) 25%, transparent); color: var(--tint-text, var(--yellow-text)); }
+  .ro { font-size: var(--fs-xs); color: var(--peach-text); }
   .editor { flex: 0 0 auto; min-height: 80px; border-bottom: 1px solid var(--surface0); }
   .drag { flex: 0 0 5px; cursor: row-resize; background: var(--surface0); }
   .drag:hover { background: var(--surface1); }
@@ -365,11 +365,11 @@
   .rtabs { display: flex; gap: 0.25rem; padding: 0.25rem 0.5rem; flex-wrap: wrap; border-bottom: 1px solid var(--surface0); }
   .rtabs button { font-size: var(--fs-xs); padding: 0.1rem 0.45rem; background: var(--surface0); color: var(--subtext0); border: 1px solid transparent; border-radius: var(--r-sm); cursor: pointer; }
   .rtabs button.on { color: var(--text); border-color: var(--blue); }
-  .rtabs button.bad { color: var(--red); }
+  .rtabs button.bad { color: var(--red-text); }
   .muted, .done { margin: 0.6rem 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); }
   .done { color: var(--text); }
   pre { margin: 0.5rem 0.75rem; white-space: pre-wrap; font-size: var(--fs-sm); }
-  pre.err { color: var(--red); }
+  pre.err { color: var(--red-text); }
   pre.stmt { color: var(--overlay1); }
   pre.out { color: var(--subtext1); overflow: auto; min-height: 0; }
 </style>

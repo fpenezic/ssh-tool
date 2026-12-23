@@ -267,7 +267,7 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
-  button.danger { color: var(--red); background: transparent; }
+  button.danger { color: var(--red-text); background: transparent; }
   button.danger:hover { background: var(--red); color: var(--on-accent); }
   ol.hops {
     list-style: none; margin: 0; padding: 0;
@@ -290,10 +290,10 @@
   .mode button:last-child { border-radius: 0 3px 3px 0; }
   .mode button.on { background: var(--surface2); color: var(--text); font-weight: 600; }
   .ref-note { margin: 0.35rem 0 0; font-size: var(--fs-xs); color: var(--overlay1); }
-  .ref-note.bad { color: var(--red); }
+  .ref-note.bad { color: var(--red-text); }
   .hop-actions { display: flex; gap: 0.2rem; }
   .hop.empty { border-left-color: var(--red); }
-  .empty-note { color: var(--red); font-size: var(--fs-sm); }
+  .empty-note { color: var(--red-text); font-size: var(--fs-sm); }
   .row { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
   .grow { flex: 1; }
   .port { width: 5.5rem; }

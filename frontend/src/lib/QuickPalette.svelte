@@ -1139,11 +1139,11 @@
   .row.marked {
     box-shadow: inset 2px 0 0 var(--mauve);
   }
-  .row.marked .label { color: var(--mauve); }
+  .row.marked .label { color: var(--mauve-text); }
   /* Same look as a disabled row in the tree. */
   .row.off .icon, .row.off .meta { opacity: 0.45; }
   .row.off .label { font-style: italic; }
-  .marked-hint { color: var(--mauve); }
+  .marked-hint { color: var(--mauve-text); }
   .icon {
     width: 1.4rem;
     text-align: center;
@@ -1161,7 +1161,7 @@
   }
   .label mark {
     background: transparent;
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-weight: 600;
   }
   .sub {
@@ -1185,7 +1185,7 @@
   }
   .sub-tag.hit { background: var(--yellow); color: var(--base); font-weight: 600; }
   .dyn-stopped {
-    color: var(--yellow);
+    color: var(--yellow-text);
     background: #292318;
     padding: 0.02rem 0.3rem;
     border-radius: var(--r-sm);
@@ -1198,9 +1198,9 @@
      "connected" tint would otherwise silently override it. The label is
      still tinted, so the connected state stays visible. */
   .icon.custom { color: inherit; }
-  .label.connected { color: var(--green); }
-  .bm-conn { color: var(--blue); }
-  .bm-conn.on { color: var(--green); }
+  .label.connected { color: var(--green-text); }
+  .bm-conn { color: var(--blue-text); }
+  .bm-conn.on { color: var(--green-text); }
   .pill {
     display: inline-block;
     margin-left: 0.4rem;
@@ -1218,14 +1218,14 @@
      one means "Enter switches to it instead of connecting again". */
   .pill-tab {
     background: color-mix(in srgb, var(--blue) 20%, transparent);
-    color: var(--blue);
+    color: var(--tint-text, var(--blue-text));
   }
   .pill-on { color: var(--on-accent); background: var(--green); }
   .hint {
     color: var(--overlay0);
     font-size: var(--fs-xs);
   }
-  .marked-count { color: var(--mauve); }
+  .marked-count { color: var(--mauve-text); }
   .marked-bar {
     display: flex; flex-wrap: wrap; gap: 0.3rem;
     padding: 0.4rem 0.8rem;
@@ -1246,7 +1246,7 @@
   }
   .marked-chip:hover { border-color: var(--red); }
   .chip-x { color: var(--overlay1); }
-  .marked-chip:hover .chip-x { color: var(--red); }
+  .marked-chip:hover .chip-x { color: var(--red-text); }
   .clear-marks {
     background: transparent; border: 0; padding: 0;
     color: var(--overlay1); font: inherit; font-size: inherit;

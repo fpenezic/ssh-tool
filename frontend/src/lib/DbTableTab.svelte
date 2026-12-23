@@ -501,7 +501,7 @@
   .ttab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .bar button.on { border-color: var(--blue); }
   .bar button.primary { border-color: var(--blue); }
-  .edits { font-size: var(--fs-sm); color: var(--yellow); }
+  .edits { font-size: var(--fs-sm); color: var(--yellow-text); }
   .menu-wrap { position: relative; }
   .menu {
     position: absolute; top: calc(100% + 2px); left: 0; z-index: 20; display: flex; flex-direction: column; min-width: 12rem;
@@ -519,7 +519,7 @@
     display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-sm); padding: 0.15rem 0.45rem;
     background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); cursor: pointer;
   }
-  .trail button.crumb { background: none; border-color: transparent; color: var(--blue); }
+  .trail button.crumb { background: none; border-color: transparent; color: var(--blue-text); }
   .trail button.crumb:hover { border-color: var(--surface1); }
   .trail .sep { color: var(--overlay0); }
   .trail .here { font-weight: 600; }
@@ -549,7 +549,7 @@
   .ddl-head { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.3rem; }
   pre.ddl { margin: 0; font-size: var(--fs-sm); white-space: pre-wrap; color: var(--text); user-select: text; }
   pre.ddl:focus { outline: none; }
-  pre.err { margin: 0.5rem 0.75rem; color: var(--red); white-space: pre-wrap; font-size: var(--fs-sm); }
+  pre.err { margin: 0.5rem 0.75rem; color: var(--red-text); white-space: pre-wrap; font-size: var(--fs-sm); }
   .muted { margin: 0.6rem 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); }
   .muted.small { margin: 0; font-size: var(--fs-xs); }
 </style>

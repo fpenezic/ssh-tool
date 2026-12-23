@@ -93,6 +93,24 @@ html {
     --placeholder:  #6c7086;
     --danger:       var(--red);
     --broadcast:    var(--peach);
+
+    /* The same hues as text, and the primary button. In the dark themes
+       they are the plain colours; the light theme darkens them to 4.5:1.
+       Use these for `color:` on words, the plain ones for icons, dots,
+       borders and backgrounds. */
+    --blue-text:     var(--blue);
+    --green-text:    var(--green);
+    --yellow-text:   var(--yellow);
+    --red-text:      var(--red);
+    --teal-text:     var(--teal);
+    --peach-text:    var(--peach);
+    --sapphire-text: var(--sapphire);
+    --mauve-text:    var(--mauve);
+    /* A settings card inside an editor (VNC, Database, Kafka). */
+    --bg-card:       var(--surface1);
+    --bg-card-button: var(--surface2);
+    --primary:       var(--blue);
+    --primary-hover: var(--lavender);
 }
 
 /* Override the on-accent contrast when the theme is light:
@@ -136,6 +154,21 @@ html.theme-light {
     --pink:     #ea76cb;
     --flamingo: #dd7878;
     --rosewater:#dc8a78;
+    --blue-text:     #0a55e8;
+    --green-text:    #2d701e;
+    --yellow-text:   #8a5812;
+    --red-text:      #c40e35;
+    --teal-text:     #116d72;
+    --peach-text:    #ac4001;
+    --sapphire-text: #166c7b;
+    --mauve-text:    #7f2bee;
+    /* On a tint of its own hue no shade of it reads well: plain text. Unset
+       in the dark themes, where the hue does. */
+    --tint-text:     var(--text);
+    --bg-card:       var(--crust);
+    --bg-card-button: var(--surface1);
+    --primary:       #0a55e8;
+    --primary-hover: #0848c6;
 }
 
 /* High contrast - keeps dark base but pushes muted / subtle text

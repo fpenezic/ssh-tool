@@ -26,7 +26,9 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
-- Escape closes the publish dialog, or only the folder list when that is open.
+- **The light theme's coloured text is darker**: links, connected hosts, warnings and errors, the primary button and the active tab. Icons, dots and backgrounds keep their colours, and the dark theme is unchanged.
+- Escape closes the publish dialog, or only the folder list when that is open. It also closes Quick connect after a failed connect, the **+** menu, the menu next to **Local shell** and the tab menus.
+- The tab, workspace and **+** menus close as soon as you press anywhere else or switch to another window.
 
 ### Secrets and consoles
 

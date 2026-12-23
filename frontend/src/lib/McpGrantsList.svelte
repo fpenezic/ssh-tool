@@ -62,7 +62,7 @@
   .level.read-run-yolo { background: var(--red); color: var(--base); font-weight: 700; }
   .revoke {
     background: transparent; border: 1px solid var(--surface1);
-    color: var(--red); border-radius: var(--r-sm); padding: 0.15rem 0.5rem;
+    color: var(--red-text); border-radius: var(--r-sm); padding: 0.15rem 0.5rem;
     cursor: pointer; font: inherit; font-size: var(--fs-sm);
   }
   .revoke:hover { background: var(--surface1); }

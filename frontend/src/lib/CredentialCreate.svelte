@@ -822,7 +822,7 @@
     background: transparent; border: 0; color: var(--overlay0);
     cursor: pointer; font: inherit; padding: 0.2rem 0.5rem;
   }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
   .form {
     padding: 1rem;
     display: flex; flex-direction: column; gap: 0.6rem;
@@ -849,11 +849,11 @@
     cursor: pointer; font: inherit;
   }
   button:hover:not(:disabled) { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover:not(:disabled) { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   .err {
-    color: var(--red); background: var(--crust);
+    color: var(--red-text); background: var(--crust);
     padding: 0.5rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--red); font-size: var(--fs-sm);
   }

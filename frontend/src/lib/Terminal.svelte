@@ -2540,7 +2540,7 @@
     white-space: nowrap;
   }
   .sel-bar button.primary {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--on-accent);
     font-weight: 600;
   }

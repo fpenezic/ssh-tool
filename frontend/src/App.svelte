@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismiss } from "./lib/dismiss";
   import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
   import { treeBookmarks } from "./lib/treeBookmarks.svelte";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
@@ -720,17 +721,6 @@
       run: () => view.setTabSettingsSection(t.id),
     })),
   ];
-
-  // Close the term menu on outside click.
-  $effect(() => {
-    if (!termMenuOpen) return;
-    function onDoc(e: MouseEvent) {
-      const el = (e.target as HTMLElement)?.closest(".term-menu-wrap");
-      if (!el) termMenuOpen = false;
-    }
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  });
 
   async function openNativeTerminal() {
     let kind = "windowsterminal";
@@ -1627,7 +1617,7 @@
     </div>
     <div class="tabs-group tabs-right">
     {#if !isMobile}
-    <div class="term-menu-wrap">
+    <div class="term-menu-wrap" use:dismiss={{ onDismiss: () => (termMenuOpen = false), enabled: termMenuOpen, blur: false }}>
       <button
         class="search-btn"
         onclick={() => openLocalShell()}
@@ -2064,7 +2054,7 @@
     gap: 0.35rem;
   }
   .tabs button:hover { color: var(--text); }
-  .tabs button.active { color: var(--text); border-bottom-color: var(--blue); }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--primary); }
   .search-btn {
     color: var(--subtext0);
     display: inline-flex;
@@ -2131,7 +2121,7 @@
   }
   .count.all-connected {
     background: color-mix(in oklab, var(--green) 20%, var(--bg-panel));
-    color: var(--green);
+    color: var(--tint-text, var(--green-text));
   }
   .body { position: relative; overflow: hidden; min-height: 0; }
   /*
@@ -2217,7 +2207,7 @@
     width: 100%;
     padding: 0.55rem 0.8rem;
     background: var(--bg-elevated);
-    color: var(--accent);
+    color: var(--blue-text);
     border: 0;
     border-bottom: 1px solid var(--border);
     font: inherit;

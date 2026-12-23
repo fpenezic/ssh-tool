@@ -4011,14 +4011,14 @@
 
 <style>
   /* Shared catalogs. */
-  .rec-hint { color: var(--peach); }
+  .rec-hint { color: var(--peach-text); }
   .lock-mark { font-size: 10px; opacity: 0.7; display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
-  .lock-mark.kept { opacity: 1; color: var(--teal); gap: 6px; }
+  .lock-mark.kept { opacity: 1; color: var(--teal-text); gap: 6px; }
   input.locked, textarea.locked { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--border, #333) 35%, transparent) 6px 7px); cursor: not-allowed; opacity: 0.85; }
-  .ov-mark { font-size: 10px; color: var(--teal); border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent); border-radius: 999px; padding: 0 2px 0 6px; margin-left: 4px; display: inline-flex; align-items: center; gap: 2px; }
+  .ov-mark { font-size: 10px; color: var(--teal-text); border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent); border-radius: 999px; padding: 0 2px 0 6px; margin-left: 4px; display: inline-flex; align-items: center; gap: 2px; }
   .slot-inline { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 6px; }
   .slot-inline .bind-link { align-self: flex-start; }
-  .ov-mark button, .bind-link { background: none; border: none; padding: 0 2px; color: var(--sapphire); cursor: pointer; font-size: 10px; }
+  .ov-mark button, .bind-link { background: none; border: none; padding: 0 2px; color: var(--sapphire-text); cursor: pointer; font-size: 10px; }
   .locked-tags { font-size: var(--fs-sm); opacity: 0.85; }
   .save-err { margin: 6px 0; }
   .skeleton-name { opacity: 0.6; font-style: italic; }
@@ -4033,7 +4033,7 @@
     border: none;
     padding: 0;
     font: inherit;
-    color: var(--blue);
+    color: var(--blue-text);
     cursor: pointer;
     text-decoration: underline;
   }
@@ -4115,9 +4115,9 @@
     border: 1px solid var(--surface1); color: var(--subtext0);
   }
   .ed-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .ed-pill.ok { color: var(--green); }
-  .ed-pill.warn { color: var(--yellow); }
-  .ed-pill.bad { color: var(--red); }
+  .ed-pill.ok { color: var(--green-text); }
+  .ed-pill.warn { color: var(--yellow-text); }
+  .ed-pill.bad { color: var(--red-text); }
   .ed-pill.idle { color: var(--overlay1); }
   .more-btn { display: inline-flex; align-items: center; padding-inline: 0.45rem; }
   /* The stage text ("Not reachable directly - starting VPN ...") can be
@@ -4137,7 +4137,7 @@
     cursor: pointer;
   }
   .ed-tabs button:hover { color: var(--text); }
-  .ed-tabs button.active { color: var(--text); border-bottom-color: var(--blue); font-weight: 600; }
+  .ed-tabs button.active { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
   .ed-warn {
     margin-left: 0.35rem; font-size: var(--fs-xs); font-weight: 700;
     color: var(--base); background: var(--yellow);
@@ -4162,7 +4162,7 @@
   .path-steps .ps-addr .ps-sub { font-family: inherit; }
   .path-steps .ps-name { display: inline-flex !important; align-items: center; gap: 0.35rem; }
   .path-steps .ps-sub { color: var(--overlay1); font-size: var(--fs-xs, 0.75rem); }
-  .path-steps .ps-warn { color: var(--peach); }
+  .path-steps .ps-warn { color: var(--peach-text); }
   .path-steps .ps-muted { color: var(--overlay1); }
   .chain-label { font-size: var(--fs-sm); color: var(--subtext0); }
   .chain-view {
@@ -4186,15 +4186,15 @@
   }
   .chain-net :global(svg) { color: var(--mauve, #b675f0); }
   .chain-net:hover { background: var(--surface0); }
-  .chain-net.missing, .chain-hop.missing { border-color: var(--red); color: var(--red); }
+  .chain-net.missing, .chain-hop.missing { border-color: var(--red); color: var(--red-text); }
   /* A catalog placeholder not bound yet: to do, not broken. */
-  .chain-net.unbound, .chain-hop.unbound { border: 1px dashed var(--peach); color: var(--peach); }
+  .chain-net.unbound, .chain-hop.unbound { border: 1px dashed var(--peach); color: var(--peach-text); }
   button.chain-hop.unbound { background: transparent; cursor: pointer; font: inherit; font-size: var(--fs-sm); font-family: ui-monospace, monospace; }
   button.chain-hop.unbound:hover { background: var(--surface0); }
   .net-meta { color: var(--overlay1); font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); }
   .net-state { font-family: ui-sans-serif, system-ui, sans-serif; font-size: var(--fs-xs); font-weight: 600; }
-  .net-state.ok { color: var(--green); }
-  .net-state.warn { color: var(--yellow); }
+  .net-state.ok { color: var(--green-text); }
+  .net-state.warn { color: var(--yellow-text); }
   .net-state.off { color: var(--overlay0); }
   .chain-spacer { flex: 1; }
   .chain-edit { font-size: var(--fs-sm); padding: 0.2rem 0.6rem; }
@@ -4216,8 +4216,8 @@
     padding: 0 0.3rem;
     margin-right: 0.1rem;
   }
-  .fav-toggle:hover { color: var(--yellow); }
-  .fav-toggle.active { color: var(--yellow); }
+  .fav-toggle:hover { color: var(--yellow-text); }
+  .fav-toggle.active { color: var(--yellow-text); }
   h1 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
   h2 {
     margin-top: 2rem; font-size: var(--fs-sm);
@@ -4313,7 +4313,7 @@
     gap: 0.6rem;
   }
   .saved-pill {
-    color: var(--green);
+    color: var(--green-text);
     font-size: var(--fs-sm);
     font-weight: 600;
   }
@@ -4338,7 +4338,7 @@
      full-opacity green so the "✓ Saved" reads clearly for its 1.8s. */
   .save-btn.just-saved:disabled {
     opacity: 1;
-    color: var(--green);
+    color: var(--green-text);
   }
   /* In-form reminder near the bottom that there are unsaved edits, with
      a shortcut to save without scrolling back up to the header. */
@@ -4352,7 +4352,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-size: var(--fs-sm);
     font-weight: 600;
   }
@@ -4365,7 +4365,7 @@
   .link-save {
     background: transparent;
     border: 0;
-    color: var(--blue);
+    color: var(--blue-text);
     font: inherit;
     font-size: var(--fs-sm);
     text-decoration: underline;
@@ -4463,13 +4463,13 @@
     margin: 0.6rem 0;
   }
   .notes-preview :global(.md-link) {
-    color: var(--blue);
+    color: var(--blue-text);
     text-decoration: underline;
     cursor: pointer;
   }
   .notes-preview :global(.md-link:hover) { color: var(--lavender); }
-  .notes-preview :global(strong) { color: var(--peach); }
-  .notes-preview :global(em) { color: var(--yellow); font-style: italic; }
+  .notes-preview :global(strong) { color: var(--peach-text); }
+  .notes-preview :global(em) { color: var(--yellow-text); font-style: italic; }
   input, textarea, select {
     background: var(--mantle); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-sm);
@@ -4489,14 +4489,14 @@
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   button.primary {
-    background: var(--blue); color: var(--on-accent); font-weight: 600;
+    background: var(--primary); color: var(--on-accent); font-weight: 600;
     align-self: flex-start;
   }
-  button.primary:hover:not(:disabled) { background: var(--lavender); }
-  button.danger { background: transparent; color: var(--red); }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  button.danger { background: transparent; color: var(--red-text); }
   button.danger:hover { background: var(--red); color: var(--on-accent); }
   .err {
-    color: var(--red); background: var(--crust);
+    color: var(--red-text); background: var(--crust);
     padding: 0.5rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--red);
   }
@@ -4606,7 +4606,7 @@
     background: var(--mantle);
     border: 1px solid var(--surface0);
     border-radius: var(--r-sm);
-    color: var(--red);
+    color: var(--red-text);
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -4620,7 +4620,7 @@
   }
   .debug-log summary {
     cursor: pointer;
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-weight: 500;
   }
   .debug-log pre {
@@ -4636,7 +4636,7 @@
     line-height: 1.5;
   }
   .ok-hint {
-    color: var(--green); background: var(--crust);
+    color: var(--green-text); background: var(--crust);
     padding: 0.45rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--green);
     font-family: ui-monospace, monospace;
@@ -4652,16 +4652,16 @@
   /* The password field is now a PasswordInput wrapper, not a bare input. */
   .pass-row > :global(.pw-wrap) { flex: 1; min-width: 0; }
   .pass-row button { flex-shrink: 0; }
-  .pass-hint { font-size: var(--fs-sm); color: var(--green); margin-top: 0.15rem; }
+  .pass-hint { font-size: var(--fs-sm); color: var(--green-text); margin-top: 0.15rem; }
   /* The password is a credential-disclosure risk here, not a completed
      setting, so it must not read as the green confirmation above. */
-  .pass-hint.warn { color: var(--warn); line-height: 1.45; }
+  .pass-hint.warn { color: var(--yellow-text); line-height: 1.45; }
 
   .vnc-section {
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     padding: 0.6rem 0.75rem;
-    background: var(--surface1);
+    background: var(--bg-card);
   }
   .vnc-head {
     display: flex;
@@ -4735,7 +4735,7 @@
   .vnc-open {
     font-size: var(--fs-sm);
     padding: 0.2rem 0.6rem;
-    background: var(--surface2);
+    background: var(--bg-card-button);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: var(--r-sm);

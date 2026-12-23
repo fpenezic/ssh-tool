@@ -87,6 +87,6 @@
   /* The tip shortens, the button always stays visible. */
   .tip { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .feedback .more { flex: 0 0 auto; white-space: nowrap; }
-  .more { background: none; border: 0; padding: 0; font: inherit; color: var(--sapphire); cursor: pointer; text-decoration: underline; align-self: flex-start; }
+  .more { background: none; border: 0; padding: 0; font: inherit; color: var(--sapphire-text); cursor: pointer; text-decoration: underline; align-self: flex-start; }
   .all { margin: 0; padding-left: 1rem; color: var(--overlay1); font-size: var(--fs-xs); line-height: 1.4; }
 </style>

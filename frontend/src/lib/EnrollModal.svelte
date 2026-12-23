@@ -160,8 +160,8 @@
   header h2 { margin: 0; font-size: var(--fs-md); display: flex; align-items: center; gap: 6px; }
   .close { background: transparent; border: 0; color: var(--subtext0); cursor: pointer; padding: 0.15rem 0.35rem; border-radius: var(--r-sm); }
   .hint, .dim { color: var(--subtext0); font-size: var(--fs-sm); margin: 0; line-height: 1.45; }
-  .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
-  .warn { color: var(--yellow); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
+  .err { color: var(--red-text); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
+  .warn { color: var(--yellow-text); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
   .form { display: flex; flex-direction: column; gap: 6px; }
   .form label { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
   .form input, .form select { background: var(--mantle); color: var(--text); border: 1px solid var(--surface0); border-radius: var(--r-sm); height: var(--ctl-h); padding: 0 0.55rem; font: inherit; box-sizing: border-box; }
@@ -177,5 +177,5 @@
   /* The whole URL, never shortened: a look-alike host must be visible. */
   .url { font-family: var(--font-mono, monospace); word-break: break-all; color: var(--text); }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
-  button.primary { background: var(--blue); color: var(--on-accent); border: 0; font-weight: 600; }
+  button.primary { background: var(--primary); color: var(--on-accent); border: 0; font-weight: 600; }
 </style>

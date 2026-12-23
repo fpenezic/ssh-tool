@@ -712,7 +712,7 @@
   }
   .warn {
     margin-top: 0.35rem;
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-size: var(--fs-sm);
   }
   .tabs { display: flex; gap: 0.2rem; margin-top: 0.55rem; margin-bottom: -0.56rem; }
@@ -721,8 +721,8 @@
     color: var(--subtext0); font: inherit; font-size: var(--fs-sm);
     padding: 0.3rem 0.6rem; cursor: pointer;
   }
-  .tabs button.active { color: var(--text); border-bottom-color: var(--blue); }
-  .tab-bad { margin-left: 0.3rem; color: var(--red); font-weight: 600; }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--primary); }
+  .tab-bad { margin-left: 0.3rem; color: var(--red-text); font-weight: 600; }
   .tab-tools { display: flex; align-items: center; gap: 0.35rem; margin: 0.4rem 0 0.6rem; }
   .dim { color: var(--subtext0); }
   .seg-btn {
@@ -756,7 +756,7 @@
     font: inherit; font-size: var(--fs-sm); padding: 0.3rem 0.5rem; border-radius: var(--r-sm); cursor: pointer;
   }
   .pmenu button:hover { background: var(--surface0); }
-  .pmenu button.bad { color: var(--red); }
+  .pmenu button.bad { color: var(--red-text); }
   .msep { height: 1px; background: var(--surface0); margin: 0.2rem 0.3rem; }
   .units { display: flex; flex-direction: column; gap: 0.15rem; }
   .unit-row {
@@ -767,11 +767,11 @@
   .unit-row:hover, .unit.open .unit-row { background: var(--surface0); }
   .ign { display: inline-flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; color: var(--subtext0); font-size: var(--fs-sm); }
   /* Text actions next to the unit buttons: coloured so they read as links. */
-  .unit-actions .more { color: var(--sapphire); }
+  .unit-actions .more { color: var(--sapphire-text); }
   .unit-actions .more:hover { color: var(--text); text-decoration: underline; }
   .scope {
     display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer;
-    background: var(--surface0); color: var(--sapphire); border: 1px solid var(--surface1);
+    background: var(--surface0); color: var(--sapphire-text); border: 1px solid var(--surface1);
     border-radius: var(--r-pill); padding: 0.08rem 0.5rem; font: inherit; font-size: var(--fs-sm);
   }
   .scope:hover { background: var(--surface1); color: var(--text); }
@@ -865,7 +865,7 @@
     border: 1px solid color-mix(in srgb, var(--yellow) 45%, transparent);
   }
   .du-cut :global(svg) { color: var(--yellow); flex-shrink: 0; margin-top: 0.1rem; }
-  .du-cut strong { color: var(--yellow); font-weight: 600; }
+  .du-cut strong { color: var(--yellow-text); font-weight: 600; }
   .du-cut .du-btn { margin-top: 0.35rem; cursor: pointer; }
   .du-btn {
     margin-top: 0.35rem;

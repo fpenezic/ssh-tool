@@ -111,7 +111,7 @@
   .ic { text-align: center; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dt { color: var(--overlay0); font-size: var(--fs-sm); }
-  .warn { grid-column: 2 / -1; color: var(--red); font-size: var(--fs-sm); }
+  .warn { grid-column: 2 / -1; color: var(--red-text); font-size: var(--fs-sm); }
   .actions {
     display: flex;
     justify-content: flex-end;

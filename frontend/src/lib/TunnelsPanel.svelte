@@ -335,17 +335,17 @@
     flex-shrink: 0;
   }
   .state { color: var(--subtext0); white-space: nowrap; margin-left: auto; }
-  .state.st-connected { color: var(--green); }
-  .state.st-connecting, .state.st-reconnecting { color: var(--yellow); }
-  .state.st-error { color: var(--red); }
-  .state.st-connected.degraded { color: var(--yellow); }
+  .state.st-connected { color: var(--green-text); }
+  .state.st-connecting, .state.st-reconnecting { color: var(--yellow-text); }
+  .state.st-error { color: var(--red-text); }
+  .state.st-connected.degraded { color: var(--yellow-text); }
   .fwd-sum { color: var(--overlay1); white-space: nowrap; font-size: var(--fs-xs); min-width: 5.5rem; text-align: right; }
-  .fwd-sum.bad { color: var(--peach); }
+  .fwd-sum.bad { color: var(--peach-text); }
   .act { padding: 0.2rem 0.35rem; flex-shrink: 0; }
-  .act.go { color: var(--green); }
+  .act.go { color: var(--green-text); }
   .act.small { padding: 0.1rem 0.3rem; }
   .err {
-    color: var(--red);
+    color: var(--red-text);
     font-size: var(--fs-xs);
     padding: 0 0.4rem 0.3rem 1.25rem;
     white-space: nowrap;
@@ -371,10 +371,10 @@
   .fdesc { color: var(--subtext0); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .traffic, .ferr { margin-left: auto; font-size: var(--fs-xs); white-space: nowrap; }
   .traffic { color: var(--overlay1); }
-  .ferr { color: var(--red); overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }
+  .ferr { color: var(--red-text); overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }
   .muted { color: var(--overlay1); }
   .muted.small { margin-left: auto; font-size: var(--fs-xs); }
   .links { display: flex; gap: 0.4rem; margin-top: 0.25rem; }
-  .link { background: transparent; border: 0; color: var(--blue); padding: 0.1rem 0.2rem; font-size: var(--fs-xs); }
+  .link { background: transparent; border: 0; color: var(--blue-text); padding: 0.1rem 0.2rem; font-size: var(--fs-xs); }
   .link:hover:not(:disabled) { background: var(--surface0); }
 </style>

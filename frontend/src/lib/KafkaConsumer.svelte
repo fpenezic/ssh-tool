@@ -242,13 +242,13 @@
   .mf { width: 11rem; }
   .lim, .chk { display: flex; align-items: center; gap: 0.25rem; font-size: var(--fs-xs); color: var(--subtext0); }
   .spacer { flex: 1; }
-  .go { color: var(--green); }
-  .stop { color: var(--red); }
+  .go { color: var(--green-text); }
+  .stop { color: var(--red-text); }
   .status { display: flex; gap: 0.8rem; padding: 0.2rem 0.6rem; font-size: var(--fs-xs); color: var(--subtext0); border-bottom: 1px solid var(--surface0); min-height: 1.2rem; }
   .st { text-transform: uppercase; font-weight: 600; }
-  .st.running { color: var(--green); }
-  .st.error { color: var(--red); }
-  .err { color: var(--red); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st.running { color: var(--green-text); }
+  .st.error { color: var(--red-text); }
+  .err { color: var(--red-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: var(--overlay0); }
   .split { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .list { flex: 1; overflow: auto; min-height: 4rem; position: relative; font-family: var(--mono-font, monospace); font-size: var(--fs-xs); }
@@ -264,14 +264,14 @@
   .row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .c-p, .c-o { color: var(--subtext0); text-align: right; }
   .c-t { color: var(--overlay1); }
-  .c-k { color: var(--mauve); }
+  .c-k { color: var(--mauve-text); }
   .detail { height: 45%; min-height: 8rem; display: flex; flex-direction: column; border-top: 1px solid var(--surface1); }
   .dbar { display: flex; gap: 0.3rem; align-items: center; padding: 0.25rem 0.5rem; font-size: var(--fs-xs); color: var(--subtext0); background: var(--mantle); }
-  .dbar button.on { color: var(--blue); }
+  .dbar button.on { color: var(--blue-text); }
   .body { flex: 1; overflow: auto; margin: 0; padding: 0.5rem 0.7rem; font-size: var(--fs-sm); white-space: pre-wrap; word-break: break-all; user-select: text; }
   .body.binary { white-space: pre; }
   .headers { font-size: var(--fs-sm); margin: 0.4rem 0.7rem; user-select: text; }
   .body:focus, .headers:focus { outline: none; }
   .headers td { padding: 0.1rem 0.6rem 0.1rem 0; vertical-align: top; word-break: break-all; }
-  .headers td:first-child { color: var(--mauve); white-space: nowrap; }
+  .headers td:first-child { color: var(--mauve-text); white-space: nowrap; }
 </style>

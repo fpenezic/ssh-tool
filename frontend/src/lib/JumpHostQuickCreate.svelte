@@ -122,7 +122,7 @@
     background: transparent; border: 0; color: var(--overlay0);
     cursor: pointer; font: inherit; padding: 0.2rem 0.5rem;
   }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
   .form { padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
   label, .field { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--fs-sm); color: var(--subtext0); }
   .opt { color: var(--overlay0); }
@@ -138,7 +138,7 @@
   .grow { flex: 1; }
   .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.4rem; }
   .err {
-    color: var(--red); background: var(--crust); margin: 0;
+    color: var(--red-text); background: var(--crust); margin: 0;
     padding: 0.5rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--red); font-size: var(--fs-sm);
   }
@@ -148,7 +148,7 @@
     cursor: pointer; font: inherit; white-space: nowrap;
   }
   button:hover:not(:disabled) { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover:not(:disabled) { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

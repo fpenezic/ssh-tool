@@ -1067,15 +1067,15 @@
 </div>
 
 <style>
-  .badge.cat { color: var(--sapphire); display: inline-flex; align-items: center; gap: 2px; }
-  .badge.own { color: var(--teal); }
-  .badge.warn { color: var(--yellow); display: inline-flex; align-items: center; gap: 2px; }
+  .badge.cat { color: var(--sapphire-text); display: inline-flex; align-items: center; gap: 2px; }
+  .badge.own { color: var(--teal-text); }
+  .badge.warn { color: var(--yellow-text); display: inline-flex; align-items: center; gap: 2px; }
   .badge.off { color: var(--overlay1, #888); text-decoration: line-through; }
-  .fw-hint { margin: 0; font-size: var(--fs-sm); color: var(--sapphire); }
+  .fw-hint { margin: 0; font-size: var(--fs-sm); color: var(--sapphire-text); }
   .fw-mode { display: inline-flex; align-self: flex-start; border: 1px solid var(--surface1); border-radius: var(--r-md); overflow: hidden; margin-bottom: 4px; }
   .fw-mode button { border: 0; border-radius: 0; background: transparent; padding: 2px 10px; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 4px; }
   .fw-mode button.active { background: color-mix(in srgb, var(--peach) 25%, var(--surface0)); }
-  .fw-rec { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--peach); }
+  .fw-rec { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--peach-text); }
   .rec-bms { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
   .rec-bms-title { font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .rec-bm { display: flex; gap: 4px; align-items: center; }
@@ -1083,9 +1083,9 @@
   .rec-bm-add { align-self: flex-start; }
   .bm-shared .bm-launch { display: inline-flex; align-items: center; gap: 3px; }
   .fw-conflict { border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--surface1)); border-radius: var(--r-md); padding: 4px 8px; font-size: var(--fs-sm); margin-bottom: 6px; }
-  .fw-conflict p { margin: 0 0 4px; color: var(--yellow); }
+  .fw-conflict p { margin: 0 0 4px; color: var(--yellow-text); }
   .fw-cf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .fw-cf.both strong { color: var(--yellow); }
+  .fw-cf.both strong { color: var(--yellow-text); }
   .fw-cf-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
   /* A catalog forward's own fields: visibly locked, not just greyed. */
   input:disabled { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--border, #333) 35%, transparent) 6px 7px); cursor: not-allowed; }
@@ -1106,7 +1106,7 @@
   }
   .port-warn {
     font-size: var(--fs-sm);
-    color: var(--peach);
+    color: var(--tint-text, var(--peach-text));
     background: color-mix(in srgb, var(--peach) 10%, transparent);
     border-radius: var(--r-sm);
     padding: 0.3rem 0.5rem;
@@ -1116,7 +1116,7 @@
     font-size: var(--fs-sm);
   }
   .err {
-    color: var(--red); background: var(--crust);
+    color: var(--red-text); background: var(--crust);
     padding: 0.5rem 0.7rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--red); font-size: var(--fs-sm);
     margin: 0.5rem 0;
@@ -1138,7 +1138,7 @@
   .edit-note {
     margin: 0.2rem 0 0; font-size: var(--fs-sm); color: var(--subtext0);
   }
-  .edit-note.warn { color: var(--peach); }
+  .edit-note.warn { color: var(--peach-text); }
   .lock { display: contents; border: 0; padding: 0; margin: 0; min-width: 0; }
   .add-form {
     background: var(--crust);
@@ -1181,9 +1181,9 @@
     border-radius: var(--r-sm); text-transform: uppercase;
     letter-spacing: 0.04em;
   }
-  .kind-local { background: var(--surface1); color: var(--blue); }
-  .kind-remote { background: var(--surface1); color: var(--yellow); }
-  .kind-dynamic { background: var(--surface1); color: var(--mauve); }
+  .kind-local { background: var(--surface1); color: var(--tint-text, var(--blue-text)); }
+  .kind-remote { background: var(--surface1); color: var(--tint-text, var(--yellow-text)); }
+  .kind-dynamic { background: var(--surface1); color: var(--tint-text, var(--mauve-text)); }
   .desc { flex: 1; font-weight: 500; }
   .badge {
     font-size: var(--fs-xs); background: var(--surface0);
@@ -1204,7 +1204,7 @@
   .bytes { color: var(--overlay0); font-size: var(--fs-xs); margin-left: auto; }
   .copy-port {
     background: var(--surface0);
-    color: var(--teal);
+    color: var(--teal-text);
     border: 1px solid var(--surface1);
     border-radius: var(--r-sm);
     padding: 0.1rem 0.45rem;
@@ -1221,9 +1221,9 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover:not(:disabled) { background: var(--lavender); }
-  button.danger { background: transparent; color: var(--red); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  button.danger { background: transparent; color: var(--red-text); }
   button.danger:hover { background: var(--red); color: var(--on-accent); }
 
   /* ---- proxy bookmarks ---- */
@@ -1237,7 +1237,7 @@
     border-radius: var(--r-sm); overflow: hidden;
   }
   .bm-launch {
-    background: transparent; border: 0; color: var(--mauve);
+    background: transparent; border: 0; color: var(--mauve-text);
     padding: 0.2rem 0.5rem; font: inherit; font-size: var(--fs-sm);
     cursor: pointer; white-space: nowrap;
   }
@@ -1248,20 +1248,20 @@
      background). */
   .bm-launch-active:hover:not(:disabled) {
     background: var(--surface0);
-    color: var(--mauve);
+    color: var(--mauve-text);
   }
   .bm-edit {
     background: transparent; border: 0; border-left: 1px solid var(--surface0);
     color: var(--overlay0); padding: 0.2rem 0.35rem;
     font: inherit; font-size: var(--fs-sm); cursor: pointer; line-height: 1;
   }
-  .bm-edit:hover { color: var(--blue); }
+  .bm-edit:hover { color: var(--blue-text); }
   .bm-pin {
     display: inline-flex; align-items: center;
     background: transparent; border: 0; border-left: 1px solid var(--surface0);
     color: var(--overlay0); padding: 0.2rem 0.35rem; cursor: pointer; line-height: 1;
   }
-  .bm-pin:hover, .bm-pin.on { color: var(--mauve); }
+  .bm-pin:hover, .bm-pin.on { color: var(--mauve-text); }
   .bm-tree {
     display: inline-flex; align-items: center; gap: 0.2rem;
     font-size: var(--fs-sm); color: var(--subtext0); white-space: nowrap; cursor: pointer;
@@ -1271,7 +1271,7 @@
     color: var(--overlay0); padding: 0.2rem 0.35rem;
     font: inherit; font-size: var(--fs-sm); cursor: pointer; line-height: 1;
   }
-  .bm-del:hover { color: var(--red); }
+  .bm-del:hover { color: var(--red-text); }
   .bm-add-form {
     display: inline-flex; align-items: center; gap: 0.25rem;
     background: var(--mantle); border: 1px solid var(--surface1);
@@ -1286,7 +1286,7 @@
      the user having to scroll inside the field to see what they typed. */
   .bm-url { width: 16rem; }
   .bm-save {
-    background: var(--surface0); color: var(--green); border: 0;
+    background: var(--surface0); color: var(--green-text); border: 0;
     padding: 0.15rem 0.45rem; border-radius: var(--r-sm);
     font: inherit; font-size: var(--fs-sm); cursor: pointer;
   }
@@ -1296,7 +1296,7 @@
     color: var(--overlay0); padding: 0.2rem 0.5rem; border-radius: var(--r-sm);
     font: inherit; font-size: var(--fs-sm); cursor: pointer;
   }
-  .bm-new:hover { border-color: var(--mauve); color: var(--mauve); }
+  .bm-new:hover { border-color: var(--mauve); color: var(--mauve-text); }
   .bm-hint {
     display: block; width: 100%;
     color: var(--overlay0); font-size: var(--fs-xs);

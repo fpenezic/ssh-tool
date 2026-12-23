@@ -360,7 +360,7 @@
     padding: 0.3rem;
     font-size: var(--fs-sm);
   }
-  .err, .err-line { color: var(--red); }
+  .err, .err-line { color: var(--red-text); }
   .err-act { display: block; margin-top: 0.35rem; font-size: var(--fs-sm); }
   .err {
     padding: 0.4rem 0.5rem;
@@ -377,7 +377,7 @@
     background: var(--surface0);
     border-radius: var(--r-sm);
     margin-bottom: 0.3rem;
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-size: var(--fs-sm);
   }
   .list {
@@ -402,7 +402,7 @@
     border-radius: var(--r-sm);
     border: 1px solid var(--surface1);
     background: var(--mantle);
-    color: var(--green);
+    color: var(--green-text);
     cursor: pointer;
     flex-shrink: 0;
   }
@@ -411,7 +411,7 @@
     opacity: 0.4;
     cursor: not-allowed;
   }
-  .toggle.running { color: var(--red); }
+  .toggle.running { color: var(--red-text); }
   .meta { flex: 1; min-width: 0; }
   .label {
     color: var(--text);
@@ -427,7 +427,7 @@
     margin-top: 0.1rem;
   }
   .sub.reconnecting {
-    color: var(--yellow);
+    color: var(--yellow-text);
   }
   .bm {
     padding: 0 0.4rem 0.2rem 2.2rem;
@@ -438,7 +438,7 @@
     gap: 0.35rem;
     background: transparent;
     border: 0;
-    color: var(--blue);
+    color: var(--blue-text);
     cursor: pointer;
     font: inherit;
     font-size: var(--fs-sm);
@@ -504,7 +504,7 @@
     font-size: var(--fs-sm);
   }
   .gi-btn {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--base);
     border: 0;
     border-radius: var(--r-sm);
@@ -516,7 +516,7 @@
   }
   .gi-btn:hover:not(:disabled) { filter: brightness(1.1); }
   .gi-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .gi-note { color: var(--yellow); font-size: var(--fs-xs); margin-top: 0.3rem; }
+  .gi-note { color: var(--yellow-text); font-size: var(--fs-xs); margin-top: 0.3rem; }
   .gi-allow {
     display: flex;
     align-items: center;
@@ -528,7 +528,7 @@
   }
   .gi-allow input { margin: 0; cursor: pointer; }
   .gi-warn {
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-size: var(--fs-xs);
     margin-top: 0.25rem;
     line-height: 1.3;
@@ -552,7 +552,7 @@
     gap: 0.2rem;
     background: transparent;
     border: 1px solid var(--surface1);
-    color: var(--red);
+    color: var(--red-text);
     border-radius: var(--r-sm);
     padding: 0.1rem 0.35rem;
     cursor: pointer;
@@ -590,6 +590,7 @@
     font: inherit;
     font-size: var(--fs-xs);
   }
-  /* The outline: in high contrast surface2 is the section's own colour. */
-  .gi-copy:hover { background: var(--surface2); outline: 1px solid var(--overlay0); }
+  /* An outline, not a fill: the next grey is too dark for the label in the
+     light theme and the section's own colour in high contrast. */
+  .gi-copy:hover { outline: 1px solid var(--overlay0); }
 </style>

@@ -194,12 +194,12 @@
   .rm-switch button.active { background: var(--surface0); color: var(--text); }
   .rm.on .rm-switch button.active { background: color-mix(in srgb, var(--peach) 30%, var(--surface0)); }
   .dim { color: var(--subtext0); font-size: var(--fs-sm); }
-  .rm-note { margin: 0; font-size: var(--fs-sm); color: var(--peach); display: flex; gap: 5px; align-items: flex-start; }
-  .rm-sugg { margin: 0; font-size: var(--fs-sm); color: var(--blue); display: flex; gap: 5px; align-items: flex-start; }
-  .rm-sugg.err { color: var(--red); }
+  .rm-note { margin: 0; font-size: var(--fs-sm); color: var(--peach-text); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg { margin: 0; font-size: var(--fs-sm); color: var(--blue-text); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg.err { color: var(--red-text); }
   .rm-sugg > span { flex: 1 1 auto; min-width: 0; }
-  .rm-sugg .linklike { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; text-decoration: underline; font-size: var(--fs-sm); }
-  .rm-local { margin: 0; font-size: var(--fs-sm); color: var(--teal); display: flex; gap: 5px; align-items: flex-start; }
+  .rm-sugg .linklike { background: none; border: 0; padding: 0; color: var(--blue-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-sm); }
+  .rm-local { margin: 0; font-size: var(--fs-sm); color: var(--teal-text); display: flex; gap: 5px; align-items: flex-start; }
   .rm-doc { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
   .rm-box { border: 1px solid var(--surface1); border-radius: var(--r-md); padding: 6px 8px; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 6px; }
   .rm-box p { margin: 0; }
@@ -207,13 +207,13 @@
   .rm-slot { display: flex; flex-direction: column; gap: 2px; }
   .rm-box.offer { border-color: color-mix(in srgb, var(--peach) 55%, var(--surface1)); }
   .offer-field ul { margin: 2px 0 0; padding-left: 18px; }
-  .offer-field li.gain { color: var(--peach); }
+  .offer-field li.gain { color: var(--peach-text); }
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 2px 6px; vertical-align: top; border-bottom: 1px solid var(--surface0); }
   th { color: var(--subtext0); font-weight: 400; }
   td.v { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; }
-  tr.both td:first-child { color: var(--yellow); font-weight: 600; }
+  tr.both td:first-child { color: var(--yellow-text); font-weight: 600; }
   td label { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
   .rm-actions { display: flex; justify-content: flex-end; gap: 6px; }
-  button.primary { background: var(--blue); color: var(--base); border: 0; }
+  button.primary { background: var(--primary); color: var(--base); border: 0; }
 </style>

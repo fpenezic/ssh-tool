@@ -80,6 +80,6 @@
     cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--base); }
+  button.primary { background: var(--primary); color: var(--base); }
   button:disabled { opacity: 0.5; cursor: default; }
 </style>

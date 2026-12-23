@@ -527,12 +527,12 @@
     padding: 0.1rem 0.3rem;
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--blue) 22%, transparent);
-    color: var(--blue);
+    color: var(--tint-text, var(--blue-text));
   }
   /* Mixed endings are a defect in the file, not just a convention. */
   .eol-badge.mixed {
     background: color-mix(in srgb, var(--yellow) 25%, transparent);
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
   }
   .header-actions button.active { background: var(--surface1) !important; }
   .banner {
@@ -616,12 +616,12 @@
   .editor:focus { outline: none; }
   .editor:disabled { color: transparent; }
   .header-actions button.primary {
-    background: var(--blue) !important;
+    background: var(--primary) !important;
     color: var(--crust) !important;
   }
   .header-actions button.primary:disabled { opacity: 0.5; }
   .msg { padding: 1rem; color: var(--overlay1); }
-  .msg.err { color: var(--red); }
+  .msg.err { color: var(--red-text); }
 
   .code {
     font-family: var(--font-mono, ui-monospace, "Cascadia Code", Consolas, monospace);
@@ -657,7 +657,7 @@
      would fight the syntax highlighting. */
   .row.crlf-line .ln {
     background: color-mix(in srgb, var(--yellow) 22%, var(--mantle));
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
   }
   .row.crlf-line .ln::after {
     content: "\\r";
@@ -667,17 +667,17 @@
   }
 
   /* Token colours. Names match the tok-* classes miniHighlight emits. */
-  .lc :global(.tok-key)     { color: var(--blue); }
-  .lc :global(.tok-str)     { color: var(--green); }
-  .lc :global(.tok-num)     { color: var(--peach); }
+  .lc :global(.tok-key)     { color: var(--blue-text); }
+  .lc :global(.tok-str)     { color: var(--green-text); }
+  .lc :global(.tok-num)     { color: var(--peach-text); }
   .lc :global(.tok-bool)    { color: var(--mauve); }
   .lc :global(.tok-comment) { color: var(--overlay0); font-style: italic; }
   .lc :global(.tok-section) { color: var(--mauve); font-weight: 600; }
-  .lc :global(.tok-var)     { color: var(--peach); }
+  .lc :global(.tok-var)     { color: var(--peach-text); }
   .lc :global(.tok-kw)      { color: var(--mauve); }
   .lc :global(.tok-time)    { color: var(--overlay1); }
-  .lc :global(.tok-lvl-err)  { color: var(--red); font-weight: 600; }
-  .lc :global(.tok-lvl-warn) { color: var(--yellow); font-weight: 600; }
-  .lc :global(.tok-lvl-info) { color: var(--blue); }
+  .lc :global(.tok-lvl-err)  { color: var(--red-text); font-weight: 600; }
+  .lc :global(.tok-lvl-warn) { color: var(--yellow-text); font-weight: 600; }
+  .lc :global(.tok-lvl-info) { color: var(--blue-text); }
   .lc :global(.tok-lvl-dbg)  { color: var(--overlay1); }
 </style>

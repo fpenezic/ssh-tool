@@ -875,7 +875,7 @@
   }
   .search-clear:hover { color: var(--text); }
   .hint, .err { padding: 0.6rem 0.8rem; color: var(--overlay0); }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
   .row {
     display: flex;
     align-items: center;
@@ -896,18 +896,18 @@
   /* Same look as a disabled row in TreeNode. */
   .row.disabled { opacity: 0.45; }
   .row.disabled .name { font-style: italic; }
-  .row.conn.live .name { font-weight: 600; color: var(--green); }
+  .row.conn.live .name { font-weight: 600; color: var(--green-text); }
   .row.conn.live .chev { color: var(--green); }
   .chev.dot { font-size: var(--fs-xs); }
   .chev.dot.probe-up { color: var(--green); }
   .chev.dot.probe-down { color: var(--red); }
-  .conn-hint { color: var(--yellow); font-size: var(--fs-xs); margin-left: 0.3rem; }
+  .conn-hint { color: var(--yellow-text); font-size: var(--fs-xs); margin-left: 0.3rem; }
   /* Tunnel-only connection: state of its tunnel (app_tunnels.go). */
   .tun-badge { display: inline-flex; align-items: center; margin-left: 0.3rem; color: var(--overlay0); flex-shrink: 0; }
-  .tun-badge.tun-connected { color: var(--green); }
-  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow); }
-  .tun-badge.tun-error { color: var(--red); }
-  .tun-badge.tun-connected.tun-degraded { color: var(--yellow); }
+  .tun-badge.tun-connected { color: var(--green-text); }
+  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow-text); }
+  .tun-badge.tun-error { color: var(--red-text); }
+  .tun-badge.tun-connected.tun-degraded { color: var(--yellow-text); }
 
   /* Empty state - shown when the tree finished loading with zero rows. */
   .empty {
@@ -934,7 +934,7 @@
     0%, 100% { opacity: 0.35; }
     50%      { opacity: 0.6; }
   }
-  .conn-err  { color: var(--red); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
+  .conn-err  { color: var(--red-text); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
 
   .row { position: relative; }
   .row.drop-before::before,
@@ -961,6 +961,6 @@
     padding: 0.4rem 0.85rem; cursor: pointer; font: inherit;
   }
   .start-actions button:hover { background: var(--surface1); }
-  .start-actions button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  .start-actions button.primary:hover { background: var(--lavender); }
+  .start-actions button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  .start-actions button.primary:hover { background: var(--primary-hover); }
 </style>

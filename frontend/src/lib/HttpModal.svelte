@@ -322,7 +322,7 @@
     background: transparent; color: var(--subtext0); border: 0;
     cursor: pointer; font: inherit; padding: 0 0.4rem;
   }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
 
   .req-line {
     display: flex;
@@ -387,10 +387,10 @@
     cursor: pointer;
     font: inherit;
   }
-  .hdr-row .del:hover { color: var(--red); }
+  .hdr-row .del:hover { color: var(--red-text); }
   .add-hdr {
     background: transparent;
-    color: var(--blue);
+    color: var(--blue-text);
     border: 1px dashed var(--surface1);
     padding: 0.2rem 0.6rem;
     border-radius: var(--r-sm);
@@ -412,7 +412,7 @@
   .err {
     padding: 0.5rem 0.9rem;
     background: color-mix(in oklab, var(--red) 14%, var(--bg-panel));
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     font-size: var(--fs-sm);
     border-bottom: 1px solid var(--surface0);
   }
@@ -473,7 +473,7 @@
     width: 100%;
   }
   .resp-headers td { padding: 0.15rem 0.45rem; vertical-align: top; }
-  .resp-headers td.hk { color: var(--yellow); white-space: nowrap; }
+  .resp-headers td.hk { color: var(--yellow-text); white-space: nowrap; }
   .resp-headers td.hv {
     color: var(--text);
     font-family: ui-monospace, monospace;
@@ -515,6 +515,6 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  .primary:hover:not(:disabled) { background: var(--lavender); }
+  .primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  .primary:hover:not(:disabled) { background: var(--primary-hover); }
 </style>

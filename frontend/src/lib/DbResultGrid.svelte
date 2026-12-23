@@ -630,7 +630,7 @@
     content: ""; position: absolute; top: 0; right: 0; width: 0; height: 0;
     border-top: 6px solid var(--yellow); border-left: 6px solid transparent;
   }
-  .cell.num.dirty { color: var(--yellow); font-weight: 600; box-shadow: inset 3px 0 0 var(--yellow); }
+  .cell.num.dirty { color: var(--yellow-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--yellow); }
   .cell.num { cursor: pointer; }
   .vp-edit {
     flex: 1 1 auto; min-height: 4rem; margin: 0.3rem 0.5rem; font-family: var(--mono-font, ui-monospace, monospace); font-size: var(--fs-sm);
@@ -639,13 +639,13 @@
   .vp-actions { display: flex; gap: 0.35rem; padding: 0 0.5rem 0.4rem; }
   .cell .fk {
     display: inline-flex; vertical-align: -1px; margin-right: 0.3rem; padding: 0; border: 0; background: none;
-    color: var(--blue); cursor: pointer;
+    color: var(--blue-text); cursor: pointer;
   }
-  .cell .fk:hover { color: var(--sapphire); }
+  .cell .fk:hover { color: var(--sapphire-text); }
   .head .sortable { cursor: pointer; }
   .head .sortable:hover { background: var(--surface1); }
-  .head .sorted .cname { color: var(--blue); }
-  .sort-ic { display: inline-flex; align-self: center; color: var(--blue); margin-left: auto; flex: 0 0 auto; }
+  .head .sorted .cname { color: var(--blue-text); }
+  .sort-ic { display: inline-flex; align-self: center; color: var(--blue-text); margin-left: auto; flex: 0 0 auto; }
   .cell.hit { background: color-mix(in srgb, var(--yellow) 22%, transparent); }
   .find { flex: 0 0 auto; display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.5rem; border-top: 1px solid var(--surface0); color: var(--overlay1); }
   .find input { flex: 0 1 22rem; min-width: 8rem; font-size: var(--fs-sm); padding: 0.15rem 0.4rem; background: var(--base); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); outline: none; }

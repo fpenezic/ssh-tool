@@ -142,7 +142,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     padding: 0.6rem 0.75rem;
-    background: var(--surface1);
+    background: var(--bg-card);
   }
   .vnc-head { display: flex; align-items: center; gap: 0.55rem; font-size: var(--fs-sm); color: var(--text); }
   .vnc-spacer { flex: 1 1 auto; }
@@ -159,7 +159,7 @@
   }
   .kafka-section.on .vnc-knob { transform: translateX(16px); background: #fff; }
   .vnc-open {
-    font-size: var(--fs-sm); padding: 0.2rem 0.6rem; background: var(--surface2); color: var(--text);
+    font-size: var(--fs-sm); padding: 0.2rem 0.6rem; background: var(--bg-card-button); color: var(--text);
     border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer;
   }
   .vnc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }

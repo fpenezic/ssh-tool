@@ -374,8 +374,8 @@
     padding: 0.4rem 0.9rem; border-radius: var(--r-sm); cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
   button.danger { background: var(--red); color: var(--on-accent); font-weight: 600; }
   button.danger:hover { background: var(--maroon); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -433,6 +433,6 @@
     display: flex; align-items: center; gap: 0.6rem;
     margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--surface0);
   }
-  .ok { color: var(--green); font-size: var(--fs-sm); }
-  .bad { color: var(--red); font-size: var(--fs-sm); }
+  .ok { color: var(--green-text); font-size: var(--fs-sm); }
+  .bad { color: var(--red-text); font-size: var(--fs-sm); }
 </style>

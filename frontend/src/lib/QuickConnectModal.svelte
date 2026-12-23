@@ -2,6 +2,7 @@
   import { quickConnect, type QuickTarget } from "./quickConnect.svelte";
   import { tree, credentials } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
+  import { isOnTop } from "./onTop";
   import { errMsg } from "./connectErrors";
 
   let target = $state("");
@@ -89,16 +90,20 @@
     }
   }
 
+  // On the window: a connect disables the button that had the focus, which
+  // then falls out of the dialog.
+  let modalEl = $state<HTMLElement>();
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); quickConnect.close(); }
+    if (quickConnect.open && e.key === "Escape" && isOnTop(modalEl)) { e.preventDefault(); quickConnect.close(); }
   }
 </script>
 
+<svelte:window onkeydowncapture={onKey} />
 {#if quickConnect.open}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="overlay" onkeydown={onKey} role="dialog" aria-modal="true" tabindex="-1">
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="modal" role="document" use:clickOutside={{ onOutside: () => { if (!busy) quickConnect.close(); } }}>
+  <div class="modal" role="document" bind:this={modalEl} use:clickOutside={{ onOutside: () => { if (!busy) quickConnect.close(); } }}>
     <h3>Quick connect</h3>
     <p class="hint">Not saved. Use "Save as connection" on the tab to keep it.</p>
 
@@ -227,9 +232,9 @@
   .suggest .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .suggest .via { color: var(--overlay1); font-size: var(--fs-xs); }
   .suggest .forget { color: var(--overlay1); padding: 0 0.2rem; }
-  .suggest .forget:hover { color: var(--red); }
+  .suggest .forget:hover { color: var(--red-text); }
   .err {
-    font-size: var(--fs-sm); color: var(--red);
+    font-size: var(--fs-sm); color: var(--tint-text, var(--red-text));
     background: color-mix(in srgb, var(--red) 10%, transparent);
     border-radius: var(--r-sm); padding: 0.4rem 0.6rem;
     white-space: pre-wrap; word-break: break-word;
@@ -242,6 +247,6 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.6; cursor: default; }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
   button.primary:hover:not(:disabled) { background: var(--sapphire); }
 </style>

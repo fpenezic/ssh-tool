@@ -273,13 +273,13 @@
     display: inline-flex; align-items: center; gap: 0.3rem;
   }
   .actions button:hover { background: var(--surface1); }
-  .actions button.primary { background: var(--blue); color: var(--on-accent); }
-  .actions button.primary:hover { background: var(--lavender); }
-  .ok-hint { color: var(--green); font-size: var(--fs-sm); margin-left: 0.4rem; }
+  .actions button.primary { background: var(--primary); color: var(--on-accent); }
+  .actions button.primary:hover { background: var(--primary-hover); }
+  .ok-hint { color: var(--green-text); font-size: var(--fs-sm); margin-left: 0.4rem; }
   .err {
     background: color-mix(in oklab, var(--red) 12%, var(--bg-panel));
     border-left: 3px solid var(--red);
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     padding: 0.5rem 0.7rem;
     border-radius: 0 3px 3px 0;
     font-size: var(--fs-sm);

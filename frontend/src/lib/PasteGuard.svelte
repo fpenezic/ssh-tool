@@ -95,9 +95,9 @@
     box-shadow: 0 10px 40px rgba(0,0,0,0.5);
   }
   header { margin-bottom: 0.6rem; }
-  h1 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--yellow); }
+  h1 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--yellow-text); }
   .hint { font-size: var(--fs-sm); color: var(--subtext0); line-height: 1.45; }
-  .warn { color: var(--red); }
+  .warn { color: var(--red-text); }
   .preview {
     background: var(--mantle);
     color: var(--text);

@@ -8448,7 +8448,7 @@
   /* Only there to disable the profile form during a save: no box of its own. */
   .np-fieldset { display: contents; border: 0; padding: 0; margin: 0; min-width: 0; }
   /* Same marker as the connection editor's "Unsaved changes" pill. */
-  .dirty-note { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--yellow); font-size: var(--fs-sm); font-weight: 600; }
+  .dirty-note { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--yellow-text); font-size: var(--fs-sm); font-weight: 600; }
   .dirty-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); }
   /* Network profiles page: list beside the selected item. */
   .np-title { display: flex; align-items: baseline; gap: 0.8rem; }
@@ -8484,7 +8484,7 @@
   }
   .np-row:hover, .np-new:hover { background: var(--surface0); }
   .np-row.sel, .np-new.sel { background: var(--surface0); border-color: var(--blue); }
-  .np-new { color: var(--blue); margin-top: 0.3rem; min-height: 2.2rem; }
+  .np-new { color: var(--blue-text); margin-top: 0.3rem; min-height: 2.2rem; }
   .np-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .np-row-text strong, .np-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .np-row-text small { color: var(--subtext0); font-size: var(--fs-sm); }
@@ -8503,7 +8503,7 @@
     padding: 0.05rem 0.4rem;
     border-radius: 999px;
     border: 1px solid var(--blue);
-    color: var(--blue);
+    color: var(--blue-text);
     white-space: nowrap;
   }
   .np-detail { min-width: 0; }
@@ -8545,7 +8545,7 @@
     color: var(--subtext0);
     cursor: pointer;
   }
-  .np-tabs button.sel { color: var(--text); border-bottom-color: var(--blue); font-weight: 600; }
+  .np-tabs button.sel { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
   .np-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem 1rem; }
   .np-facts {
     display: grid;
@@ -8557,7 +8557,7 @@
   .np-facts dt { color: var(--subtext0); }
   .np-facts dd { margin: 0; }
   .np-danger { margin-top: 1.4rem; padding-top: 0.8rem; border-top: 1px solid var(--surface0); }
-  .np-danger .danger { color: var(--red); }
+  .np-danger .danger { color: var(--red-text); }
   .np-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; margin-top: 0.6rem; }
   .np-use-card {
     border: 1px solid var(--surface0);
@@ -8577,7 +8577,7 @@
     border-radius: var(--r-sm);
     user-select: text;
   }
-  .hint.warn { color: var(--yellow); }
+  .hint.warn { color: var(--yellow-text); }
   @media (max-width: 760px) {
     .np-split { grid-template-columns: minmax(0, 1fr); }
     .np-list { position: static; }
@@ -8637,9 +8637,9 @@
   .np-actions button { padding: 0.3rem 0.6rem; }
   .np-act { display: inline-flex; align-items: center; gap: 0.35rem; }
   .np-sep { align-self: stretch; width: 1px; margin: 0.15rem 0.3rem; background: var(--surface1); }
-  .np-act.danger { color: var(--red); border-color: var(--red); }
+  .np-act.danger { color: var(--red-text); border-color: var(--red); }
   .np-act.paused {
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
     border-color: var(--yellow);
     background: color-mix(in srgb, var(--yellow) 14%, transparent);
   }
@@ -8673,7 +8673,7 @@
     font-size: var(--fs-sm);
     color: var(--subtext0);
   }
-  .np-actions button.danger { color: var(--red); }
+  .np-actions button.danger { color: var(--red-text); }
   /* No global disabled look exists, and a disabled "Add profile" read as
      a button that silently did nothing. */
   button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -8917,7 +8917,7 @@
     width: 6rem;
   }
   .saved-mark {
-    color: var(--green);
+    color: var(--green-text);
     font-size: var(--fs-sm);
   }
   .about-list {
@@ -8954,7 +8954,7 @@
   }
   .link-btn {
     background: none; border: 0; padding: 0;
-    color: var(--sapphire); cursor: pointer; font: inherit; font-size: var(--fs-sm);
+    color: var(--sapphire-text); cursor: pointer; font: inherit; font-size: var(--fs-sm);
   }
   .link-btn:hover { text-decoration: underline; }
   .about-components { margin: 0 0 0.8rem; font-size: var(--fs-sm); }
@@ -9046,7 +9046,7 @@
     border-radius: var(--r-sm);
     font: inherit;
   }
-  .del:hover { background: var(--surface1); color: var(--red); }
+  .del:hover { background: var(--surface1); color: var(--tint-text, var(--red-text)); }
   .snip-editor {
     background: var(--mantle);
     border: 1px solid var(--surface0);
@@ -9104,8 +9104,8 @@
   .cd-state {
     font-size: var(--fs-sm);
   }
-  .cd-state.ok { color: var(--green); }
-  .cd-state.warn { color: var(--yellow); }
+  .cd-state.ok { color: var(--green-text); }
+  .cd-state.warn { color: var(--yellow-text); }
   .cd-done {
     border-left: 3px solid var(--green);
     padding: 0.4rem 0.7rem;
@@ -9192,12 +9192,12 @@
   }
   button:hover { background: var(--surface1); }
   button.primary {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--on-accent);
     font-weight: 600;
   }
-  button.primary:hover { background: var(--lavender); }
-  .ok { color: var(--green); font-size: var(--fs-sm); }
+  button.primary:hover { background: var(--primary-hover); }
+  .ok { color: var(--green-text); font-size: var(--fs-sm); }
   /* Panels split out of this file (Bitwarden, Infisical, Catalogs) get
      none of the scoped control rules above, so their buttons and fields
      fell back to the browser's own look. These give them the same look;
@@ -9239,9 +9239,9 @@
     font: inherit;
   }
   :global(:where(.panel-controls button:not([class]), .panel-controls button[class^="svelte-"]:not([class*=" "]), .panel-controls button.danger):hover) { background: var(--surface1); }
-  :global(:where(.panel-controls button.primary)) { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  :global(:where(.panel-controls button.primary):hover) { background: var(--lavender); }
-  :global(:where(.panel-controls button.danger)) { color: var(--red); }
+  :global(:where(.panel-controls button.primary)) { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  :global(:where(.panel-controls button.primary):hover) { background: var(--primary-hover); }
+  :global(:where(.panel-controls button.danger)) { color: var(--red-text); }
   :global(:where(.panel-controls button):disabled) { opacity: 0.5; cursor: not-allowed; }
   code {
     background: var(--mantle);
@@ -9274,7 +9274,7 @@
     align-items: center;
     gap: 0.4rem;
   }
-  .ins-toggle:hover { background: transparent; color: var(--blue); }
+  .ins-toggle:hover { background: transparent; color: var(--blue-text); }
   .chev {
     display: inline-block;
     transition: transform 0.12s ease;
@@ -9313,7 +9313,7 @@
     gap: 0.15rem;
   }
   .tile.warn { border-color: var(--red); }
-  .tile.warn .tv { color: var(--red); }
+  .tile.warn .tv { color: var(--red-text); }
   .tv {
     font-size: var(--fs-lg);
     font-weight: 600;
@@ -9410,7 +9410,7 @@
     color: var(--subtext1);
     cursor: pointer;
   }
-  .lname.link:hover { background: transparent; color: var(--blue); }
+  .lname.link:hover { background: transparent; color: var(--blue-text); }
   .ltrack {
     height: 7px;
     background: var(--surface0);
@@ -9484,12 +9484,12 @@
     color: var(--subtext1);
     font-family: var(--font-mono, monospace);
   }
-  .chip.bad { color: var(--red); }
+  .chip.bad { color: var(--red-text); }
   .chip.bad:hover { background: var(--surface1); }
   .chip b { color: var(--text); margin-left: 0.15rem; }
 
   .err {
-    color: var(--red);
+    color: var(--red-text);
     background: var(--mantle);
     padding: 0.5rem 0.7rem;
     border-left: 3px solid var(--red);
@@ -9516,12 +9516,12 @@
   .ok-banner {
     background: color-mix(in oklab, var(--green) 12%, var(--bg-panel));
     border-left: 3px solid var(--green);
-    color: var(--green);
+    color: var(--tint-text, var(--green-text));
   }
   .warn-banner {
     background: color-mix(in oklab, var(--yellow) 16%, var(--bg-panel));
     border-left: 3px solid var(--yellow);
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
   }
   .summary h3 {
     margin: 0.8rem 0 0.3rem;
@@ -9554,10 +9554,10 @@
   .atn-name { color: var(--text); font-weight: 500; }
   .atn-host { color: var(--overlay0); }
   .atn-detail { color: var(--surface2); font-family: ui-monospace, monospace; font-size: var(--fs-xs); }
-  .summary .warn { color: var(--yellow); }
-  .summary .ok   { color: var(--green); }
+  .summary .warn { color: var(--yellow-text); }
+  .summary .ok   { color: var(--green-text); }
   .summary details { margin-top: 0.5rem; }
-  .summary summary { cursor: pointer; color: var(--blue); font-size: var(--fs-sm); }
+  .summary summary { cursor: pointer; color: var(--blue-text); font-size: var(--fs-sm); }
   .summary ul { margin: 0.3rem 0 0.3rem 1.2rem; font-size: var(--fs-sm); }
   input[type="file"] {
     padding: 0;
@@ -9708,7 +9708,7 @@
   /* The manage grant is deliberately not persisted; that is a safety property
      worth reading, not a footnote at the end of a paragraph. */
   .mode-desc.warn {
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
     margin-top: 0.4rem; padding: 0.3rem 0.45rem;
     background: color-mix(in srgb, var(--yellow) 12%, transparent);
     border-left: 2px solid var(--yellow);
@@ -9724,7 +9724,7 @@
   }
   button.link {
     background: transparent;
-    color: var(--blue);
+    color: var(--blue-text);
     border: 0;
     padding: 0;
     text-decoration: underline;
@@ -9735,7 +9735,7 @@
     font-family: monospace;
     font-size: var(--fs-lg);
     font-weight: 700;
-    color: var(--blue);
+    color: var(--blue-text);
     margin: 0.3rem 0;
   }
   /* The copy button floats over the block's top-right corner. The block keeps
@@ -9958,7 +9958,7 @@
     border-left-color: var(--green);
   }
   .import-summary ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
-  .import-summary .warn { color: var(--yellow); }
+  .import-summary .warn { color: var(--yellow-text); }
   .url-fetch { display: flex; gap: 0.4rem; margin-bottom: 0.5rem; }
   .url-fetch input { flex: 1; }
   .scheme-row {
@@ -9970,8 +9970,8 @@
     border-radius: var(--r-sm);
   }
   .scheme-row .lbl { color: var(--overlay0); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.05em; }
-  .scheme-row .status-ok { color: var(--green); font-size: var(--fs-sm); }
-  .scheme-row .status-warn { color: var(--yellow); font-size: var(--fs-sm); flex: 1; }
+  .scheme-row .status-ok { color: var(--green-text); font-size: var(--fs-sm); }
+  .scheme-row .status-warn { color: var(--yellow-text); font-size: var(--fs-sm); flex: 1; }
   .scheme-row .status-detail { color: var(--overlay0); font-size: var(--fs-xs); }
   .target-folder {
     display: flex;
@@ -10107,8 +10107,8 @@
   }
   .ext-tab:hover { color: var(--text); }
   .ext-tab.active {
-    color: var(--blue);
-    border-bottom-color: var(--blue);
+    color: var(--blue-text);
+    border-bottom-color: var(--primary);
     font-weight: 500;
   }
   .audit-tbl-wrap {
@@ -10157,7 +10157,7 @@
     color: var(--text);
   }
   .audit-tbl th .sort-ind {
-    color: var(--accent);
+    color: var(--blue-text);
     font-size: var(--fs-xs);
     margin-left: 0.25rem;
   }
@@ -10178,7 +10178,7 @@
   }
   .audit-tbl code {
     font-size: var(--fs-xs);
-    color: var(--accent);
+    color: var(--blue-text);
   }
   .audit-tbl td.extra {
     color: var(--text-muted);
@@ -10227,7 +10227,7 @@
   .audit-tbl .link-btn {
     background: transparent;
     border: 0;
-    color: var(--accent);
+    color: var(--blue-text);
     cursor: pointer;
     padding: 0;
     font: inherit;
