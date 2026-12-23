@@ -2898,11 +2898,23 @@ export interface ImportSummary {
   warnings: string[];
 }
 
+/** A setting an import left out, and the connections that had it (none: it
+ *  belongs to the file as a whole). */
+export interface NotCarried {
+  what: string;
+  hosts: string[];
+  /** Nothing to act on. */
+  minor: boolean;
+}
+
 export interface SshConfigImportSummary {
   connections_created: number;
   connections_skipped: number;
-  jump_resolved: number;
+  aliases_merged: number;
+  jump_linked: number;
   jump_unresolved: string[];
+  forwards_created: number;
+  not_carried: NotCarried[];
   identity_files_noted: number;
   warnings: string[];
 }
@@ -2919,6 +2931,10 @@ export interface PuttyImportSummary {
   connections_created: number;
   connections_skipped: number;
   skipped_non_ssh: number;
+  jump_linked: number;
+  forwards_created: number;
+  key_files_noted: number;
+  not_carried: NotCarried[];
   warnings: string[];
 }
 

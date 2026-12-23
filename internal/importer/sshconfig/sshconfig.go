@@ -1,20 +1,28 @@
 // Package sshconfig parses an OpenSSH client config (~/.ssh/config or
 // equivalent) and writes the resulting Host entries into the store as
-// connections. Wildcard hosts ("*", "*.internal") are skipped - they
-// describe defaults across many hosts, not a single connectable target.
+// connections. A wildcard host ("*", "*.internal") is not a connection of
+// its own; what it sets applies to the hosts it matches, as in ssh.
+//
+// Settings are worked out the way ssh does it: the file is read from the
+// top, every block whose patterns match the alias applies, and the first
+// value of a setting wins (IdentityFile and the forwards add up).
 //
 // Mapping
 // -------
-//   Host alias        -> Connection.Name (and Hostname if no HostName)
-//   HostName x        -> Connection.Hostname
-//   User x            -> Overrides.Username
-//   Port n            -> Overrides.Port
-//   ProxyJump a,b,c   -> Overrides.JumpHost chain (linear: a -> b -> c)
-//   IdentityFile p    -> Connection.Notes (informational; we never
-//                        slurp private keys off disk automatically)
+//   Host alias          -> Connection.Name (and Hostname if no HostName)
+//   HostName x          -> Connection.Hostname (%h is the alias)
+//   User x              -> Overrides.Username
+//   Port n              -> Overrides.Port
+//   ProxyJump a,b,c     -> Overrides.JumpHost chain (linear: a -> b -> c),
+//                          linked to the connections of the same config
+//   ProxyCommand ssh -W %h:%p x -> the same as ProxyJump x
+//   LocalForward, RemoteForward, DynamicForward -> port forwards
+//   ServerAliveInterval -> Overrides.KeepaliveInterval
+//   IdentityFile p      -> Connection.Notes (informational; we never
+//                          slurp private keys off disk automatically)
 //
-// All other keywords are recorded as Notes too so the user can decide
-// whether to migrate them.
+// All other keywords are recorded as Notes and listed in the summary, so
+// the user can decide what to do about them.
 
 package sshconfig
 
@@ -22,40 +30,90 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"path"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
+	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/store"
 )
 
-// Entry is a parsed Host block, accumulated from one or more `Host`
-// lines that share the same alias. (OpenSSH lets you repeat `Host` -
-// later directives layer on top.)
+// Entry is one host of the config with everything that applies to it.
 type Entry struct {
 	Alias      string
 	HostName   string
 	User       string
 	Port       int
 	ProxyJump  []string // already split on commas, leftmost = first hop
+	KeepAlive  int      // ServerAliveInterval, seconds
 	IdentFile  []string
+	Forwards   []carry.Forward
 	OtherLines []string
+	// AlsoKnownAs are further names of the same Host line that lead to the
+	// very same place: one connection, the names kept as tags.
+	AlsoKnownAs []string
+
+	proxySet bool // ProxyJump / ProxyCommand decided, "none" included
+	aliveSet bool
 }
 
-// Parse reads the config text and returns one Entry per (non-wildcard)
-// Host block. Order matches the file so the resulting connections sit
-// in a predictable spot.
-func Parse(text string) ([]Entry, error) {
+type directive struct{ key, val, raw string }
+
+// block is one Host section; the lines before the first Host are one that
+// matches everything.
+type block struct {
+	patterns []string
+	lines    []directive
+}
+
+// matches reports whether the block applies to alias: one pattern matches
+// and no negated one does.
+func (b block) matches(alias string) bool {
+	hit := false
+	for _, p := range b.patterns {
+		neg := strings.HasPrefix(p, "!")
+		ok, err := path.Match(strings.ToLower(escapeClass(strings.TrimPrefix(p, "!"))), strings.ToLower(alias))
+		if err != nil || !ok {
+			continue
+		}
+		if neg {
+			return false
+		}
+		hit = true
+	}
+	return hit
+}
+
+// escapeClass keeps path.Match to ssh's own two wildcards, * and ?.
+func escapeClass(p string) string {
+	return strings.NewReplacer(`\`, `\\`, "[", `\[`).Replace(p)
+}
+
+// Parsed is the outcome of Parse.
+type Parsed struct {
+	Entries []Entry
+	// Left names what in the file as a whole was not read (Match, Include).
+	Left []string
+}
+
+// Parse reads the config text and returns one Entry per host alias that is
+// not a pattern, in file order.
+func Parse(text string) (*Parsed, error) {
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	scanner.Buffer(make([]byte, 1024), 1024*1024)
 
-	var entries []Entry
-	// cur is the entries the current block applies to: every alias of
-	// its Host line (a repeated alias layers onto its first entry). A
-	// wildcard-only Host or a Match block applies to none of them; their
-	// directives used to land on the host above.
-	var cur []int
-	byAlias := map[string]int{}
-
+	blocks := []block{{patterns: []string{"*"}}}
+	skip := false // inside a Match block that is not "Match all"
+	var aliases, left []string
+	seen, leftSeen := map[string]bool{}, map[string]bool{}
+	leave := func(what string) {
+		if !leftSeen[what] {
+			leftSeen[what] = true
+			left = append(left, what)
+		}
+	}
 	for scanner.Scan() {
 		raw := scanner.Text()
 		line := strings.TrimSpace(raw)
@@ -66,44 +124,123 @@ func Parse(text string) ([]Entry, error) {
 		if key == "" {
 			continue
 		}
-		if strings.EqualFold(key, "Match") {
-			cur = nil // conditional block: not imported
+		switch strings.ToLower(key) {
+		case "match":
+			// Conditions (user, exec, network) are not evaluated here.
+			if skip = !strings.EqualFold(val, "all"); skip {
+				leave(line)
+			} else {
+				blocks = append(blocks, block{patterns: []string{"*"}})
+			}
 			continue
-		}
-		if strings.EqualFold(key, "Host") {
-			// One Host directive can name multiple aliases; we emit
-			// one Entry per alias so each becomes its own connection.
-			// Wildcard aliases are dropped.
-			cur = nil
-			for _, a := range strings.Fields(val) {
-				if strings.ContainsAny(a, "*?!") {
-					continue
+		case "include":
+			leave(line)
+			continue
+		case "host":
+			skip = false
+			// One Host line can name several aliases; each becomes a
+			// connection of its own.
+			ps := strings.Fields(strings.ReplaceAll(val, `"`, ""))
+			blocks = append(blocks, block{patterns: ps})
+			for _, a := range ps {
+				if !strings.ContainsAny(a, "*?!") && !seen[a] {
+					seen[a] = true
+					aliases = append(aliases, a)
 				}
-				i, ok := byAlias[a]
-				if !ok {
-					entries = append(entries, Entry{Alias: a})
-					i = len(entries) - 1
-					byAlias[a] = i
-				}
-				cur = append(cur, i)
 			}
 			continue
 		}
-		// Before any Host (global defaults) cur is empty: ignored for now.
-		for _, i := range cur {
-			applyDirective(&entries[i], key, val, raw)
+		if !skip {
+			b := &blocks[len(blocks)-1]
+			b.lines = append(b.lines, directive{key, val, line})
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	return entries, nil
+	out := &Parsed{Left: left}
+	for _, a := range aliases {
+		e := Entry{Alias: a}
+		for _, b := range blocks {
+			if !b.matches(a) {
+				continue
+			}
+			for _, d := range b.lines {
+				applyDirective(&e, d)
+			}
+		}
+		e.HostName = strings.NewReplacer("%%", "%", "%h", a).Replace(e.HostName)
+		if i := sameHost(out.Entries, e, blocks); i >= 0 {
+			out.Entries[i].AlsoKnownAs = append(out.Entries[i].AlsoKnownAs, a)
+			continue
+		}
+		out.Entries = append(out.Entries, e)
+	}
+	return out, nil
+}
+
+// sameHost finds the entry that e is another name of: named on one Host
+// line, and with everything about them equal. Without a HostName the name is
+// the address, so those are different machines.
+func sameHost(entries []Entry, e Entry, blocks []block) int {
+	if e.HostName == "" {
+		return -1
+	}
+	for i, o := range entries {
+		x, y := e, o
+		x.Alias, y.Alias, y.AlsoKnownAs = "", "", nil
+		if !reflect.DeepEqual(x, y) {
+			continue
+		}
+		for _, b := range blocks {
+			if slices.Contains(b.patterns, e.Alias) && slices.Contains(b.patterns, o.Alias) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// minor are settings of the ssh program itself, or ones that only tune a
+// connection: they stay in the notes, but nobody has to act on them.
+var minor = map[string]bool{
+	"controlmaster": true, "controlpath": true, "controlpersist": true, "addkeystoagent": true,
+	"serveralivecountmax": true, "tcpkeepalive": true, "compression": true, "identitiesonly": true,
+	"hashknownhosts": true, "visualhostkey": true, "usekeychain": true, "loglevel": true,
+	"connecttimeout": true, "connectionattempts": true, "updatehostkeys": true, "checkhostip": true,
+	"preferredauthentications": true, "exitonforwardfailure": true, "batchmode": true, "ignoreunknown": true,
 }
 
 // applyDirective sets one directive on an entry. As in OpenSSH the first
-// value read wins for single-valued keys; IdentityFile accumulates.
-func applyDirective(e *Entry, key, val, raw string) {
-	switch strings.ToLower(key) {
+// value read wins for single-valued keys; IdentityFile and the forwards
+// accumulate.
+func applyDirective(e *Entry, d directive) {
+	val := strings.Trim(d.val, `"`)
+	other := func() {
+		for _, l := range e.OtherLines {
+			if strings.EqualFold(firstWord(l), d.key) {
+				return // the first one wins
+			}
+		}
+		e.OtherLines = append(e.OtherLines, d.raw)
+	}
+	forward := func(kind string) {
+		f := strings.Fields(val)
+		var target string
+		if len(f) > 1 {
+			target = f[1]
+		}
+		if len(f) == 0 {
+			return
+		}
+		fw, ok := carry.Parse(kind, f[0], target)
+		if !ok { // a socket path, or a form the app has no counterpart for
+			e.OtherLines = append(e.OtherLines, d.raw)
+			return
+		}
+		e.Forwards = append(e.Forwards, fw)
+	}
+	switch strings.ToLower(d.key) {
 	case "hostname":
 		if e.HostName == "" {
 			e.HostName = val
@@ -116,21 +253,79 @@ func applyDirective(e *Entry, key, val, raw string) {
 		if n, err := strconv.Atoi(val); err == nil && n > 0 && n <= 65535 && e.Port == 0 {
 			e.Port = n
 		}
+	case "serveraliveinterval":
+		if n, err := strconv.Atoi(val); err == nil && n >= 0 && !e.aliveSet {
+			e.KeepAlive, e.aliveSet = n, true
+		}
 	case "proxyjump":
-		if len(e.ProxyJump) > 0 {
+		if e.proxySet {
 			return
 		}
+		e.proxySet = true
 		for _, hop := range strings.Split(val, ",") {
-			hop = strings.TrimSpace(hop)
+			hop = strings.TrimPrefix(strings.TrimSpace(hop), "ssh://")
 			if hop != "" && !strings.EqualFold(hop, "none") {
 				e.ProxyJump = append(e.ProxyJump, hop)
 			}
 		}
+	case "proxycommand":
+		if e.proxySet {
+			return
+		}
+		e.proxySet = true
+		if hop := jumpOfCommand(d.val); hop != "" {
+			e.ProxyJump = []string{hop}
+		} else if !strings.EqualFold(val, "none") {
+			other()
+		}
 	case "identityfile":
 		e.IdentFile = append(e.IdentFile, val)
+	case "localforward":
+		forward("local")
+	case "remoteforward":
+		forward("remote")
+	case "dynamicforward":
+		forward("dynamic")
 	default:
-		e.OtherLines = append(e.OtherLines, raw)
+		other()
 	}
+}
+
+func firstWord(line string) string {
+	k, _ := splitKV(line)
+	return k
+}
+
+// jumpOfCommand returns the jump host of the old way to write ProxyJump,
+// "ssh [-q] -W %h:%p [-p port] [user@]host", and "" for any other command.
+func jumpOfCommand(cmd string) string {
+	f := strings.Fields(strings.Trim(cmd, `"`))
+	if len(f) == 0 || path.Base(f[0]) != "ssh" {
+		return ""
+	}
+	host, port, w := "", "", false
+	for i := 1; i < len(f); i++ {
+		switch {
+		case f[i] == "-W" && i+1 < len(f) && strings.Trim(f[i+1], "[]") != "" && strings.ReplaceAll(strings.ReplaceAll(f[i+1], "[", ""), "]", "") == "%h:%p":
+			w = true
+			i++
+		case f[i] == "-q":
+		case f[i] == "-p" && i+1 < len(f):
+			port = f[i+1]
+			i++
+		case strings.HasPrefix(f[i], "-") || host != "":
+			return ""
+		default:
+			host = f[i]
+		}
+	}
+	if !w || host == "" {
+		return ""
+	}
+	if port != "" {
+		return host + ":" + port
+	}
+	return host
 }
 
 // splitHop reads a ProxyJump hop, [user@]host[:port] (host may be a
@@ -162,132 +357,169 @@ func splitKV(line string) (string, string) {
 // Summary mirrors the RDM import summary shape so the UI can reuse the
 // same rendering pattern.
 type Summary struct {
-	ConnectionsCreated int      `json:"connections_created"`
-	ConnectionsSkipped int      `json:"connections_skipped"`
-	JumpResolved       int      `json:"jump_resolved"`
-	JumpUnresolved     []string `json:"jump_unresolved"`
-	IdentityFilesNoted int      `json:"identity_files_noted"`
-	Warnings           []string `json:"warnings"`
+	ConnectionsCreated int                `json:"connections_created"`
+	ConnectionsSkipped int                `json:"connections_skipped"`
+	AliasesMerged      int                `json:"aliases_merged"`
+	JumpLinked         int                `json:"jump_linked"` // connections whose jump hosts are links
+	JumpUnresolved     []string           `json:"jump_unresolved"`
+	ForwardsCreated    int                `json:"forwards_created"`
+	IdentityFilesNoted int                `json:"identity_files_noted"`
+	NotCarried         []carry.NotCarried `json:"not_carried"`
+	Warnings           []string           `json:"warnings"`
 }
 
 // Apply persists the parsed entries into db. Connections land under
 // rootFolderID (empty string = DB root). Existing connections with the
 // same Name are left alone.
 //
-// ProxyJump is resolved against the same import batch: a hop name must
-// match another entry's Alias, otherwise it's reported in
-// Summary.JumpUnresolved and the connection lands with no jump chain.
-func Apply(db *store.DB, entries []Entry, rootFolderID string) (*Summary, error) {
-	sum := &Summary{}
+// A jump host that is another host of the config is linked to its
+// connection, so what is set there later (a VPN, a password) counts for
+// every host behind it. Any other one is written out, and named in
+// Summary.JumpUnresolved.
+func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
+	sum := &Summary{JumpUnresolved: []string{}, Warnings: []string{}}
+	var left carry.Left
+	for _, l := range cfg.Left {
+		left.Add(l, "")
+	}
 
-	// Snapshot existing connection names so we can detect duplicates.
+	// Existing connections by name: a duplicate is skipped, but can still be
+	// the jump host of a new one if it is the same machine.
 	existing, err := db.ListConnections(nil)
 	if err != nil {
 		return nil, fmt.Errorf("list connections: %w", err)
 	}
-	nameTaken := map[string]bool{}
-	for _, c := range existing {
-		nameTaken[c.Name] = true
+	byName := map[string]*store.Connection{}
+	for i := range existing {
+		byName[existing[i].Name] = &existing[i]
 	}
 
-	// Build a fast lookup so ProxyJump can resolve to a hop spec.
 	byAlias := map[string]Entry{}
-	for _, e := range entries {
+	alias := func(e Entry, id string, ids map[string]string) {
+		for _, n := range e.AlsoKnownAs {
+			byAlias[n], ids[n] = e, id
+		}
+	}
+	ids := map[string]string{} // alias -> connection to link to
+	created := map[string]bool{}
+	for _, e := range cfg.Entries {
 		byAlias[e.Alias] = e
-	}
-
-	// Helper that walks a ProxyJump chain (leftmost-first) and returns
-	// the head spec. Each unresolved hop falls back to using the hop
-	// string verbatim as a hostname (preserves intent even when the
-	// gateway isn't itself in the config).
-	var buildChain func(hops []string) *store.JumpHostSpec
-	buildChain = func(hops []string) *store.JumpHostSpec {
-		if len(hops) == 0 {
-			return nil
-		}
-		head := hops[0]
-		tail := hops[1:]
-
-		spec := &store.JumpHostSpec{}
-		if e, ok := byAlias[head]; ok {
-			sum.JumpResolved++
-			hn := e.HostName
-			if hn == "" {
-				hn = e.Alias
-			}
-			spec.Hostname = hn
-			if e.User != "" {
-				spec.Username = strPtr(e.User)
-			}
-			if e.Port > 0 {
-				p := uint16(e.Port)
-				spec.Port = &p
-			}
-		} else {
-			sum.JumpUnresolved = append(sum.JumpUnresolved, head)
-			// Not an alias: take it as ProxyJump's [user@]host[:port]
-			// rather than drop the hop.
-			user, host, port := splitHop(head)
-			spec.Hostname = host
-			if user != "" {
-				spec.Username = strPtr(user)
-			}
-			if port > 0 {
-				spec.Port = &port
-			}
-		}
-		spec.Via = buildChain(tail)
-		return spec
-	}
-
-	for _, e := range entries {
-		name := e.Alias
-		if nameTaken[name] {
+		if c := byName[e.Alias]; c != nil {
 			sum.ConnectionsSkipped++
+			if strings.EqualFold(c.Hostname, e.host()) {
+				ids[e.Alias] = c.ID
+			}
+			alias(e, ids[e.Alias], ids)
 			continue
 		}
-
-		host := e.HostName
-		if host == "" {
-			host = e.Alias
-		}
-
-		overrides := store.InheritableSettings{}
-		if e.User != "" {
-			overrides.Username = strPtr(e.User)
-		}
-		if e.Port > 0 {
-			p := uint16(e.Port)
-			overrides.Port = &p
-		}
-		if chain := buildChain(e.ProxyJump); chain != nil {
-			overrides.JumpHost = &store.JumpHostOverride{Kind: "chain", Chain: chain}
-		}
-
-		notes := buildNotes(e)
-		if len(e.IdentFile) > 0 {
-			sum.IdentityFilesNoted++
-		}
-
-		input := store.NewConnection{
-			Name:      name,
-			Hostname:  host,
-			Overrides: overrides,
-			Notes:     notes,
-		}
+		in := store.NewConnection{Name: e.Alias, Hostname: e.host(), Overrides: e.overrides(), Notes: buildNotes(e), Tags: e.AlsoKnownAs}
 		if rootFolderID != "" {
-			input.FolderID = strPtr(rootFolderID)
+			in.FolderID = strPtr(rootFolderID)
 		}
-		if _, err := db.CreateConnection(input); err != nil {
-			sum.Warnings = append(sum.Warnings,
-				fmt.Sprintf("create %s: %v", name, err))
+		c, err := db.CreateConnection(in)
+		if err != nil {
+			sum.Warnings = append(sum.Warnings, fmt.Sprintf("create %s: %v", e.Alias, err))
 			continue
 		}
 		sum.ConnectionsCreated++
-		nameTaken[name] = true
+		ids[e.Alias], created[e.Alias] = c.ID, true
+		alias(e, c.ID, ids)
+		sum.AliasesMerged += len(e.AlsoKnownAs)
 	}
 
+	// The jump hosts once every connection has an id: a config may name a
+	// bastion below the hosts behind it.
+	unresolved := map[string]bool{}
+	for _, e := range cfg.Entries {
+		if !created[e.Alias] {
+			continue
+		}
+		if len(e.IdentFile) > 0 {
+			sum.IdentityFilesNoted++
+		}
+		for _, l := range e.OtherLines {
+			if k := firstWord(l); minor[strings.ToLower(k)] {
+				left.AddMinor(k, e.Alias)
+			} else {
+				left.Add(k, e.Alias)
+			}
+		}
+		n, errs := carry.CreateForwards(db, ids[e.Alias], e.Forwards)
+		sum.ForwardsCreated += n
+		for _, m := range errs {
+			sum.Warnings = append(sum.Warnings, e.Alias+": "+m)
+		}
+
+		var hops []carry.Hop
+		linked := false
+		for _, h := range e.ProxyJump {
+			user, host, port := splitHop(h)
+			j, known := byAlias[host]
+			if known && j.Alias == e.Alias {
+				// "Host * / ProxyJump bastion" reaches the bastion too; ssh
+				// does not jump through a host to itself.
+				hops, linked = nil, false
+				break
+			}
+			hop := carry.Hop{Host: host, User: user, Port: port}
+			if known {
+				hop.Host = j.host()
+				sameUser := user == "" || user == j.User
+				samePort := port == 0 || int(port) == j.Port || (port == 22 && j.Port == 0)
+				if id := ids[host]; id != "" && sameUser && samePort {
+					hop.ID, linked = id, true
+				} else {
+					if hop.User == "" {
+						hop.User = j.User
+					}
+					if hop.Port == 0 {
+						hop.Port = uint16(j.Port)
+					}
+				}
+			} else if !unresolved[h] {
+				unresolved[h] = true
+				sum.JumpUnresolved = append(sum.JumpUnresolved, h)
+			}
+			hops = append(hops, hop)
+		}
+		if len(hops) == 0 {
+			continue
+		}
+		o := e.overrides()
+		o.JumpHost = carry.Chain(hops)
+		if _, err := db.UpdateConnection(store.UpdateConnection{ID: ids[e.Alias], Overrides: &o}); err != nil {
+			sum.Warnings = append(sum.Warnings, fmt.Sprintf("jump host of %s: %v", e.Alias, err))
+			continue
+		}
+		if linked {
+			sum.JumpLinked++
+		}
+	}
+	sum.NotCarried = left.List()
 	return sum, nil
+}
+
+func (e Entry) host() string {
+	if e.HostName != "" {
+		return e.HostName
+	}
+	return e.Alias
+}
+
+func (e Entry) overrides() store.InheritableSettings {
+	o := store.InheritableSettings{}
+	if e.User != "" {
+		o.Username = strPtr(e.User)
+	}
+	if e.Port > 0 {
+		p := uint16(e.Port)
+		o.Port = &p
+	}
+	if e.KeepAlive > 0 {
+		k := uint32(e.KeepAlive)
+		o.KeepaliveInterval = &k
+	}
+	return o
 }
 
 // buildNotes assembles a human-readable block that records the bits we

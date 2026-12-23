@@ -4552,7 +4552,7 @@ export function ProfileStats() {
 /**
  * PuttyRegImport parses a PuTTY registry export (.reg, also KiTTY)
  * and creates one connection per Protocol=ssh session, flat under
- * rootFolderID. PuTTY stores no passwords, so nothing is lost.
+ * rootFolderID, with its SSH proxy and tunnels. PuTTY stores no passwords.
  * @param {string} text
  * @param {string} rootFolderID
  * @returns {$CancellablePromise<puttyreg$0.Summary | null>}
@@ -5302,7 +5302,7 @@ export function SshCancelReconnect(oldSessionID) {
 
 /**
  * SshConfigImport parses an OpenSSH client config and writes one
- * connection per non-wildcard Host block. rootFolderID groups the
+ * connection per host alias, with what its patterns set. rootFolderID groups the
  * imports under an existing folder (empty = DB root).
  * @param {string} text
  * @param {string} rootFolderID

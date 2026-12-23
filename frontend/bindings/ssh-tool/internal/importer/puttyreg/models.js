@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as carry$0 from "../carry/models.js";
+
 /**
  * Summary mirrors the other importers' shape.
  */
@@ -36,12 +40,40 @@ export class Summary {
              */
             this["skipped_non_ssh"] = 0;
         }
+        if (!("jump_linked" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["jump_linked"] = 0;
+        }
+        if (!("forwards_created" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["forwards_created"] = 0;
+        }
+        if (!("key_files_noted" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["key_files_noted"] = 0;
+        }
         if (!("warnings" in $$source)) {
             /**
              * @member
              * @type {string[]}
              */
             this["warnings"] = [];
+        }
+        if (!("not_carried" in $$source)) {
+            /**
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["not_carried"] = [];
         }
 
         Object.assign(this, $$source);
@@ -53,10 +85,14 @@ export class Summary {
      * @returns {Summary}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType0;
+        const $$createField6_0 = $$createType0;
+        const $$createField7_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField3_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField6_0($$parsedSource["warnings"]);
+        }
+        if ("not_carried" in $$parsedSource) {
+            $$parsedSource["not_carried"] = $$createField7_0($$parsedSource["not_carried"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }
@@ -64,3 +100,5 @@ export class Summary {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = carry$0.NotCarried.createFrom;
+const $$createType2 = $Create.Array($$createType1);

@@ -21,6 +21,13 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
+### Import
+
+- **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag.
+- **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it.
+- **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
+- **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes.
+
 ### Editor and display
 
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.

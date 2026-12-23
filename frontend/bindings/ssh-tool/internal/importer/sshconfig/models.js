@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as carry$0 from "../carry/models.js";
+
 /**
  * Summary mirrors the RDM import summary shape so the UI can reuse the
  * same rendering pattern.
@@ -30,12 +34,20 @@ export class Summary {
              */
             this["connections_skipped"] = 0;
         }
-        if (!("jump_resolved" in $$source)) {
+        if (!("aliases_merged" in $$source)) {
             /**
              * @member
              * @type {number}
              */
-            this["jump_resolved"] = 0;
+            this["aliases_merged"] = 0;
+        }
+        if (!("jump_linked" in $$source)) {
+            /**
+             * connections whose jump hosts are links
+             * @member
+             * @type {number}
+             */
+            this["jump_linked"] = 0;
         }
         if (!("jump_unresolved" in $$source)) {
             /**
@@ -44,12 +56,26 @@ export class Summary {
              */
             this["jump_unresolved"] = [];
         }
+        if (!("forwards_created" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["forwards_created"] = 0;
+        }
         if (!("identity_files_noted" in $$source)) {
             /**
              * @member
              * @type {number}
              */
             this["identity_files_noted"] = 0;
+        }
+        if (!("not_carried" in $$source)) {
+            /**
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["not_carried"] = [];
         }
         if (!("warnings" in $$source)) {
             /**
@@ -68,14 +94,18 @@ export class Summary {
      * @returns {Summary}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType0;
-        const $$createField5_0 = $$createType0;
+        const $$createField4_0 = $$createType0;
+        const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_unresolved" in $$parsedSource) {
-            $$parsedSource["jump_unresolved"] = $$createField3_0($$parsedSource["jump_unresolved"]);
+            $$parsedSource["jump_unresolved"] = $$createField4_0($$parsedSource["jump_unresolved"]);
+        }
+        if ("not_carried" in $$parsedSource) {
+            $$parsedSource["not_carried"] = $$createField7_0($$parsedSource["not_carried"]);
         }
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField5_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField8_0($$parsedSource["warnings"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }
@@ -83,3 +113,5 @@ export class Summary {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = carry$0.NotCarried.createFrom;
+const $$createType2 = $Create.Array($$createType1);

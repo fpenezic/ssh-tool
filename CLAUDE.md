@@ -103,6 +103,7 @@ ssh-tool/
 ├─ internal/
 │  ├─ store/               SQLite + migrations + CRUD (DB schema at v41; audit log in a separate audit.db)
 │  ├─ importer/
+│  │   ├─ carry/           shared by sshconfig + puttyreg: forwards, linked jump hosts, "not taken over" list
 │  │   ├─ rdm/             Devolutions RDM JSON importer (3-pass)
 │  │   ├─ sshconfig/       ~/.ssh/config importer
 │  │   ├─ mobaxterm/       MobaXterm .mxtsessions importer

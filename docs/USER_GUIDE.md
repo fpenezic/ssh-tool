@@ -3940,15 +3940,15 @@ never auto-import for security).
 
 ### ssh_config import
 
-Paste an OpenSSH client config (`~/.ssh/config`). Each non-wildcard
-`Host` alias becomes a connection. `HostName` / `User` / `Port`
-land in overrides; `ProxyJump` becomes a jump chain (resolved
-against other hosts in the same paste, otherwise carried as a raw
-hostname). `IdentityFile` paths are recorded in the connection
-notes - **we do not auto-import private keys off disk**.
+Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes a connection with everything that applies to it, worked out as ssh does: from the top, every block that matches, the first value wins. `Host *` and `Host web-*` are not connections, but what they set reaches the hosts they match.
 
-Summary shows connections created, jumps resolved/unresolved,
-IdentityFile paths noted.
+- `HostName`, `User`, `Port` and `ServerAliveInterval` (keepalive) land on the connection.
+- `ProxyJump`, and the older `ProxyCommand ssh -W %h:%p <host>`, become the jump host. A bastion from the same config is linked to its connection, so a VPN or a password you set there counts for every host behind it. Any other is kept as typed.
+- `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards that start with the connection.
+- Two names on one `Host` line that lead to the same `HostName` are one connection; the second name becomes a tag.
+- `IdentityFile` paths go to the connection's notes - **we do not auto-import private keys off disk**. Other settings go to the notes too.
+
+The summary lists what was not taken over, by setting and connection. `Match` blocks (other than `Match all`) and `Include` files are not read.
 
 ### MobaXterm import
 
@@ -3973,8 +3973,9 @@ then load the `.reg` file in **Settings > Import > PuTTY / KiTTY**.
 Only `Protocol=ssh` sessions import (serial / telnet are skipped);
 `user@host` in the HostName box is split into username + hostname.
 KiTTY registry exports parse identically. UTF-16 `.reg` files (the
-`reg.exe` default) are handled. PuTTY never stores passwords, so
-nothing is lost in the move.
+`reg.exe` default) are handled.
+
+An SSH proxy (**SSH to proxy and use port forwarding**) becomes the jump host, linked to the imported session it names or matches. Tunnels become port forwards that start with the connection. PuTTY stores no passwords; key files are not read, their paths go to the connection's notes. Other proxy types are listed after the import as not taken over.
 
 ### SuperPuTTY import
 

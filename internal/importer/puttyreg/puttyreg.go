@@ -8,7 +8,8 @@
 // PuTTY-%XX-encoded (space = %20). Only Protocol=ssh sessions are
 // imported. KiTTY exports (9bis.com\KiTTY\Sessions) use the same
 // layout and parse identically. PuTTY never stores passwords, so
-// there are no credentials to carry.
+// there are none to carry; an SSH proxy becomes a jump host, the
+// tunnels port forwards, and what has no counterpart is listed.
 //
 // reg.exe writes .reg files as UTF-16LE; the frontend's FileReader
 // decodes that via the BOM before the text reaches us, but Decode()
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/store"
 )
 
@@ -30,6 +32,13 @@ type Entry struct {
 	Host string
 	Port uint16
 	User string
+
+	// Proxy is the SSH proxy (jump host); its Host may name another session.
+	Proxy    *carry.Hop
+	Forwards []carry.Forward
+	KeyFile  string
+	// Left names the settings that do not come along ("proxy (SOCKS 5)").
+	Left []string
 }
 
 // Summary mirrors the other importers' shape.
@@ -37,7 +46,12 @@ type Summary struct {
 	ConnectionsCreated int      `json:"connections_created"`
 	ConnectionsSkipped int      `json:"connections_skipped"`
 	SkippedNonSSH      int      `json:"skipped_non_ssh"`
+	JumpLinked         int      `json:"jump_linked"`
+	ForwardsCreated    int      `json:"forwards_created"`
+	KeyFilesNoted      int      `json:"key_files_noted"`
 	Warnings           []string `json:"warnings"`
+
+	NotCarried []carry.NotCarried `json:"not_carried"`
 }
 
 // Decode normalises raw .reg bytes to text: UTF-16LE/BE (reg.exe
@@ -95,9 +109,46 @@ func unquoteValue(s string) string {
 	return strings.ReplaceAll(s, "\x00", `\`)
 }
 
+// PuTTY's ProxyMethod values. 6 is "SSH to proxy and use port forwarding",
+// which is a jump host; the two after it run something on the proxy.
+const proxySSH = 6
+
+var proxyNames = map[uint64]string{
+	1: "SOCKS 4", 2: "SOCKS 5", 3: "HTTP", 4: "Telnet", 5: "local command",
+	7: "SSH, command", 8: "SSH, subsystem",
+}
+
+// dword reads a .reg number ("dword:00000016"), 0 when it is not one.
+func dword(v string) uint64 {
+	h, ok := strings.CutPrefix(strings.TrimSpace(v), "dword:")
+	if !ok {
+		return 0
+	}
+	n, err := strconv.ParseUint(h, 16, 32)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// parseForward reads one entry of PortForwardings: an optional 4 or 6 (the
+// address family), L, R or D, the listening side, and "=target".
+func parseForward(s string) (carry.Forward, bool) {
+	s = strings.TrimLeft(s, "46")
+	if s == "" {
+		return carry.Forward{}, false
+	}
+	kind := map[byte]string{'L': "local", 'R': "remote", 'D': "dynamic"}[s[0]]
+	if kind == "" {
+		return carry.Forward{}, false
+	}
+	listen, target, _ := strings.Cut(s[1:], "=")
+	return carry.Parse(kind, listen, target)
+}
+
 // Parse extracts SSH sessions from .reg text.
 func Parse(text string) ([]Entry, *Summary, error) {
-	sum := &Summary{}
+	sum := &Summary{Warnings: []string{}, NotCarried: []carry.NotCarried{}}
 	var entries []Entry
 
 	type session struct {
@@ -106,6 +157,11 @@ func Parse(text string) ([]Entry, *Summary, error) {
 		port     uint16
 		user     string
 		protocol string
+
+		proxyKind uint64
+		proxy     carry.Hop
+		forwards  string
+		keyFile   string
 	}
 	var cur *session
 	flush := func() {
@@ -134,7 +190,29 @@ func Parse(text string) ([]Entry, *Summary, error) {
 		if s.port == 0 {
 			s.port = 22
 		}
-		entries = append(entries, Entry{Name: s.name, Host: s.host, Port: s.port, User: s.user})
+		e := Entry{Name: s.name, Host: s.host, Port: s.port, User: s.user, KeyFile: s.keyFile}
+		switch {
+		case s.proxyKind == proxySSH && s.proxy.Host != "":
+			h := s.proxy
+			e.Proxy = &h
+		case s.proxyKind != 0:
+			what := "proxy"
+			if n := proxyNames[s.proxyKind]; n != "" {
+				what += " (" + n + ")"
+			}
+			e.Left = append(e.Left, what)
+		}
+		for _, f := range strings.Split(s.forwards, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				continue
+			}
+			if fw, ok := parseForward(f); ok {
+				e.Forwards = append(e.Forwards, fw)
+			} else {
+				e.Left = append(e.Left, "tunnel "+f)
+			}
+		}
+		entries = append(entries, e)
 	}
 
 	for _, raw := range strings.Split(text, "\n") {
@@ -180,6 +258,20 @@ func Parse(text string) ([]Entry, *Summary, error) {
 					cur.port = uint16(p)
 				}
 			}
+		case "ProxyMethod":
+			cur.proxyKind = dword(value)
+		case "ProxyHost":
+			cur.proxy.Host = unquoteValue(value)
+		case "ProxyUsername":
+			cur.proxy.User = unquoteValue(value)
+		case "ProxyPort":
+			if p := dword(value); p <= 65535 {
+				cur.proxy.Port = uint16(p)
+			}
+		case "PortForwardings":
+			cur.forwards = unquoteValue(value)
+		case "PublicKeyFile":
+			cur.keyFile = unquoteValue(value)
 		}
 	}
 	flush()
@@ -198,40 +290,110 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 	if err != nil {
 		return nil, fmt.Errorf("list connections: %w", err)
 	}
-	nameTaken := map[string]bool{}
-	for _, c := range existing {
-		nameTaken[c.Name] = true
+	byName := map[string]*store.Connection{}
+	for i := range existing {
+		byName[existing[i].Name] = &existing[i]
 	}
 
+	// Two passes: a session may name one further down as its proxy.
+	ids := map[string]string{} // session -> connection to link to
+	created := map[string]bool{}
+	sessions := map[string]Entry{}
 	for _, e := range entries {
-		if nameTaken[e.Name] {
+		sessions[e.Name] = e
+		if c := byName[e.Name]; c != nil {
 			sum.ConnectionsSkipped++
+			if strings.EqualFold(c.Hostname, e.Host) {
+				ids[e.Name] = c.ID
+			}
 			continue
 		}
-		overrides := store.InheritableSettings{}
-		if e.User != "" {
-			u := e.User
-			overrides.Username = &u
-		}
-		if e.Port != 22 {
-			p := e.Port
-			overrides.Port = &p
-		}
-		in := store.NewConnection{
-			Name:      e.Name,
-			Hostname:  e.Host,
-			Overrides: overrides,
+		in := store.NewConnection{Name: e.Name, Hostname: e.Host, Overrides: e.overrides()}
+		if e.KeyFile != "" {
+			in.Notes = "PuTTY key file (not imported): " + e.KeyFile
 		}
 		if rootFolderID != "" {
 			f := rootFolderID
 			in.FolderID = &f
 		}
-		if _, err := db.CreateConnection(in); err != nil {
+		c, err := db.CreateConnection(in)
+		if err != nil {
 			sum.Warnings = append(sum.Warnings, fmt.Sprintf("create %s: %v", e.Name, err))
 			continue
 		}
 		sum.ConnectionsCreated++
-		nameTaken[e.Name] = true
+		ids[e.Name], created[e.Name] = c.ID, true
 	}
+
+	var left carry.Left
+	for _, e := range entries {
+		if !created[e.Name] {
+			continue
+		}
+		for _, w := range e.Left {
+			left.Add(w, e.Name)
+		}
+		if e.KeyFile != "" {
+			sum.KeyFilesNoted++
+		}
+		n, errs := carry.CreateForwards(db, ids[e.Name], e.Forwards)
+		sum.ForwardsCreated += n
+		for _, m := range errs {
+			sum.Warnings = append(sum.Warnings, e.Name+": "+m)
+		}
+		if e.Proxy == nil {
+			continue
+		}
+		hop := linkProxy(*e.Proxy, e.Name, entries, sessions, ids)
+		o := e.overrides()
+		o.JumpHost = carry.Chain([]carry.Hop{hop})
+		if _, err := db.UpdateConnection(store.UpdateConnection{ID: ids[e.Name], Overrides: &o}); err != nil {
+			sum.Warnings = append(sum.Warnings, fmt.Sprintf("jump host of %s: %v", e.Name, err))
+			continue
+		}
+		if hop.ID != "" {
+			sum.JumpLinked++
+		}
+	}
+	sum.NotCarried = left.List()
 	return sum, nil
+}
+
+// linkProxy points an SSH proxy at the imported session it stands for: the
+// one it names (PuTTY takes a session name there), or the one with the same
+// host, port and user. Without one the proxy stays written out.
+func linkProxy(p carry.Hop, self string, entries []Entry, sessions map[string]Entry, ids map[string]string) carry.Hop {
+	if e, ok := sessions[p.Host]; ok && p.Host != self {
+		if p.User == "" {
+			p.User = e.User
+		}
+		p.Host, p.Port = e.Host, e.Port
+	}
+	port := func(n uint16) uint16 {
+		if n == 0 {
+			return 22
+		}
+		return n
+	}
+	for _, e := range entries {
+		if e.Name != self && ids[e.Name] != "" && strings.EqualFold(e.Host, p.Host) &&
+			port(e.Port) == port(p.Port) && (p.User == "" || p.User == e.User) {
+			p.ID = ids[e.Name]
+			return p
+		}
+	}
+	return p
+}
+
+func (e Entry) overrides() store.InheritableSettings {
+	o := store.InheritableSettings{}
+	if e.User != "" {
+		u := e.User
+		o.Username = &u
+	}
+	if e.Port != 22 {
+		p := e.Port
+		o.Port = &p
+	}
+	return o
 }

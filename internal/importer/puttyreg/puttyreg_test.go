@@ -115,3 +115,79 @@ func TestApply(t *testing.T) {
 		t.Fatalf("re-import should skip, got %+v", sum2)
 	}
 }
+
+// The SSH proxy, tunnels and key of a session are not dropped in silence.
+func TestProxyTunnelsAndKey(t *testing.T) {
+	const reg = `Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\app1]
+"HostName"="app1.example.com"
+"Protocol"="ssh"
+"PortNumber"=dword:00000016
+"UserName"="ops"
+"PublicKeyFile"="C:\\keys\\ops.ppk"
+"ProxyMethod"=dword:00000006
+"ProxyHost"="bastion.example.com"
+"ProxyPort"=dword:00000016
+"ProxyUsername"="jump"
+"PortForwardings"="L8081=admin.example.com:8080,4D1080=,R2222=localhost:22,Lbad"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\by%20name]
+"HostName"="app2.example.com"
+"Protocol"="ssh"
+"ProxyMethod"=dword:00000006
+"ProxyHost"="edge"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\socks]
+"HostName"="app3.example.com"
+"Protocol"="ssh"
+"ProxyMethod"=dword:00000002
+"ProxyHost"="proxy.example.com"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\other%20user]
+"HostName"="app4.example.com"
+"Protocol"="ssh"
+"ProxyMethod"=dword:00000006
+"ProxyHost"="bastion.example.com"
+"ProxyUsername"="someone"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\edge]
+"HostName"="bastion.example.com"
+"Protocol"="ssh"
+"UserName"="jump"
+`
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	entries, sum, err := Parse(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum, err = Apply(db, entries, sum, ""); err != nil {
+		t.Fatal(err)
+	}
+	if sum.ConnectionsCreated != 5 || sum.JumpLinked != 2 || sum.ForwardsCreated != 3 || sum.KeyFilesNoted != 1 || len(sum.Warnings) != 0 {
+		t.Fatalf("summary %+v", sum)
+	}
+	conns, _ := db.ListConnections(nil)
+	by := map[string]store.Connection{}
+	for _, c := range conns {
+		by[c.Name] = c
+	}
+	for _, n := range []string{"app1", "by name"} {
+		if j := by[n].Overrides.JumpHost; j == nil || j.Chain.ConnectionID == nil || *j.Chain.ConnectionID != by["edge"].ID {
+			t.Errorf("%s: %+v", n, j)
+		}
+	}
+	if j := by["other user"].Overrides.JumpHost.Chain; j.ConnectionID != nil || *j.Username != "someone" {
+		t.Errorf("another login must stay written out: %+v", j)
+	}
+	if by["socks"].Overrides.JumpHost != nil {
+		t.Error("a SOCKS proxy became a jump host")
+	}
+	if len(sum.NotCarried) != 2 {
+		t.Errorf("not carried: %+v", sum.NotCarried)
+	}
+}
