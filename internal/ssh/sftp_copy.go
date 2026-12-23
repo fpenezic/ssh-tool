@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path"
 	"slices"
@@ -50,7 +49,7 @@ func (r CopyResult) Notes() []string {
 		}
 	}
 	add(r.Skipped, "1 link or special file was not copied", "%d links or special files were not copied")
-	add(r.LostMode, "1 file or folder did not get the permissions it has at the source: the server did not set them", "%d files or folders did not get the permissions they have at the source: the server did not set them")
+	add(r.LostMode, "1 file or folder did not get the permissions it has at the source", "%d files or folders did not get the permissions they have at the source")
 	add(r.LostGroup, "1 replaced file belongs to your group now, its old group could not be kept", "%d replaced files belong to your group now, their old group could not be kept")
 	return out
 }
@@ -323,55 +322,6 @@ func errAppeared(p string) error {
 	return fmt.Errorf("target: %s appeared there meanwhile and was not replaced", p)
 }
 
-// openedDir is a folder its owner may not write to, open while copies run
-// into it. The last one out closes it.
-type openedDir struct {
-	mu    sync.Mutex
-	users int
-	mode  os.FileMode // what it gets back
-}
-
-var openedDirs sync.Map // "<server>\x00<path>" -> *openedDir, kept
-
-func (c *copier) dirState(p string) *openedDir {
-	e, _ := openedDirs.LoadOrStore(c.server+"\x00"+p, &openedDir{})
-	return e.(*openedDir)
-}
-
-// openDir makes a folder writable for this copy; mode is what it gets back at
-// the end. False when that was not needed or not possible. A folder another
-// copy holds open keeps the mode noted then.
-func (c *copier) openDir(p string, have, mode os.FileMode) bool {
-	e := c.dirState(p)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.users == 0 {
-		if mode&0o700 == 0o700 {
-			return false
-		}
-		if set, _ := setMode(c.dc, p, have, mode|0o700); !set {
-			return false
-		}
-		e.mode = mode
-	}
-	e.users++
-	return true
-}
-
-func (c *copier) closeDir(p string) (set bool, err error) {
-	e := c.dirState(p)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.users--; e.users > 0 {
-		return true, nil
-	}
-	fi, err := c.dc.Stat(p)
-	if err != nil {
-		return false, err
-	}
-	return setMode(c.dc, p, fi.Mode(), e.mode)
-}
-
 // keepOwner gives a file the owner and group of the one it replaces, or the
 // group alone, which is all a user other than root may do. False when the
 // group could not be kept.
@@ -449,15 +399,22 @@ func (c *copier) addTree(srcRoot, dstRoot string, fresh bool) error {
 
 func (c *copier) run() (err error) {
 	dc := c.dc
-	var opened []string // folders their owner may not write to, open for the copy
+	var closing []copyItem // new folders their owner may not write to in the end
 	defer func() {
-		// Also when the copy broke off. The inner ones first.
-		for _, p := range slices.Backward(opened) {
-			set, cerr := c.closeDir(p)
-			if cerr != nil && err == nil {
+		// The inner ones first. After a broken-off copy they stay open, so
+		// that the next try can go on, and that is said.
+		for _, d := range slices.Backward(closing) {
+			if err != nil {
+				c.res.LostMode++
+				continue
+			}
+			set := false
+			fi, cerr := dc.Stat(d.dst)
+			if cerr == nil {
+				set, cerr = setMode(dc, d.dst, fi.Mode(), d.mode)
+			}
+			if cerr != nil {
 				err = fmt.Errorf("target: %w", cerr)
-			} else if cerr != nil {
-				log.Printf("sftp: %s stayed writable after a broken-off copy: %v", p, cerr)
 			}
 			if !set {
 				c.res.LostMode++
@@ -477,12 +434,7 @@ func (c *copier) run() (err error) {
 			if d.fresh {
 				return errAppeared(d.dst)
 			}
-			// Merged into, its permissions stay. Where they cannot be opened
-			// for the copy, the first file says so.
-			if c.openDir(d.dst, fi.Mode(), fi.Mode().Perm()) {
-				opened = append(opened, d.dst)
-			}
-			continue
+			continue // merged into, its permissions stay
 		}
 		if err := dc.Mkdir(d.dst); err != nil {
 			return fmt.Errorf("target: create %s: %w", d.dst, err)
@@ -497,8 +449,8 @@ func (c *copier) run() (err error) {
 		}
 		if !set {
 			c.res.LostMode++
-		} else if c.openDir(d.dst, fi.Mode(), d.mode) {
-			opened = append(opened, d.dst)
+		} else if d.mode&0o700 != 0o700 {
+			closing = append(closing, d)
 		}
 	}
 	prog := DirProgress{FilesTotal: len(c.files), BytesTotal: c.bytes}

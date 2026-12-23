@@ -70,13 +70,13 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 	return transferID, nil
 }
 
-// copyServer names a session's server for a copy, by address and the way to
-// it, whoever is signed in: a cloned connection, or one opened as another
-// user, leads to the same server.
+// copyServer names a session's server for a copy: address, way to it and
+// login, so a cloned connection is the same server. Another user is another
+// one, since an SFTP server can show each user a tree of its own.
 func copyServer(m sessionMetaEntry, session string) string {
 	switch {
 	case m.endpoint != "":
-		return loginAddress(endpointLogin(m.endpoint))
+		return endpointLogin(m.endpoint)
 	case m.connectionID != "":
 		return m.connectionID
 	}
