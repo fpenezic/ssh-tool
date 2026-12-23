@@ -63,6 +63,9 @@ type App struct {
 	// mirror, vault merge and staging decide together what is pending.
 	syncPullMu  sync.Mutex
 	stagedOwnMu sync.Mutex // see refreshStagedOwn
+	// stagedTransport is the sync transport the pending vault came through;
+	// under stagedOwnMu.
+	stagedTransport string
 	// catalogs is the in-memory side of the shared connection catalogs
 	// (app_catalog.go).
 	catalogs catalogRuntime
@@ -3508,6 +3511,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		a.stagedOwnMu.Lock()
 		stageDone = sync.OnceFunc(a.stagedOwnMu.Unlock)
 		defer stageDone()
+		a.stagedTransport = a.syncTransportName()
 		// Stage only the vault for a restart-time swap: the store is
 		// already applied live. Staging the snapshot's store as well would,
 		// on restart, undo what changed here meanwhile (an edit, a link)
@@ -3598,8 +3602,9 @@ func (a *App) refreshStagedOwnLocked() bool {
 	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
 		log.Printf("sync: the pending vault could not be taken back: %v", err)
 	}
-	if g := a.syncGeneration(); g > 0 {
-		if err := a.setSyncGeneration(g - 1); err != nil {
+	// The transport may have been switched since that pull.
+	if g := a.syncGenerationFor(a.stagedTransport); g > 0 {
+		if err := a.db.SetSetting(a.syncGenerationKey(a.stagedTransport), strconv.FormatInt(g-1, 10)); err != nil {
 			log.Printf("sync: pull again for the passwords and keys, the need for it could not be recorded: %v", err)
 		}
 	}
@@ -3625,14 +3630,15 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The vault as written is the synced one; a save since then is an edit.
-	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)
-	refreshRememberedPass(passphrase)
-	// Left there, the next start would put the pulled vault over this one.
+	// First of all: left there, the next start would put the pulled vault over
+	// this one.
 	warning := ""
 	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
 		warning = fmt.Sprintf("The passwords and keys are applied, but: %v. Pull again before you restart the app.", err)
 	}
+	// The vault as written is the synced one; a save since then is an edit.
+	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)
+	refreshRememberedPass(passphrase)
 	a.recordAudit("sync.vault_adopted", "", nil)
 	EventsEmit("profile_reloaded", 0)
 	return warning, nil

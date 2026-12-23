@@ -56,6 +56,20 @@ type UnlockedVault struct {
 	path string
 	key  []byte // 32 bytes
 	file vaultFile
+	// retired: locked, or another instance took over. See retire.
+	retired bool
+}
+
+// errRetired is what a write through a retired instance gets.
+var errRetired = errors.New("vault is locked; unlock it before saving secrets")
+
+// retire ends writing through this instance. It holds the whole vault as it
+// was, so a save that started before a lock would otherwise put all of it back
+// over what an instance unlocked later wrote.
+func (v *UnlockedVault) retire() {
+	v.mu.Lock()
+	v.retired = true
+	v.mu.Unlock()
 }
 
 // freshKDFParams returns interactive-grade Argon2id params. We deliberately
@@ -400,6 +414,9 @@ func (v *UnlockedVault) ChangePassphrase(newPassphrase string) error {
 }
 
 func (v *UnlockedVault) flush() error {
+	if v.retired {
+		return errRetired
+	}
 	data, err := json.MarshalIndent(v.file, "", "  ")
 	if err != nil {
 		return err

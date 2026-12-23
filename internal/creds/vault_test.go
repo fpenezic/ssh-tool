@@ -192,3 +192,36 @@ func TestVaultDelete(t *testing.T) {
 		t.Fatal("account still present after Delete")
 	}
 }
+
+// A save that began before a lock must not put the whole old vault back over
+// what was written after the next unlock.
+func TestSaveFromBeforeALockDoesNotUndoLaterOnes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	v := NewVault()
+	v.SetPath(path)
+	if err := v.Init("p", false); err != nil {
+		t.Fatal(err)
+	}
+	stale := v.file
+	v.Lock(false)
+	if err := v.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Put("a", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.Put("b", "2"); !errors.Is(err, errRetired) {
+		t.Errorf("write through the old instance: %v", err)
+	}
+	if !v.replaced(stale) || v.replaced(v.file) {
+		t.Error("the refused write is not sent on to the present instance")
+	}
+	fresh := NewVault()
+	fresh.SetPath(path)
+	if err := fresh.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok, err := fresh.Get("a"); s != "1" || !ok || err != nil {
+		t.Errorf("saved after the unlock: %q %v %v", s, ok, err)
+	}
+}

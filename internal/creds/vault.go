@@ -140,6 +140,9 @@ func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
 	if err := v.takeOwn(uv); err != nil {
 		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
 	}
+	if v.file != nil {
+		v.file.retire()
+	}
 	v.file = uv
 	if rememberOnMachine {
 		_ = WriteSidecar(v.path, passphrase)
@@ -228,6 +231,9 @@ func (v *Vault) ChangePassphrase(oldPassphrase, newPassphrase string) error {
 func (v *Vault) Lock(forgetSidecar bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.file != nil {
+		v.file.retire()
+	}
 	v.file = nil
 	for k, b := range v.memory {
 		wipeBytes(b)
@@ -260,6 +266,9 @@ func (v *Vault) Put(account, secret string) error {
 	gen := v.gen
 	v.mu.Unlock()
 	if err := file.Put(account, secret); err != nil {
+		if errors.Is(err, errRetired) && v.replaced(file) {
+			return v.Put(account, secret)
+		}
 		return err
 	}
 	defer v.tellOwnChange(account)
@@ -280,6 +289,14 @@ func (v *Vault) Put(account, secret string) error {
 	}
 	v.mu.Unlock()
 	return nil
+}
+
+// replaced reports that the vault is unlocked again through another instance
+// than file: a write file refused belongs there.
+func (v *Vault) replaced(file *UnlockedVault) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.file != nil && v.file != file
 }
 
 // PutEphemeral stores a secret in the in-memory mirror only, never on disk.
@@ -384,6 +401,9 @@ func (v *Vault) Delete(account string) error {
 		}
 	}
 	if err := file.Delete(account); err != nil {
+		if errors.Is(err, errRetired) && v.replaced(file) {
+			return v.Delete(account)
+		}
 		return err
 	}
 	v.tellOwnChange(account)
