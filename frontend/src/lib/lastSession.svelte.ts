@@ -208,7 +208,10 @@ class LastSessionStore {
       this.restoring = false;
     }
     windows = windows.filter((w) => w.length > 0);
-    if (saved.length + windows.reduce((n, w) => n + w.length, 0) === 0) return;
+    if (saved.length + windows.reduce((n, w) => n + w.length, 0) === 0) {
+      this.flush(); // all left out: not offered again
+      return;
+    }
 
     this.restoring = true;
     beginRestore();

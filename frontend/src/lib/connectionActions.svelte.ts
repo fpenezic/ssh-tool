@@ -637,8 +637,7 @@ class ConnectionActionsStore {
     try {
       const r = await api.connectionsResolve(id);
       if (r?.tunnel_only) {
-        this.startTunnelDefault(c, asked);
-        return true;
+        return this.startTunnelDefault(c, asked);
       }
       if (r?.vnc_enabled && r?.vnc_default) {
         return this.openVncConnection(id, asked);
@@ -825,14 +824,15 @@ class ConnectionActionsStore {
 
   // Double-click / Enter on a tunnel: start it, or say it is already up.
   // Never stops it - a stray double-click must not drop a tunnel.
-  private startTunnelDefault(c: Connection, asked = false) {
+  private async startTunnelDefault(c: Connection, asked = false): Promise<boolean> {
     const t = tunnels.byConnection(c.id);
     if (t && tunnels.running(t)) {
       toast.info(`Tunnel ${c.name} is ${t.state} - click to open the Tunnels panel`, 3000, openTunnelsPanel);
-      return;
+      return true;
     }
-    void tunnels.start(c.id, asked);
+    if (!(await tunnels.start(c.id, asked))) return false;
     toast.info(`Starting tunnel ${c.name}...`, 2500, openTunnelsPanel);
+    return true;
   }
 
   // Right-click entries for tunnel connections, shown above the usual ones.

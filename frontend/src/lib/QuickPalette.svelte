@@ -675,13 +675,16 @@
   // rather than one per host, which on a bad subnet would bury the screen.
   async function connectMany(set: Mark[]) {
     // One question for the whole set; a disabled one is not opened anyway.
-    const ok = await askOpen(set
+    const id = (m: Mark) => (m.kind === "connection" ? m.id : "dyn:" + m.entryId);
+    const asked = new Set(set
       .filter((m) => (m.kind === "connection" ? !tree.sessionDisabledHint(m.id, m.name) : !tree.isDynamicEntryDisabled(m.folderId, m.entryId)))
-      .map((m) => (m.kind === "connection" ? m.id : "dyn:" + m.entryId)));
-    if (ok) await connectSet(set);
+      .map(id));
+    if (!(await askOpen([...asked]))) return;
+    // One enabled only since then was not part of the question.
+    await connectSet(set, (m) => asked.has(id(m)));
   }
 
-  async function connectSet(set: Mark[]) {
+  async function connectSet(set: Mark[], asked: (m: Mark) => boolean) {
     const failed: string[] = [];
     // Disabled hosts are not dialled and are not failures: one gets the
     // tree's hint (where to enable it), several one line naming them.
@@ -696,6 +699,7 @@
         continue;
       }
       if (m.kind === "connection") {
+        if (!asked(m) && !(await askOpen([m.id]))) continue;
         const ok = await connectionActions.connectDefault(m.id, true);
         if (!ok) {
           const last = connectionActions.lastConnectError[m.id];
@@ -715,6 +719,7 @@
         });
         if (!ok) continue;
       }
+      if (!asked(m) && !(await askOpen(["dyn:" + m.entryId]))) continue;
       try {
         const out = await withTakeover(() => api.sshConnectDynamic(m.folderId, m.entryId));
         if (!out.ok && out.cancelled) continue;

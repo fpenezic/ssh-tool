@@ -87,7 +87,10 @@ export async function askRestore(lists: TabSpec[][], what: string, onAsk?: () =>
     s.kind === "dyn" ? { name: s.entryName || "host", folderId: s.folderId ?? null }
       : s.connectionId ? openTarget(s.connectionId) : null;
   const wants = (s: SessionSpec) => { const t = target(s); return !!t && asks(t); };
-  const names = [...new Set(lists.flat().flatMap((t) => t.sessions ?? []).filter(wants).map((s) => label(target(s)!)))];
+  // The sessions the question names: the answer is about these, whatever the
+  // tree says by then.
+  const named = new Set(lists.flat().flatMap((t) => t.sessions ?? []).filter(wants));
+  const names = [...new Set([...named].map((s) => label(target(s)!)))];
   if (names.length === 0) return lists;
   onAsk?.();
   const ok = await showConfirm({
@@ -100,6 +103,6 @@ export async function askRestore(lists: TabSpec[][], what: string, onAsk?: () =>
   if (ok) return lists;
   // A session without a connection restores to nothing and its pane closes up.
   return lists.map((tabs) => tabs
-    .filter((t) => !t.sessions?.length || !t.sessions.every(wants))
-    .map((t) => ({ ...t, sessions: t.sessions?.map((s) => (wants(s) ? { kind: "ssh" as const } : s)) })));
+    .filter((t) => !t.sessions?.length || !t.sessions.every((s) => named.has(s)))
+    .map((t) => ({ ...t, sessions: t.sessions?.map((s) => (named.has(s) ? { kind: "ssh" as const } : s)) })));
 }

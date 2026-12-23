@@ -128,11 +128,12 @@ class TunnelsStore {
     for (const id of ids) void this.start(id, true);
   }
 
-  // A start by hand: the outcome is announced (see announce).
-  async start(connectionId: string, asked = false) {
-    if (!asked && !(await askOpen([connectionId]))) return;
+  // A start by hand: the outcome is announced (see announce). False when the
+  // user decided against it or it was refused.
+  async start(connectionId: string, asked = false): Promise<boolean> {
+    if (!asked && !(await askOpen([connectionId]))) return false;
     // Every caller is a click; unbound catalog slots are asked for here.
-    if (!(await catalogBindGate([connectionId]))) return;
+    if (!(await catalogBindGate([connectionId]))) return false;
     // Starting one that is already up is a no-op with nothing to report.
     const t = this.byConnection(connectionId);
     if (!(t && this.running(t))) this.pending.set(connectionId, t?.gen ?? 0);
@@ -141,8 +142,11 @@ class TunnelsStore {
     } catch (e) {
       this.pending.delete(connectionId);
       toast.err(errMsg(e));
+      void this.refresh();
+      return false;
     }
     void this.refresh();
+    return true;
   }
 
   async stop(connectionId: string) {
