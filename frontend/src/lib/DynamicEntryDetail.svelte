@@ -530,8 +530,10 @@
 
   async function launchInSystemTerminal() {
     if (!entry) return;
+    const id = synthConnId;
+    if (!(await askOpen([id]))) return;
     try {
-      await api.sshLaunchInSystemTerminal(synthConnId);
+      await api.sshLaunchInSystemTerminal(id);
       flashAction("Launched system terminal", 3000);
     } catch (e: any) {
       flashAction("Launch failed: " + errMsg(e), 5000);

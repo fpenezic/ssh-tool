@@ -2358,8 +2358,10 @@
 
   async function launchInSystemTerminal() {
     if (!conn) return;
+    const id = conn.id;
+    if (!(await askOpen([id]))) return;
     try {
-      await api.sshLaunchInSystemTerminal(conn.id);
+      await api.sshLaunchInSystemTerminal(id);
       copiedHint = "Launched system terminal";
       setTimeout(() => { copiedHint = null; }, 3000);
     } catch (e: any) {

@@ -994,6 +994,10 @@ func (c *pubCtx) allFolders() []store.Folder {
 	return out
 }
 
+// localChoice are settings a publish keeps back (see settings), so there is
+// nothing to review about them.
+var localChoice = map[string]bool{"broadcast_group_id": true, "disabled": true, "confirm_open": true}
+
 // inherited lists the values folded onto the root, with where they come
 // from, for review: every one of them is folder level.
 func (c *pubCtx) inherited(root store.Folder, effective store.InheritableSettings, u string) {
@@ -1002,7 +1006,7 @@ func (c *pubCtx) inherited(root store.Folder, effective store.InheritableSetting
 	var keys []string
 	unsent := c.opts.unsentKeys()
 	for k := range eff {
-		if !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
+		if !localChoice[k] && !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
 			keys = append(keys, k)
 		}
 	}
@@ -1032,7 +1036,7 @@ func (c *pubCtx) connInherited(conn store.Connection, effective store.Inheritabl
 	unsent := c.opts.unsentKeys()
 	var keys []string
 	for k := range eff {
-		if !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
+		if !localChoice[k] && !reflect.DeepEqual(own[k], eff[k]) && !c.opts.withheld(unsent, k, eff[k]) {
 			keys = append(keys, k)
 		}
 	}

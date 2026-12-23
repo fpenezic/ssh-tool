@@ -607,7 +607,8 @@ class ConnectionActionsStore {
   // gesture. Falls back to SSH if resolving fails.
   // A tunnel-only connection starts its tunnel in the tunnel manager (no
   // tab); "Open terminal" in the right-click menu is the way to a shell.
-  async connectDefault(id: string): Promise<boolean> {
+  // asked: the caller has had the "ask before opening" answer for it.
+  async connectDefault(id: string, asked = false): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (tree.isConnectionDisabled(id)) {
@@ -619,8 +620,8 @@ class ConnectionActionsStore {
         try {
           const r = await api.connectionsResolve(id);
           if (!r?.tunnel_only && !(r?.vnc_enabled && r?.vnc_default)) {
-            if (r?.kafka_enabled && r?.kafka_default) return this.openKafka(id);
-            if (r?.db_enabled && r?.db_default) return this.openDb(id, r.db_default_target ?? "");
+            if (r?.kafka_enabled && r?.kafka_default) return this.openKafka(id, asked);
+            if (r?.db_enabled && r?.db_default) return this.openDb(id, r.db_default_target ?? "", asked);
           }
         } catch {
           // resolve failed - refused below
@@ -629,31 +630,31 @@ class ConnectionActionsStore {
       this.refuseDisabled(id);
       return false;
     }
-    if (c.protocol === "local") return (await askOpen([id])) && this.connectLocal(c);
-    if (c.protocol === "web") return this.openWeb(c.id);
+    if (c.protocol === "local") return (asked || (await askOpen([id]))) && this.connectLocal(c);
+    if (c.protocol === "web") return this.openWeb(c.id, asked);
     // Unbound catalog slots are asked for here, on the click.
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     try {
       const r = await api.connectionsResolve(id);
       if (r?.tunnel_only) {
-        this.startTunnelDefault(c);
+        this.startTunnelDefault(c, asked);
         return true;
       }
       if (r?.vnc_enabled && r?.vnc_default) {
-        return this.openVncConnection(id);
+        return this.openVncConnection(id, asked);
       }
       if (r?.kafka_enabled && r?.kafka_default) {
-        return this.openKafka(id);
+        return this.openKafka(id, asked);
       }
       if (r?.db_enabled && r?.db_default) {
         // The default database: the connection's own unless one of the
         // listed ones is marked default.
-        return this.openDb(id, r.db_default_target ?? "");
+        return this.openDb(id, r.db_default_target ?? "", asked);
       }
     } catch {
       // resolve failed - fall through to a normal SSH connect
     }
-    return this.connectOne(id);
+    return this.connectOne(id, { asked });
   }
 
   // Connections flagged "open in the background" get their tab hidden as soon
@@ -670,15 +671,15 @@ class ConnectionActionsStore {
 
   // terminalSessionId opens a named persistent session of the connection:
   // same flow, its own tab title.
-  async connectOne(id: string, opts?: { overrideCredentialId?: string; terminalSessionId?: string }): Promise<boolean> {
+  async connectOne(id: string, opts?: { overrideCredentialId?: string; terminalSessionId?: string; asked?: boolean }): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (this.refuseDisabled(id)) return false;
     // Local-shell connection: spawn a local PTY running its initial
     // command (telnet / serial / "claude" / a REPL). No SSH dial, no
     // credential override, no WG take-over - none of that applies.
-    if (c.protocol === "web") return this.openWeb(c.id);
-    if (!(await askOpen([id]))) { this.clearConnectError(id); return false; }
+    if (c.protocol === "web") return this.openWeb(c.id, opts?.asked);
+    if (!opts?.asked && !(await askOpen([id]))) { this.clearConnectError(id); return false; }
     if (c.protocol === "local") return this.connectLocal(c);
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     const override = opts?.overrideCredentialId ?? "";
@@ -824,13 +825,13 @@ class ConnectionActionsStore {
 
   // Double-click / Enter on a tunnel: start it, or say it is already up.
   // Never stops it - a stray double-click must not drop a tunnel.
-  private startTunnelDefault(c: Connection) {
+  private startTunnelDefault(c: Connection, asked = false) {
     const t = tunnels.byConnection(c.id);
     if (t && tunnels.running(t)) {
       toast.info(`Tunnel ${c.name} is ${t.state} - click to open the Tunnels panel`, 3000, openTunnelsPanel);
       return;
     }
-    void tunnels.start(c.id);
+    void tunnels.start(c.id, asked);
     toast.info(`Starting tunnel ${c.name}...`, 2500, openTunnelsPanel);
   }
 
@@ -878,7 +879,7 @@ class ConnectionActionsStore {
       items.push({
         label: stopped.length > 1 ? `Start ${stopped.length} tunnels` : "Start tunnel",
         iconComponent: IconPlay,
-        onSelect: () => { for (const t of stopped) void tunnels.start(t.connection_id); },
+        onSelect: () => void tunnels.startMany(stopped.map((t) => t.connection_id)),
       });
     }
     if (running.length > 0) {
@@ -1112,11 +1113,11 @@ class ConnectionActionsStore {
   // from a Proxmox guest routes back through the Proxmox API (real
   // console); everything else uses generic VNC (direct or SSH-tunnelled).
   // We try the pinned-Proxmox path first and fall back on "not pinned".
-  async openVncConnection(id: string): Promise<boolean> {
+  async openVncConnection(id: string, asked = false): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (this.refuseDisabled(id)) return false;
-    if (!(await askOpen([id]))) { this.clearConnectError(id); return false; }
+    if (!asked && !(await askOpen([id]))) { this.clearConnectError(id); return false; }
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     try {
       let vs: import("./api").VncSession;
@@ -1147,7 +1148,7 @@ class ConnectionActionsStore {
   // one listed under it. A tab already open on it is brought forward. With
   // no login set, a login dialog asks for one (saved as a credential, or
   // used once).
-  async openDb(id: string, targetId = ""): Promise<boolean> {
+  async openDb(id: string, targetId = "", asked = false): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (!(await catalogBindGate([id], "db:" + targetId))) { this.clearConnectError(id); return false; }
@@ -1165,7 +1166,7 @@ class ConnectionActionsStore {
     // A tab opened before the connection was disabled is still brought
     // forward above; only a new session is refused.
     if (this.refuseDisabled(id)) return false;
-    if (!(await askOpen([id]))) return false;
+    if (!asked && !(await askOpen([id]))) return false;
     const sid = await this.openDbSessionOnly(id, targetId, true);
     if (!sid) return false;
     paneTabs.addDbTab(sid, dbTabTitle(dbTabs.get(sid)));
@@ -1225,7 +1226,7 @@ class ConnectionActionsStore {
 
   // Open a Kafka tab for a connection with Kafka enabled. A tab already open
   // on the same connection is brought forward instead of a second one.
-  async openKafka(id: string): Promise<boolean> {
+  async openKafka(id: string, asked = false): Promise<boolean> {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (!(await catalogBindGate([id], "kafka"))) { this.clearConnectError(id); return false; }
@@ -1240,7 +1241,7 @@ class ConnectionActionsStore {
     }
     // As for a Database tab: an open one comes forward, a new one is refused.
     if (this.refuseDisabled(id)) return false;
-    if (!(await askOpen([id]))) return false;
+    if (!asked && !(await askOpen([id]))) return false;
     const sid = await this.openKafkaSessionOnly(id);
     if (!sid) return false;
     paneTabs.addKafkaTab(sid, `${c.name} (Kafka)`);
@@ -1517,9 +1518,9 @@ class ConnectionActionsStore {
 
   // Open a web bookmark: the backend picks the network profile's browser
   // (inherited like any setting) or the normal one.
-  async openWeb(id: string): Promise<boolean> {
+  async openWeb(id: string, asked = false): Promise<boolean> {
     if (this.refuseDisabled(id)) return false;
-    if (!(await askOpen([id]))) return false;
+    if (!asked && !(await askOpen([id]))) return false;
     try {
       await api.connectionOpenWeb(id);
       return true;

@@ -1445,7 +1445,9 @@
     // Reopen the tabs from the last quit (opt-in, cold start only -
     // if recovery brought anything back this was a UI reload and the
     // backend sessions are already live).
-    lastSession.restoreOnStartup(recovered).catch(console.warn).finally(() => {
+    // A question about protected connections must not hold those tunnels back:
+    // nobody may be at the screen.
+    lastSession.restoreOnStartup(recovered, () => void api.tunnelsAutostart().catch(console.warn)).catch(console.warn).finally(() => {
       // Tunnels marked "start on app launch". After the restore prompt so
       // a host-key or login prompt from a tunnel does not stack on it;
       // the backend acts once per process, so a UI reload or a second
