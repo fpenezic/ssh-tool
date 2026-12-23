@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,7 +246,7 @@ func TestSftpCopyRefusesASecondWriter(t *testing.T) {
 	if _, err := SftpCopy(a, src, b, into, replaceAll, "a", "b", func(DirProgress) {
 		if !tried {
 			tried = true
-			_, second = SftpCopy(b2, src, b2, into, replaceAll, "a", "b", noProgress, nil)
+			_, second = SftpCopy(b2, src, b2, into, replaceAll, "c", "b", noProgress, nil)
 		}
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -324,9 +325,37 @@ func TestSftpCopyKeepsAReadOnlyFolder(t *testing.T) {
 	if _, err := SftpCopy(a, []string{filepath.Join(dir, "ro")}, b, into, nil, "a", "b", noProgress, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"ro", "ro/in"} {
-		if fi, err := os.Stat(filepath.Join(into, p)); err != nil || fi.Mode().Perm() != 0o555 {
-			t.Errorf("%s: %v %v", p, fi, err)
+	closed := func(when string) {
+		t.Helper()
+		for _, p := range []string{"ro", "ro/in"} {
+			if fi, err := os.Stat(filepath.Join(into, p)); err != nil || fi.Mode().Perm() != 0o555 {
+				t.Errorf("%s: %s: %v %v", when, p, fi, err)
+			}
 		}
+	}
+	closed("new")
+	src := []string{filepath.Join(dir, "ro")}
+	// Again, into the read-only folder that is there now.
+	if _, err := SftpCopy(a, src, b, into, []string{"ro"}, "a", "b", noProgress, nil); err != nil {
+		t.Errorf("again: %v", err)
+	}
+	closed("again")
+	// Broken off after the folders were opened.
+	stop := make(chan struct{})
+	once := sync.OnceFunc(func() { close(stop) })
+	if _, err := SftpCopy(a, src, b, into, []string{"ro"}, "a", "b", func(DirProgress) { once() }, stop); !errors.Is(err, ErrTransferCancelled) {
+		t.Errorf("cancelled: %v", err)
+	}
+	closed("cancelled")
+}
+
+func TestSftpCopyDoesNotReplaceWhatAppeared(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	writeRandom(t, filepath.Join(dir, "f"), 2<<20)
+	theirs := filepath.Join(into, "f")
+	_, err := SftpCopy(a, []string{filepath.Join(dir, "f")}, b, into, nil, "a", "b", func(DirProgress) { _ = os.WriteFile(theirs, []byte("theirs"), 0o600) }, nil)
+	if got, _ := os.ReadFile(theirs); err == nil || string(got) != "theirs" {
+		t.Errorf("replaced: %q %v", got, err)
 	}
 }
