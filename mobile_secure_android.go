@@ -17,7 +17,11 @@
 
 package main
 
-import "github.com/wailsapp/wails/v3/pkg/application"
+import (
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
 
 // vaultSecureKey is the EncryptedSharedPreferences key under which the vault
 // passphrase is stored.
@@ -108,4 +112,18 @@ func registerMobileBiometricBridge() {
 	rt.Event.On("common:biometric", func(e *application.CustomEvent) {
 		mobileEnqueueEvent("common:biometric", e.Data)
 	})
+}
+
+// refreshRememberedPass keeps biometric unlock working after the vault took
+// over another passphrase. Only when it was on; if the new one cannot be
+// stored the old one goes, and the user types it once.
+func refreshRememberedPass(pass string) {
+	_, found, err := application.Android.SecureGet(vaultSecureKey)
+	if err != nil || !found {
+		return
+	}
+	if err := application.Android.SecureSet(vaultSecureKey, pass); err != nil {
+		log.Printf("vault: the new passphrase is not remembered: %v", err)
+		_ = application.Android.SecureDelete(vaultSecureKey)
+	}
 }

@@ -61,7 +61,8 @@ import (
 type App struct {
 	// syncPullMu runs one live pull at a time (manual and automatic): its
 	// mirror, vault merge and staging decide together what is pending.
-	syncPullMu sync.Mutex
+	syncPullMu  sync.Mutex
+	stagedOwnMu sync.Mutex // see refreshStagedOwn
 	// catalogs is the in-memory side of the shared connection catalogs
 	// (app_catalog.go).
 	catalogs catalogRuntime
@@ -582,21 +583,8 @@ func (a *App) initialise() {
 	vault.SetPath(creds.DefaultPath())
 	// A pulled vault waiting for the restart: this machine's secrets that go
 	// with it follow every change (a catalog token works only once).
-	var ownMu sync.Mutex // the copy written last is the newest
-	vault.OnOwnChange(func() {
-		ownMu.Lock()
-		defer ownMu.Unlock()
-		if !backup.PendingVaultOnly(store.DefaultPath()) {
-			return
-		}
-		own, err := vault.SealOwnAccounts()
-		if err == nil {
-			err = backup.UpdateStagedOwn(store.DefaultPath(), own)
-		}
-		if err != nil {
-			log.Printf("sync: this machine's secrets for the pending vault are not up to date: %v", err)
-		}
-	})
+	vault.OnOwnChange(a.refreshStagedOwn)
+	vault.OnOwnTaken(func(before, after string) { rebaseSyncStampVault(a.syncPushedFingerprint(), before, after) })
 
 	a.db = db
 	a.vault = vault
@@ -2351,13 +2339,7 @@ func (a *App) VaultInit(passphrase string, rememberOnMachine bool) error {
 }
 
 func (a *App) VaultUnlock(passphrase string, rememberOnMachine bool) error {
-	// Taking this machine's own secrets back in rewrites part of the vault;
-	// that is no edit to push.
-	restamp := creds.OwnAccountsWaiting(a.vault.VaultPath()) && a.syncedVaultUntouched()
 	err := a.vault.Unlock(passphrase, rememberOnMachine)
-	if err == nil && restamp {
-		a.rebaseSyncVaultSegment()
-	}
 	if err != nil {
 		a.recordAudit("vault.unlock.failed", "", map[string]string{"error": err.Error()})
 		return err
@@ -3537,6 +3519,9 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
+		// One that changed between the copy and the stage (a catalog token
+		// rotates by itself) had no stage to go to.
+		a.refreshStagedOwn()
 	}
 
 	// New clean baseline - the live store now equals the snapshot. Write the
@@ -3574,6 +3559,23 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	}, nil
 }
 
+// refreshStagedOwn brings this machine's secrets that wait with a pulled vault
+// for the restart up to date; nothing happens without one.
+func (a *App) refreshStagedOwn() {
+	a.stagedOwnMu.Lock() // the copy written last is the newest
+	defer a.stagedOwnMu.Unlock()
+	if !backup.PendingVaultOnly(store.DefaultPath()) {
+		return
+	}
+	own, err := a.vault.SealOwnAccounts()
+	if err == nil {
+		err = backup.UpdateStagedOwn(store.DefaultPath(), own)
+	}
+	if err != nil {
+		log.Printf("sync: this machine's secrets for the pending vault are not up to date: %v", err)
+	}
+}
+
 // SyncAdoptVault applies the vault a pull left waiting, given the passphrase
 // it is locked with. The pulled vault takes this one's place, passphrase
 // included - a new passphrase on another machine is meant for all of them -
@@ -3589,10 +3591,13 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(path)
-	if err := a.vault.AdoptSnapshotVault(path, passphrase); err != nil {
+	fp, err := a.vault.AdoptSnapshotVault(path, passphrase)
+	if err != nil {
 		return "", err
 	}
-	a.rebaseSyncVaultSegment()
+	// The vault as written is the synced one; a save since then is an edit.
+	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)
+	refreshRememberedPass(passphrase)
 	// Left there, the next start would put the pulled vault over this one.
 	warning := ""
 	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {

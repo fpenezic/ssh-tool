@@ -28,8 +28,12 @@ func SyncFingerprint(path string) string {
 	if json.Unmarshal(raw, &f) != nil {
 		return "none"
 	}
-	accts := make([]string, 0, len(f.Entries))
-	for a := range f.Entries {
+	return fingerprintOf(f.Entries)
+}
+
+func fingerprintOf(entries map[string]vaultItem) string {
+	accts := make([]string, 0, len(entries))
+	for a := range entries {
 		if a == sentinelKey || isFingerprintLocalAccount(a) {
 			continue
 		}
@@ -49,7 +53,7 @@ func SyncFingerprint(path string) string {
 			order = append(order, k)
 		}
 		counts[k]++
-		it := f.Entries[a]
+		it := entries[a]
 		sums[k].Write([]byte(a + "\x00" + it.NonceB64 + "\x00" + it.CTB64 + "\x00"))
 	}
 	sort.Strings(order)

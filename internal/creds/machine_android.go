@@ -2,7 +2,10 @@
 
 package creds
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 // StableMachineID on Android returns the device hostname. There is no
 // /etc/machine-id here (see the note above), and the value is only used
@@ -72,3 +75,7 @@ const machineSealEncrypts = false
 func SealForMachine(plaintext []byte) ([]byte, error) { return plaintext, nil }
 
 func OpenForMachine(blob []byte) ([]byte, error) { return blob, nil }
+
+// No waiting copy on android (machineSealEncrypts).
+func sealOwn([]byte) ([]byte, error) { return nil, errors.New("not on android") }
+func openOwn([]byte) ([]byte, error) { return nil, errors.New("not on android") }

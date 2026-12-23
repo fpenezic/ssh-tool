@@ -28,7 +28,10 @@ import (
 
 // Vault is a process-wide singleton (constructed once in app.go).
 type Vault struct {
-	ownChanged func() // see OnOwnChange; under mu
+	ownChanged func()                     // see OnOwnChange; under mu
+	ownTaken   func(before, after string) // see OnOwnTaken
+	unlockMu   sync.Mutex                 // one unlock at a time, waiting accounts included
+	gen        uint64                     // moves when the file's contents are replaced; under mu
 	mu         sync.Mutex
 	// memory mirrors decrypted secrets as []byte so Lock() can
 	// scrub them in place before GC. string values would be
@@ -126,13 +129,15 @@ func (v *Vault) Init(passphrase string, rememberOnMachine bool) error {
 
 // Unlock opens an existing vault file.
 func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
+	v.unlockMu.Lock()
+	defer v.unlockMu.Unlock()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	uv, err := UnlockVault(v.path, passphrase)
 	if err != nil {
 		return err
 	}
-	if err := takeOwn(v.path, uv); err != nil {
+	if err := v.takeOwn(uv); err != nil {
 		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
 	}
 	v.file = uv
@@ -146,6 +151,8 @@ func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
 // stored passphrase. Returns (true, nil) on success, (false, nil) if the
 // sidecar is missing, or (false, err) on read/decrypt errors.
 func (v *Vault) AutoUnlock() (bool, error) {
+	v.unlockMu.Lock()
+	defer v.unlockMu.Unlock()
 	v.mu.Lock()
 	if v.file != nil {
 		v.mu.Unlock()
@@ -168,7 +175,7 @@ func (v *Vault) AutoUnlock() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := takeOwn(v.path, uv); err != nil {
+	if err := v.takeOwn(uv); err != nil {
 		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
 	}
 	v.mu.Lock()
@@ -244,8 +251,10 @@ func (v *Vault) Put(account, secret string) error {
 	if file == nil {
 		return errors.New("vault is locked; unlock it before saving secrets")
 	}
-	if err := v.settleOwn(file, account); err != nil {
-		return err
+	if isVaultMachineLocalAccount(account) {
+		if err := v.settleOwn(); err != nil {
+			return err
+		}
 	}
 	if err := file.Put(account, secret); err != nil {
 		return err
@@ -290,6 +299,11 @@ func (v *Vault) PutEphemeral(account, secret string) {
 // the secret isn't stored or when the vault is locked and the value isn't
 // in the memory mirror.
 func (v *Vault) Get(account string) (string, bool, error) {
+	if isVaultMachineLocalAccount(account) && OwnAccountsWaiting(v.path) && v.Status().Kind == StatusUnlocked {
+		if err := v.settleOwn(); err != nil {
+			return "", false, err
+		}
+	}
 	v.mu.Lock()
 	if b, ok := v.memory[account]; ok {
 		// Copy to a fresh string so a later wipeBytes on the
@@ -298,7 +312,7 @@ func (v *Vault) Get(account string) (string, bool, error) {
 		v.mu.Unlock()
 		return s, true, nil
 	}
-	file := v.file
+	file, gen := v.file, v.gen
 	v.mu.Unlock()
 
 	if file == nil {
@@ -312,8 +326,9 @@ func (v *Vault) Get(account string) (string, bool, error) {
 		return "", false, nil
 	}
 	v.mu.Lock()
-	// The same check as Put: no caching into a vault locked meanwhile.
-	if v.file == file {
+	// The same check as Put: no caching into a vault locked meanwhile, nor
+	// of a value read before its contents were replaced.
+	if v.file == file && v.gen == gen {
 		v.memory[account] = []byte(s)
 	}
 	v.mu.Unlock()
@@ -354,8 +369,10 @@ func (v *Vault) Delete(account string) error {
 	if file == nil {
 		return nil
 	}
-	if err := v.settleOwn(file, account); err != nil {
-		return err
+	if isVaultMachineLocalAccount(account) {
+		if err := v.settleOwn(); err != nil {
+			return err
+		}
 	}
 	if err := file.Delete(account); err != nil {
 		return err
@@ -492,6 +509,9 @@ func CatalogTokenAccount(catalogID string) string {
 // "no", or "unknown" while the vault is locked. One step under the vault
 // lock, so a lock in between cannot turn "unknown" into "no".
 func (v *Vault) HasStored(account string) string {
+	if isVaultMachineLocalAccount(account) && OwnAccountsWaiting(v.path) {
+		return "unknown" // the file still holds the other machine's
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.file == nil {
@@ -512,6 +532,19 @@ func (v *Vault) HasStored(account string) string {
 // the stored entry would come back with the next unlock). The check and
 // the delete are one step: a lock in between cannot make it a no-op.
 func (v *Vault) DeleteStored(account string) error {
+	if isVaultMachineLocalAccount(account) && v.Status().Kind == StatusUnlocked {
+		if err := v.settleOwn(); err != nil {
+			return err
+		}
+	}
+	if err := v.deleteStored(account); err != nil {
+		return err
+	}
+	v.tellOwnChange(account)
+	return nil
+}
+
+func (v *Vault) deleteStored(account string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.file == nil {

@@ -87,14 +87,15 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if err := live.Unlock("old pass", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := live.AdoptSnapshotVault(staged, "typo"); !errors.Is(err, creds.ErrWrongPassphrase) {
+	if _, err := live.AdoptSnapshotVault(staged, "typo"); !errors.Is(err, creds.ErrWrongPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
 	if got, _, _ := live.Get("cred:b"); got != "gone" {
 		t.Error("a wrong passphrase changed the vault")
 	}
-	if err := live.AdoptSnapshotVault(staged, "new pass"); err != nil {
-		t.Fatal(err)
+	fp, err := live.AdoptSnapshotVault(staged, "new pass")
+	if err != nil || fp != creds.SyncFingerprint(copyOf) {
+		t.Fatalf("adopt: %q %v", fp, err)
 	}
 	want(live)
 	live.Lock(false)
@@ -179,5 +180,53 @@ func TestWaitingOwnSecretsDoNotOverwriteLaterOnes(t *testing.T) {
 	}
 	if _, ok, _ := v.Get("keepass:a"); ok {
 		t.Error("machine-local secrets of a swapped vault were kept without ours")
+	}
+}
+
+// While the own secrets wait, the vault still holds the other machine's: a read
+// gets ours, a removal is final, and the change signal hears of the import.
+func TestWaitingOwnSecretsReadAndRemoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	v := creds.NewVault()
+	v.SetPath(path)
+	var moves [][2]string
+	v.OnOwnTaken(func(before, after string) { moves = append(moves, [2]string{before, after}) })
+	if err := v.Init("p", false); err != nil {
+		t.Fatal(err)
+	}
+	put := func(k, x string) {
+		t.Helper()
+		if err := v.Put(k, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("sync:sftp_key", "ours")
+	put("sync:onedrive_refresh_token", "ours too")
+	own, err := v.SealOwnAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("sync:sftp_key", "theirs")
+	put("sync:sftp_password", "theirs")
+	if err := creds.InstallOwnAccounts(path, own); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.HasStored("sync:sftp_password"); got != "unknown" {
+		t.Errorf("has stored: %s", got)
+	}
+	before := creds.SyncFingerprint(path)
+	if got, _, _ := v.Get("sync:sftp_key"); got != "ours" {
+		t.Errorf("read %q", got)
+	}
+	if _, ok, _ := v.Get("sync:sftp_password"); ok {
+		t.Error("the other machine's password is readable")
+	}
+	if len(moves) != 1 || moves[0] != [2]string{before, creds.SyncFingerprint(path)} {
+		t.Errorf("change signal: %v", moves)
+	}
+	told := 0
+	v.OnOwnChange(func() { told++ })
+	if err := v.DeleteStored("sync:onedrive_refresh_token"); err != nil || told != 1 {
+		t.Errorf("removal: %v, told %d times", err, told)
 	}
 }
