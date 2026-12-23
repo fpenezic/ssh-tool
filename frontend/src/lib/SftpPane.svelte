@@ -870,7 +870,7 @@
     position: absolute; inset: 0;
     background: rgba(137, 180, 250, 0.12);
     border: 2px dashed var(--blue);
-    color: var(--blue);
+    color: var(--blue-text);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -910,7 +910,7 @@
   .crumb {
     flex: 0 0 auto;
     background: transparent !important;
-    color: var(--blue) !important;
+    color: var(--blue-text) !important;
     padding: 0.1rem 0.25rem !important;
   }
   .crumb:hover { background: var(--surface0) !important; }
@@ -925,7 +925,7 @@
   }
   .toolbar button.active {
     background: var(--surface1) !important;
-    color: var(--blue) !important;
+    color: var(--tint-text, var(--blue-text)) !important;
   }
   .path-edit:hover {
     background: var(--surface0) !important;
@@ -955,7 +955,7 @@
   .sep { color: var(--overlay0); }
   .actions { display: flex; gap: 0.25rem; flex-wrap: wrap; }
   .err {
-    background: var(--mantle); color: var(--red);
+    background: var(--mantle); color: var(--red-text);
     border-left: 3px solid var(--red);
     padding: 0.3rem 0.6rem;
     font-size: var(--fs-sm);
@@ -1019,7 +1019,7 @@
   .ico { width: 1rem; text-align: center; }
 
   /* Row colouring, each rule behind its own view toggle (Colors menu). */
-  .v-dirs .row.dir .ico, .v-dirs .row.dir .nm { color: var(--blue); }
+  .v-dirs .row.dir .ico, .v-dirs .row.dir .nm { color: var(--blue-text); }
   .v-dirs .row.dir .nm { font-weight: 600; }
   .v-hidden .row.hidden-f .col { color: var(--overlay1); }
   .v-hidden .row.hidden-f .ico { opacity: 0.6; }
@@ -1027,16 +1027,16 @@
   /* The tint yields to hover and selection, or a selected .part row looks
      exactly like an unselected one (same specificity, later rule wins). */
   .v-temp .row.temp:not(.selected):not(:hover) { background: color-mix(in srgb, var(--peach) 8%, transparent); }
-  .v-temp .row.temp .ico, .v-temp .row.temp .nm { color: var(--peach); }
+  .v-temp .row.temp .ico, .v-temp .row.temp .nm { color: var(--peach-text); }
   .v-temp .row.temp .nm { font-style: italic; }
-  .temp-badge { display: none; flex: none; font-size: var(--fs-xs); line-height: 1.2; padding: 0 0.3rem; border: 1px solid var(--peach); border-radius: var(--r-sm); color: var(--peach); }
+  .temp-badge { display: none; flex: none; font-size: var(--fs-xs); line-height: 1.2; padding: 0 0.3rem; border: 1px solid var(--peach); border-radius: var(--r-sm); color: var(--peach-text); }
   .v-temp .temp-badge { display: inline-block; }
   .v-types .row.k-arch .ico { color: var(--mauve); }
   .v-types .row.k-code .ico { color: var(--green); }
   .v-types .row.k-cap .ico { color: var(--teal); }
   .v-types .row.k-cfg .ico { color: var(--yellow); }
-  .v-types .row.link .ico, .v-types .row.link .nm { color: var(--sapphire); }
-  .v-owner .row.foreign .col.owner { color: var(--peach); }
+  .v-types .row.link .ico, .v-types .row.link .nm { color: var(--sapphire-text); }
+  .v-owner .row.foreign .col.owner { color: var(--peach-text); }
 
   .view-menu { position: relative; }
   .view-backdrop { position: fixed; inset: 0; z-index: 20; }
@@ -1066,7 +1066,7 @@
     padding: 0.2rem 0;
     font-size: var(--fs-sm);
   }
-  .transfer.err { color: var(--red); }
+  .transfer.err { color: var(--red-text); }
   /* Stays in view while the rows under it scroll. */
   .summary {
     position: sticky;
@@ -1103,9 +1103,9 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
-  .bad { color: var(--red); }
+  .bad { color: var(--red-text); }
   .x {
-    background: transparent; border: 0; color: var(--red);
+    background: transparent; border: 0; color: var(--red-text);
     cursor: pointer; padding: 0 0.3rem;
   }
 </style>

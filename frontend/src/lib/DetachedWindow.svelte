@@ -343,7 +343,7 @@
   .topbar.titlebar.own-controls { padding-right: calc(132px + 0.8rem); }
   .title { color: var(--subtext0); }
   .redock {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--on-accent);
     border: 0;
     padding: 0.25rem 0.7rem;
@@ -353,7 +353,7 @@
     font-size: var(--fs-sm);
     font-weight: 600;
   }
-  .redock:hover { background: var(--lavender); }
+  .redock:hover { background: var(--primary-hover); }
   .hint, .err { padding: 1rem; color: var(--overlay0); }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
 </style>

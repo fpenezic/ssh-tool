@@ -135,7 +135,7 @@
     background: transparent; border: 0; color: var(--overlay0);
     cursor: pointer; padding: 0; font-size: var(--fs-md); line-height: 1;
   }
-  .tag-x:hover { color: var(--red); }
+  .tag-x:hover { color: var(--red-text); }
   .tag-input {
     flex: 1; min-width: 8rem; width: 100%;
     background: transparent; border: 0; color: var(--text);

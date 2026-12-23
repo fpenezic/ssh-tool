@@ -160,11 +160,11 @@
   .cb-meta { margin-left: auto; font-weight: 400; font-size: var(--fs-sm); opacity: 0.65; }
   .cb-role { margin: 0; font-size: var(--fs-sm); opacity: 0.75; display: flex; gap: 6px; align-items: center; }
   .cb-note { margin: 0; font-size: var(--fs-sm); opacity: 0.8; display: flex; align-items: center; gap: 4px; }
-  .cb-removed { display: flex; align-items: center; gap: 8px; color: var(--yellow); font-size: var(--fs-sm); }
+  .cb-removed { display: flex; align-items: center; gap: 8px; color: var(--yellow-text); font-size: var(--fs-sm); }
   .cb-removed span { flex: 1; }
   .cb-doc { font-size: var(--fs-sm); padding: 4px 8px; border-left: 2px solid var(--sapphire); }
   .cb-local { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-sm); }
-  .cb-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent); color: var(--teal); }
-  .cb-chip button, .linklike { background: none; border: none; padding: 0 2px; color: var(--sapphire); cursor: pointer; font-size: var(--fs-sm); }
+  .cb-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent); color: var(--teal-text); }
+  .cb-chip button, .linklike { background: none; border: none; padding: 0 2px; color: var(--sapphire-text); cursor: pointer; font-size: var(--fs-sm); }
   .danger { color: var(--danger, #e66); }
 </style>

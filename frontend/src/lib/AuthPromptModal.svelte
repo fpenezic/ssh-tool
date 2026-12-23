@@ -218,7 +218,7 @@
   .queue-hint {
     background: var(--crust);
     border-left: 3px solid var(--blue);
-    color: var(--blue);
+    color: var(--blue-text);
     font-size: var(--fs-sm);
     padding: 0.4rem 0.6rem;
     margin-top: 0.8rem;
@@ -231,6 +231,6 @@
     cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
 </style>

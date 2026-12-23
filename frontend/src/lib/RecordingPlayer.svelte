@@ -374,7 +374,7 @@
     justify-content: center;
   }
   .error {
-    color: var(--red);
+    color: var(--red-text);
     margin: 0;
   }
   .controls {

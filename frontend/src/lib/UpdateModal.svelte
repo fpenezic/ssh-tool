@@ -384,7 +384,7 @@
   .version-notes + .version-notes { border-top: 1px solid var(--surface0); padding-top: 0.75rem; }
   .version-head { display: flex; align-items: baseline; gap: 0.4rem; margin-bottom: 0.3rem; }
   .v-tag {
-    font-weight: 700; color: var(--blue); font-family: ui-monospace, monospace;
+    font-weight: 700; color: var(--blue-text); font-family: ui-monospace, monospace;
     font-size: var(--fs-md);
   }
   .body {
@@ -409,12 +409,12 @@
     border-radius: var(--r-sm);
     font-size: var(--fs-sm);
   }
-  .body :global(a) { color: var(--blue); }
+  .body :global(a) { color: var(--blue-text); }
   .body :global(strong) { color: var(--text); }
   .hint { color: var(--subtext0); }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
   .linkish {
-    background: transparent; border: 0; color: var(--blue);
+    background: transparent; border: 0; color: var(--blue-text);
     text-decoration: underline; cursor: pointer; padding: 0; font: inherit;
   }
   footer {
@@ -433,7 +433,7 @@
   }
   .secondary { background: var(--surface0); color: var(--text); }
   .secondary:hover { background: var(--surface1); }
-  .primary { background: var(--blue); color: var(--on-accent); border-color: var(--blue); }
+  .primary { background: var(--primary); color: var(--on-accent); border-color: var(--blue); }
   .primary:hover { background: #74a8ee; }
   .primary:disabled { background: var(--surface1); color: var(--overlay0); border-color: var(--surface1); cursor: not-allowed; }
   .staged {
@@ -449,10 +449,10 @@
     border-radius: var(--r-sm);
     font-size: var(--fs-xs);
   }
-  .staged.err { color: var(--red); }
-  .staged.ok { color: var(--green); }
-  .verified { color: var(--green); margin-left: 0.4rem; }
-  .unverified { color: var(--yellow); margin-left: 0.4rem; }
+  .staged.err { color: var(--red-text); }
+  .staged.ok { color: var(--green-text); }
+  .verified { color: var(--green-text); margin-left: 0.4rem; }
+  .unverified { color: var(--yellow-text); margin-left: 0.4rem; }
   .progress-row {
     display: flex; align-items: center; gap: 0.6rem;
   }

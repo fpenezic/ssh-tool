@@ -297,7 +297,7 @@
     border: 0;
     border-bottom: 1px solid var(--surface0);
     background: color-mix(in srgb, var(--warn) 12%, transparent);
-    color: var(--warn);
+    color: var(--tint-text, var(--yellow-text));
     font: inherit;
     text-align: left;
     cursor: pointer;
@@ -311,7 +311,7 @@
     font-size: var(--fs-xs); line-height: 1.35;
     color: var(--subtext0);
   }
-  .vb-text strong { color: var(--warn); font-size: var(--fs-sm); }
+  .vb-text strong { color: var(--yellow-text); font-size: var(--fs-sm); }
   .actions button {
     background: transparent; border: 0; color: var(--subtext0);
     cursor: pointer; padding: 0.15rem 0.35rem;
@@ -340,7 +340,7 @@
   }
   .search-clear:hover { color: var(--text); }
   .hint, .err { padding: 0.6rem 0.8rem; color: var(--overlay0); }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
   .row {
     display: flex; align-items: center; gap: 0.25rem;
     padding: var(--row-pad-y) 0.4rem var(--row-pad-y) calc(0.4rem + var(--depth, 0) * 1rem);
@@ -359,7 +359,7 @@
   .cred-expiry.expired { background: var(--red); color: var(--on-accent); }
   /* External store not registered on this machine: outlined, so it does
      not read as the filled expiry badges. */
-  .cred-unavail { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; border: 1px solid var(--yellow); color: var(--yellow); }
+  .cred-unavail { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; border: 1px solid var(--yellow); color: var(--yellow-text); }
   .tree.drop-root {
     background: var(--blue)11;
     box-shadow: inset 0 0 0 1px var(--blue)44;

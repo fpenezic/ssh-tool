@@ -32,6 +32,7 @@
   import { showPrompt } from "./promptModal.svelte.ts";
   import { focusActivePane } from "./paneFocus";
   import { reopenLocalShell } from "./sessionSpec";
+  import { dismiss } from "./dismiss";
   import { newTabActions } from "./newTabActions.svelte.ts";
   import { endSession, kafkaEnabledFor, kafkaListenSummary, kafkaTabs } from "./kafkaState.svelte";
   import { IconKafka, IconDb } from "./iconMap";
@@ -1694,6 +1695,7 @@
     <div
       class="ctx-menu"
       bind:this={newTabMenuEl}
+      use:dismiss={{ onDismiss: closeNewTabMenu }}
       style="left: {newTabMenu.x}px; top: {newTabMenu.y}px"
       role="menu"
       tabindex="-1"
@@ -1722,7 +1724,7 @@
   {#if wsMenu}
     {@const w = workspaces.byId(wsMenu.id)}
     <div class="ctx-backdrop" role="presentation" onclick={() => (wsMenu = null)} oncontextmenu={(e) => { e.preventDefault(); wsMenu = null; }}></div>
-    <div class="ctx-menu" style="left: {wsMenu.x}px; top: {wsMenu.y}px;">
+    <div class="ctx-menu" use:dismiss={{ onDismiss: () => (wsMenu = null) }} style="left: {wsMenu.x}px; top: {wsMenu.y}px;">
       <div class="ctx-heading">Workspace {w?.name}</div>
       <button onclick={() => wsSave(wsMenu!.id)}>
         <IconSave size={13} /> Save changes
@@ -1738,7 +1740,7 @@
   {/if}
   {#if ctxMenu}
     <div class="ctx-backdrop" role="presentation" onclick={closeCtxMenu} oncontextmenu={(e) => { e.preventDefault(); closeCtxMenu(); }}></div>
-    <div class="ctx-menu" bind:this={ctxMenuEl} style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;">
+    <div class="ctx-menu" bind:this={ctxMenuEl} use:dismiss={{ onDismiss: closeCtxMenu }} style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;">
       {#if ctxTargets(ctxMenu.tabId).length > 1}
         {@const bulkN = ctxTargets(ctxMenu.tabId).length}
         <div class="ctx-heading">All {bulkN} selected tabs</div>
@@ -2025,7 +2027,7 @@
     flex: none;
     color: var(--subtext0);
   }
-  .ctx-menu button.danger { color: var(--red); }
+  .ctx-menu button.danger { color: var(--red-text); }
   .ctx-menu button.danger :global(svg) { color: var(--red); }
   .ctx-menu button {
     display: flex;
@@ -2119,7 +2121,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    color: var(--peach);
+    color: var(--peach-text);
     border: 1px solid color-mix(in srgb, var(--peach) 55%, transparent);
     border-radius: var(--r-sm);
     padding: 0 3px;
@@ -2190,7 +2192,7 @@
   .seg-more { color: var(--overlay1); font-size: var(--fs-xs); margin-left: 0.15rem; }
   /* Yellow tint for SFTP folder marker - matches the openSftp pane
      toolbar button colour. */
-  :global(.tab-label-segs .sftp-marker) { color: var(--yellow); }
+  :global(.tab-label-segs .sftp-marker) { color: var(--yellow-text); }
   .uptime {
     color: var(--overlay0);
     font-size: var(--fs-xs);
@@ -2218,7 +2220,7 @@
     padding: 0.4rem 0.5rem;
     font: inherit;
   }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
   .dot {
     width: 7px; height: 7px;
     border-radius: 50%;
@@ -2287,7 +2289,7 @@
   /* The bulk YOLO entry grants auto-run across several sessions at once, so
      it must not look like the two share entries above it. Same red accent the
      share popover uses for the same grant. */
-  .ctx-menu button.yolo { color: var(--red); }
+  .ctx-menu button.yolo { color: var(--red-text); }
   .ctx-heading {
     padding: 0.25rem 0.6rem;
     font-size: var(--fs-xs);
@@ -2324,16 +2326,16 @@
   .mcp-badge {
     display: inline-flex;
     align-items: center;
-    color: var(--blue);
+    color: var(--blue-text);
     margin-right: 0.15rem;
     flex-shrink: 0;
   }
-  .mcp-badge.lvl-run { color: var(--yellow); }
-  .mcp-badge.lvl-yolo { color: var(--red); }
+  .mcp-badge.lvl-run { color: var(--yellow-text); }
+  .mcp-badge.lvl-yolo { color: var(--red-text); }
   .share-badge {
     display: inline-flex;
     align-items: center;
-    color: var(--green);
+    color: var(--green-text);
     font-size: var(--fs-xs);
     margin-right: 0.15rem;
     flex-shrink: 0;
@@ -2363,7 +2365,7 @@
   }
   .control-guest-banner button {
     background: var(--base);
-    color: var(--red);
+    color: var(--red-text);
     border: none;
     border-radius: var(--r-md);
     padding: 0.15rem 0.7rem;
@@ -2371,7 +2373,7 @@
     font-weight: 600;
   }
   .share-badge.control {
-    color: var(--red);
+    color: var(--red-text);
     animation: rec-pulse 1.6s ease-in-out infinite;
   }
   /* A small ring marking the tab a guest is currently looking at. Distinct
@@ -2390,14 +2392,14 @@
     display: inline-flex;
     align-items: center;
     gap: 0.2rem;
-    color: var(--peach);
+    color: var(--peach-text);
     margin-right: 0.15rem;
   }
   .bcast.partial { opacity: 0.55; }
   .bcast-groups {
     font-size: var(--fs-xs);
     line-height: 1;
-    color: var(--peach);
+    color: var(--tint-text, var(--peach-text));
     background: color-mix(in oklab, var(--peach) 18%, transparent);
     padding: 0.05rem 0.25rem;
     border-radius: var(--r-md);
@@ -2474,6 +2476,6 @@
     visibility: visible;
     pointer-events: auto;
   }
-  .kafka-listen { flex: none; min-width: 1.1em; padding: 0 0.3em; font-size: var(--fs-xs); line-height: 1.4; text-align: center; border-radius: var(--r-md); background: color-mix(in srgb, var(--green) 28%, transparent); color: var(--green); }
-  .kafka-listen.bad { background: color-mix(in srgb, var(--red) 28%, transparent); color: var(--red); }
+  .kafka-listen { flex: none; min-width: 1.1em; padding: 0 0.3em; font-size: var(--fs-xs); line-height: 1.4; text-align: center; border-radius: var(--r-md); background: color-mix(in srgb, var(--green) 28%, transparent); color: var(--tint-text, var(--green-text)); }
+  .kafka-listen.bad { background: color-mix(in srgb, var(--red) 28%, transparent); color: var(--tint-text, var(--red-text)); }
 </style>

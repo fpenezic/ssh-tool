@@ -209,35 +209,35 @@
   .pill:hover { background: var(--surface1); color: var(--text); }
   .pill.on {
     background: var(--base);
-    color: var(--blue);
+    color: var(--blue-text);
     border-color: var(--blue);
   }
   .pill .cnt {
     color: var(--overlay0);
     font-size: var(--fs-xs);
   }
-  .pill.on .cnt { color: var(--blue); }
+  .pill.on .cnt { color: var(--blue-text); }
   /* Facet pills get per-key accents so the eye separates auth from
      user from via at a glance. Off-state is dim; on-state lights up
      the facet's colour. */
   .pill.facet { color: var(--overlay1); }
-  .pill.facet-auth.on { background: var(--base); color: var(--mauve); border-color: var(--mauve); }
-  .pill.facet-auth.on .cnt { color: var(--mauve); }
-  .pill.facet-user.on { background: var(--base); color: var(--teal); border-color: var(--teal); }
-  .pill.facet-user.on .cnt { color: var(--teal); }
-  .pill.facet-via.on  { background: var(--base); color: var(--yellow); border-color: var(--yellow); }
-  .pill.facet-via.on .cnt { color: var(--yellow); }
+  .pill.facet-auth.on { background: var(--base); color: var(--mauve-text); border-color: var(--mauve); }
+  .pill.facet-auth.on .cnt { color: var(--mauve-text); }
+  .pill.facet-user.on { background: var(--base); color: var(--teal-text); border-color: var(--teal); }
+  .pill.facet-user.on .cnt { color: var(--teal-text); }
+  .pill.facet-via.on  { background: var(--base); color: var(--yellow-text); border-color: var(--yellow); }
+  .pill.facet-via.on .cnt { color: var(--yellow-text); }
   .pill.facet-port.on { background: var(--base); color: var(--pink); border-color: var(--pink); }
   .pill.facet-port.on .cnt { color: var(--pink); }
   .pill.stale {
     border-color: var(--yellow);
-    color: var(--yellow);
+    color: var(--yellow-text);
     text-decoration: line-through;
   }
-  .pill.stale .cnt { color: var(--yellow); }
+  .pill.stale .cnt { color: var(--yellow-text); }
   .clear {
     background: transparent;
-    color: var(--red);
+    color: var(--red-text);
     border: 0;
     cursor: pointer;
     font: inherit;

@@ -196,7 +196,7 @@
     flex: 1; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--subtext1); font-size: 0.92em;
   }
-  .row.here .name { font-weight: 600; color: var(--green); }
+  .row.here .name { font-weight: 600; color: var(--green-text); }
   .row.here .icon { color: var(--green); }
   .dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; flex-shrink: 0; margin-right: 0.2rem; }
   .row.here .dot { background: var(--green); }

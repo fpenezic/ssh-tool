@@ -29,9 +29,9 @@
     flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.15rem;
     font: inherit; font-size: var(--fs-xs); line-height: 1;
     margin-right: 0.25rem; padding: 0.1rem 0.3rem; border: 0; border-radius: var(--r-md);
-    color: var(--teal); background: color-mix(in srgb, var(--teal) 14%, transparent);
+    color: var(--tint-text, var(--teal-text)); background: color-mix(in srgb, var(--teal) 14%, transparent);
     cursor: pointer;
   }
   .db-toggle.folded { background: transparent; color: var(--overlay1); }
-  .db-toggle:hover { color: var(--teal); background: color-mix(in srgb, var(--teal) 24%, transparent); }
+  .db-toggle:hover { color: var(--tint-text, var(--teal-text)); background: color-mix(in srgb, var(--teal) 24%, transparent); }
 </style>

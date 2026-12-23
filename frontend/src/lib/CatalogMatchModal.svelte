@@ -360,8 +360,8 @@
   .path { margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .chip { background: var(--surface0); border-radius: var(--r-sm); padding: 1px 6px; font-size: var(--fs-xs, 11px); color: var(--subtext1); overflow-wrap: anywhere; }
-  .chip.slot { color: var(--green); }
-  .chip.folder { color: var(--blue); }
+  .chip.slot { color: var(--green-text); }
+  .chip.folder { color: var(--blue-text); }
   .group { display: flex; flex-direction: column; gap: 3px; }
   .ghead { display: flex; align-items: center; gap: 6px; padding: 4px 2px 2px; position: sticky; top: 0; background: var(--base); z-index: 1; }
   .gname { background: none; border: 0; color: var(--text); font-weight: 600; cursor: pointer; padding: 0; font-size: var(--fs-sm); text-align: left; }
@@ -372,14 +372,14 @@
   .slots { display: flex; flex-direction: column; gap: 4px; }
   .prefer { margin-left: auto; max-width: 320px; }
   .dups { align-self: flex-start; }
-  .linklike { background: none; border: 0; color: var(--blue); cursor: pointer; padding: 0; font-size: var(--fs-sm); }
-  .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; }
+  .linklike { background: none; border: 0; color: var(--blue-text); cursor: pointer; padding: 0; font-size: var(--fs-sm); }
+  .err { color: var(--red-text); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; }
   footer { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
   footer .left, .undo-q { margin-right: auto; }
   .opt { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--subtext1); align-self: flex-end; cursor: pointer; }
   footer button { background: var(--surface0); color: var(--text); border: 0; border-radius: var(--r-sm); height: var(--ctl-h); padding: 0 0.9rem; font: inherit; cursor: pointer; }
   footer button:not(.primary):hover:not(:disabled) { background: var(--surface1); }
   footer button:disabled { opacity: 0.6; cursor: default; }
-  button.primary { background: var(--blue); color: var(--base); border: 0; }
-  button.danger { color: var(--red); }
+  button.primary { background: var(--primary); color: var(--base); border: 0; }
+  button.danger { color: var(--red-text); }
 </style>

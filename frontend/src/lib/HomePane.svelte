@@ -498,9 +498,9 @@
   }
   button.chip { cursor: pointer; }
   button.chip:hover { border-color: var(--surface2); }
-  .chip.link { color: var(--blue); }
-  .chip.warn { color: var(--peach); border-color: var(--peach); }
-  .chip :global(.ok) { color: var(--green); }
+  .chip.link { color: var(--blue-text); }
+  .chip.warn { color: var(--peach-text); border-color: var(--peach); }
+  .chip :global(.ok) { color: var(--green-text); }
   .dim { color: var(--subtext0); }
   .issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
   .issues li {
@@ -532,12 +532,12 @@
   }
   .btn:hover:not(:disabled) { background: var(--surface1); }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-  .btn.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  .btn.primary:hover:not(:disabled) { background: var(--lavender); }
+  .btn.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
   .hint { margin-left: auto; font-size: var(--fs-sm); color: var(--overlay1); }
-  .problems { color: var(--peach); font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .problems.red { color: var(--red); }
-  .ok-text { color: var(--green); }
+  .problems { color: var(--peach-text); font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .problems.red { color: var(--red-text); }
+  .ok-text { color: var(--green-text); }
   .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
   @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   /* Fleet: one line per folder, columns lined up across rows. */
@@ -559,7 +559,7 @@
   }
   .more {
     width: 100%; background: none; border: 0; padding: 0.45rem; font: inherit; font-size: var(--fs-sm);
-    color: var(--blue); cursor: pointer; border-top: 1px solid var(--base);
+    color: var(--blue-text); cursor: pointer; border-top: 1px solid var(--base);
   }
   .more:hover { text-decoration: underline; }
   .side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
@@ -598,7 +598,7 @@
   }
   .nm { font-weight: 600; }
   .sub { color: var(--subtext0); font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name:hover .nm { color: var(--blue); }
+  .name:hover .nm { color: var(--blue-text); }
   .ago { color: var(--subtext0); font-size: var(--fs-sm); width: 5rem; text-align: right; flex-shrink: 0; }
   .btn.small { font-size: var(--fs-sm); padding: 0.2rem 0.65rem; flex-shrink: 0; }
   .ws { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; padding: 0.7rem 0.8rem; }
@@ -609,7 +609,7 @@
   }
   .ws-card:hover { border-color: var(--blue); }
   .ws-card .sub { font-size: var(--fs-sm); }
-  .link { background: none; border: 0; padding: 0; font: inherit; color: var(--blue); cursor: pointer; }
+  .link { background: none; border: 0; padding: 0; font: inherit; color: var(--blue-text); cursor: pointer; }
   .link:hover { text-decoration: underline; }
   .keys { color: var(--overlay1); font-size: var(--fs-sm); margin: 0; }
 </style>

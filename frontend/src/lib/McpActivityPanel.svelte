@@ -235,8 +235,8 @@
     font-family: ui-monospace, monospace; font-size: var(--fs-sm);
   }
   .exit { flex-shrink: 0; font-size: var(--fs-xs); padding: 0 0.25rem; border-radius: var(--r-sm); }
-  .exit.ok { color: var(--green); }
-  .exit.err { color: var(--red); }
+  .exit.ok { color: var(--green-text); }
+  .exit.err { color: var(--red-text); }
   .gate {
     flex-shrink: 0; font-size: var(--fs-xs); padding: 0.05rem 0.35rem; border-radius: 999px;
   }
@@ -244,12 +244,12 @@
   .gate.approved { background: var(--green); color: var(--base); }
   .gate.denied { background: var(--red); color: var(--base); }
   .gate.yolo { background: var(--peach); color: var(--base); }
-  .risk-mark { flex-shrink: 0; color: var(--peach); display: inline-flex; }
+  .risk-mark { flex-shrink: 0; color: var(--peach-text); display: inline-flex; }
   .expl, .risks { margin: 0 0.4rem 0.35rem 2rem; font-size: var(--fs-sm); }
   .expl-label { color: var(--overlay1); font-size: var(--fs-xs); font-weight: 600; }
   .unverified { font-weight: 400; margin-left: 0.3rem; }
   .expl-text { margin: 0.15rem 0 0; color: var(--subtext1); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .risks-label { color: var(--peach); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
+  .risks-label { color: var(--peach-text); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
   .risks ul { margin: 0.15rem 0 0; padding-left: 1.1rem; color: var(--subtext1); }
   .output {
     margin: 0 0.4rem 0.4rem 2rem; padding: 0.45rem 0.55rem;

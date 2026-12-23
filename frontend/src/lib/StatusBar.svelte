@@ -1090,8 +1090,8 @@
   }
   button.seg { cursor: pointer; }
   button.seg:hover { background: var(--surface0); color: var(--text); }
-  .seg.has-error { color: var(--yellow); }
-  .seg.bcast { color: var(--peach); }
+  .seg.has-error { color: var(--yellow-text); }
+  .seg.bcast { color: var(--peach-text); }
   .seg.vpn { color: var(--mauve, #b675f0); }
   /* A long jump chain is cut; the tooltip has it whole. */
   .seg-clip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1105,7 +1105,7 @@
     white-space: nowrap;
   }
   .seg.failed-chip {
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     background: color-mix(in srgb, var(--red) 16%, transparent);
     border-radius: var(--r-md);
     padding: 0 0.5rem;
@@ -1115,33 +1115,33 @@
     font-size: var(--fs-xs);
   }
   .seg.stats .stat.shell { color: var(--overlay1); }
-  .seg.stats .stat.lvl-warn { color: var(--yellow); }
-  .seg.stats .stat.lvl-crit { color: var(--red); }
-  .seg.tunnels { color: var(--green); }
+  .seg.stats .stat.lvl-warn { color: var(--yellow-text); }
+  .seg.stats .stat.lvl-crit { color: var(--red-text); }
+  .seg.tunnels { color: var(--green-text); }
   /* A process in the background, not a path: apart from the lilac VPNs and bastions. */
-  .seg.ci { color: var(--teal); }
-  .seg.mcp { color: var(--blue); }
+  .seg.ci { color: var(--teal-text); }
+  .seg.mcp { color: var(--blue-text); }
   /* The counter stands for every shared session at once, so it takes the
      loudest grant among them - same colours as the pane header and tab
      badge, which report a single session each. */
-  .seg.mcp.lvl-run { color: var(--yellow); }
-  .seg.mcp.lvl-yolo { color: var(--red); }
-  .seg.share { color: var(--green); }
+  .seg.mcp.lvl-run { color: var(--yellow-text); }
+  .seg.mcp.lvl-yolo { color: var(--red-text); }
+  .seg.share { color: var(--green-text); }
   /* A guest who can type is the loud case, same as read-run for MCP. */
-  .seg.share.controlled { color: var(--yellow); }
+  .seg.share.controlled { color: var(--yellow-text); }
   .seg.share .dot { font-size: var(--fs-xs); }
   .mcp-anchor { position: relative; display: inline-flex; }
   .tun-wrap { position: relative; display: inline-flex; }
   .tun-pop { position: absolute; bottom: 100%; left: 0; margin-bottom: 0.3rem; z-index: 60; }
   .seg.tunmgr { cursor: pointer; }
-  .seg.tunmgr.tun-up { color: var(--green); }
-  .seg.tunmgr.tun-wait { color: var(--yellow); }
-  .seg.tunmgr.tun-err { color: var(--red); }
+  .seg.tunmgr.tun-up { color: var(--green-text); }
+  .seg.tunmgr.tun-wait { color: var(--yellow-text); }
+  .seg.tunmgr.tun-err { color: var(--red-text); }
   /* The share segment sits on the LEFT of the status bar (before the spacer),
      so anchor the popover to the left edge - right:0 pushed it off-screen. */
   .share-pop { position: absolute; bottom: 100%; left: 0; margin-bottom: 0.3rem; z-index: 60; }
   .seg.sync-ahead {
-    color: var(--blue);
+    color: var(--blue-text);
     cursor: pointer;
     animation: sync-pulse 2.2s ease-in-out infinite;
   }
@@ -1150,12 +1150,12 @@
     50% { opacity: 0.5; }
   }
   .seg.tcpdump { color: var(--pink); }
-  .seg.logtail { color: var(--teal); }
+  .seg.logtail { color: var(--teal-text); }
   .seg.logtail .td-num { background: var(--surface1); color: var(--text); border-radius: 999px; padding: 0 0.3rem; font-size: var(--fs-xs); font-weight: 700; }
   .seg.logtail.live > :global(svg) { animation: sb-pulse 1.4s ease-in-out infinite; }
-  .td-row-name.lt-name { color: var(--teal); }
-  .seg.transfer { color: var(--blue); cursor: pointer; }
-  .seg.transfer.bad { color: var(--red); }
+  .td-row-name.lt-name { color: var(--teal-text); }
+  .seg.transfer { color: var(--blue-text); cursor: pointer; }
+  .seg.transfer.bad { color: var(--red-text); }
   .seg.transfer .tr-hosts { color: var(--subtext0); }
   .seg.transfer.live > :global(svg) { animation: sb-pulse 1.4s ease-in-out infinite; }
   .seg.tcpdump .td-num {
@@ -1261,12 +1261,12 @@
     padding: 0 0.25rem;
     font-size: var(--fs-xs);
   }
-  .seg.alerts { color: var(--yellow); font-weight: 600; }
+  .seg.alerts { color: var(--yellow-text); font-weight: 600; }
   .seg.alerts:hover { background: var(--surface0); }
-  .seg.alerts.error { color: var(--red); }
-  .seg.update { color: var(--green); font-weight: 600; }
+  .seg.alerts.error { color: var(--red-text); }
+  .seg.update { color: var(--green-text); font-weight: 600; }
   .seg.update:hover { background: var(--surface0); }
-  .seg.vault { color: var(--yellow); }
+  .seg.vault { color: var(--yellow-text); }
   .seg.vault:hover { background: var(--surface0); }
   .seg.focus { color: var(--text); }
   .seg.focus span:last-child {
@@ -1287,7 +1287,7 @@
     font-size: var(--fs-xs);
   }
   .dim { color: var(--overlay0); }
-  .err { color: var(--red); }
+  .err { color: var(--red-text); }
   .spacer { flex: 1; }
 
   /* Workspace popover */
@@ -1325,7 +1325,7 @@
   }
   .ws-err {
     padding: 0.35rem 0.6rem;
-    color: var(--red);
+    color: var(--red-text);
     font-size: var(--fs-xs);
     border-bottom: 1px solid var(--surface0);
   }
@@ -1349,11 +1349,11 @@
   .ws-row:disabled, .ws-action:disabled { opacity: 0.5; cursor: not-allowed; }
   .ws-meta { color: var(--overlay0); font-size: var(--fs-xs); }
   .ws-sep { height: 1px; background: var(--surface0); margin: 0.2rem 0; }
-  .ws-action { color: var(--blue); }
+  .ws-action { color: var(--blue-text); }
   .ws-action.primary {
     justify-content: flex-start;
     gap: 0.4rem;
-    color: var(--green);
+    color: var(--green-text);
     font-weight: 500;
   }
   /* A row is a flex pair: the name (which opens the workspace) and a save
@@ -1363,7 +1363,7 @@
     align-items: stretch;
   }
   .ws-row-wrap .ws-row { flex: 1; min-width: 0; }
-  .ws-row-wrap.active .ws-name { color: var(--green); }
+  .ws-row-wrap.active .ws-name { color: var(--green-text); }
   .ws-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ws-save {
     display: flex;
@@ -1374,8 +1374,8 @@
     padding: 0 0.55rem;
     cursor: pointer;
   }
-  .ws-save:hover:not(:disabled) { background: var(--surface0); color: var(--green); }
+  .ws-save:hover:not(:disabled) { background: var(--surface0); color: var(--green-text); }
   .ws-save:disabled { opacity: 0.35; cursor: not-allowed; }
   .ws-row-wrap:hover .ws-save { color: var(--subtext0); }
-  .ws-row-wrap:hover .ws-save:hover:not(:disabled) { color: var(--green); }
+  .ws-row-wrap:hover .ws-save:hover:not(:disabled) { color: var(--green-text); }
 </style>

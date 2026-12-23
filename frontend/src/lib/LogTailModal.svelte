@@ -601,8 +601,8 @@
     border-bottom: 1px solid var(--surface0); font-size: var(--fs-md);
   }
   .auth-state { flex: 1; font-size: var(--fs-sm); }
-  .auth-state .ok { color: var(--green); }
-  .auth-state .warn { color: var(--yellow); }
+  .auth-state .ok { color: var(--green-text); }
+  .auth-state .warn { color: var(--yellow-text); }
   .detach, .minimize, .close {
     background: transparent; color: var(--subtext0); border: 0;
     cursor: pointer; font: inherit; padding: 0 0.4rem; line-height: 1;
@@ -610,7 +610,7 @@
   .detach { font-size: var(--fs-md); }
   .minimize { font-size: var(--fs-lg); }
   .detach:hover, .minimize:hover { color: var(--text); }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
   .startform {
     display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem;
   }
@@ -630,7 +630,7 @@
   .refresh:disabled { opacity: 0.5; cursor: default; }
   .chk { font-size: var(--fs-sm); display: flex; align-items: center; gap: 0.4rem; }
   .primary {
-    align-self: flex-start; background: var(--blue); color: var(--crust);
+    align-self: flex-start; background: var(--primary); color: var(--crust);
     border: 0; border-radius: var(--r-sm); padding: 0.4rem 1rem; cursor: pointer;
   }
   .toolbar {
@@ -685,7 +685,7 @@
     cursor: pointer; padding: 0.1rem 0.3rem;
   }
   .tb:hover { color: var(--text); }
-  .notice { padding: 0.3rem 0.7rem; font-size: var(--fs-xs); color: var(--yellow); }
+  .notice { padding: 0.3rem 0.7rem; font-size: var(--fs-xs); color: var(--yellow-text); }
   .pwd {
     display: flex; align-items: center; gap: 0.5rem;
     padding: 0.4rem 0.7rem; background: var(--mantle); font-size: var(--fs-sm);
@@ -705,8 +705,8 @@
   }
   .ln { white-space: pre-wrap; word-break: break-word; }
   /* Severity colours - tinted text, theme-aware. */
-  .ln.level-error { color: var(--red); }
-  .ln.level-warn { color: var(--yellow); }
+  .ln.level-error { color: var(--red-text); }
+  .ln.level-warn { color: var(--yellow-text); }
   .ln.level-info { color: var(--text); }
   .ln.level-debug { color: var(--overlay1); }
   .ln.level-trace { color: var(--overlay0); }
@@ -722,11 +722,11 @@
     font-size: var(--fs-xs); font-weight: 600;
   }
   .empty { color: var(--overlay0); padding: 1rem 0; text-align: center; }
-  .err { color: var(--red); padding: 0.3rem 0.7rem; font-size: var(--fs-sm); }
+  .err { color: var(--red-text); padding: 0.3rem 0.7rem; font-size: var(--fs-sm); }
   /* The daemon's own refusal text, quoted verbatim under our explanation. */
   .reason { color: var(--subtext0); font-family: var(--font-mono, monospace); font-size: var(--fs-sm); }
   /* Not a failure - the tail will work, it just needs elevation. */
-  .note { color: var(--warn); padding: 0.3rem 0.7rem; font-size: var(--fs-sm); line-height: 1.4; }
+  .note { color: var(--yellow-text); padding: 0.3rem 0.7rem; font-size: var(--fs-sm); line-height: 1.4; }
   .note code, .err code {
     background: var(--surface0); border-radius: var(--r-sm);
     padding: 0 0.2rem; font-size: 0.95em;

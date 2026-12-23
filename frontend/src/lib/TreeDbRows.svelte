@@ -137,9 +137,9 @@
   }
   .row:hover { background: var(--surface0); }
   .row.selected { background: var(--surface1); }
-  .row.live .name { font-weight: 600; color: var(--green); }
+  .row.live .name { font-weight: 600; color: var(--green-text); }
   .row.live .icon { color: var(--green); }
-  .row.down .name { font-weight: 600; color: var(--red); }
+  .row.down .name { font-weight: 600; color: var(--red-text); }
   .row.down .icon { color: var(--red); }
   .row:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
   /* Same look as a disabled connection row (TreeNode). */
@@ -155,7 +155,7 @@
     .row { padding-top: 0.5rem; padding-bottom: 0.5rem; }
     .chev { width: 1.8rem; }
   }
-  .def { flex-shrink: 0; font-size: var(--fs-xs); color: var(--teal); border: 1px solid color-mix(in srgb, var(--teal) 45%, transparent); border-radius: var(--r-md); padding: 0 0.3rem; }
+  .def { flex-shrink: 0; font-size: var(--fs-xs); color: var(--teal-text); border: 1px solid color-mix(in srgb, var(--teal) 45%, transparent); border-radius: var(--r-md); padding: 0 0.3rem; }
   .host {
     color: var(--overlay1); font-size: var(--fs-xs); margin-left: 0.4rem;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%;

@@ -125,7 +125,7 @@
   .mono { font-family: var(--mono-font, monospace); font-size: var(--fs-sm); }
   textarea { flex: 1; resize: none; min-height: 5rem; }
   .hdr { display: grid; grid-template-columns: 12rem 1fr auto; gap: 0.3rem; }
-  .warn { color: var(--peach); }
-  .ok { color: var(--green); }
-  .send { color: var(--blue); }
+  .warn { color: var(--peach-text); }
+  .ok { color: var(--green-text); }
+  .send { color: var(--blue-text); }
 </style>

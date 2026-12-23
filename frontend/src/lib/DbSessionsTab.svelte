@@ -121,6 +121,6 @@
   .muted-s { font-size: var(--fs-sm); color: var(--subtext0); }
   .body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .gridbox { flex: 1 1 auto; min-height: 0; }
-  pre.err { margin: 0.5rem 0.75rem; color: var(--red); white-space: pre-wrap; font-size: var(--fs-sm); }
+  pre.err { margin: 0.5rem 0.75rem; color: var(--red-text); white-space: pre-wrap; font-size: var(--fs-sm); }
   .muted { margin: 0.6rem 0.75rem; font-size: var(--fs-sm); color: var(--subtext0); }
 </style>

@@ -229,8 +229,8 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .line.err { color: var(--red); }
-  .line.warn { color: var(--yellow); }
+  .line.err { color: var(--red-text); }
+  .line.warn { color: var(--yellow-text); }
   .line.dim { color: var(--overlay0); }
   .empty { color: var(--overlay0); font-style: italic; padding: 0.4rem 0; }
 </style>

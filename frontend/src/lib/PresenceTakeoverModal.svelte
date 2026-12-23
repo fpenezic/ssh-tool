@@ -113,7 +113,7 @@
   }
   button:hover { background: var(--surface1); }
   button.primary {
-    background: var(--blue);
+    background: var(--primary);
     color: var(--on-accent);
     border-color: var(--blue);
   }

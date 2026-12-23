@@ -880,7 +880,7 @@
   .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .head-actions button { background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); padding: 0.35rem 0.8rem; cursor: pointer; }
   .head-actions button:hover { background: var(--surface1); }
-  .head-actions button.primary { background: var(--blue); color: var(--on-accent); border-color: var(--blue); font-weight: 600; }
+  .head-actions button.primary { background: var(--primary); color: var(--on-accent); border-color: var(--blue); font-weight: 600; }
   .head-actions button.primary:hover { filter: brightness(1.08); }
 
   /* The header now carries its own 1rem bottom margin and an underline, so
@@ -891,7 +891,7 @@
   .sub .small { font-size: var(--fs-sm); }
   .sub code { background: var(--surface0); padding: 0.05rem 0.4rem; border-radius: var(--r-sm); color: var(--text); }
   .dyn-pill {
-    color: var(--teal);
+    color: var(--tint-text, var(--teal-text));
     background: color-mix(in oklab, var(--teal) 16%, var(--bg-panel));
     font-size: var(--fs-xs);
     text-transform: uppercase;
@@ -904,8 +904,8 @@
   }
 
   .status { font-size: var(--fs-xs); padding: 0.1rem 0.5rem; border-radius: var(--r-sm); text-transform: uppercase; letter-spacing: 0.05em; }
-  .status-running { color: var(--green); background: color-mix(in oklab, var(--green) 12%, var(--bg-panel)); }
-  .status-stopped { color: var(--yellow); background: color-mix(in oklab, var(--yellow) 14%, var(--bg-panel)); }
+  .status-running { color: var(--tint-text, var(--green-text)); background: color-mix(in oklab, var(--green) 12%, var(--bg-panel)); }
+  .status-stopped { color: var(--tint-text, var(--yellow-text)); background: color-mix(in oklab, var(--yellow) 14%, var(--bg-panel)); }
   .status-disabled { color: var(--overlay1); background: color-mix(in oklab, var(--overlay1) 14%, var(--bg-panel)); }
 
   .facts-grid {
@@ -951,7 +951,7 @@
     background: var(--surface0); margin: 0 0.3rem;
   }
   .ok-hint {
-    color: var(--green); background: var(--crust);
+    color: var(--green-text); background: var(--crust);
     padding: 0.45rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--green);
     font-family: ui-monospace, monospace;
@@ -1068,7 +1068,7 @@
      panel looks identical whether the user clicked Connect on a
      regular connection or a dynamic-inventory entry. */
   .err {
-    color: var(--red); background: var(--crust);
+    color: var(--red-text); background: var(--crust);
     padding: 0.5rem 0.75rem; border-radius: var(--r-sm);
     border-left: 3px solid var(--red);
     margin-bottom: 0.75rem;
@@ -1093,7 +1093,7 @@
     background: var(--mantle);
     border: 1px solid var(--surface0);
     border-radius: var(--r-sm);
-    color: var(--red);
+    color: var(--red-text);
     white-space: pre-wrap;
     word-break: break-word;
   }

@@ -199,5 +199,5 @@
     font-size: var(--fs-sm);
     cursor: pointer;
   }
-  .btn.primary { background: var(--blue); border-color: var(--blue); color: var(--on-accent); }
+  .btn.primary { background: var(--primary); border-color: var(--blue); color: var(--on-accent); }
 </style>

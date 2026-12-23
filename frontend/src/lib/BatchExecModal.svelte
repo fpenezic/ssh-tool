@@ -463,7 +463,7 @@
     background: transparent; color: var(--subtext0); border: 0;
     cursor: pointer; font: inherit; padding: 0 0.4rem;
   }
-  .close:hover:not(:disabled) { color: var(--red); }
+  .close:hover:not(:disabled) { color: var(--red-text); }
   .hosts-preview {
     padding: 0.4rem 0.9rem;
     background: var(--crust);
@@ -519,8 +519,8 @@
   }
   .cmd-row button:hover:not(:disabled) { background: var(--surface1); }
   .cmd-row button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .cmd-row button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  .cmd-row button.primary:hover:not(:disabled) { background: var(--lavender); }
+  .cmd-row button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  .cmd-row button.primary:hover:not(:disabled) { background: var(--primary-hover); }
   .save-row {
     display: flex; gap: 0.4rem; align-items: center;
     margin-top: 0.5rem;
@@ -532,13 +532,13 @@
     padding: 0.3rem 0.5rem; font: inherit; font-size: var(--fs-sm);
   }
   .ok-pill {
-    color: var(--green); font-size: var(--fs-sm);
+    color: var(--green-text); font-size: var(--fs-sm);
   }
 
   .err {
     padding: 0.45rem 0.9rem;
     background: color-mix(in oklab, var(--red) 14%, var(--bg-panel));
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     font-size: var(--fs-sm);
     border-bottom: 1px solid var(--surface0);
   }
@@ -556,9 +556,9 @@
     font-size: var(--fs-xs);
     font-weight: 600;
   }
-  .pill.ok { background: var(--surface0); color: var(--green); }
-  .pill.warn { background: var(--surface0); color: var(--yellow); }
-  .pill.bad { background: var(--surface0); color: var(--red); }
+  .pill.ok { background: var(--surface0); color: var(--green-text); }
+  .pill.warn { background: var(--surface0); color: var(--yellow-text); }
+  .pill.bad { background: var(--surface0); color: var(--red-text); }
   .dim { color: var(--overlay0); font-size: var(--fs-xs); }
   .summary .spacer { flex: 1; }
   .copy-all {
@@ -630,7 +630,7 @@
     max-height: 18rem;
     overflow-y: auto;
   }
-  pre.stderr { color: var(--red); }
+  pre.stderr { color: var(--red-text); }
   .empty-out {
     padding: 0.4rem 0.6rem;
     color: var(--overlay0);

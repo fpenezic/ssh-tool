@@ -98,7 +98,7 @@
   }
   .act:hover { background: var(--surface1); }
   .acts { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 0.3rem; }
-  .act.primary { background: var(--blue); color: var(--on-accent); border-color: var(--blue); }
-  .act.primary:hover { filter: brightness(1.1); background: var(--blue); }
+  .act.primary { background: var(--primary); color: var(--on-accent); border-color: var(--blue); }
+  .act.primary:hover { filter: brightness(1.1); background: var(--primary); }
   .wait { font-size: var(--fs-xs); color: var(--subtext0); white-space: nowrap; }
 </style>

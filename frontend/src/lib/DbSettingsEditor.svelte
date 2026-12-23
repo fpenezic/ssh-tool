@@ -353,7 +353,7 @@
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     padding: 0.6rem 0.75rem;
-    background: var(--surface1);
+    background: var(--bg-card);
   }
   .vnc-head { display: flex; align-items: center; gap: 0.55rem; font-size: var(--fs-sm); color: var(--text); }
   .vnc-spacer { flex: 1 1 auto; }
@@ -370,7 +370,7 @@
   }
   .db-section.on .vnc-knob { transform: translateX(16px); background: #fff; }
   .vnc-open {
-    font-size: var(--fs-sm); padding: 0.2rem 0.6rem; background: var(--surface2); color: var(--text);
+    font-size: var(--fs-sm); padding: 0.2rem 0.6rem; background: var(--bg-card-button); color: var(--text);
     border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer;
   }
   .vnc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
@@ -406,7 +406,7 @@
   .t-spacer { flex: 1 1 auto; }
   label.check { flex-direction: row !important; align-items: center; gap: 0.35rem !important; color: var(--text); align-self: end; }
   .t-del { background: none; border: none; color: var(--overlay1); cursor: pointer; padding: 0.2rem; display: inline-flex; }
-  .t-del:hover { color: var(--red); }
+  .t-del:hover { color: var(--red-text); }
   .link { background: none; border: none; color: var(--overlay1); font-size: var(--fs-xs); cursor: pointer; text-decoration: underline; }
   @media (max-width: 640px) {
     .vnc-grid { grid-template-columns: 1fr; }

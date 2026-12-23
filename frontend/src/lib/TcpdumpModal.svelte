@@ -1357,8 +1357,8 @@
     white-space: nowrap;
   }
   .auth-state { flex: 1; font-size: var(--fs-sm); }
-  .auth-state .ok { color: var(--green); }
-  .auth-state .warn { color: var(--yellow); }
+  .auth-state .ok { color: var(--green-text); }
+  .auth-state .warn { color: var(--yellow-text); }
   .capture-status {
     display: flex;
     align-items: center;
@@ -1399,7 +1399,7 @@
   }
   .minimize { font-size: var(--fs-lg); }
   .minimize:hover { color: var(--text); }
-  .close:hover { color: var(--red); }
+  .close:hover { color: var(--red-text); }
   .controls {
     display: flex;
     gap: 0.5rem;
@@ -1460,7 +1460,7 @@
     cursor: pointer; padding: 0 0.1rem; font-size: var(--fs-md);
     line-height: 1;
   }
-  .po-remove:hover:not(:disabled) { color: var(--red); }
+  .po-remove:hover:not(:disabled) { color: var(--red-text); }
   .po-port {
     width: 5.5rem;
     background: var(--base); color: var(--text);
@@ -1491,7 +1491,7 @@
     background: var(--crust);
     border-bottom: 1px solid var(--surface0);
   }
-  .pw-label { color: var(--yellow); font-size: var(--fs-sm); }
+  .pw-label { color: var(--yellow-text); font-size: var(--fs-sm); }
   .pw-prompt input[type="password"] {
     flex: 1; max-width: 220px;
     background: var(--mantle); color: var(--text);
@@ -1702,7 +1702,7 @@
   .tx { background: var(--crust); }
   .tx > summary { padding: 0.4rem 0.4rem; flex-wrap: wrap; }
   .tx-xid {
-    color: var(--yellow);
+    color: var(--yellow-text);
     font-family: ui-monospace, monospace;
     font-size: var(--fs-sm);
   }
@@ -1743,7 +1743,7 @@
   .err {
     padding: 0.4rem 0.8rem;
     background: color-mix(in oklab, var(--red) 14%, var(--bg-panel));
-    color: var(--red);
+    color: var(--tint-text, var(--red-text));
     font-size: var(--fs-sm);
     border-bottom: 1px solid var(--surface0);
   }
@@ -1806,8 +1806,8 @@
   }
   .route-line { display: flex; flex-wrap: wrap; gap: 0.45rem; padding: 0.12rem 0; }
   .route-q { color: var(--overlay1); }
-  .route-dev { color: var(--blue); }
-  .route-src { color: var(--green); }
-  .route-via { color: var(--mauve); }
-  .route-err { color: var(--red); }
+  .route-dev { color: var(--blue-text); }
+  .route-src { color: var(--green-text); }
+  .route-via { color: var(--mauve-text); }
+  .route-err { color: var(--red-text); }
 </style>

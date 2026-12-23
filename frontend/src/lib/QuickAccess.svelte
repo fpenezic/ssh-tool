@@ -164,7 +164,7 @@
     padding: 0 0.45rem;
     font-size: var(--fs-xs);
   }
-  .badge.fav { background: var(--yellow)33; color: var(--yellow); }
+  .badge.fav { background: var(--yellow)33; color: var(--tint-text, var(--yellow-text)); }
   .row {
     display: flex;
     align-items: center;

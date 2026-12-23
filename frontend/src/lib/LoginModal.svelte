@@ -87,6 +87,6 @@
   .row { display: flex; justify-content: flex-end; gap: 0.5rem; }
   button { background: var(--surface0); color: var(--text); border: 0; padding: 0.35rem 0.8rem; border-radius: var(--r-sm); cursor: pointer; font: inherit; }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
   button.primary:hover { background: var(--sapphire); }
 </style>

@@ -205,7 +205,7 @@
   .doc { font-size: var(--fs-sm); color: var(--subtext1); border-left: 2px solid var(--surface1); padding-left: 8px; }
   .doc :global(p) { margin: 0.2em 0; }
   .skip { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
-  .err { color: var(--red); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
+  .err { color: var(--red-text); font-size: var(--fs-sm); margin: 0; display: flex; gap: 5px; align-items: flex-start; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
   /* The app's buttons (as in Settings and the New credential dialog). */
   footer button, .new {
@@ -213,8 +213,8 @@
     padding: 0.4rem 0.85rem; cursor: pointer; font: inherit; white-space: nowrap;
   }
   footer button:hover:not(:disabled), .new:hover:not(:disabled) { background: var(--surface1); }
-  footer button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  footer button.primary:hover:not(:disabled) { background: var(--lavender); }
+  footer button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  footer button.primary:hover:not(:disabled) { background: var(--primary-hover); }
   footer button:disabled, .new:disabled { opacity: 0.5; cursor: not-allowed; }
   .pick { display: flex; gap: 6px; align-items: center; }
   .pick :global(> :first-child) { flex: 1; min-width: 0; }

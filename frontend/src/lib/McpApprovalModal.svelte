@@ -159,7 +159,7 @@
     padding: 0.4rem 0.6rem;
     margin: 0.6rem 0 0.4rem;
   }
-  .expl-label { font-size: var(--fs-xs); color: var(--blue); font-weight: 600; }
+  .expl-label { font-size: var(--fs-xs); color: var(--blue-text); font-weight: 600; }
   .unverified { font-weight: 400; color: var(--overlay1); margin-left: 0.4rem; }
   .expl-text {
     margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -173,7 +173,7 @@
     margin: 0.4rem 0;
     font-size: var(--fs-sm);
   }
-  .risks-label { color: var(--peach); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
+  .risks-label { color: var(--peach-text); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
   .risks ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
   .queue-hint :global(svg) {
     vertical-align: -2px;
@@ -181,7 +181,7 @@
   .queue-hint {
     background: var(--crust);
     border-left: 3px solid var(--blue);
-    color: var(--blue);
+    color: var(--blue-text);
     font-size: var(--fs-sm);
     padding: 0.4rem 0.6rem;
     margin-top: 0.8rem;
@@ -194,6 +194,6 @@
     cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
 </style>

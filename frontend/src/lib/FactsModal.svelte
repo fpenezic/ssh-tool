@@ -745,7 +745,7 @@
   .table-wrap :global(.ftable td:first-child) { position: sticky; left: 0; background: var(--base); z-index: 1; }
   .table-wrap :global(.ftable th:first-child) { z-index: 2; }
   .table-wrap :global(.ftable tr.group td:first-child) { background: var(--mantle); }
-  .similar { background: color-mix(in srgb, var(--mauve) 20%, transparent); color: var(--mauve); }
+  .similar { background: color-mix(in srgb, var(--mauve) 20%, transparent); color: var(--tint-text, var(--mauve-text)); }
   .sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 0.25rem; align-items: center; }
   .sort:hover, .sort.on { color: var(--text); }
   .arr { font-size: var(--fs-xs); min-width: 0.6rem; }
@@ -754,6 +754,6 @@
   .logo-prev { max-height: 28px; max-width: 120px; object-fit: contain; background: #fff; border-radius: var(--r-sm); padding: 2px; }
   .rs-nums { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
   .report-wrap { overflow: auto; flex: 1 1 0 !important; min-height: 8rem; border: 1px solid var(--surface0); border-radius: var(--r-md); background: #fff; }
-  .linkish { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; cursor: pointer; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--blue-text); font: inherit; cursor: pointer; }
   .linkish:hover { text-decoration: underline; }
 </style>

@@ -104,11 +104,11 @@
     display: flex; align-items: center; gap: 0.5rem;
     margin-bottom: 0.75rem;
   }
-  header.warn { color: var(--red); }
+  header.warn { color: var(--red-text); }
   .icon { font-size: var(--fs-xl); }
   h1 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
   p { margin: 0.5rem 0; font-size: var(--fs-sm); line-height: 1.5; }
-  .warn-text { color: var(--red); font-size: var(--fs-sm); }
+  .warn-text { color: var(--red-text); font-size: var(--fs-sm); }
   .hint { color: var(--overlay0); font-size: var(--fs-sm); }
   .queue-hint :global(svg) {
     vertical-align: -2px;
@@ -116,7 +116,7 @@
   .queue-hint {
     background: var(--crust);
     border-left: 3px solid var(--blue);
-    color: var(--blue);
+    color: var(--blue-text);
     font-size: var(--fs-sm);
     padding: 0.4rem 0.6rem;
     margin-top: 0.8rem;
@@ -126,8 +126,8 @@
   dt { color: var(--overlay0); }
   dd { margin: 0; }
   .fp { font-family: monospace; font-size: var(--fs-sm); word-break: break-all; }
-  .fp.old { color: var(--red); }
-  .fp.new { color: var(--green); }
+  .fp.old { color: var(--red-text); }
+  .fp.new { color: var(--green-text); }
   .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
   .accept-all-row { margin-top: 0.5rem; }
   button.accept-all {
@@ -141,6 +141,6 @@
     cursor: pointer; font: inherit;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover { background: var(--lavender); }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--primary-hover); }
 </style>

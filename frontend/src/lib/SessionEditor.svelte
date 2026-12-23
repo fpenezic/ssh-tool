@@ -253,7 +253,7 @@
   .names { min-width: 0; }
   h2 { margin: 0; font-size: var(--fs-lg, 1.1rem); }
   .crumb { font-size: var(--fs-sm); color: var(--overlay1); display: flex; gap: 0.3rem; align-items: baseline; }
-  .linklike { background: none; border: 0; padding: 0; color: var(--sapphire); cursor: pointer; font: inherit; }
+  .linklike { background: none; border: 0; padding: 0; color: var(--sapphire-text); cursor: pointer; font: inherit; }
   .linklike:hover { text-decoration: underline; }
   .actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
   button {
@@ -262,11 +262,11 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  button.primary { background: var(--blue); color: var(--on-accent); font-weight: 600; }
+  button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
   button.save-dirty { background: var(--yellow); color: var(--on-accent); font-weight: 600; }
   button.ghost { background: transparent; border-color: var(--surface1); padding: 0.4rem 0.5rem; display: inline-flex; align-items: center; }
   .linklike, .linklike:hover { background: none; }
-  .err { color: var(--red); margin: 0 0 0.6rem; font-size: var(--fs-sm); }
+  .err { color: var(--red-text); margin: 0 0 0.6rem; font-size: var(--fs-sm); }
   .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.6rem 1rem; max-width: 1080px; }
   .span-2 { grid-column: 1 / -1; }
   label { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--fs-sm); color: var(--subtext0); min-width: 0; }

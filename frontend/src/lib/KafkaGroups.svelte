@@ -231,10 +231,10 @@
   .item.sel { background: color-mix(in srgb, var(--blue) 20%, transparent); }
   .gname { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .gmeta { font-size: var(--fs-xs); color: var(--subtext0); }
-  .state.s-stable { color: var(--green); }
+  .state.s-stable { color: var(--green-text); }
   .state.s-empty { color: var(--overlay1); }
-  .state.s-dead { color: var(--red); }
-  .lagging { color: var(--peach); }
+  .state.s-dead { color: var(--red-text); }
+  .lagging { color: var(--peach-text); }
   .right { display: flex; flex-direction: column; min-height: 0; }
   .dhead { display: flex; gap: 0.5rem; align-items: center; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--surface0); background: var(--mantle); }
   .meta { font-size: var(--fs-xs); color: var(--subtext0); }
@@ -246,8 +246,8 @@
   td { padding: 0.15rem 0.5rem; border-bottom: 1px solid var(--surface0); }
   .reset { display: flex; gap: 0.4rem; align-items: center; font-size: var(--fs-sm); flex-wrap: wrap; }
   .reset input[type="number"] { width: 7rem; }
-  .danger { color: var(--red); }
-  .error { color: var(--red); padding: 0.4rem 0.7rem; font-size: var(--fs-sm); }
+  .danger { color: var(--red-text); }
+  .error { color: var(--red-text); padding: 0.4rem 0.7rem; font-size: var(--fs-sm); }
   .hint { color: var(--overlay1); font-size: var(--fs-xs); padding: 0.3rem 0.6rem; }
   .pad { padding: 1rem; }
 </style>

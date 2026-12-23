@@ -199,7 +199,7 @@
     font-size: var(--fs-sm);
   }
   .head { font-weight: 600; color: var(--text); margin-bottom: 0.3rem; }
-  .err { color: var(--red); margin-bottom: 0.3rem; word-break: break-word; }
+  .err { color: var(--red-text); margin-bottom: 0.3rem; word-break: break-word; }
   .muted { color: var(--overlay0); line-height: 1.4; }
   .sub { color: var(--overlay0); font-size: var(--fs-sm); margin-bottom: 0.5rem; line-height: 1.35; }
   .row { display: flex; gap: 0.4rem; margin-top: 0.4rem; flex-wrap: wrap; }
@@ -210,24 +210,24 @@
     display: inline-flex; align-items: center; gap: 0.2rem;
   }
   .btn:hover { background: var(--surface1); }
-  .btn.primary { background: var(--blue); color: var(--base); border-color: var(--blue); font-weight: 600; }
+  .btn.primary { background: var(--primary); color: var(--base); border-color: var(--blue); font-weight: 600; }
   .btn.primary:hover { filter: brightness(1.1); }
-  .btn.stop { color: var(--red); }
+  .btn.stop { color: var(--red-text); }
   .btn.yolo {
     margin-top: 0.4rem; width: 100%; justify-content: center;
-    background: transparent; color: var(--red); border-color: var(--red);
+    background: transparent; color: var(--red-text); border-color: var(--red);
     font-weight: 600;
   }
   .btn.yolo:hover { background: color-mix(in srgb, var(--red) 15%, transparent); }
   .yolo-warn {
     margin-top: 0.35rem; font-size: var(--fs-xs); line-height: 1.3;
-    color: var(--red); opacity: 0.9;
+    color: var(--red-text); opacity: 0.9;
   }
   .active { display: flex; align-items: center; gap: 0.4rem; color: var(--text); }
   .active.yolo-active .dot { background: var(--red); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
   .link {
-    background: transparent; border: 0; color: var(--blue);
+    background: transparent; border: 0; color: var(--blue-text);
     cursor: pointer; font: inherit; font-size: var(--fs-sm);
     padding: 0.25rem 0; text-decoration: underline;
   }
@@ -259,7 +259,7 @@
   .manage-note {
     margin-top: 0.35rem; padding: 0.3rem 0.4rem;
     font-size: var(--fs-xs); line-height: 1.35;
-    color: var(--yellow);
+    color: var(--tint-text, var(--yellow-text));
     background: color-mix(in srgb, var(--yellow) 12%, transparent);
     border-left: 2px solid var(--yellow);
     border-radius: var(--r-sm);
