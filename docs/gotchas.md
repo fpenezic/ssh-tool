@@ -2326,6 +2326,10 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 222. **A concurrent SFTP write that fails can leave a hole, and one fed by a broken source can look complete.** (`dropAfterHole`, `copier.file` in `internal/ssh`) `ReadFromWithConcurrency` returns the bytes it READ, not a safe length: writes behind the failed one may have landed. The safe length is the file offset it leaves; cut the `.part` there, since a resume compares only the tail. It also takes `io.ErrUnexpectedEOF` from the reader for the end of the file, so a copy from another connection has to look at that side's own error before it renames the `.part`.
 
+223. **A row under a connection in the tree can have the focus without the selection.** (`Sidebar.svelte`, the tree's key handler) The arrow keys focus every `treeitem` but select only folders and connections, so a key that acts on the selection acts on the connection behind the row. A new `data-kind` goes into the Delete guard there (sessions have their own, `treeSessions.focusOnExtra`).
+
+224. **A setting that is each user's own choice has to be kept out of catalogs in every direction.** (`confirm_open`, `kafka_in_tree`) Not published and kept in the publisher's layer (`settings`, `localChoice` in `publish.go`), not taken from a catalog (`droppedKeys` in `materialise.go`), personal in Match my connections (`matchPersonal`), and cleared by the editor while a catalog record is edited (`recordMode` in `DetailPane.svelte`).
+
 
 ---
 
