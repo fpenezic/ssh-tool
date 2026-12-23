@@ -141,10 +141,9 @@ type criterion struct {
 func criteria(args []string) []criterion {
 	var out []criterion
 	for i := 0; i < len(args); i++ {
-		c := criterion{key: strings.ToLower(strings.TrimPrefix(args[i], "!")), neg: strings.HasPrefix(args[i], "!")}
-		if k, v, ok := strings.Cut(c.key, "="); ok {
-			c.key, c.val = k, v
-		} else if !slices.Contains([]string{"all", "final", "canonical"}, c.key) && i+1 < len(args) {
+		k, v, hasVal := strings.Cut(strings.TrimPrefix(args[i], "!"), "=")
+		c := criterion{key: strings.ToLower(k), val: v, neg: strings.HasPrefix(args[i], "!")}
+		if !hasVal && !slices.Contains([]string{"all", "final", "canonical"}, c.key) && i+1 < len(args) {
 			i++
 			c.val = args[i]
 		}
@@ -175,7 +174,7 @@ func (b block) applies(e *Entry) (yes, known bool) {
 				known = false
 				continue
 			}
-			hit = matchList(c.val, e.User)
+			hit = matchPatterns(strings.Split(c.val, ","), e.User) // case counts
 		default:
 			known = false
 			continue
@@ -188,16 +187,21 @@ func (b block) applies(e *Entry) (yes, known bool) {
 }
 
 func matchList(list, name string) bool {
-	return block{patterns: strings.Split(list, ",")}.matches(name)
+	return matchPatterns(strings.Split(strings.ToLower(list), ","), strings.ToLower(name))
 }
 
 // matches reports whether the block applies to alias: one pattern matches
 // and no negated one does.
 func (b block) matches(alias string) bool {
+	return matchPatterns(b.patterns, alias) // case counts, unlike in Match host
+}
+
+// matchPatterns is ssh's pattern list: one matches and no negated one does.
+func matchPatterns(patterns []string, name string) bool {
 	hit := false
-	for _, p := range b.patterns {
+	for _, p := range patterns {
 		neg := strings.HasPrefix(p, "!")
-		ok, err := path.Match(strings.ToLower(escapeClass(strings.TrimPrefix(p, "!"))), strings.ToLower(alias))
+		ok, err := path.Match(escapeClass(strings.TrimPrefix(p, "!")), name)
 		if err != nil || !ok {
 			continue
 		}

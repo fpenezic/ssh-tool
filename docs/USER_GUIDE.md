@@ -1998,14 +1998,7 @@ tunnel popover on a pane header, and in the quick palette.
 
 **Web pages through this tunnel** on a forward's card holds its bookmarks. After **Open URL...** with an address typed by hand, **Save this page** keeps it there. Stopping a forward also ends the connections open through it, so a page already loaded stops working too.
 
-**Bookmarks in the connection tree.** The bookmark button on a
-bookmark's chip (or **Show in tree** when adding one) shows it as a row under
-its connection, with a mauve bookmark icon and the URL's host on the
-right. It behaves like a connection row: click selects, double-click or
-Enter opens it - connecting and starting the tunnel first if they are
-not up - and right-click offers **Open** and **Hide from tree**. The
-connection row gets a small badge with the count; click it to fold the
-bookmarks away (remembered, like open folders).
+**Bookmarks in the connection tree.** The bookmark button on a bookmark's chip (or **Show in tree** when adding one) shows it as a row under its connection, with a mauve bookmark icon and the URL's host on the right. It behaves like a connection row: click selects, double-click or Enter opens it - connecting and starting the tunnel first if they are not up - and right-click offers **Open** and **Hide from tree**. The connection row gets a small badge with the count; click it to fold the bookmarks away (remembered, like open folders).
 
 For a local forward the prompt starts filled in with the forward's own
 address, so opening it is one click rather than retyping
