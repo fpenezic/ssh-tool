@@ -1,7 +1,9 @@
 package creds
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -90,5 +92,38 @@ func TestRotateKeyPutsTheOldKeyBack(t *testing.T) {
 	}
 	if after, _, _ := v.Get(vk); after != before {
 		t.Error("the new key stayed in the vault")
+	}
+}
+
+// A write that did not reach the disk is not saved by the next one.
+func TestFailedPutIsNotSavedLater(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions do not block the write here")
+	}
+	v := newVaultAt(t, "master")
+	if err := v.Put("a", "old"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(v.VaultPath())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	errA, errB := v.Put("a", "new"), v.Put("b", "new")
+	_ = os.Chmod(dir, 0o700)
+	if errA == nil || errB == nil {
+		t.Fatal("the writes reported success")
+	}
+	if err := v.Put("c", "x"); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := UnlockVault(v.VaultPath(), "master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := disk.Get("a"); got != "old" {
+		t.Errorf("a = %q, want the old value", got)
+	}
+	if _, ok, _ := disk.Get("b"); ok {
+		t.Error("b was saved after its write failed")
 	}
 }

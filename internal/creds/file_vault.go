@@ -310,8 +310,19 @@ func (v *UnlockedVault) Put(account, secret string) error {
 	if err != nil {
 		return err
 	}
+	old, had := v.file.Entries[account]
 	v.file.Entries[account] = item
-	return v.flush()
+	if err := v.flush(); err != nil {
+		// Not on disk: out of the map too, or the next write of anything
+		// else would save a value the caller was told is not stored.
+		if had {
+			v.file.Entries[account] = old
+		} else {
+			delete(v.file.Entries, account)
+		}
+		return err
+	}
+	return nil
 }
 
 func (v *UnlockedVault) Delete(account string) error {
