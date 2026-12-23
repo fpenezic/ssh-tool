@@ -29,8 +29,8 @@ import (
 	"ssh-tool/internal/store"
 )
 
-// dbCallTimeout bounds a tree or structure call; like kafkaCallTimeout it
-// covers a cold SSH connect with prompts. Query runs are not bounded: Stop
+// dbCallTimeout bounds a tree or structure call, once the way to the server
+// stands (transportGate). Query runs are not bounded: Stop
 // ends them.
 const dbCallTimeout = 90 * time.Second
 
@@ -66,6 +66,7 @@ type dbHandle struct {
 	info DbHandleInfo
 	h    *dbx.Handle
 	lazy *sshchan.LazySSH // nil unless Transport == "tunnel"
+	gate *transportGate
 	// tabState is the UI's tab list (JSON), kept for a window that did not
 	// open the tab (detach, redock, reload). Guarded by App.dbMu.
 	tabState string
@@ -224,6 +225,7 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 		// database, not a schema: the tabs start on the login's own schema.
 		dh.info.Database = ""
 	}
+	dh.gate = a.newTransportGate(settings, dh.lazy, cfg.Dial, addr)
 	h, err := dbx.Open(cfg)
 	if err != nil {
 		if dh.lazy != nil {
@@ -305,6 +307,19 @@ func (a *App) dbGet(id string) (*dbHandle, error) {
 	return dh, nil
 }
 
+// dbReady is dbGet for a call to the server: it returns once the way there
+// stands.
+func (a *App) dbReady(ctx context.Context, id string) (*dbHandle, error) {
+	dh, err := a.dbGet(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := dh.gate.wait(ctx); err != nil {
+		return nil, err
+	}
+	return dh, nil
+}
+
 func dbCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), dbCallTimeout)
 }
@@ -365,7 +380,7 @@ func (a *App) DbClose(id string) {
 
 // DbInfo reports the server version and the login.
 func (a *App) DbInfo(id string) (*dbx.ServerInfo, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +391,7 @@ func (a *App) DbInfo(id string) (*dbx.ServerInfo, error) {
 
 // DbDatabases lists the server's databases.
 func (a *App) DbDatabases(id string) ([]dbx.Database, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +402,7 @@ func (a *App) DbDatabases(id string) ([]dbx.Database, error) {
 
 // DbObjects lists a database's tables and views.
 func (a *App) DbObjects(id, database string, system bool) ([]dbx.Object, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +413,7 @@ func (a *App) DbObjects(id, database string, system bool) ([]dbx.Object, error) 
 
 // DbDescribe returns a table's structure and DDL.
 func (a *App) DbDescribe(id, database, schema, name string) (*dbx.TableDetail, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +426,7 @@ func (a *App) DbDescribe(id, database, schema, name string) (*dbx.TableDetail, e
 // rows matching every condition (a followed foreign key, the Data view's
 // filter), order (may be empty) sorts them on the server.
 func (a *App) DbBrowse(id, database, schema, name string, where []dbx.Cond, order []dbx.Order, offset, limit int) (*dbx.Result, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +438,7 @@ func (a *App) DbBrowse(id, database, schema, name string, where []dbx.Cond, orde
 // DbReferencedBy lists the foreign keys of other tables that point at a
 // table (the "Referenced by" of a row).
 func (a *App) DbReferencedBy(id, database, schema, name string) ([]dbx.ForeignKey, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +450,7 @@ func (a *App) DbReferencedBy(id, database, schema, name string) ([]dbx.ForeignKe
 // DbSchemaGraph reads a schema's tables, columns and foreign keys for its
 // ER diagram.
 func (a *App) DbSchemaGraph(id, database, schema string) (*dbx.SchemaGraph, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +462,7 @@ func (a *App) DbSchemaGraph(id, database, schema string) (*dbx.SchemaGraph, erro
 // DbActivity lists the server's sessions (who runs what, waits on what,
 // is blocked by whom).
 func (a *App) DbActivity(id string) (*dbx.Result, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +474,7 @@ func (a *App) DbActivity(id string) (*dbx.Result, error) {
 // DbKill stops what a server session runs, or ends the session (session
 // true). Audited; refused on a read-only connection.
 func (a *App) DbKill(id, sessionID string, session bool) error {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return err
 	}
@@ -492,7 +507,7 @@ func (a *App) DbRun(id, tabKey, database, script string, maxRows int) (*DbRunRes
 // dbRun is DbRun with a context that ends the run (the LLM's calls), the
 // run options and the audit source ("" = the user, "mcp" = the LLM).
 func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, opts dbx.RunOptions, source string) (*DbRunResult, error) {
-	dh, err := a.dbGet(id)
+	dh, err := a.dbReady(ctx, id)
 	if err != nil {
 		return nil, err
 	}

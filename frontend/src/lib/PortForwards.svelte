@@ -600,7 +600,22 @@
       await api.sshLaunchBrowser(spec.id, target);
     } catch (e: any) {
       err = errMsg(e);
+      return;
     }
+    // Typed by hand: offer to keep it.
+    const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === target);
+    offerSave = !url && !known ? { spec: spec.id, url: target } : null;
+  }
+
+  // The page just opened by hand, offered as a bookmark on its forward.
+  let offerSave = $state<{ spec: string; url: string } | null>(null);
+  async function saveOffered(spec: PortForward, url: string) {
+    await openAddBookmark(spec);
+    if (addBookmarkFor !== spec.id || editBmIndex !== null) return;
+    // An auto port is another one next time: keep the placeholder instead.
+    const live = statusOf(spec.id)?.local_port;
+    newBmUrl = !spec.local_port && live ? url.replace(`:${live}`, ":{port}") : url;
+    offerSave = null;
   }
 
   // Bookmark management - one inline form open at a time (keyed by spec.id).
@@ -1004,6 +1019,7 @@
             {/if}
           </div>
           {#if spec.kind === "dynamic" || spec.kind === "local"}
+            <div class="bm-title">Web pages through this tunnel</div>
             <div class="bookmarks">
               {#each sharedBookmarks(spec) as bm (bm.url)}
                 <span class="bm-chip bm-shared" title="Shared in the catalog for everyone with access">
@@ -1055,7 +1071,11 @@
                   </span>
                 {/if}
               {:else}
-                <button class="bm-new" onclick={() => openAddBookmark(spec)}>+ Bookmark</button>
+                <button class="bm-new" onclick={() => openAddBookmark(spec)} title="Save a web page that opens through this tunnel">+ Bookmark</button>
+                {#if offerSave?.spec === spec.id}
+                  {@const url = offerSave.url}
+                  <span class="bm-offer">Opened {url} <button class="bm-new" onclick={() => saveOffered(spec, url)}>Save this page</button></span>
+                {/if}
               {/if}
             </div>
           {/if}
@@ -1227,6 +1247,8 @@
   button.danger:hover { background: var(--red); color: var(--on-accent); }
 
   /* ---- proxy bookmarks ---- */
+  .bm-title { margin-top: 0.45rem; color: var(--subtext0); font-size: var(--fs-xs); }
+  .bm-offer { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--subtext0); font-size: var(--fs-xs); }
   .bookmarks {
     display: flex; flex-wrap: wrap; gap: 0.3rem;
     margin-top: 0.25rem;

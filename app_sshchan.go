@@ -8,6 +8,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	gossh "golang.org/x/crypto/ssh"
 
@@ -112,3 +113,62 @@ func (c *cleanupConn) Close() error {
 	c.once.Do(c.cleanup)
 	return err
 }
+
+// transportWait is how long a tab's call waits for the way to its host. Long:
+// a host key or login question may be on the screen all that while.
+const transportWait = 10 * time.Minute
+
+// transportGate holds a Database or Kafka call back until the way to the
+// host stands, so the call's own time (and the 20 s a driver gives one dial)
+// does not run while the user answers a question.
+type transportGate struct {
+	lazy *sshchan.LazySSH // the SSH transport, nil for the others
+	// dial and addrs try the other transports once, when a question can come
+	// up on the way (jump hosts, a VPN's login). dial nil = nothing to wait for.
+	dial  func(ctx context.Context, network, addr string) (net.Conn, error)
+	addrs []string // any one that answers will do
+
+	mu     sync.Mutex
+	passed bool
+	busy   atomic.Int32
+}
+
+func (a *App) newTransportGate(settings *store.ResolvedSettings, lazy *sshchan.LazySSH, dial func(context.Context, string, string) (net.Conn, error), addrs ...string) *transportGate {
+	g := &transportGate{lazy: lazy}
+	if lazy == nil && (settings.JumpHost != nil || settings.NetworkProfileID != nil) {
+		g.dial, g.addrs = dial, addrs
+	}
+	return g
+}
+
+func (g *transportGate) wait(ctx context.Context) error {
+	if g == nil || (g.lazy == nil && g.dial == nil) {
+		return nil
+	}
+	g.busy.Add(1)
+	defer g.busy.Add(-1)
+	ctx, cancel := context.WithTimeout(ctx, transportWait)
+	defer cancel()
+	if g.lazy != nil {
+		_, err := g.lazy.Client(ctx)
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.passed {
+		return nil
+	}
+	var err error
+	for _, addr := range g.addrs {
+		var c net.Conn
+		if c, err = g.dial(ctx, "tcp", addr); err == nil {
+			_ = c.Close()
+			g.passed = true
+			return nil
+		}
+	}
+	return err
+}
+
+// waiting is true while a call is held back.
+func (g *transportGate) waiting() bool { return g != nil && g.busy.Load() > 0 }

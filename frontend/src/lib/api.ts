@@ -2644,6 +2644,7 @@ export const api = {
 
   forwardsActive: (sessionId: string) =>
     G.ForwardsActive(sessionId) as unknown as Promise<ForwardStatus[]>,
+  forwardsOverview: () => G.ForwardsOverview() as unknown as Promise<ActiveForward[]>,
   forwardsStart: (forwardId: string, sessionId: string) =>
     G.ForwardsStart(forwardId, sessionId) as unknown as Promise<ForwardStatus>,
   forwardsStartFreePort: (forwardId: string, sessionId: string) =>
@@ -3774,6 +3775,16 @@ export interface ForwardStatus {
   bytes_out: number;
   started_at: number;
   moved_from?: number;
+}
+
+// A running forward with whose it is and the way it takes (network profile,
+// jump hosts, the connection).
+export interface ActiveForward extends ForwardStatus {
+  connection_id: string;
+  name: string;
+  description: string;
+  route: string[];
+  tunnel: boolean;
 }
 
 export type TunnelState = "stopped" | "connecting" | "connected" | "reconnecting" | "error";

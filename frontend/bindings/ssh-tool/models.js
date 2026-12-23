@@ -228,6 +228,166 @@ export class AboutPlugin {
 }
 
 /**
+ * ActiveForward is a running forward with whose it is and how it gets there.
+ */
+export class ActiveForward {
+    /**
+     * Creates a new ActiveForward instance.
+     * @param {Partial<ActiveForward>} [$$source = {}] - The source object to create the ActiveForward.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {ssh$0.ForwardKind}
+             */
+            this["kind"] = ssh$0.ForwardKind.$zero;
+        }
+        if (!("session_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["session_id"] = "";
+        }
+        if (!("local_addr" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["local_addr"] = "";
+        }
+        if (!("local_port" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["local_port"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["remote_host"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["remote_port"] = undefined;
+        }
+        if (!("state" in $$source)) {
+            /**
+             * @member
+             * @type {ssh$0.ForwardState}
+             */
+            this["state"] = ssh$0.ForwardState.$zero;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+        if (!("bytes_in" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["bytes_in"] = 0;
+        }
+        if (!("bytes_out" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["bytes_out"] = 0;
+        }
+        if (!("started_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["started_at"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * MovedFrom is the port an auto-port forward held last time and could
+             * not get back at this start (0 = it did, or the port is fixed).
+             * @member
+             * @type {number | undefined}
+             */
+            this["moved_from"] = undefined;
+        }
+        if (!("connection_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["connection_id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * the connection's
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("description" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["description"] = "";
+        }
+        if (!("route" in $$source)) {
+            /**
+             * Route is what the traffic passes on the way: the network profile, the
+             * jump hosts, the connection's own host.
+             * @member
+             * @type {string[]}
+             */
+            this["route"] = [];
+        }
+        if (!("tunnel" in $$source)) {
+            /**
+             * Tunnel: held by the tunnel manager, not by a terminal tab.
+             * @member
+             * @type {boolean}
+             */
+            this["tunnel"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActiveForward instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ActiveForward}
+     */
+    static createFrom($$source = {}) {
+        const $$createField16_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField16_0($$parsedSource["route"]);
+        }
+        return new ActiveForward(/** @type {Partial<ActiveForward>} */($$parsedSource));
+    }
+}
+
+/**
  * ActiveSessionInfo describes one live SSH session for frontend recovery
  * after a UI reload.
  */

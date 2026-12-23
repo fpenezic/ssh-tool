@@ -13,6 +13,8 @@ export interface FriendlyError {
   // Optional hint with possible causes / next steps. Rendered on a
   // second line in lighter text.
   hint?: string;
+  // The summary names the place itself; no "at <hop>" is added.
+  whole?: boolean;
 }
 
 interface Rule {
@@ -38,9 +40,11 @@ function hopPrefix(raw: string): { hop: string; rest: string } | null {
   return { hop, rest };
 }
 
+const SILENT_VPN = /VPN "(.+?)" did not answer \(([^)]*)\)/;
+
 function withHop(raw: string, f: FriendlyError): FriendlyError {
   const p = hopPrefix(raw);
-  if (!p) return f;
+  if (!p || f.whole) return f;
   return {
     summary: `${f.summary} at ${p.hop}`,
     hint: f.hint,
@@ -48,6 +52,20 @@ function withHop(raw: string, f: FriendlyError): FriendlyError {
 }
 
 const RULES: Rule[] = [
+  // The VPN on the way is silent: the hop named in the error was never
+  // contacted. Before every timeout rule, and without the hop's name.
+  {
+    match: SILENT_VPN,
+    to: (raw) => {
+      const [, name, how] = SILENT_VPN.exec(raw)!;
+      const hop = hopPrefix(raw)?.hop;
+      return {
+        summary: `VPN ${name} did not answer (${how})`,
+        hint: `${hop ? hop[0].toUpperCase() + hop.slice(1) : "The host"} was not contacted. Check the VPN server's address and keys in its profile, and that this network lets its UDP port through.`,
+        whole: true,
+      };
+    },
+  },
   // The user's own answer, wrapped in handshake errors: before those.
   {
     match: "host key rejected by user",

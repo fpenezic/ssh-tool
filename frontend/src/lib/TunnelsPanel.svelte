@@ -5,12 +5,13 @@
   // the panel is open it also polls, for forward byte counters and the
   // "up for" / "next try in" clocks.
   import { tunnels } from "./tunnels.svelte.ts";
-  import { api, type TunnelInfo, type TunnelForwardInfo } from "./api";
+  import { api, type ActiveForward, type TunnelInfo, type TunnelForwardInfo } from "./api";
+  import { showPrompt } from "./promptModal.svelte.ts";
   import { view } from "./stores.svelte";
   import { connectionActions } from "./connectionActions.svelte";
   import { toast } from "./toast.svelte.ts";
   import { errMsg } from "./connectErrors";
-  import { IconTunnel, IconPlay, IconStop, IconTerminal, IconX, IconExternalLink } from "./iconMap";
+  import { IconTunnel, IconPlay, IconStop, IconTerminal, IconX, IconExternalLink, IconGlobe } from "./iconMap";
 
   interface Props {
     // Listening port forwards across every session (tunnels and terminal
@@ -24,11 +25,47 @@
   let expanded = $state<Set<string>>(new Set());
   let now = $state(Math.floor(Date.now() / 1000));
 
+  // Forwards of the open terminal tabs; the tunnels list their own.
+  let inTabs = $state<ActiveForward[]>([]);
+  async function loadTabs() {
+    try {
+      inTabs = ((await api.forwardsOverview()) ?? []).filter((f) => !f.tunnel);
+    } catch { /* keep the last list */ }
+  }
+
+  function activeLabel(f: ActiveForward): string {
+    const listen = `${f.local_addr}:${f.local_port}`;
+    if (f.kind === "dynamic") return `${listen}  SOCKS`;
+    if (f.kind === "reverse-proxy") return `server ${listen}  ->  internet from here`;
+    if (f.kind === "remote") return `server ${listen}  ->  ${f.remote_host}:${f.remote_port}`;
+    return `${listen}  ->  ${f.remote_host}:${f.remote_port}`;
+  }
+  async function openURL(f: ActiveForward) {
+    const host = f.local_addr === "0.0.0.0" ? "127.0.0.1" : f.local_addr;
+    const url = await showPrompt("URL to open:", f.kind === "local" ? `http://${host}:${f.local_port}` : "https://");
+    if (!url) return;
+    try {
+      await api.sshLaunchBrowser(f.id, url);
+    } catch (e) {
+      toast.err(errMsg(e));
+    }
+  }
+  async function stopActive(f: ActiveForward) {
+    try {
+      await api.forwardsStop(f.id);
+    } catch (e) {
+      toast.err(errMsg(e));
+    }
+    void loadTabs();
+  }
+
   $effect(() => {
     void tunnels.refresh();
+    void loadTabs();
     const poll = setInterval(() => {
       now = Math.floor(Date.now() / 1000);
       void tunnels.refresh();
+      void loadTabs();
     }, 2000);
     return () => clearInterval(poll);
   });
@@ -152,16 +189,18 @@
     <div class="title">
       <IconTunnel size={13} />
       <span>Tunnels</span>
-      <span class="count">{tunnels.upCount}/{tunnels.list.length} up</span>
+      {#if tunnels.list.length > 0}<span class="count">{tunnels.upCount}/{tunnels.list.length} up</span>{/if}
       <span class="count" title="Listening port forwards in all sessions, terminal tabs included">- {forwardCount} forward{forwardCount === 1 ? "" : "s"} listening</span>
     </div>
     <div class="head-actions">
+      {#if tunnels.list.length > 0}
       <button disabled={stoppedShown.length === 0} onclick={startAll} title="Start every stopped tunnel shown">
         <IconPlay size={11} /> Start all
       </button>
       <button disabled={runningShown.length === 0} onclick={stopAll} title="Stop every running tunnel shown">
         <IconStop size={11} /> Stop all
       </button>
+      {/if}
       <button class="close" onclick={onClose} aria-label="Close"><IconX size={12} /></button>
     </div>
   </div>
@@ -171,11 +210,30 @@
   {/if}
 
   <div class="list">
-    {#if tunnels.list.length === 0}
+    {#if inTabs.length > 0}
+      <div class="group">In open sessions</div>
+      {#each inTabs as f (f.id)}
+        <div class="active">
+          <div class="fwd">
+            <span class="fdot fst-{f.state}" title={f.state}></span>
+            <span class="flabel" title={f.description || activeLabel(f)}>{activeLabel(f)}</span>
+            {#if f.description}<span class="fdesc">{f.description}</span>{/if}
+            <span class="traffic" title="Bytes in / out">{bytes(f.bytes_in)} / {bytes(f.bytes_out)}</span>
+            {#if f.kind === "local" || f.kind === "dynamic"}
+              <button class="act small" onclick={() => openURL(f)} title="Open a web page through this forward"><IconGlobe size={10} /> Open URL…</button>
+            {/if}
+            <button class="act small" onclick={() => stopActive(f)} title="Stop this forward; open connections through it end"><IconStop size={10} /></button>
+          </div>
+          <button class="link route" onclick={() => { view.reveal("connection", f.connection_id); onClose(); }} title="The way the traffic takes - click to show the connection in the tree">this computer{#each f.route as r}{" → "}{r}{/each}</button>
+        </div>
+      {/each}
+      {#if tunnels.list.length > 0}<div class="group">Tunnels</div>{/if}
+    {/if}
+    {#if tunnels.list.length === 0 && inTabs.length === 0}
       <div class="empty">
         No tunnels yet. Set <b>Tunnel only</b> on a connection (or a whole folder) in its settings: it then runs without a shell or tab, holding just its port forwards, and shows up here.
       </div>
-    {:else if shown.length === 0}
+    {:else if tunnels.list.length > 0 && shown.length === 0}
       <div class="empty">Nothing matches the filter.</div>
     {/if}
 
@@ -297,6 +355,8 @@
     font: inherit;
   }
   .list { overflow-y: auto; min-height: 0; }
+  .active { padding: 0.15rem 0 0.35rem; }
+  .route { margin-left: 1rem; color: var(--subtext0); text-align: left; }
   .empty { color: var(--overlay1); padding: 0.5rem 0.2rem; line-height: 1.45; }
   .group {
     color: var(--overlay1);

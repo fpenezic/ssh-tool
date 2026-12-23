@@ -2,8 +2,12 @@ package ssh
 
 import (
 	"errors"
+	"io"
 	"net"
+	"os"
+	"strconv"
 	"testing"
+	"time"
 )
 
 // An auto-port forward restarted after a stop lands on the port it had,
@@ -82,5 +86,41 @@ func TestListenStickyPortInUse(t *testing.T) {
 	}
 	if got := p.CheckLocalPort("127.0.0.1", taken); !got.InUse || got.HolderID != "" {
 		t.Errorf("CheckLocalPort foreign: %+v", got)
+	}
+}
+
+// Stopping a forward ends the connections that are open through it, not only
+// the listener.
+func TestStopEndsOpenConnections(t *testing.T) {
+	srv := startTunnelTestServer(t)
+	echo := startEcho(t)
+	s := connectTunnelOnly(t, srv.addr)
+	defer s.Disconnect()
+	host, portStr, _ := net.SplitHostPort(echo)
+	port, _ := strconv.Atoi(portStr)
+	p := NewForwardPool()
+	st, err := p.StartLocal(s, "f", "127.0.0.1", 0, host, uint16(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(st.LocalPort))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 4)
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Stop("f"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = c.Write([]byte("more"))
+	if _, err := io.ReadFull(c, buf); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the open connection still works after Stop: %q %v", buf, err)
 	}
 }

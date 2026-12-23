@@ -17,7 +17,7 @@
   import { windowChrome } from "./windowChrome.svelte";
   import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
-  import { networkProfiles } from "./networkProfiles.svelte";
+  import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
   import { tree, credentials, paneTabs, view, sessions } from "./stores.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import type { Folder, ClaudeDesktopInfo, CIRunnerConfig, CIRunnerStatus } from "./api";
@@ -3024,7 +3024,9 @@
       const out = await withTakeover(() => api.networkProfileTest(np.id));
       if (!out.ok && out.cancelled) return;
       if (!out.ok) throw out.error;
-      toast.ok(out.value.running ? `Tunnel ${np.name} is up` : `Tunnel ${np.name} did not start`);
+      if (!out.value.running) toast.err(`Tunnel ${np.name} did not start`);
+      else if (vpnSilent(np.kind, out.value)) toast.err(`${np.name} started, but the VPN server has not answered yet`);
+      else toast.ok(`Tunnel ${np.name} is up`);
       await networkProfiles.load(true);
     } catch (e: any) { toast.err(errMsg(e)); }
     finally {
@@ -3224,6 +3226,7 @@
     if (np.paused) return "Paused: connections dial directly.";
     const ro = npRemoteOwners[np.id];
     if (ro) return `Up on ${ro.machine_name}.`;
+    if (vpnSilent(np.kind, np.status)) return vpnState(np).title;
     if (np.status.running) return "Up on this machine. It stops by itself after the idle time without sessions.";
     return "Down. Comes up with the first connection through it.";
   }
@@ -3236,7 +3239,7 @@
     if (np.kind === "wireguard") {
       lines.push(`address:    ${np.profile.addresses?.join(", ") || "-"}`);
       if (np.profile.peers?.length) lines.push(`peer:       ${np.profile.peers[0].endpoint}`);
-      if (st.last_handshake > 0) lines.push(`handshake:  ${new Date(st.last_handshake * 1000).toLocaleTimeString()}`);
+      lines.push(`handshake:  ${st.last_handshake > 0 ? new Date(st.last_handshake * 1000).toLocaleTimeString() : "none yet, the server has not answered"}`);
     } else if ((st.peers ?? 0) > 0) {
       lines.push(`peers:      ${st.peers}`);
     }
@@ -5387,7 +5390,7 @@
         <div class="np-list-sep"></div>
         {#each networkProfiles.list as np (np.id)}
           <button class="np-row" class:sel={npSel === np.id} onclick={() => npSelect(np.id)}>
-            <span class="np-dot" class:up={np.status.running && !np.paused} class:paused={np.paused} class:remote={!!npRemoteOwners[np.id]}></span>
+            <span class="np-dot" class:up={vpnState(np).tone === "ok"} class:paused={np.paused || vpnSilent(np.kind, np.status)} class:remote={!!npRemoteOwners[np.id]}></span>
             <span class="np-row-text"><strong>{np.name}</strong><small>{npKindLine(np)}</small></span>
             {#if np.local_proxy?.shared}<span class="np-badge" title="Reachable through the app proxy">via proxy</span>{/if}
             {#if !profileRunsHere(np)}<span class="np-badge" title={NOT_ON_MOBILE_TITLE}>not on mobile</span>{/if}
@@ -5647,6 +5650,8 @@
             <h3 class="np-name">{np.name}</h3>
             {#if np.paused}
               <span class="np-pill paused">paused</span>
+            {:else if vpnSilent(np.kind, np.status)}
+              <span class="np-pill paused" title={vpnState(np).title}>started, no reply yet</span>
             {:else if np.status.running}
               <span class="np-pill running">up</span>
             {:else}

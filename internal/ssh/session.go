@@ -516,6 +516,21 @@ func (h hop) prompt() PromptHop {
 	}
 }
 
+// JumpNames lists the jump hosts of a connection in the order they are
+// dialled, by connection name where there is one.
+func JumpNames(s *store.ResolvedSettings) []string {
+	chain := buildHopChain(s)
+	out := make([]string, 0, len(chain)-1)
+	for _, h := range chain[:len(chain)-1] {
+		if h.Name != "" {
+			out = append(out, h.Name)
+		} else {
+			out = append(out, h.Hostname)
+		}
+	}
+	return out
+}
+
 func buildHopChain(s *store.ResolvedSettings) []hop {
 	var chain []hop
 	if s.JumpHost != nil {

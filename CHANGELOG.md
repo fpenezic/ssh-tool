@@ -34,6 +34,18 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **All the lines you ask for.** Up to 5000 are shown and searched; before, about 400 arrived and the filter searched only those without a word. The counter now says when older lines have dropped out.
 - **Packet capture** asks for the sudo password right away too.
 
+### VPN and tunnels
+
+- **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host.
+- **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
+- **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
+- **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
+
+### Databases and Kafka
+
+- **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.
+- **Estimated row counts are marked** with "~" in the table list. **Count rows** in the menu gives the exact number.
+
 ### Editor and display
 
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.

@@ -11,6 +11,7 @@ export {
     AboutComponent,
     AboutInfo,
     AboutPlugin,
+    ActiveForward,
     ActiveSessionInfo,
     AppVersionInfo,
     AuditListInput,
