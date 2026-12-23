@@ -81,16 +81,24 @@ func Chain(hops []Hop) *store.JumpHostOverride {
 }
 
 // SetRoute gives a connection this import created its jump hosts. When that
-// fails the connection goes again: without its way in it would be dialled
-// directly, and the next import would skip it as already there.
-func SetRoute(db *store.DB, id string, o store.InheritableSettings) error {
+// fails, everything the import created goes again: without its way in a
+// connection would be dialled directly, others may already jump through it,
+// and the next import would skip them all as already there.
+func SetRoute(db *store.DB, name, id string, o store.InheritableSettings, created []string) error {
 	_, err := db.UpdateConnection(store.UpdateConnection{ID: id, Overrides: &o})
-	if err != nil {
-		if derr := db.DeleteConnection(id); derr != nil {
-			return fmt.Errorf("%w (and the unfinished connection could not be removed: %v)", err, derr)
+	if err == nil {
+		return nil
+	}
+	left := 0
+	for _, c := range created {
+		if db.DeleteConnection(c) != nil {
+			left++
 		}
 	}
-	return err
+	if left > 0 {
+		return fmt.Errorf("saving the jump host of %s: %w; %d connections of this import could not be removed again, delete them before you repeat it", name, err, left)
+	}
+	return fmt.Errorf("saving the jump host of %s: %w; nothing was imported", name, err)
 }
 
 // CreateForwards adds the forwards to a connection. They start with the

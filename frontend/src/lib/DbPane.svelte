@@ -464,8 +464,9 @@
     const n = o.rows;
     if (n < 0) return "";
     const kind = countKind(o);
+    if (kind === "atLeast") return `${n}+`; // whole: rounding up would claim more
     const num = n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
-    return (kind === "about" ? "~" : "") + num + (kind === "atLeast" ? "+" : "");
+    return (kind === "about" ? "~" : "") + num;
   }
   function objTitle(o: DbObject): string {
     const kind = countKind(o);
