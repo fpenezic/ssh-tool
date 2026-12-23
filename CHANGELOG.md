@@ -59,6 +59,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Editor and display
 
+- **Delete in the tree** no longer offers to delete the connection when the arrow keys have moved to a database or bookmark row under it.
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.

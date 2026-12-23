@@ -2985,6 +2985,7 @@
         effectiveOn={editingFolder.kafka.enabled === "on" || (editingFolder.kafka.enabled === "" && kafkaInheritedFrom(folder?.parent_id))}
         inheritedReadOnly={dbInheritedFrom(folder?.parent_id, "kafka_read_only") === true}
         inheritedInTree={dbInheritedFrom(folder?.parent_id, "kafka_in_tree") !== false}
+        isFolder
         ownChoice={!recordMode}
       />
       <p class="span-2 field-note">To open the database or Kafka on a double-click instead of a terminal, pick it under General -&gt; Double-click opens.</p>

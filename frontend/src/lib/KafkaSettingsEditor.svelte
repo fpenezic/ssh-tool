@@ -32,8 +32,10 @@
     inheritedInTree?: boolean;
     // False while a catalog record is edited: the tree row is the user's own.
     ownChoice?: boolean;
+    // A folder can hide the rows of connections that turn Kafka on themselves.
+    isFolder?: boolean;
   }
-  let { draft = $bindable(), inheritLabel, effectiveOn, inheritedOn, savedEnabled, onOpen, inheritedReadOnly = false, inheritedInTree = true, ownChoice = true }: Props = $props();
+  let { draft = $bindable(), inheritLabel, effectiveOn, inheritedOn, savedEnabled, onOpen, inheritedReadOnly = false, inheritedInTree = true, ownChoice = true, isFolder = false }: Props = $props();
 
   // A SASL login is a username + password: password / vault credentials,
   // and ones backed by KeePass / Bitwarden / Infisical (also kind password).
@@ -89,15 +91,7 @@
           <option value="on">Read-only</option>
         </select>
       </label>
-      {#if ownChoice}
-        <label title="A row under the connection in the tree that opens the Kafka tab, next to the connection's terminal.">In the tree
-          <select bind:value={draft.inTree}>
-            <option value="">{inheritLabel} · {inheritedInTree ? "shown" : "hidden"}</option>
-            <option value="on">Shown under the connection</option>
-            <option value="off">Hidden</option>
-          </select>
-        </label>
-      {/if}
+      {#if ownChoice}{@render inTreeField()}{/if}
       <label>TLS
         <select bind:value={draft.tls}>
           <option value="">{inheritLabel}</option>
@@ -140,8 +134,20 @@
         </label>
       {/if}
     </div>
+  {:else if isFolder && ownChoice && !folded}
+    <div class="vnc-grid">{@render inTreeField()}</div>
   {/if}
 </div>
+
+{#snippet inTreeField()}
+  <label title="A row under the connection in the tree that opens the Kafka tab, next to the connection's terminal.">In the tree
+    <select bind:value={draft.inTree}>
+      <option value="">{inheritLabel} · {inheritedInTree ? "shown" : "hidden"}</option>
+      <option value="on">Shown under the connection</option>
+      <option value="off">Hidden</option>
+    </select>
+  </label>
+{/snippet}
 
 <style>
   .card-fold { display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
