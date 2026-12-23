@@ -2924,6 +2924,7 @@ export interface SshConfigImportSummary {
   connections_skipped: number;
   aliases_merged: number;
   jump_linked: number;
+  jump_existing: string[];
   jump_unresolved: string[];
   forwards_created: number;
   not_carried: NotCarried[];

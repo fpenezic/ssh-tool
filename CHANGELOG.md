@@ -27,8 +27,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Import
 
-- **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag.
-- **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it.
+- **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag. `Match` blocks on a host name or user are followed too, and a comment at the end of a line is not taken for a part of the value.
+- **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it. That goes for a bastion you already had, when a second config names it the same.
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
 - **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes.
 
@@ -63,7 +63,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
-- **The light theme's coloured text is darker**: links, connected hosts, warnings and errors, the primary button and the active tab. Icons, dots and backgrounds keep their colours, and the dark theme is unchanged.
+- **The light theme's coloured text is stronger**: links, connected hosts, warnings and errors, the primary button and the active tab are darker and fully saturated, so they read well and still stand out from plain text. Icons, dots and backgrounds keep their colours, and the dark theme is unchanged.
 - A connection outside any folder says "(not set)" instead of "(inherit from folder)", and the jump host list no longer writes "(root)", which read like the user root.
 - Escape closes the publish dialog, or only the folder list when that is open. It also closes Quick connect after a failed connect, the **+** menu, the menu next to **Local shell** and the tab menus.
 - The tab, workspace and **+** menus close as soon as you press anywhere else or switch to another window.
