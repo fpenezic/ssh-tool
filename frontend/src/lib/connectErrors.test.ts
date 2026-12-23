@@ -88,3 +88,7 @@ describe("explain: a silent VPN", () => {
     expect(f.hint).toContain("Jump host (edge.example.com) was not contacted");
   });
 });
+
+it("does not call a login that hangs an unreachable host", () => {
+  expect(explain("target a: ssh handshake: authentication took longer than 1m30s: i/o timeout").summary).toContain("Signing in did not finish");
+});

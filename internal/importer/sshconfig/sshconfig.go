@@ -534,7 +534,7 @@ func jumpOfCommand(cmd string) string {
 		}
 	}
 	// What a shell would make of it is not known here.
-	if !w || host == "" || strings.ContainsAny(user+host+port, "$`\\(){}<>|&;*?~") {
+	if !w || host == "" || strings.ContainsAny(user+host+port, "$`(){}<>|&;*?~") {
 		return ""
 	}
 	if user != "" {
