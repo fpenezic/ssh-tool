@@ -21,6 +21,12 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
+### Finding out what is wrong
+
+- **Check connection** goes the whole way with what is saved: the VPN, every jump host, the server and the login, one line each, and says where it stops and why. It opens no shell, asks for no login and closes again. In the right-click menu, next to **Show steps**, and as **Check login** beside every connection that uses a credential, for after a password change.
+- **A connection moved into a folder says when it keeps its own** user, port, credential, jump host or network instead of the folder's. Click the message to use the folder's.
+- **Find largest directories** works in a container: its disk is listed, and files like `/etc/hosts` are not taken for one.
+
 ### Production
 
 - **Ask before opening.** A new switch on a folder or connection (General, next to Sensitive): a terminal, tunnel, console, database or Kafka tab there opens only after you confirm. A selection or a workspace asks once and lists the connections it is about. One connection can opt out of its folder's setting. It is your own choice and is never sent to a catalog.
@@ -48,6 +54,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Databases and Kafka
 
+- **Add database...** in a connection's right-click menu opens its Services tab with the database switched on.
 - **Kafka has its row in the tree**, under its connection next to the databases, and opens on a double-click. The badge that folds the databases away covers it too. To leave it out, set **In the tree** to Hidden in the Kafka settings of the connection or its folder.
 - **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.
 - **Estimated row counts are marked** with "~" in the table list, a Redis sample with "+". **Count rows** in the menu gives the exact number.
@@ -55,10 +62,12 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Files (SFTP)
 
 - **Copy to another server.** Select files and folders in the file browser and use **Copy to server...**, or drag them into another server's file browser. The data goes through your computer without being stored there, so the servers need no connection to each other. Files keep their permissions, and you are asked before anything is replaced. Before, such a drag did nothing and did not say so.
+- **Follow shell** is written on its button, which had only arrows that looked like a transfer.
 - **An upload that broke off** no longer risks a gap in the file when it is resumed.
 
 ### Editor and display
 
+- **New folder** shows where it will be created and lets you choose another place.
 - **Delete in the tree** no longer offers to delete the connection when the arrow keys have moved to a database or bookmark row under it.
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.

@@ -12,7 +12,6 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
-	"ssh-tool/internal/creds"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/sshchan"
 	"ssh-tool/internal/store"
@@ -35,16 +34,7 @@ func (a *App) sshChanConnect(kind, connectionID string, conn *store.Connection, 
 		}
 		settings := *resolved
 		settings.TunnelOnly = true
-		if conn.PasswordVaultKey != nil && a.vault.Status().Kind == creds.StatusUnlocked {
-			if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
-				settings.PasswordOverride = &p
-			}
-		}
-		if settings.Username == nil && settings.AuthRef != nil {
-			if cred, e := a.db.GetCredential(*settings.AuthRef); e == nil && cred != nil && cred.DefaultUsername != nil {
-				settings.Username = cred.DefaultUsername
-			}
-		}
+		a.useSavedLogin(conn, &settings)
 		sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sshChanNullSink{},
 			a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
 		if err != nil {

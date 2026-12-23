@@ -58,6 +58,7 @@
   import DbSettingsEditor from "./DbSettingsEditor.svelte";
   import { applyDbDraft, dbDraftError, dbDraftFrom, dbDraftSame, type DbDraft } from "./dbDraft";
   import { dbDefaultFor, dbEnabledFor, dbFolderTargets, dbInheritedFrom } from "./dbState.svelte";
+  import { connectionCheck } from "./connectionCheck.svelte";
   import CatalogBanner from "./CatalogBanner.svelte";
   import RecordModeBar from "./RecordModeBar.svelte";
   import { IconUsers, IconLink } from "./iconMap";
@@ -1113,6 +1114,14 @@
     edTabPref = t;
     try { localStorage.setItem(ED_TAB_KEY, t); } catch { /* private window */ }
   }
+
+  // "Add database..." from a menu: on in the draft of that connection only.
+  $effect(() => {
+    const id = view.switchOnDb;
+    if (!id || !editing || conn?.id !== id) return;
+    view.switchOnDb = null;
+    if (editing.db.enabled !== "on") editing = { ...editing, db: { ...editing.db, enabled: "on" } };
+  });
 
   // "Double-click opens": one choice over four stored flags (tunnel_only,
   // vnc_default, kafka_default, db_default), so they can no longer be on
@@ -3576,6 +3585,10 @@
         <span class="inh-hint path-hint">{connChainNote}{connNet?.from ? ` Network from ${connNet.from}.` : ""}
           <button type="button" class="linklike steps-toggle" aria-expanded={stepsOpen} onclick={toggleSteps}
             title="Each step's address, what it signs in with, and where each value comes from">{stepsOpen ? "Hide steps" : "Show steps"}</button>
+          {#if conn.protocol === "ssh" || !conn.protocol}
+            <button type="button" class="linklike steps-toggle" onclick={() => conn && void connectionCheck.open(conn.id)}
+              title="Try the VPN, every jump host and the login, step by step, without opening a shell. Uses the saved settings.">Check connection</button>
+          {/if}
         </span>
         {#if stepsOpen}
           <table class="path-steps">

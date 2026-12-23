@@ -2832,6 +2832,9 @@ export const api = {
     G.SftpStartDownloadDir(sessionId, remoteRoot, localRoot) as unknown as Promise<string>,
   sftpStartUploadDir: (sessionId: string, localRoot: string, remoteRoot: string) =>
     G.SftpStartUploadDir(sessionId, localRoot, remoteRoot) as unknown as Promise<string>,
+  /** The way to a connection step by step, with what is saved. */
+  connectionCheck: (connectionId: string) => G.ConnectionCheck(connectionId) as unknown as Promise<CheckStep[]>,
+  connectionCheckCancel: (connectionId: string) => G.ConnectionCheckCancel(connectionId),
   /** Files and folders of one session's server into a directory of another's. */
   sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string) =>
     G.SftpStartCopy(fromSessionId, paths, toSessionId, toDir) as unknown as Promise<string>,
@@ -2867,6 +2870,16 @@ export interface SftpEntry {
    *  id is not in those files (LDAP/SSSD accounts) - fall back to the id. */
   owner?: string;
   group?: string;
+}
+
+/** One step of "Check connection" (app_connection_check.go). */
+export interface CheckStep {
+  kind: "network" | "jump" | "target";
+  name: string;
+  address: string;
+  state: "waiting" | "running" | "ok" | "failed" | "reached" | "unused";
+  error?: string;
+  ms: number;
 }
 
 export interface SftpTransferProgress {

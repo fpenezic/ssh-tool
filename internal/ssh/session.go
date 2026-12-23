@@ -690,7 +690,13 @@ func Connect(
 	// declining hook -> startHop stays 0 and the full chain is built as
 	// before.
 	startHop := 0
-	if len(chain) > 1 && JumpPrefixHook != nil {
+	check := checkOf(ctx)
+	report := func(ev CheckEvent) {
+		if check != nil {
+			check(ev)
+		}
+	}
+	if len(chain) > 1 && JumpPrefixHook != nil && check == nil {
 		progress("Connecting to " + chain[len(chain)-2].Label)
 		shared, release, via, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
 			DB: db, Vault: vault, HostKeyCB: hostKeyCB,
@@ -796,6 +802,7 @@ func Connect(
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]
 		progress("Connecting to " + h.Label)
+		report(CheckEvent{Hop: i, Phase: "start"})
 		sink.EmitState(sessionID, SessionState{
 			State: "auth_in_progress",
 			Hint:  "connecting to " + h.Label,
@@ -868,7 +875,7 @@ func Connect(
 			// before the server issues its first challenge.
 			material = applyOTPRef(db, settings, material)
 			if h.typed == nil {
-				methods = targetAuthMethods(material, settings.PasswordOverride, true, login)
+				methods = targetAuthMethods(material, settings.PasswordOverride, check == nil, login)
 			}
 			// A host-supplied method goes first (a NetBird SSH JWT). x/crypto
 			// tries one method per name, so a JWT "password" replaces the
@@ -886,6 +893,11 @@ func Connect(
 		}
 		if h.typed != nil {
 			methods = typedLoginMethods(material, h.typed, login)
+		}
+		if check != nil && (h.Username == "" || len(methods) == 0) {
+			err := checkReach(ctx, settings, prev, i, fmt.Sprintf("%s:%d", h.Hostname, h.Port), connectTimeout, report)
+			cleanup(clients)
+			return nil, fmt.Errorf("%s: %w", h.Label, setupErr(err))
 		}
 		if h.Username == "" {
 			// No configured username: prompt for one instead of failing, so a
@@ -965,6 +977,7 @@ func Connect(
 			}
 			t0 := time.Now()
 			conn, dialPath, err := firstHopDial(ctx, settings, addr, connectTimeout)
+			report(CheckEvent{Hop: i, Phase: "dialed", Via: dialPath})
 			if err != nil {
 				debug("%s: dial failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
 				cleanup(clients)
@@ -974,6 +987,7 @@ func Connect(
 			if dialPath != "" {
 				debug("%s: first hop transport: %s", h.Label, dialPath)
 			}
+			report(CheckEvent{Hop: i, Phase: "reached"})
 			debug("%s: TCP up in %s, starting SSH handshake", h.Label, time.Since(t0).Round(time.Millisecond))
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
@@ -1011,6 +1025,7 @@ func Connect(
 				log.Printf("ssh: %s dial through jump failed: %v", h.Label, err)
 				return nil, fmt.Errorf("%s: dial through jump: %w", h.Label, setupErr(err))
 			}
+			report(CheckEvent{Hop: i, Phase: "reached"})
 			ac := newAbortConn(netConn)
 			ownConn(ac)
 			netConn = ac
@@ -1044,6 +1059,7 @@ func Connect(
 		own(client)
 		prev = client
 		login.done()
+		report(CheckEvent{Hop: i, Phase: "ok"})
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
 		debug("%s: authenticated", h.Label)
 	}

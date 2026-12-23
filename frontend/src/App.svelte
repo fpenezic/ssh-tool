@@ -65,6 +65,8 @@
   import DeleteConfirm from "./lib/DeleteConfirm.svelte";
   import PromptModal from "./lib/PromptModal.svelte";
   import LinkConnectionModal from "./lib/LinkConnectionModal.svelte";
+  import ConnectionCheckModal from "./lib/ConnectionCheckModal.svelte";
+  import { connectionCheck } from "./lib/connectionCheck.svelte";
   import LoginModal from "./lib/LoginModal.svelte";
   import QuickConnectModal from "./lib/QuickConnectModal.svelte";
   import ConfirmModal from "./lib/ConfirmModal.svelte";
@@ -1942,6 +1944,7 @@
   <RecordingsModal />
   <PromptModal />
   <LinkConnectionModal />
+  {#if connectionCheck.connId}{#key connectionCheck.connId}<ConnectionCheckModal connId={connectionCheck.connId} />{/key}{/if}
   <LoginModal />
   <QuickConnectModal />
   <ConfirmModal />

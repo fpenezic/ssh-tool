@@ -30,7 +30,7 @@
   import { connectionActions } from "./connectionActions.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
   import { dynEditor } from "./dynEditor.svelte";
-  import { showPrompt } from "./promptModal.svelte.ts";
+  import { askNewFolder, showPrompt } from "./promptModal.svelte.ts";
 
   // Right-click on empty tree area (between rows or below the last
   // row): offer New connection / New folder shortcut at root level.
@@ -271,24 +271,29 @@
   // guessable - especially when that folder is collapsed and so shows
   // nothing of itself. Saying it in the prompt beats a hidden rule.
   function targetLabel(id: string | undefined): string {
-    if (!id) return "at the top level";
+    return id ? `in ${folderPathOf(id)}` : "at the top level";
+  }
+  function folderPathOf(id: string): string {
     const parts: string[] = [];
     let cur = tree.folderById(id);
     for (let i = 0; i < 10000 && cur; i++) {
       parts.push(cur.name);
       cur = tree.folderById(cur.parent_id ?? null);
     }
-    return `in ${parts.reverse().join(" / ")}`;
+    return parts.reverse().join(" / ");
   }
 
   async function addRootFolder() {
     // Read the target BEFORE the prompt, like addConnection does: the
     // selection is what decides where the folder lands, and leaving the
     // read until afterwards invites it to change underneath.
-    const parentId = targetFolderId();
-    const name = await showPrompt(`Folder name? (${targetLabel(parentId)})`);
-    if (!name) return;
-    const created = await api.foldersCreate({ name, parentId });
+    const at = targetFolderId();
+    const places = tree.folders
+      .filter((f) => f.id === at || (!f.catalog_id && !tree.isDynamic(f.id)))
+      .map((f) => ({ value: f.id, path: folderPathOf(f.id) }));
+    const r = await askNewFolder(places, at ?? "");
+    if (!r) return;
+    const created = await api.foldersCreate({ name: r.name, parentId: r.parentId || undefined });
     await tree.load();
     // Reveal it. A new folder created inside a COLLAPSED parent was
     // invisible - the tree just flickered as it reloaded and nothing

@@ -1,6 +1,7 @@
 // Pure helpers for tree drag & drop. Stateless; the actual drag state
 // lives in `drag` in stores.svelte.ts (shared with split-view DnD).
 
+import { offerFolderSettings } from "./folderSettings";
 import { api, type Folder, type Connection } from "./api";
 import { tree } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
@@ -230,6 +231,7 @@ export async function applyDrop(
       clearFolder: parentId === null,
     });
   }
+  const changedFolder = sourceKind === "connection" && (tree.connectionById(sourceId)?.folder_id ?? null) !== parentId;
 
   for (const s of siblingUpdates) {
     try {
@@ -242,6 +244,7 @@ export async function applyDrop(
   }
 
   await tree.load();
+  if (changedFolder) offerFolderSettings([sourceId]);
 }
 
 /**
@@ -319,6 +322,7 @@ async function applyMultiToParent(
   // parallel produced "database is locked" failures and ~50% of rows
   // silently stayed put. Sequential is plenty fast at any realistic
   // multi-select size.
+  const moved = connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== destParentId);
   for (const id of connIds) {
     try {
       await api.connectionsUpdate({
@@ -338,6 +342,7 @@ async function applyMultiToParent(
     } catch (e) { console.error("multi-drop folder failed", id, e); }
   }
   await tree.load();
+  offerFolderSettings(moved);
 }
 
 /**

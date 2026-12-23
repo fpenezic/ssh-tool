@@ -1,6 +1,7 @@
 <script lang="ts">
   import { promptModal } from "./promptModal.svelte.ts";
   import { clickOutside } from "./clickOutside";
+  import FolderTreePicker from "./FolderTreePicker.svelte";
 
   let inputValue = $state("");
   let inputEl = $state<HTMLInputElement | null>(null);
@@ -37,6 +38,13 @@
       onkeydown={onKey}
       spellcheck="false"
     />
+    {#if promptModal.pending.folder}
+      {@const f = promptModal.pending.folder}
+      <div class="where">
+        <span class="msg">Inside</span>
+        <FolderTreePicker items={f.items} value={f.value} extra={{ value: "", path: "Top level" }} onChange={(v) => (f.value = v)} />
+      </div>
+    {/if}
     <div class="row">
       <button onclick={onCancel}>Cancel</button>
       <button class="primary" onclick={onConfirm}>OK</button>
@@ -63,6 +71,7 @@
     display: flex; flex-direction: column; gap: 0.7rem;
   }
   .msg { margin: 0; font-size: var(--fs-md); color: var(--subtext0); }
+  .where { display: flex; flex-direction: column; gap: 0.3rem; }
   .inp {
     width: 100%; box-sizing: border-box;
     background: var(--mantle); color: var(--text);
