@@ -140,7 +140,7 @@
   });
   const countText = $derived.by(() => {
     const n = (x: number) => x.toLocaleString("en-US");
-    const kept = totalLines > parsed.length ? `last ${n(parsed.length)} of ${n(totalLines)} lines` : `${n(parsed.length)} lines`;
+    const kept = totalLines > parsed.length ? `last ${n(parsed.length)} of ${n(totalLines)} lines` : parsed.length === 1 ? "1 line" : `${n(parsed.length)} lines`;
     const out = filter.trim() ? `${n(matched.length)} match in ${kept}` : kept;
     return visibleRows.length === RENDER_CAP ? `${out}, newest ${n(RENDER_CAP)} shown` : out;
   });
