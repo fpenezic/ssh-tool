@@ -9541,88 +9541,22 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 
 	tailID := uuid.New().String()
 
-	// Batch the live line stream, same shape as the tcpdump batcher: keep the
-	// last batchTailCap lines in a circular buffer, count the rest as skipped,
-	// flush every batchFlushEvery. Full history stays on the backend ring.
-	const (
-		batchFlushEvery = 120 * time.Millisecond
-		batchTailCap    = 400
-	)
-	var (
-		batchMu      sync.Mutex
-		batchRing    = make([]sshlayer.LogTailLine, batchTailCap)
-		batchHead    int
-		batchFilled  int
-		batchSkipped int64
-		batchTotal   int64
-	)
-	batchDone := make(chan struct{})
-	onLine := func(ln sshlayer.LogTailLine) {
-		batchMu.Lock()
-		batchTotal++
-		if batchFilled == batchTailCap {
-			batchSkipped++
-		} else {
-			batchFilled++
-		}
-		batchRing[batchHead] = ln
-		batchHead = (batchHead + 1) % batchTailCap
-		batchMu.Unlock()
-	}
-	flushBatch := func() {
-		batchMu.Lock()
-		if batchFilled == 0 {
-			batchMu.Unlock()
-			return
-		}
-		out := make([]sshlayer.LogTailLine, batchFilled)
-		start := (batchHead - batchFilled + batchTailCap) % batchTailCap
-		for i := 0; i < batchFilled; i++ {
-			out[i] = batchRing[(start+i)%batchTailCap]
-		}
-		skipped := batchSkipped
-		total := batchTotal
-		batchFilled = 0
-		batchHead = 0
-		batchSkipped = 0
-		batchMu.Unlock()
-		EventsEmit("logtail_line_batch:"+tailID, LogTailLineBatch{
-			Lines:   out,
-			Skipped: skipped,
-			Total:   total,
-		})
-	}
-	go func() {
-		t := time.NewTicker(batchFlushEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-batchDone:
-				flushBatch()
-				return
-			case <-t.C:
-				flushBatch()
-			}
-		}
-	}()
 	sid := in.SessionID
-	var batchStopOnce sync.Once
-	stopBatch := func() { batchStopOnce.Do(func() { close(batchDone) }) }
+	var pump *logTailPump
 	onLifecycle := func(event, msg string) {
-		if event == "ended" {
-			a.logtailMu.Lock()
-			if a.logtailBySession[sid] == tailID {
-				delete(a.logtailBySession, sid)
-			}
-			a.logtailMu.Unlock()
-			stopBatch()
+		if event == "ended" || event == "failed" {
+			a.forgetSessionTail(sid, tailID)
+			pump.flush() // the last lines before the news that it is over
 		}
 		EventsEmit("logtail_event:"+tailID, map[string]string{"event": event, "msg": msg})
 	}
-
-	h, err := sshlayer.StartLogTail(target, in.RootUser, in.SudoNoPwd, opts, onLine, onLifecycle)
+	var savedPwd func() string
+	if in.UseSavedPassword {
+		savedPwd = func() string { return a.resolveSudoCandidate(sid) }
+	}
+	pump = newLogTailPump(func(b LogTailLineBatch) { EventsEmit("logtail_line_batch:"+tailID, b) })
+	h, err := sshlayer.StartLogTail(target, in.RootUser, in.SudoNoPwd, opts, savedPwd, onLifecycle)
 	if err != nil {
-		stopBatch()
 		return "", err
 	}
 	h.ID = tailID
@@ -9634,22 +9568,29 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 		a.logtailBySession = map[string]string{}
 	}
 	a.logtails[tailID] = h
-	a.logtailBySession[in.SessionID] = tailID
+	a.logtailBySession[sid] = tailID
 	a.logtailMu.Unlock()
-
-	if in.UseSavedPassword && !in.RootUser && !in.SudoNoPwd {
-		if pass := a.resolveSudoCandidate(in.SessionID); pass != "" {
-			h.ProvidePassword(pass)
-		}
+	if ev, _ := h.State(); ev == "ended" || ev == "failed" {
+		a.forgetSessionTail(sid, tailID) // it was over before it was listed
 	}
+	go pump.run(h)
 	return tailID, nil
+}
+
+// forgetSessionTail stops offering a tail that is over to a window that opens
+// for its session.
+func (a *App) forgetSessionTail(sessionID, tailID string) {
+	a.logtailMu.Lock()
+	defer a.logtailMu.Unlock()
+	if a.logtailBySession[sessionID] == tailID {
+		delete(a.logtailBySession, sessionID)
+	}
 }
 
 // LogTailLineBatch is the batched line payload for logtail_line_batch events.
 type LogTailLineBatch struct {
-	Lines   []sshlayer.LogTailLine `json:"lines"`
-	Skipped int64                  `json:"skipped"`
-	Total   int64                  `json:"total"`
+	Lines []sshlayer.LogTailLine `json:"lines"`
+	Total int64                  `json:"total"`
 }
 
 func (a *App) LogTailProvidePassword(tailID, password string) error {
@@ -9797,6 +9738,9 @@ func (a *App) logtailTarget(sessionID string) (*gossh.Client, error) {
 type LogTailSnapshotResult struct {
 	Lines []sshlayer.LogTailLine `json:"lines"`
 	Cum   int64                  `json:"cum"`
+	// The last lifecycle event, for a window that was not there to hear it.
+	Event string `json:"event"`
+	Msg   string `json:"msg"`
 }
 
 // LogTailSnapshot returns the server-side line history for a running tail.
@@ -9808,7 +9752,8 @@ func (a *App) LogTailSnapshot(tailID string) (*LogTailSnapshotResult, error) {
 		return &LogTailSnapshotResult{}, nil
 	}
 	lines, cum := h.Snapshot()
-	return &LogTailSnapshotResult{Lines: lines, Cum: cum}, nil
+	ev, msg := h.State()
+	return &LogTailSnapshotResult{Lines: lines, Cum: cum, Event: ev, Msg: msg}, nil
 }
 
 // WindowOpenLogtail opens a standalone window that re-attaches to the running

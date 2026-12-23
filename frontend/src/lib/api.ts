@@ -3189,6 +3189,9 @@ export interface LogTailLine {
 export interface LogTailSnapshotResult {
   lines: LogTailLine[];
   cum: number;
+  // The last lifecycle event, for a window that was not there to hear it.
+  event: string;
+  msg: string;
 }
 
 // A log tail already running for a session. tail_id is "" when none.

@@ -2,8 +2,11 @@ package ssh
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -54,18 +57,23 @@ type LogTailLine struct {
 	Seq  int64  `json:"seq"`
 }
 
-// LogTailLineHandler is invoked for each streamed line.
-type LogTailLineHandler func(line LogTailLine)
-
-// LogTailLifecycleHandler signals state changes: "needs_password" (sudo),
-// "started", "reconnecting" (exec session dropped, client still alive),
-// "ended" (gave up / client dead) with an optional message.
+// LogTailLifecycleHandler signals state changes: "needs_password" (sudo
+// waits for one), "started", "reconnecting" (exec session dropped, client
+// still alive), "failed" (the command never ran properly, msg says why) and
+// "ended" (client dead). The last one is also kept on the handle, see
+// State: a window learns the tail's id only after it was started, so an
+// event sent before that is one nobody hears.
 type LogTailLifecycleHandler func(event string, msg string)
 
+// sudoPrompt is the password prompt sudo is told to print on stderr. Seeing it
+// tells the app that sudo is waiting, and seeing it again that the password
+// was refused.
+const sudoPrompt = "ssh-tool:sudo-password"
+
 // logTailRingCap bounds the server-side line history kept per tail so a window
-// attaching after a detach recovers what it missed. Same idea + sizing as the
-// tcpdump ring.
-const logTailRingCap = 2000
+// attaching after a detach recovers what it missed. As many as the window can
+// ask for up front.
+const logTailRingCap = 5000
 
 // LogTailHandle is an active tail. Mirrors TcpdumpHandle: a UUID, a bounded
 // server-side ring with a monotonic cum watermark, sudo password channel, and
@@ -76,10 +84,19 @@ type LogTailHandle struct {
 	mu       sync.Mutex
 	closed   bool
 	awaitPwd chan string // buffered (1)
+	done     chan struct{}
+
+	// sudo's password: savedPwd looks one up when sudo first asks, pwd is the
+	// one last sent, used again when the stream reconnects.
+	savedPwd func() string
+	pwdMu    sync.Mutex
+	pwd      string
 
 	ringMu sync.Mutex
 	ring   []LogTailLine
 	cum    int64
+	state  string
+	msg    string
 
 	// Opts records the tail parameters so a re-attaching window can show
 	// what's running (unit / path).
@@ -97,6 +114,28 @@ func (h *LogTailHandle) appendRing(text string) LogTailLine {
 	}
 	return ln
 }
+
+// Since returns the retained lines after seq, and the current cumulative
+// count. Safe from any goroutine.
+func (h *LogTailHandle) Since(seq int64) ([]LogTailLine, int64) {
+	h.ringMu.Lock()
+	defer h.ringMu.Unlock()
+	n := min(h.cum-seq, int64(len(h.ring)))
+	if n <= 0 {
+		return nil, h.cum
+	}
+	return append([]LogTailLine(nil), h.ring[int64(len(h.ring))-n:]...), h.cum
+}
+
+// State returns the last lifecycle event and its message.
+func (h *LogTailHandle) State() (event, msg string) {
+	h.ringMu.Lock()
+	defer h.ringMu.Unlock()
+	return h.state, h.msg
+}
+
+// Done is closed once the tail is over, stopped or not.
+func (h *LogTailHandle) Done() <-chan struct{} { return h.done }
 
 // Snapshot returns a copy of the retained line history and the current
 // cumulative count. Safe from any goroutine.
@@ -182,28 +221,48 @@ func containerEngine(engine string) string {
 	}
 }
 
+// The checks behind logTailNeedsRoot. The file check calls a
+// file that is not there readable when its nearest directory can be searched:
+// tail then waits for it, and sudo would find no more.
+const (
+	fileReadableScript = `p=$1; [ -r "$p" ] && exit 0; [ -e "$p" ] && exit 1; ` +
+		`d=$(dirname -- "$p"); while [ ! -e "$d" ]; do n=$(dirname -- "$d"); [ "$n" = "$d" ] && exit 1; d=$n; done; [ -x "$d" ]`
+	journalReadableScript = `for f in /var/log/journal/*/system.journal /run/log/journal/*/system.journal; do [ -r "$f" ] && exit 0; done; exit 1`
+)
+
+// logTailNeedsRoot tells whether the login itself cannot read the log. sh -c
+// because the login shell may not be a POSIX one.
+func logTailNeedsRoot(client *ssh.Client, opts LogTailOptions) bool {
+	var probe string
+	switch opts.Kind {
+	case LogTailFile:
+		probe = "sh -c " + shellQuote(fileReadableScript) + " sh " + shellQuote(opts.Path)
+	case LogTailJournal:
+		probe = "sh -c " + shellQuote(journalReadableScript)
+	default:
+		probe = containerEngine(opts.Engine) + " version --format '{{.Server.Version}}'"
+	}
+	ok, _ := runProbe(client, probe)
+	return !ok
+}
+
 // StartLogTail launches a follow stream over the SSH client and keeps it alive
 // across exec-session drops (as long as the client itself is up) by
-// re-running the command. Lines flow to onLine; state to onLifecycle. Returns
-// immediately with a handle; the stream runs on a background goroutine.
+// re-running the command. The log is read as the login user when that works,
+// through sudo otherwise; savedPwd (may be nil) is asked for a password when
+// sudo wants one. Lines go to the handle's ring (Since), state to
+// onLifecycle. Returns immediately with a handle; the stream runs on a
+// background goroutine.
 func StartLogTail(
 	client *ssh.Client,
 	rootUser, sudoNoPwd bool,
 	opts LogTailOptions,
-	onLine LogTailLineHandler,
+	savedPwd func() string,
 	onLifecycle LogTailLifecycleHandler,
 ) (*LogTailHandle, error) {
 	baseCmd, err := buildLogTailCommand(opts)
 	if err != nil {
 		return nil, err
-	}
-	switch {
-	case rootUser:
-		// direct
-	case sudoNoPwd:
-		baseCmd = "sudo -n " + baseCmd
-	default:
-		baseCmd = "sudo -S -p '' " + baseCmd
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -211,29 +270,47 @@ func StartLogTail(
 		ID:       uuid.New().String(),
 		cancel:   cancel,
 		awaitPwd: make(chan string, 1),
+		done:     make(chan struct{}),
+		savedPwd: savedPwd,
 		Opts:     opts,
 	}
-
-	needsPwd := !rootUser && !sudoNoPwd
+	signal := func(event, msg string) {
+		h.ringMu.Lock()
+		h.state, h.msg = event, msg
+		h.ringMu.Unlock()
+		onLifecycle(event, msg)
+	}
 
 	go func() {
-		attempt := 0
-		for {
+		defer close(h.done)
+		defer cancel()
+		cmd := baseCmd
+		if !rootUser && logTailNeedsRoot(client, opts) {
+			if sudoNoPwd {
+				cmd = "sudo -n " + baseCmd
+			} else {
+				cmd = "sudo -S -p '" + sudoPrompt + "' " + baseCmd
+			}
+		}
+		for attempt := 0; ; attempt++ {
 			if ctx.Err() != nil {
 				return
 			}
-			runErr := h.runOnce(ctx, client, baseCmd, needsPwd && attempt == 0, onLine, onLifecycle)
+			res := h.runOnce(ctx, client, cmd, signal)
 			if ctx.Err() != nil {
 				return
 			}
 			// The exec session ended. If the SSH client is still usable,
 			// reconnect and resume; otherwise give up.
 			if !clientAlive(client) {
-				onLifecycle("ended", "connection lost")
+				signal("ended", "connection lost")
 				return
 			}
-			attempt++
-			onLifecycle("reconnecting", fmt.Sprintf("log stream dropped%s, reconnecting", tailErrSuffix(runErr)))
+			if attempt == 0 && res.neverRan {
+				signal("failed", res.reason())
+				return
+			}
+			signal("reconnecting", fmt.Sprintf("log stream dropped%s, reconnecting", tailErrSuffix(res.err)))
 			select {
 			case <-ctx.Done():
 				return
@@ -245,78 +322,173 @@ func StartLogTail(
 	return h, nil
 }
 
-// runOnce opens one exec session, streams until it ends or ctx cancels, and
-// returns the terminating error (nil on a clean EOF). promptPwd is true only
-// on the first attempt when sudo needs a password.
-func (h *LogTailHandle) runOnce(
-	ctx context.Context,
-	client *ssh.Client,
-	cmd string,
-	promptPwd bool,
-	onLine LogTailLineHandler,
-	onLifecycle LogTailLifecycleHandler,
-) error {
+// tailRun is how one exec session ended.
+type tailRun struct {
+	err error
+	// neverRan: it failed at once and without a line of log, so running it
+	// again would only fail again (no such container, not in sudoers, wrong
+	// password).
+	neverRan bool
+	lastErr  string // last line of stderr
+}
+
+func (r tailRun) reason() string {
+	if r.lastErr != "" {
+		return r.lastErr
+	}
+	return r.err.Error()
+}
+
+// runOnce opens one exec session and streams until it ends or ctx cancels.
+func (h *LogTailHandle) runOnce(ctx context.Context, client *ssh.Client, cmd string, signal LogTailLifecycleHandler) tailRun {
 	sess, err := client.NewSession()
 	if err != nil {
-		return err
+		return tailRun{err: err}
 	}
 	defer sess.Close()
-
 	stdin, err := sess.StdinPipe()
 	if err != nil {
-		return err
+		return tailRun{err: err}
 	}
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
-		return err
+		return tailRun{err: err}
 	}
-	// journalctl/tail write nothing useful to stderr except sudo prompts and
-	// the occasional warning; fold it into the stream so the user sees it.
+	// journalctl/tail write nothing useful to stderr except the occasional
+	// warning, and container logs carry the program's own stderr there; fold
+	// it into the stream so the user sees it.
 	stderr, err := sess.StderrPipe()
 	if err != nil {
-		return err
+		return tailRun{err: err}
 	}
-
 	if err := sess.Start(cmd); err != nil {
-		return err
+		return tailRun{err: err}
 	}
+	signal("started", "")
 
-	if promptPwd {
-		onLifecycle("needs_password", "sudo requires a password")
-		go func() {
-			select {
-			case pass := <-h.awaitPwd:
-				_, _ = stdin.Write([]byte(pass + "\n"))
-			case <-ctx.Done():
-			}
-		}()
-	} else {
-		onLifecycle("started", "")
-	}
-
-	// Cancel-ctx closes the session out from under the scanners so a Stop()
-	// unblocks the goroutine promptly.
+	// Closes the session out from under the scanners, so a Stop unblocks the
+	// goroutine promptly, and ends a wait for a password with the run.
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
-		<-ctx.Done()
+		<-runCtx.Done()
 		_ = sess.Close()
 	}()
 
+	var (
+		mu      sync.Mutex
+		waiting bool // for a password
+		since   = time.Now()
+		got     bool // a line of stdout
+		lastErr string
+	)
+	// answer sends sudo a password: the known one the first time it asks,
+	// then what the user types.
+	answer := func(ask int) {
+		pass, typed := "", false
+		if ask == 1 {
+			h.pwdMu.Lock()
+			pass = h.pwd
+			h.pwdMu.Unlock()
+			if pass == "" && h.savedPwd != nil {
+				pass = h.savedPwd()
+			}
+		}
+		if pass == "" {
+			select { // an answer to an earlier question
+			case <-h.awaitPwd:
+			default:
+			}
+			msg := ""
+			if ask > 1 {
+				msg = "sudo did not accept the password"
+			}
+			signal("needs_password", msg)
+			select {
+			case pass = <-h.awaitPwd:
+				typed = true
+			case <-runCtx.Done():
+				return
+			}
+		}
+		h.pwdMu.Lock()
+		h.pwd = pass
+		h.pwdMu.Unlock()
+		mu.Lock()
+		waiting, since = false, time.Now()
+		mu.Unlock()
+		if typed {
+			signal("started", "")
+		}
+		_, _ = stdin.Write([]byte(pass + "\n"))
+	}
+
 	var wg sync.WaitGroup
-	scan := func(r interface{ Read([]byte) (int, error) }) {
+	wg.Add(2)
+	go func() {
 		defer wg.Done()
-		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		sc := newLineScanner(stdout)
 		for sc.Scan() {
-			ln := h.appendRing(sc.Text())
-			onLine(ln)
+			mu.Lock()
+			got = true
+			mu.Unlock()
+			h.appendRing(sc.Text())
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		sc := newLineScanner(stderr)
+		sc.Split(splitPrompt)
+		asked := 0
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.Contains(line, sudoPrompt) {
+				asked++
+				mu.Lock()
+				waiting = true
+				mu.Unlock()
+				go answer(asked)
+				continue
+			}
+			// sudo's own words around a prompt.
+			if t := strings.TrimSpace(line); asked > 0 && (t == "" || t == "Sorry, try again.") {
+				continue
+			}
+			mu.Lock()
+			lastErr = line
+			mu.Unlock()
+			h.appendRing(line)
+		}
+	}()
+	wg.Wait()
+	err = sess.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	var exit *ssh.ExitError
+	return tailRun{
+		err:      err,
+		neverRan: errors.As(err, &exit) && !got && (waiting || time.Since(since) < 10*time.Second),
+		lastErr:  strings.TrimSpace(lastErr),
+	}
+}
+
+// splitPrompt splits into lines, and right after a sudo prompt, which has no
+// line end.
+func splitPrompt(data []byte, atEOF bool) (int, []byte, error) {
+	if i := bytes.Index(data, []byte(sudoPrompt)); i >= 0 {
+		if nl := bytes.IndexByte(data, '\n'); nl < 0 || nl > i {
+			end := i + len(sudoPrompt)
+			return end, data[:end], nil
 		}
 	}
-	wg.Add(2)
-	go scan(stdout)
-	go scan(stderr)
-	wg.Wait()
+	return bufio.ScanLines(data, atEOF)
+}
 
-	return sess.Wait()
+func newLineScanner(r io.Reader) *bufio.Scanner {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	return sc
 }
 
 // clientAlive reports whether the SSH client can still open a session. A cheap
