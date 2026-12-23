@@ -56,3 +56,14 @@ func TestHopPasswordSaved(t *testing.T) {
 		t.Error("a bastion's own password is not seen")
 	}
 }
+
+func TestCheckCancelledBeforeItRegistered(t *testing.T) {
+	a := &App{connectCancels: map[string]*connectCancel{}}
+	a.ConnectionCheckCancel("r1")
+	if _, early := a.checksCancelled.Load("r1"); !early {
+		t.Error("the cancel is lost")
+	}
+	if _, early := a.checksCancelled.Load("r2"); early {
+		t.Error("another run is cancelled with it")
+	}
+}

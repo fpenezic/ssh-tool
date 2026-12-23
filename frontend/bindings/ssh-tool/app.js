@@ -1295,24 +1295,26 @@ export function ConfirmQuit() {
 /**
  * ConnectionCheck goes the whole way to a connection with what is saved, step
  * by step, and closes it again: no shell, no login prompts. Every change is
- * emitted as "connection_check:<id>" with all steps; the last state is the
- * result. The error is only for a check that could not begin.
+ * emitted as "connection_check:<runID>" with all steps; the last state is the
+ * result. The error is only for a check that could not begin. runID is the
+ * caller's name for this one run.
  * @param {string} connectionID
+ * @param {string} runID
  * @returns {$CancellablePromise<$models.CheckStep[]>}
  */
-export function ConnectionCheck(connectionID) {
-    return $Call.ByID(2339574755, connectionID).then(/** @type {($result: any) => any} */(($result) => {
+export function ConnectionCheck(connectionID, runID) {
+    return $Call.ByID(2339574755, connectionID, runID).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType72($result);
     }));
 }
 
 /**
- * ConnectionCheckCancel stops a running check.
- * @param {string} connectionID
+ * ConnectionCheckCancel stops a check, also one that is only about to start.
+ * @param {string} runID
  * @returns {$CancellablePromise<void>}
  */
-export function ConnectionCheckCancel(connectionID) {
-    return $Call.ByID(4193824645, connectionID);
+export function ConnectionCheckCancel(runID) {
+    return $Call.ByID(4193824645, runID);
 }
 
 /**

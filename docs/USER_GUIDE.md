@@ -1420,7 +1420,7 @@ id so the right pane gets the upload.
 Select one or more files and folders and click **Copy to server...**. Choose a server and a folder there, then **Copy here**. The list holds the servers you have a terminal open to; for another one, open it first. Dragging the rows into another server's file browser in the same window does the same, into the folder shown there.
 
 - The data goes through your computer and is not stored on it. The two servers need no connection to each other, and each is reached the way its own session is (jump hosts and VPN included).
-- When something with the same name is there already, you are asked first. A file is replaced; a folder is merged into, and files in it with the same name are replaced, while the folder keeps its own permissions (one you may not write to stays closed, and the copy says so).
+- When something with the same name is there already, you are asked first. A file is replaced; a folder is merged into, and files in it with the same name are replaced, while the folder keeps its own permissions (one you may not write to stays closed, and the copy says so). A link to a folder there is followed.
 - Files and new folders get the permissions they have on the source. A file that is replaced keeps the permissions it had on the target, and its group (and owner, signed in as root) where the server allows it. New ones belong to the user you are signed in as there. You are told when permissions or a group could not be kept.
 - Links inside a folder and special files (sockets, devices) are left out, and you are told how many.
 - A copy that broke off continues where it stopped when you start it again, as uploads and downloads do.

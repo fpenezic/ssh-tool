@@ -406,6 +406,8 @@ func TestJumpOfCommandForms(t *testing.T) {
 		"ssh -W %h:%p b@gw -l a":                          "b@gw",
 		`ssh -l "ops" -W %h:%p gw`:                        "ops@gw",
 		"ssh gw nc %h %p":                                 "",
+		`ssh -l "$(printf ops)" -W %h:%p gw`:              "",
+		"ssh -W %h:%p $GW":                                "",
 		"ssh -o ProxyCommand=x -W %h:%p gw":               "",
 		"notssh -W %h:%p gw":                              "",
 	} {

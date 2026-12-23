@@ -15,15 +15,15 @@
   let error = $state("");
   let raw = $state(false);
 
-  // svelte-ignore state_referenced_locally
-  const off = EventsOn(`connection_check:${connId}`, (s: CheckStep[]) => { if (running) steps = s; });
+  const runId = `${Date.now()}-${Math.random()}`; // this window's runs, one after the other
+  const off = EventsOn(`connection_check:${runId}`, (s: CheckStep[]) => { if (running) steps = s; });
   async function run() {
     running = true;
     error = "";
     raw = false;
     steps = [];
     try {
-      steps = (await api.connectionCheck(connId)) ?? [];
+      steps = (await api.connectionCheck(connId, runId)) ?? [];
     } catch (e: any) {
       error = errMsg(e);
     } finally {
@@ -33,7 +33,7 @@
   onMount(run);
   onDestroy(() => {
     off();
-    if (running) void api.connectionCheckCancel(connId);
+    if (running) void api.connectionCheckCancel(runId);
   });
   const close = () => (connectionCheck.connId = null);
 
