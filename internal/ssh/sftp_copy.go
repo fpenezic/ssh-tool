@@ -67,8 +67,9 @@ type copier struct {
 	bytes       int64
 }
 
-// writing holds the partial files being written, "<server>\x00<path>": the same
-// copy started twice would write into one.
+// writing holds the files being written, "<server>\x00<path>": the same copy
+// started twice would write into one partial file, and of two copies from
+// different sources the later would replace the earlier without a word.
 var writing sync.Map
 
 // partName is where a file is written until it is whole. The name belongs to
@@ -159,6 +160,8 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	}
 	mode := fi.Mode().Perm()
 	var old *sftp.FileStat
+	_, err = dc.Lstat(dstPath)
+	isNew := err != nil
 	if di, err := dc.Stat(dstPath); err == nil {
 		if di.IsDir() {
 			return 0, errors.New("target: there is a folder with that name")
@@ -178,7 +181,7 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	}()
 
 	part := c.partName(srcPath, fi, dstPath)
-	key := c.server + "\x00" + part
+	key := c.server + "\x00" + dstPath
 	if _, busy := writing.LoadOrStore(key, true); busy {
 		return 0, errors.New("target: this file is being copied there already")
 	}
@@ -275,6 +278,11 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 			return off + n, fmt.Errorf("target: %w", err)
 		}
 	}
+	if isNew {
+		if _, err := dc.Lstat(dstPath); err == nil {
+			return off + n, fmt.Errorf("target: %s appeared there meanwhile and was not replaced", dstPath)
+		}
+	}
 	if err := renameReplacing(dc, part, dstPath); err != nil {
 		return off + n, fmt.Errorf("target: %w", err)
 	}
@@ -302,13 +310,13 @@ func keepOwner(cli *sftp.Client, p string, now os.FileInfo, old *sftp.FileStat) 
 }
 
 // setMode sets permission bits, and leaves a setgid bit the parent directory
-// gave. False when the server did not set them. That is an error when it could
+// gave and a sticky one. False when the server did not set them. That is an error when it could
 // have, and the file would be open to more people than it should be.
 func setMode(cli *sftp.Client, p string, have, want os.FileMode) (set bool, err error) {
 	if have.Perm() == want {
 		return true, nil
 	}
-	err = cli.Chmod(p, want|have&os.ModeSetgid)
+	err = cli.Chmod(p, want|have&(os.ModeSetgid|os.ModeSticky))
 	if err == nil {
 		return true, nil
 	}
@@ -361,9 +369,24 @@ func (c *copier) addTree(srcRoot, dstRoot string) error {
 	return nil
 }
 
-func (c *copier) run() error {
+func (c *copier) run() (err error) {
 	dc := c.dc
-	var closing []copyItem     // new folders their owner may not write to
+	var closing []copyItem // folders their owner may not write to, open for the copy
+	defer func() {
+		// Also when the copy broke off. The inner ones first.
+		for _, d := range slices.Backward(closing) {
+			fi, cerr := dc.Stat(d.dst)
+			set := false
+			if cerr == nil {
+				set, cerr = setMode(dc, d.dst, fi.Mode(), d.mode)
+			}
+			if cerr != nil && err == nil {
+				err = fmt.Errorf("target: %w", cerr)
+			} else if cerr == nil && !set {
+				c.res.LostMode++
+			}
+		}
+	}()
 	for _, d := range c.dirs { // parents first
 		select {
 		case <-c.cancel:
@@ -374,7 +397,14 @@ func (c *copier) run() error {
 			if !fi.IsDir() {
 				return fmt.Errorf("target: %s is not a folder", d.dst)
 			}
-			continue // merged into, its permissions stay
+			// Merged into, its permissions stay. Where they cannot be opened
+			// for the copy, the first file says so.
+			if have := fi.Mode().Perm(); have&0o700 != 0o700 {
+				if set, _ := setMode(dc, d.dst, fi.Mode(), have|0o700); set {
+					closing = append(closing, copyItem{dst: d.dst, mode: have})
+				}
+			}
+			continue
 		}
 		if err := dc.Mkdir(d.dst); err != nil {
 			return fmt.Errorf("target: create %s: %w", d.dst, err)
@@ -405,18 +435,6 @@ func (c *copier) run() error {
 		prog.BytesDone = base + n
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.rel, err)
-		}
-	}
-	// Now that everything is in them, the inner ones first.
-	for _, d := range slices.Backward(closing) {
-		fi, err := dc.Stat(d.dst)
-		if err != nil {
-			return fmt.Errorf("target: %w", err)
-		}
-		if set, err := setMode(dc, d.dst, fi.Mode(), d.mode); err != nil {
-			return fmt.Errorf("target: %w", err)
-		} else if !set {
-			c.res.LostMode++
 		}
 	}
 	prog.CurrentPath, prog.FilesDone = "", len(c.files)

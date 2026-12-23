@@ -616,8 +616,12 @@ func renameReplacing(cli *sftp.Client, from, to string) error {
 	if err := cli.PosixRename(from, to); err == nil {
 		return nil
 	}
-	if _, err := cli.Lstat(to); err != nil {
+	there, err := cli.Lstat(to)
+	if err != nil {
 		return cli.Rename(from, to)
+	}
+	if there.IsDir() {
+		return fmt.Errorf("there is a folder named %s", to)
 	}
 	aside := to + "." + uuid.NewString()[:8] + ".old"
 	if err := cli.Rename(to, aside); err != nil {
