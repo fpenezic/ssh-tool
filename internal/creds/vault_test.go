@@ -268,3 +268,29 @@ func TestSavesDuringASecondUnlockAreKept(t *testing.T) {
 		}
 	}
 }
+
+// A removal whose instance was retired goes to the present one, and fails when
+// the vault was locked meanwhile: the account is still in the file.
+func TestDeleteThroughARetiredInstance(t *testing.T) {
+	v := newVaultAt(t, "p")
+	for _, a := range []string{"a", "b"} {
+		if err := v.Put(a, "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := v.file
+	if err := v.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.deleteFrom(stale, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := v.Get("a"); ok {
+		t.Error("a is still there")
+	}
+	stale = v.file
+	v.Lock(false)
+	if err := v.deleteFrom(stale, "b"); err == nil {
+		t.Error("reported as removed while the vault was locked")
+	}
+}
