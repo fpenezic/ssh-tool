@@ -32,7 +32,52 @@ type Tunnel struct {
 // resolver); without DNS in the profile only IP literals work. A short
 // name (no dot) is tried in the profile's search domains first, in
 // order, as resolv.conf would; then as written.
+//
+// A dial that timed out while the peer is silent comes back as *SilentError.
 func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	c, err := t.dial(ctx, network, addr)
+	if err != nil && timedOut(err) {
+		if st := t.status(); !st.answersSince(time.Now().Add(-handshakeFresh)) {
+			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
+		}
+	}
+	return c, err
+}
+
+// handshakeFresh is how old the last handshake may be on a tunnel in use:
+// WireGuard makes a new one every two minutes and drops the keys after three.
+const handshakeFresh = 3 * time.Minute
+
+// SilentError is a dial that got nowhere because the VPN's own peer does not
+// answer: the host behind it was never reached, and is not to blame.
+type SilentError struct {
+	Name          string
+	RxBytes       int64
+	LastHandshake int64 // unix seconds, 0 = never
+	Err           error
+}
+
+func (e *SilentError) Error() string {
+	since := fmt.Sprintf("%d B received", e.RxBytes)
+	if e.LastHandshake > 0 {
+		since = "last answer " + time.Unix(e.LastHandshake, 0).Format("15:04")
+	}
+	return fmt.Sprintf("VPN %q did not answer (%s): %v", e.Name, since, e.Err)
+}
+
+func (e *SilentError) Unwrap() error { return e.Err }
+
+// timedOut also reads the text: netstack's own timeouts are plain errors.
+func timedOut(err error) bool {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "i/o timeout") || strings.Contains(s, "timed out")
+}
+
+func (t *Tunnel) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || len(t.search) == 0 || strings.Contains(host, ".") || strings.Contains(host, ":") || strings.EqualFold(host, "localhost") {
 		return t.tnet.DialContext(ctx, network, addr)
@@ -162,12 +207,16 @@ func (m *Manager) Status(profileID string) Status {
 	m.mu.Lock()
 	t := m.tunnels[profileID]
 	m.mu.Unlock()
-	st := Status{ProfileID: profileID}
 	if t == nil {
-		return st
+		return Status{ProfileID: profileID}
 	}
-	st.Running = true
-	st.StartedAt = t.startedAt.Unix()
+	return t.status()
+}
+
+func (s Status) answersSince(at time.Time) bool { return s.LastHandshake >= at.Unix() }
+
+func (t *Tunnel) status() Status {
+	st := Status{ProfileID: t.ProfileID, Running: true, StartedAt: t.startedAt.Unix()}
 	dump, err := t.dev.IpcGet()
 	if err != nil {
 		return st
@@ -250,6 +299,16 @@ func startTunnel(p *Profile, bindPhysical bool) (*Tunnel, error) {
 	if err := dev.Up(); err != nil {
 		dev.Close()
 		return nil, fmt.Errorf("device up: %w", err)
+	}
+	// WireGuard shakes hands only once there is something to send. Do it now,
+	// so the status says whether the other side answers.
+	for _, peer := range p.Peers {
+		var pk device.NoisePublicKey
+		if h, err := keyToHex(peer.PublicKey); err == nil && pk.FromHex(h) == nil {
+			if dp := dev.LookupPeer(pk); dp != nil {
+				_ = dp.SendHandshakeInitiation(false)
+			}
+		}
 	}
 	return &Tunnel{ProfileID: p.ID, Name: p.Name, dev: dev, tnet: tnet, search: p.Search, startedAt: time.Now()}, nil
 }

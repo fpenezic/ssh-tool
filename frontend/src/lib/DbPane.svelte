@@ -452,11 +452,14 @@
     return out;
   });
 
+  // The server's own estimate (its statistics), which can be days old: never
+  // shown as if it were counted. The three here count.
   function countText(n: number): string {
     if (n < 0) return "";
-    if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
-    return String(n);
+    const about = ["redis", "opensearch", "clickhouse"].includes(info?.engine ?? "") ? "" : "~";
+    if (n >= 1e6) return about + (n / 1e6).toFixed(1) + "M";
+    if (n >= 1e3) return about + (n / 1e3).toFixed(1) + "k";
+    return about + n;
   }
   function startDrag(e: PointerEvent) {
     const x0 = e.clientX;
@@ -525,7 +528,7 @@
                     class:ind2={!!schema}
                     class:sys={o.system}
                     class:on={active?.kind === "table" && active.key === tableKey(d.name, o.schema, o.name)}
-                    title={o.comment || `${o.kind}${o.rows >= 0 ? ` · about ${o.rows} rows` : ""}${o.size_bytes >= 0 ? ` · ${formatBytes(o.size_bytes)}` : ""}`}
+                    title={o.comment || `${o.kind}${o.rows >= 0 ? ` · ${countText(o.rows).startsWith("~") ? "about " : ""}${o.rows.toLocaleString("en-US")} rows${countText(o.rows).startsWith("~") ? " by the server's statistics (Count rows in the menu counts them)" : ""}` : ""}${o.size_bytes >= 0 ? ` · ${formatBytes(o.size_bytes)}` : ""}`}
                     onclick={() => openTable(d.name, o)}
                     oncontextmenu={(e) => objMenu(e, d.name, o)}
                   >

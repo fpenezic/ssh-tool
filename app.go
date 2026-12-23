@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -5284,6 +5285,53 @@ func (a *App) ForwardsDelete(id string) error {
 // ForwardsActive returns running forwards (optionally filtered by session).
 func (a *App) ForwardsActive(sessionID string) []sshlayer.ForwardStatus {
 	return a.forwards.List(sessionID)
+}
+
+// ActiveForward is a running forward with whose it is and how it gets there.
+type ActiveForward struct {
+	sshlayer.ForwardStatus
+	ConnectionID string `json:"connection_id"`
+	Name         string `json:"name"` // the connection's
+	Description  string `json:"description"`
+	// Route is what the traffic passes on the way: the network profile, the
+	// jump hosts, the connection's own host.
+	Route []string `json:"route"`
+	// Tunnel: held by the tunnel manager, not by a terminal tab.
+	Tunnel bool `json:"tunnel"`
+}
+
+// ForwardsOverview lists every running forward for the status bar's panel.
+func (a *App) ForwardsOverview() []ActiveForward {
+	list := a.forwards.List("")
+	out := make([]ActiveForward, 0, len(list))
+	routes := map[string][]string{}
+	for _, st := range list {
+		a.metaMu.Lock()
+		meta := a.sessionMeta[st.SessionID]
+		a.metaMu.Unlock()
+		f := ActiveForward{ForwardStatus: st, ConnectionID: meta.connectionID, Name: meta.name, Tunnel: meta.tunnel}
+		if spec, err := a.db.GetPortForward(st.ID); err == nil && spec != nil {
+			f.Description = spec.Description
+		}
+		r, ok := routes[meta.connectionID]
+		if !ok {
+			if s, err := resolver.ResolveConnection(a.db, meta.connectionID); err == nil {
+				if s.NetworkProfileID != nil {
+					if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil && !parsePolicy(np.ConfigJSON).Paused {
+						r = append(r, np.Name)
+					}
+				}
+				r = append(r, sshlayer.JumpNames(s)...)
+			}
+			routes[meta.connectionID] = r
+		}
+		f.Route = append(append([]string{}, r...), meta.name)
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(x, y ActiveForward) int {
+		return cmp.Or(strings.Compare(x.Name, y.Name), cmp.Compare(x.LocalPort, y.LocalPort), strings.Compare(x.ID, y.ID))
+	})
+	return out
 }
 
 // ActiveSessionInfo describes one live SSH session for frontend recovery

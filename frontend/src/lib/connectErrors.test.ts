@@ -80,3 +80,11 @@ describe("explain: the user's own cancel", () => {
     expect(explain("shared bastion: jump edge 1: dial: connection refused").summary).toBe("Connection refused at jump host (edge 1)");
   });
 });
+
+describe("explain: a silent VPN", () => {
+  it("names the VPN, not the jump host behind it", () => {
+    const f = explain('jump edge.example.com: dial: VPN "office VPN" did not answer (0 B received): lookup edge.example.com: i/o timeout');
+    expect(f.summary).toBe("VPN office VPN did not answer (0 B received)");
+    expect(f.hint).toContain("Jump host (edge.example.com) was not contacted");
+  });
+});

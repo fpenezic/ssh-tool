@@ -39,6 +39,9 @@ func (a *App) dbWatch(id string, dh *dbHandle) {
 			return
 		case <-t.C:
 		}
+		if dh.gate.waiting() {
+			continue // still on the way there, maybe asking the user
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), dbAliveTimeout)
 		err := dh.h.Ping(ctx)
 		cancel()

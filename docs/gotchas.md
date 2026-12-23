@@ -2316,6 +2316,12 @@ everything mobile is behind a build tag or an `isMobile` check.
 216. **A dropdown row that opens a dialog from inside a `<label>` needs `preventDefault`.** (`frontend/src/lib/SearchableSelect.svelte` `onNew`) The row is gone by the time the browser runs the label's default action, so the click goes to the label's control: the list opens again and the dialog that just opened sees a click outside itself and closes.
 217. **Coloured words use the `-text` tokens, icons and fills the plain ones.** (`frontend/src/style.css`) `--green`, `--red`, `--blue` and the rest are too light as text on the light theme's panels (1.7 to 4.3:1), so `color:` on words takes `--green-text` and so on, the primary button `--primary` / `--primary-hover`. In the dark themes they are the same colour, so a wrong one shows only in the light theme. On a tint of its own hue (a chip) no shade reads well: write `color: var(--tint-text, var(--green-text))`, `--tint-text` is set only in the light theme.
 
+218. **An event sent while a Start call is still running is heard by nobody.** (`internal/ssh/logtail.go`, `LogTailModal.svelte`) The window subscribes to `<thing>_event:<id>` only after the call returned the id, so a "needs password" sent from inside it is lost and the window waits forever. Keep the last state on the handle and return it with the snapshot; the window subscribes first, reads the snapshot second.
+
+219. **A WireGuard device that is up has not connected to anything.** (`internal/wg/manager.go`) `dev.Up()` succeeds with a dead endpoint; only `last_handshake_time_sec` says the other side answered, and it shakes hands only when there is something to send (the start sends one on purpose). A dial that times out with no fresh handshake is a `SilentError` naming the VPN. Netstack's timeouts are plain `errors.New`, not `net.Error`.
+
+220. **Do not start a call's clock before the way there stands.** (`transportGate` in `app_sshchan.go`) Database drivers and franz-go give one dial 20 s, and a dial through a LazySSH includes the host key and login prompts. Calls go through `dbReady` / `kafkaReady`, which wait for the transport first.
+
 
 ---
 

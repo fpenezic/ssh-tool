@@ -11,7 +11,7 @@
   import { connectionActions, withTakeover } from "./connectionActions.svelte";
   import { probeState } from "./probeState.svelte";
   import { workspaces } from "./workspaces.svelte";
-  import { networkProfiles } from "./networkProfiles.svelte";
+  import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { issues } from "./issues.svelte";
   import { updateCheck } from "./updateCheck.svelte";
@@ -109,8 +109,7 @@
   // ---- network profiles ----
   let npBusy = $state<Record<string, boolean>>({});
   function npLine(np: NetworkProfileInfo): string {
-    const state = np.paused ? "paused" : np.status.running ? "up" : "down";
-    return [profileKindTitle(np), np.mode || "manual", state].join(" - ");
+    return [profileKindTitle(np), np.mode || "manual", vpnState(np).text].join(" - ");
   }
   async function npToggle(np: NetworkProfileInfo) {
     npBusy = { ...npBusy, [np.id]: true };
@@ -121,6 +120,7 @@
         if (!out.ok && out.cancelled) return;
         if (!out.ok) throw out.error;
         if (!out.value.running) toast.err(`Tunnel ${np.name} did not start`);
+        else if (vpnSilent(np.kind, out.value)) toast.err(`${np.name} started, but the VPN server has not answered yet`);
       }
       await networkProfiles.load(true);
     } catch (e) {
@@ -415,7 +415,7 @@
           {#each networkProfiles.list as np (np.id)}
             {@const here = !isMobile || profileRunsHere(np)}
             <div class="row">
-              <span class="pill" class:up={np.status.running && !np.paused}></span>
+              <span class="pill" class:up={vpnState(np).tone === "ok"} class:silent={vpnSilent(np.kind, np.status)} title={vpnState(np).title}></span>
               <button class="name" onclick={() => view.openNetworkProfile(np.id)} title="Open in Settings">
                 <span class="nm">{np.name}</span>
                 <span class="sub">{npLine(np)}</span>
@@ -592,6 +592,7 @@
   .badge.down { background: var(--red); }
   .pill { width: 8px; height: 8px; border-radius: 50%; background: var(--overlay0); flex-shrink: 0; }
   .pill.up { background: var(--green); }
+  .pill.silent { background: var(--yellow); }
   .name {
     flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start;
     background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; color: var(--text);

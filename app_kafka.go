@@ -70,6 +70,7 @@ type kafkaCluster struct {
 	info    KafkaClusterInfo
 	cluster *kafka.Cluster
 	lazy    *sshchan.LazySSH // nil unless Transport == "tunnel"
+	gate    *transportGate
 	// openTopics are the topic tabs the UI has open on this handle, so a
 	// window that did not open them (detach, redock, reload) shows the same
 	// tabs and adopts their consumers. Guarded by App.kafkaMu.
@@ -152,6 +153,7 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 	}
 
 	cfg.Dial = dial
+	kc.gate = a.newTransportGate(settings, kc.lazy, dial, bootstrap...)
 	cluster, err := kafka.Open(cfg)
 	if err != nil {
 		if kc.lazy != nil {
@@ -243,6 +245,19 @@ func (a *App) KafkaStatus(clusterID string) (*KafkaClusterInfo, error) {
 	return &info, nil
 }
 
+// kafkaReady is kafkaGet for a call to the brokers: it returns once the way
+// there stands.
+func (a *App) kafkaReady(clusterID string) (*kafkaCluster, error) {
+	kc, err := a.kafkaGet(clusterID)
+	if err != nil {
+		return nil, err
+	}
+	if err := kc.gate.wait(context.Background()); err != nil {
+		return nil, err
+	}
+	return kc, nil
+}
+
 // KafkaClose closes a handle: its consumers, its client and its SSH session.
 // Unknown ids are ignored. The teardown runs in the background so closing a
 // tab never waits for a consumer's poll to return.
@@ -272,7 +287,7 @@ func (a *App) KafkaClose(clusterID string) {
 
 // KafkaOverview reads the brokers and the topic / partition counts.
 func (a *App) KafkaOverview(clusterID string) (*kafka.Overview, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +298,7 @@ func (a *App) KafkaOverview(clusterID string) (*kafka.Overview, error) {
 
 // KafkaTopics lists the topics with partition, replica and message counts.
 func (a *App) KafkaTopics(clusterID string, includeInternal bool) ([]kafka.TopicSummary, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +309,7 @@ func (a *App) KafkaTopics(clusterID string, includeInternal bool) ([]kafka.Topic
 
 // KafkaTopicDetail reads one topic's partitions, offsets and configs.
 func (a *App) KafkaTopicDetail(clusterID, topic string) (*kafka.TopicDetail, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +321,7 @@ func (a *App) KafkaTopicDetail(clusterID, topic string) (*kafka.TopicDetail, err
 // KafkaConsumeStart starts a consumer and returns its id. It never joins a
 // group or commits an offset.
 func (a *App) KafkaConsumeStart(clusterID string, req kafka.ConsumeRequest) (string, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return "", err
 	}
@@ -487,7 +502,7 @@ func (a *App) KafkaList() []KafkaClusterInfo {
 
 // KafkaTopicMetrics samples a topic's offsets and on-disk size.
 func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +513,7 @@ func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, e
 
 // KafkaGroups lists the consumer groups with their lag.
 func (a *App) KafkaGroups(clusterID string) ([]kafka.GroupSummary, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -509,7 +524,7 @@ func (a *App) KafkaGroups(clusterID string) ([]kafka.GroupSummary, error) {
 
 // KafkaGroup describes one consumer group: members and per-partition lag.
 func (a *App) KafkaGroup(clusterID, group string) (*kafka.GroupDetail, error) {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -521,7 +536,7 @@ func (a *App) KafkaGroup(clusterID, group string) (*kafka.GroupDetail, error) {
 // kafkaWrite runs one write on a writable handle and records it in the audit
 // log, successful or not.
 func (a *App) kafkaWrite(clusterID, action string, meta map[string]string, fn func(context.Context, *kafka.Cluster) error) error {
-	kc, err := a.kafkaGet(clusterID)
+	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return err
 	}

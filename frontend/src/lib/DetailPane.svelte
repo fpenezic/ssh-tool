@@ -50,7 +50,7 @@
   import PasswordStrengthMeter from "./PasswordStrengthMeter.svelte";
   import CredentialCreate from "./CredentialCreate.svelte";
   import DynamicEntryDetail from "./DynamicEntryDetail.svelte";
-  import { networkProfiles } from "./networkProfiles.svelte";
+  import { networkProfiles, vpnState } from "./networkProfiles.svelte";
   import KafkaSettingsEditor from "./KafkaSettingsEditor.svelte";
   import { applyKafkaDraft, kafkaDraftFrom, kafkaDraftSame, type KafkaDraft } from "./kafkaDraft";
   import { kafkaEnabledFor, kafkaInheritedFrom } from "./kafkaState.svelte";
@@ -1446,10 +1446,6 @@
     return { np: networkProfiles.list.find((p) => p.id === id) ?? null, id, from };
   });
   let netSelectEl = $state<HTMLSelectElement | null>(null);
-  function netState(np: NetworkProfileInfo): { text: string; tone: string } {
-    if (np.paused) return { text: "paused", tone: "warn" };
-    return np.status.running ? { text: "up", tone: "ok" } : { text: "down", tone: "off" };
-  }
   const connChain = $derived(connChainState.hops);
   const connChainNote = $derived(connChainState.note);
 
@@ -3507,8 +3503,8 @@
                 <span>{np.name}</span>
                 <span class="net-meta">{profileKindTitle(np)}{np.mode === "auto" ? " - auto" : ""}</span>
                 {#if profileRunsHere(np)}
-                  {@const st = netState(np)}
-                  <span class="net-state {st.tone}">{st.text}</span>
+                  {@const st = vpnState(np)}
+                  <span class="net-state {st.tone}" title={st.title}>{st.text}</span>
                 {:else}
                   <span class="net-state warn" title={NOT_ON_MOBILE_TITLE}>{np.mode === "auto" ? "direct on mobile" : "not on mobile"}</span>
                 {/if}

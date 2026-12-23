@@ -91,6 +91,46 @@ type activeForward struct {
 	started  int64
 
 	done chan struct{}
+
+	// Accepted connections, so a stop ends them too: a browser keeps one open
+	// for minutes and would go on loading pages through a stopped forward.
+	connMu  sync.Mutex
+	conns   map[net.Conn]struct{}
+	stopped bool
+}
+
+// hold keeps an accepted connection until release. False when the forward was
+// stopped meanwhile; the connection is closed then.
+func (f *activeForward) hold(c net.Conn) bool {
+	f.connMu.Lock()
+	defer f.connMu.Unlock()
+	if f.stopped {
+		_ = c.Close()
+		return false
+	}
+	if f.conns == nil {
+		f.conns = map[net.Conn]struct{}{}
+	}
+	f.conns[c] = struct{}{}
+	return true
+}
+
+func (f *activeForward) release(c net.Conn) {
+	f.connMu.Lock()
+	delete(f.conns, c)
+	f.connMu.Unlock()
+}
+
+// closeConns ends what is open. Closing the accepted side is enough: the
+// copy loops close the other one.
+func (f *activeForward) closeConns() {
+	f.connMu.Lock()
+	open := f.conns
+	f.conns, f.stopped = nil, true
+	f.connMu.Unlock()
+	for c := range open {
+		_ = c.Close()
+	}
 }
 
 func (f *activeForward) snapshot() ForwardStatus {
@@ -247,6 +287,10 @@ func (p *ForwardPool) acceptLocal(af *activeForward, client *ssh.Client) {
 		default:
 		}
 		go func(local net.Conn) {
+			if !af.hold(local) {
+				return
+			}
+			defer af.release(local)
 			remoteAddr := fmt.Sprintf("%s:%d", af.remoteHost, af.remotePort)
 			remote, err := client.Dial("tcp", remoteAddr)
 			if err != nil {
@@ -311,6 +355,10 @@ func (p *ForwardPool) acceptDynamic(af *activeForward, client *ssh.Client) {
 		default:
 		}
 		go func(local net.Conn) {
+			if !af.hold(local) {
+				return
+			}
+			defer af.release(local)
 			defer local.Close()
 			dest, err := handleSocks5(local)
 			if err != nil {
@@ -392,6 +440,10 @@ func (p *ForwardPool) acceptRemote(af *activeForward) {
 		default:
 		}
 		go func(remote net.Conn) {
+			if !af.hold(remote) {
+				return
+			}
+			defer af.release(remote)
 			localAddr := net.JoinHostPort(af.remoteHost, strconv.Itoa(int(af.remotePort)))
 			local, err := net.DialTimeout("tcp", localAddr, 10*time.Second)
 			if err != nil {
@@ -471,6 +523,10 @@ func (p *ForwardPool) acceptReverseProxy(af *activeForward) {
 		default:
 		}
 		go func(remote net.Conn) {
+			if !af.hold(remote) {
+				return
+			}
+			defer af.release(remote)
 			defer remote.Close()
 			br := bufio.NewReader(remote)
 			tgt, err := handleHTTPProxy(remote, br)
@@ -543,6 +599,7 @@ func (p *ForwardPool) Stop(id string) error {
 		_ = af.listener.Close()
 	}
 	close(af.done)
+	af.closeConns()
 	return nil
 }
 

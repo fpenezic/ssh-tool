@@ -6,6 +6,19 @@
 import { api, type NetworkProfileInfo } from "./api";
 import { EventsOn } from "./wailsRuntime";
 
+// A WireGuard device runs whether or not the other side is there: until the
+// first handshake nobody has answered. The other kinds only run once logged in.
+export function vpnSilent(kind: string, st: { running: boolean; last_handshake?: number }): boolean {
+  return kind === "wireguard" && st.running && !st.last_handshake;
+}
+
+export function vpnState(np: NetworkProfileInfo): { text: string; tone: "ok" | "warn" | "off"; title: string } {
+  if (np.paused) return { text: "paused", tone: "warn", title: "Paused: connections dial directly" };
+  if (!np.status.running) return { text: "down", tone: "off", title: "Comes up with the first connection through it" };
+  if (vpnSilent(np.kind, np.status)) return { text: "no reply yet", tone: "warn", title: "Started, but the VPN server has not answered yet. Check its address and keys, and that UDP gets through." };
+  return { text: "up", tone: "ok", title: "" };
+}
+
 class NetworkProfilesStore {
   list = $state<NetworkProfileInfo[]>([]);
   loading = $state(false);

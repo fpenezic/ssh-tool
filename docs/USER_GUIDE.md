@@ -169,6 +169,7 @@ right:
   moves on to the release itself when it ships. Leaving the channel keeps
   an installed candidate until a release overtakes it - there is no
   downgrade.
+- **Port forwards** - a click on their count (or on **Tunnels**, with tunnel-only connections around) lists every active one: its address, the whole way it takes (VPN, jump hosts, connection), traffic, **Open URL...** and Stop.
 - A log tail segment shows while any log tail runs (open, minimised or in
   its own window), the way captures do: click it to open the tail, or
   pick one when several run.
@@ -1707,7 +1708,7 @@ nothing is run again - and can be shared with an LLM.
 
 The left column lists the databases (system ones behind the **system**
 box) with their size. Expanding one lists its tables and views - grouped by
-schema on PostgreSQL - with an estimated row count; the filter box narrows
+schema on PostgreSQL - with a row count ("~" marks the server's own estimate; **Count rows** in the menu counts them); the filter box narrows
 them. A click on a table opens it in a tab; the icon next to a database
 opens a new query tab on it.
 
@@ -1986,6 +1987,8 @@ Dynamic and local forwards both have an **Open URL...** button and
 per-forward **bookmarks** - the URLs you reach through that tunnel,
 as quick-launch buttons. They appear in the forwards list, in the
 tunnel popover on a pane header, and in the quick palette.
+
+**Web pages through this tunnel** on a forward's card holds its bookmarks. After **Open URL...** with an address typed by hand, **Save this page** keeps it there. Stopping a forward also ends the connections open through it, so a page already loaded stops working too.
 
 **Bookmarks in the connection tree.** The bookmark button on a
 bookmark's chip (or **In tree** when adding one) shows it as a row under
@@ -2444,7 +2447,7 @@ several profiles can be up at once toward different networks.
 
 Manage profiles in **Settings > Network profiles**: the list on the
 left holds **Plugins & proxy** (plugins, defaults, the app proxy), your profiles
-(a green dot when the tunnel is up, **via proxy** when it is reachable
+(a green dot when the tunnel is up, yellow while a WireGuard server has not answered yet, **via proxy** when it is reachable
 through the app proxy) and **New profile**. A profile opens on four tabs:
 **Overview** (mode, idle stop, how many connections and web bookmarks use
 it, when the session ends), **Settings** (the profile itself, and Delete),

@@ -981,7 +981,33 @@ func (a *App) ensureWgTunnel(profileID string) (*wg.Tunnel, error) {
 	// Claim presence for this WG profile across synced machines.
 	go a.presencePublish(profileID, kindWireguard)
 	EventsEmit("network_tunnel_changed", profileID)
+	go func() {
+		if a.awaitHandshake(profileID, t, 0) {
+			EventsEmit("network_tunnel_changed", profileID)
+		}
+	}()
 	return t, nil
+}
+
+// awaitHandshake waits until the tunnel's peer has answered, for at most
+// limit (0 = as long as the tunnel lives).
+func (a *App) awaitHandshake(profileID string, t *wg.Tunnel, limit time.Duration) bool {
+	start := time.Now()
+	for a.wgman.Get(profileID) == t {
+		if a.wgman.Status(profileID).LastHandshake > 0 {
+			return true
+		}
+		passed := time.Since(start)
+		if limit > 0 && passed >= limit {
+			return false
+		}
+		if passed < 10*time.Second {
+			time.Sleep(100 * time.Millisecond)
+		} else {
+			time.Sleep(time.Second)
+		}
+	}
+	return false
 }
 
 // storeWgProfile strips secrets into the vault and persists the rest.
@@ -1759,6 +1785,10 @@ func (a *App) NetworkProfileTest(id string) (*wg.Status, error) {
 	}
 	if _, err := a.ensureTunnel(row); err != nil {
 		return nil, err
+	}
+	if t := a.wgman.Get(id); t != nil {
+		// A device that is up says nothing about the other side.
+		a.awaitHandshake(id, t, 4*time.Second)
 	}
 	st := a.tunnelStatus(id)
 	return &st, nil

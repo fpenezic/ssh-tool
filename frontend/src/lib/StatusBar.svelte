@@ -25,7 +25,7 @@
   import { IconBroadcast, IconHost, IconFolder, IconTunnel, IconLock, IconActivity, IconRefresh, IconCpu, IconMemory, IconDisk, IconUsers, IconVpn, IconBot, IconSave, IconUpload, IconDownload, IconFile, IconPopOut, IconBastion, IconContainer } from "./iconMap";
   import McpActivityPanel from "./McpActivityPanel.svelte";
   import { mcpCounterTitle } from "./mcpLevel";
-  import { networkProfiles } from "./networkProfiles.svelte";
+  import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
   import { terminalPrefs } from "./terminalPrefs.svelte";
   import type { ServerStats } from "./api";
   import { syncState } from "./syncState.svelte";
@@ -317,6 +317,8 @@
   const runningVpns = $derived(
     networkProfiles.list.filter((p) => p.status.running),
   );
+
+  const silentVpns = $derived(runningVpns.filter((p) => vpnSilent(p.kind, p.status)));
 
   const liveCount = $derived(
     sessions.tabs.filter((s) => s.status === "connected").length,
@@ -716,17 +718,24 @@
        (tooltip + panel header): two cable icons with overlapping counts
        side by side read as one thing said twice. -->
   {#if tunnelCount > 0 && shows("forwards") && !(tunnels.list.length > 0 && shows("tunnels"))}
-    <span class="seg tunnels" title="{tunnelCount} active port forward{tunnelCount === 1 ? "" : "s"}">
-      <IconTunnel size={11} />
-      <span>{tunnelCount}</span>
-    </span>
+    <div class="tun-wrap">
+      <button class="seg tunnels" onclick={() => (showTunnelsPanel = !showTunnelsPanel)}
+        title="{tunnelCount} active port forward{tunnelCount === 1 ? "" : "s"} - click for the list">
+        <IconTunnel size={11} />
+        <span>{tunnelCount}</span>
+      </button>
+      {#if showTunnelsPanel}
+        <div class="tun-pop"><TunnelsPanel forwardCount={tunnelCount} onClose={() => (showTunnelsPanel = false)} /></div>
+      {/if}
+    </div>
   {/if}
 
   {#if runningVpns.length > 0}
     <button
       class="seg vpn"
       onclick={() => view.setTabSettingsSection("network")}
-      title={`VPN up: ${runningVpns.map((p) => p.name).join(", ")} - click to manage`}
+      class:silent={silentVpns.length > 0}
+      title={`VPN: ${runningVpns.map((p) => `${p.name} (${vpnState(p).text})`).join(", ")} - click to manage`}
     >
       <IconVpn size={11} />
       <span>{runningVpns.length === 1 ? runningVpns[0].name : runningVpns.length}</span>
@@ -1093,6 +1102,7 @@
   .seg.has-error { color: var(--yellow-text); }
   .seg.bcast { color: var(--peach-text); }
   .seg.vpn { color: var(--mauve, #b675f0); }
+  .seg.vpn.silent { color: var(--yellow-text); }
   /* A long jump chain is cut; the tooltip has it whole. */
   .seg-clip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Server-status readout: a group of small icon+number stats for the
@@ -1117,7 +1127,7 @@
   .seg.stats .stat.shell { color: var(--overlay1); }
   .seg.stats .stat.lvl-warn { color: var(--yellow-text); }
   .seg.stats .stat.lvl-crit { color: var(--red-text); }
-  .seg.tunnels { color: var(--green-text); }
+  .seg.tunnels { color: var(--green-text); cursor: pointer; }
   /* A process in the background, not a path: apart from the lilac VPNs and bastions. */
   .seg.ci { color: var(--teal-text); }
   .seg.mcp { color: var(--blue-text); }
