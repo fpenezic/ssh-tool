@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"strings"
 
+	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
 )
 
-// Forward is one parsed port forward, with the app's meaning of the two
-// sides: Local is the address on this machine and Remote the one on the
-// server. A local or dynamic forward listens on Local, a remote one listens
-// on Remote and leads to Local.
+// Forward is one parsed port forward, in the app's columns: Local is always
+// the side that listens (on the server for a remote forward) and Remote where
+// it leads (for a remote forward, a host seen from this machine).
 type Forward struct {
 	Kind       string // "local" | "remote" | "dynamic"
 	LocalAddr  string
@@ -34,23 +34,28 @@ type Hop struct {
 }
 
 // Same tells whether a connection that was there before the import can stand
-// for an imported host of its name: the same address, and no user or port of
-// its own that says otherwise. What it inherits from a folder is left to it,
-// except that an imported port other than 22 has to be its own.
-func Same(c *store.Connection, host, user string, port uint16) bool {
+// for an imported host of its name: the same address, and the user and port it
+// ends up with, folders included, are the imported ones.
+func Same(db *store.DB, c *store.Connection, host, user string, port uint16) bool {
 	if !strings.EqualFold(c.Hostname, host) {
 		return false
 	}
-	if u := c.Overrides.Username; u != nil && *u != "" && user != "" && *u != user {
+	s, err := resolver.ResolveConnection(db, c.ID)
+	if err != nil {
 		return false
 	}
-	if port == 0 {
-		port = 22
+	if user != "" {
+		have := s.Username
+		if have == nil && s.AuthRef != nil {
+			if cred, err := db.GetCredential(*s.AuthRef); err == nil && cred != nil {
+				have = cred.DefaultUsername
+			}
+		}
+		if have == nil || *have != user {
+			return false
+		}
 	}
-	if p := c.Overrides.Port; p != nil && *p != 0 {
-		return *p == port
-	}
-	return port == 22
+	return s.Port == port || port == 0 && s.Port == 22
 }
 
 // Chain links hops, first dialled first.
@@ -135,9 +140,6 @@ func Parse(kind, listen, target string) (Forward, bool) {
 	host, tport, ok := Target(target)
 	if !ok {
 		return Forward{}, false
-	}
-	if kind == "remote" {
-		return Forward{Kind: kind, RemoteHost: addr, RemotePort: port, LocalAddr: host, LocalPort: tport}, true
 	}
 	return Forward{Kind: kind, LocalAddr: addr, LocalPort: port, RemoteHost: host, RemotePort: tport}, true
 }

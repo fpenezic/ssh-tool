@@ -49,7 +49,12 @@ class NetworkProfilesStore {
         this.loaded = true;
       }
     } catch (e) {
-      if (gen === this.gen) this.error = String(e);
+      if (gen === this.gen) {
+        this.error = String(e);
+        // It may have overtaken a load that would have succeeded: with
+        // nothing to show yet, ask again.
+        if (!this.loaded) setTimeout(() => { if (gen === this.gen) void this.load(true); }, 2000);
+      }
     } finally {
       if (gen === this.gen) this.loading = false;
     }

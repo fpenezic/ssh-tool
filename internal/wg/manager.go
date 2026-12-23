@@ -37,11 +37,12 @@ type Tunnel struct {
 //
 // A dial that timed out while the peer is silent comes back as *SilentError.
 func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	c, err := t.dial(ctx, network, addr)
+	var went []netip.Addr // the addresses that were dialled
+	c, err := t.dial(ctx, network, addr, &went)
 	if err != nil && timedOut(err) {
 		// Only the peer the packets went to counts: another one may answer,
 		// and an address no peer carries never leaves this machine.
-		if st, silent := t.silentPeer(addr, err); silent {
+		if st, silent := t.silentPeer(went); silent {
 			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
 		}
 	}
@@ -81,13 +82,16 @@ func timedOut(err error) bool {
 	return strings.Contains(s, "i/o timeout") || strings.Contains(s, "timed out")
 }
 
-func (t *Tunnel) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+func (t *Tunnel) dial(ctx context.Context, network, addr string, went *[]netip.Addr) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
-	if err != nil || len(t.search) == 0 || strings.Contains(host, ".") || strings.Contains(host, ":") || strings.EqualFold(host, "localhost") {
+	if err != nil {
 		return t.tnet.DialContext(ctx, network, addr)
 	}
+	if len(t.search) == 0 || strings.Contains(host, ".") || strings.Contains(host, ":") || strings.EqualFold(host, "localhost") {
+		return t.dialName(ctx, network, host, port, went)
+	}
 	for _, d := range t.search {
-		c, err := t.tnet.DialContext(ctx, network, net.JoinHostPort(host+"."+d, port))
+		c, err := t.dialName(ctx, network, host+"."+d, port, went)
 		if err == nil {
 			return c, nil
 		}
@@ -100,7 +104,45 @@ func (t *Tunnel) dial(ctx context.Context, network, addr string) (net.Conn, erro
 			return nil, err
 		}
 	}
-	return t.tnet.DialContext(ctx, network, addr)
+	return t.dialName(ctx, network, host, port, went)
+}
+
+// dialName is netstack's DialContext in two steps, so that went holds the
+// addresses the name stands for; none when its lookup failed.
+func (t *Tunnel) dialName(ctx context.Context, network, host, port string, went *[]netip.Addr) (net.Conn, error) {
+	*went = nil
+	names, err := t.tnet.LookupContextHost(ctx, host)
+	if err != nil {
+		return nil, &net.OpError{Op: "dial", Net: network, Err: err}
+	}
+	for _, n := range names {
+		if ip, err := netip.ParseAddr(n); err == nil {
+			*went = append(*went, ip)
+		}
+	}
+	var first error
+	for i, n := range names {
+		one, cancel := ctx, context.CancelFunc(func() {})
+		if dl, ok := ctx.Deadline(); ok && i < len(names)-1 {
+			// A share of the time for each address, two seconds at least.
+			one, cancel = context.WithTimeout(ctx, max(time.Until(dl)/time.Duration(len(names)-i), 2*time.Second))
+		}
+		c, err := t.tnet.DialContext(one, network, net.JoinHostPort(n, port))
+		cancel()
+		if err == nil {
+			return c, nil
+		}
+		if first == nil {
+			first = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if first == nil {
+		first = &net.OpError{Op: "dial", Net: network, Err: errors.New("the name has no address")}
+	}
+	return nil, first
 }
 
 // Status is a point-in-time snapshot for the UI, parsed from the
@@ -218,21 +260,11 @@ func (m *Manager) Status(profileID string) Status {
 }
 
 // silentPeer finds the peer a timed out dial waited for and tells whether it
-// has not answered lately: the resolver's when the name lookup timed out, the
-// destination's otherwise.
-func (t *Tunnel) silentPeer(addr string, dialErr error) (Status, bool) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return Status{}, false
-	}
-	var ips []netip.Addr
-	var dnsErr *net.DNSError
-	if ip, err := netip.ParseAddr(host); err == nil {
-		ips = []netip.Addr{ip}
-	} else if errors.As(dialErr, &dnsErr) || len(t.dns) == 0 {
+// has not answered lately: the one that carries the addresses dialled, or the
+// resolver's when the name was not resolved.
+func (t *Tunnel) silentPeer(ips []netip.Addr) (Status, bool) {
+	if len(ips) == 0 {
 		ips = t.dns
-	} else {
-		ips = t.lookup(host)
 	}
 	var last Status
 	found := false
@@ -247,34 +279,6 @@ func (t *Tunnel) silentPeer(addr string, dialErr error) (Status, bool) {
 		last, found = st, true
 	}
 	return last, found
-}
-
-// lookup resolves a name again after its dial failed, the way dial does; the
-// resolver has just answered, so this is quick.
-func (t *Tunnel) lookup(host string) []netip.Addr {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	names := []string{host}
-	if !strings.Contains(host, ".") {
-		names = nil
-		for _, d := range t.search {
-			names = append(names, host+"."+d)
-		}
-		names = append(names, host)
-	}
-	for _, n := range names {
-		var out []netip.Addr
-		as, err := t.tnet.LookupContextHost(ctx, n)
-		for _, a := range as {
-			if ip, perr := netip.ParseAddr(a); perr == nil {
-				out = append(out, ip)
-			}
-		}
-		if err == nil && len(out) > 0 {
-			return out
-		}
-	}
-	return nil
 }
 
 // peerFor is the state of the peer whose allowed IPs carry ip. The longest

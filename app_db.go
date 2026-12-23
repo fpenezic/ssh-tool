@@ -542,9 +542,18 @@ func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, op
 	if err != nil {
 		return nil, err
 	}
+	before := dh.h.Session(tabKey)
 	sess, err := a.dbSession(dh, tabKey, database)
 	if err != nil {
 		return nil, err
+	}
+	if waitCtx.Err() != nil && ctx.Err() == nil {
+		// Opened for this run, and not taken over by a newer one: the tab
+		// may be gone.
+		if sess != before && dh.h.Session(tabKey) == sess {
+			dh.h.CloseSession(tabKey)
+		}
+		return nil, errDbStopped
 	}
 	results := sess.Run(ctx, script, opts)
 	for _, r := range results {

@@ -604,7 +604,7 @@
     }
     // Typed by hand: offer to keep it.
     const port = spec.kind === "local" && !spec.local_port ? statusOf(spec.id)?.local_port : 0;
-    const save = port ? withPortPlaceholder(target, port) : target;
+    const save = port ? withPortPlaceholder(target, spec.local_addr, port) : target;
     const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === save || b.url === target);
     offerSave = !url && !known ? { spec: spec.id, url: save, opened: target } : null;
   }

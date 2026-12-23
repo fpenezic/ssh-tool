@@ -223,20 +223,24 @@ func containerEngine(engine string) string {
 
 // The checks behind logTailNeedsRoot. The file check calls a
 // file that is not there readable when its nearest directory can be searched:
-// tail then waits for it, and sudo would find no more.
+// tail then waits for it, and a password would find no more. With a sudo that
+// asks nothing ($2) root waits for it, who can read it whatever its mode is.
 const (
-	fileReadableScript = `p=$1; [ -r "$p" ] && exit 0; [ -e "$p" ] && exit 1; ` +
+	fileReadableScript = `p=$1; [ -r "$p" ] && exit 0; [ -e "$p" ] && exit 1; [ "$2" = sudo ] && exit 1; ` +
 		`d=$(dirname -- "$p"); while [ ! -e "$d" ]; do n=$(dirname -- "$d"); [ "$n" = "$d" ] && exit 1; d=$n; done; [ -x "$d" ]`
 	journalReadableScript = `for f in /var/log/journal/*/system.journal /run/log/journal/*/system.journal; do [ -r "$f" ] && exit 0; done; exit 1`
 )
 
 // logTailNeedsRoot tells whether the login itself cannot read the log. sh -c
 // because the login shell may not be a POSIX one.
-func logTailNeedsRoot(ctx context.Context, client *ssh.Client, opts LogTailOptions) bool {
+func logTailNeedsRoot(ctx context.Context, client *ssh.Client, opts LogTailOptions, freeSudo bool) bool {
 	var probe string
 	switch opts.Kind {
 	case LogTailFile:
 		probe = "sh -c " + shellQuote(fileReadableScript) + " sh " + shellQuote(opts.Path)
+		if freeSudo {
+			probe += " sudo"
+		}
 	case LogTailJournal:
 		probe = "sh -c " + shellQuote(journalReadableScript)
 	default:
@@ -285,7 +289,7 @@ func StartLogTail(
 		defer close(h.done)
 		defer cancel()
 		cmd, prompt := baseCmd, "" // prompt "" = sudo has nothing to ask
-		if !rootUser && logTailNeedsRoot(ctx, client, opts) {
+		if !rootUser && logTailNeedsRoot(ctx, client, opts, sudoNoPwd) {
 			if sudoNoPwd {
 				cmd = "sudo -n " + baseCmd
 			} else {

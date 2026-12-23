@@ -257,14 +257,14 @@ func TestLogTailSudoPassword(t *testing.T) {
 // Stop ends a tail whose first check hangs on the server.
 func TestLogTailStopDuringProbe(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\ntouch \"$0.on\"\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	h, err := StartLogTail(execServer(t, dir), false, false, LogTailOptions{Kind: LogTailContainer, Container: "x"}, nil, func(string, string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
+	waitTail(t, h, "the check", func() bool { _, err := os.Stat(filepath.Join(dir, "docker.on")); return err == nil })
 	h.Stop()
 	select {
 	case <-h.Done():
