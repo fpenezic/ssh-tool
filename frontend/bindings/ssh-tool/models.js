@@ -3437,6 +3437,75 @@ export class CatalogSuggestResult {
 }
 
 /**
+ * CheckStep is one step on the way to a connection, for "Check connection".
+ */
+export class CheckStep {
+    /**
+     * Creates a new CheckStep instance.
+     * @param {Partial<CheckStep>} [$$source = {}] - The source object to create the CheckStep.
+     */
+    constructor($$source = {}) {
+        if (!("kind" in $$source)) {
+            /**
+             * "network" | "jump" | "target"
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("address" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["address"] = "";
+        }
+        if (!("state" in $$source)) {
+            /**
+             * State: "waiting", "running", "ok", "failed", "reached" (it answers, but
+             * no login is saved for it), "unused" (a VPN that was not needed).
+             * @member
+             * @type {string}
+             */
+            this["state"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+        if (!("ms" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["ms"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CheckStep instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CheckStep}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CheckStep(/** @type {Partial<CheckStep>} */($$parsedSource));
+    }
+}
+
+/**
  * CheckpointConfig is the stored (secretless) Check Point profile.
  */
 export class CheckpointConfig {

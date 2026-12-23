@@ -448,7 +448,7 @@ dialog back. The x button stops the transfer (after asking) and closes.
 - **Clone connection** (single only)
 - **Export...** - opens an export modal carrying just this set of
   connections in TOML or JSON. See [Import / Export](#import-export).
-- **Move to folder...**
+- **Move to folder...** - also by dragging. A connection with a user, port, credential, jump host or network of its own keeps it over the folder's; a message says so, and a click on it lists them and offers the folder's instead.
 - **Delete connection** (with confirm dialog listing each victim)
 
 ### Right-click on a folder
@@ -550,6 +550,7 @@ The fields come in this order: what the connection is (name, host), how you log 
 **Connection**
 
 - **Path** - the route as it will be dialled: this computer, the network profile the first hop goes through (a dashed card in the VPN colour, with its kind, up / down / paused and "auto" when it is used only if the host is not reachable directly), each jump hop with its connection's icon, then this host. The line under it says where the chain and the network come from: this connection, a folder, or - when the connection sets no network itself - the bastion that supplies the first hop, whose network profile the first hop then uses. Clicking the network card jumps to the **Network** setting. **Show steps** on that line opens a table under the Path, one row per step (the network, each jump hop, this host): the address it dials as `user@host:port`, what it signs in with, and where each value comes from (this connection, a folder, the bastion, the credential's default user). This host's row also shows the TOTP item and **Become user**. A placeholder you have not bound shows in orange and opens Settings -> Catalogs. The table follows unsaved edits, and stays open or closed as you left it. **Edit chain** opens the editor: one row per hop, in connect order. A hop is either **Manual** (hostname, port, user, credential) or a **Saved connection**: any saved connection or any host of an inventory folder. A saved-connection hop reads the bastion's address, user, credential and its own jump chain at connect time, so changing the bastion once changes every chain through it; an inventory host follows its address from the last refresh. A bastion inside the folder it is the jump host for connects directly. If the bastion is deleted, or drops out of its inventory, the connect says so. A hop with no host (added and left blank, or a bastion an import could not link) shows in red as **empty hop** in the Path and in the editor; saving from the editor refuses it, and connecting stops and names the hop instead of dialling this machine.
+- **Check connection** (next to **Show steps**, and in the right-click menu) tries that whole way: the VPN, each jump host, the server, one line each with the time it took. It uses the saved settings and logins, opens no shell and closes again. It says where the way stops and why; a VPN that does not answer is named instead of the bastion behind it. A login that is not saved is not asked for: the check stops there and says that the host answers. An unknown host key and a browser sign-in (opkssh, a VPN) still ask. After a password change, **Check login** on the credential does this for a connection that uses it.
 - **Network** - route the first SSH hop through a network profile
   (VPN), or Direct.
 - **Auto-reconnect** - On / Off / Inherit. When on, sessions that
@@ -1368,7 +1369,7 @@ critical, keep a copy.
 
 ### Follow the shell
 
-The **⇄** button makes the browser follow the directory your shell is
+The **Follow shell** button makes the browser follow the directory your shell is
 in. It is off by default and set per pane.
 
 This relies on the shell announcing its directory with OSC 7. Many

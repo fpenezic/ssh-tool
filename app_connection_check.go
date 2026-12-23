@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"ssh-tool/internal/creds"
+	"ssh-tool/internal/resolver"
+	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
+	"ssh-tool/internal/wg"
+)
+
+// CheckStep is one step on the way to a connection, for "Check connection".
+type CheckStep struct {
+	Kind    string `json:"kind"` // "network" | "jump" | "target"
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	// State: "waiting", "running", "ok", "failed", "reached" (it answers, but
+	// no login is saved for it), "unused" (a VPN that was not needed).
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	Ms    int64  `json:"ms"`
+}
+
+// ConnectionCheck goes the whole way to a connection with what is saved, step
+// by step, and closes it again: no shell, no login prompts. Every change is
+// emitted as "connection_check:<id>" with all steps; the last state is the
+// result. The error is only for a check that could not begin.
+func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
+	conn, err := a.db.GetConnection(connectionID)
+	if err != nil {
+		return nil, err
+	}
+	if conn.Protocol != "" && conn.Protocol != "ssh" {
+		return nil, fmt.Errorf("only an SSH connection can be checked")
+	}
+	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
+	if settings.Hostname == "" {
+		return nil, fmt.Errorf("connection has no hostname")
+	}
+	if conn.PasswordVaultKey != nil && a.vault.Status().Kind != creds.StatusUnlocked {
+		return nil, fmt.Errorf("the vault is locked: unlock it first, the saved password is in it")
+	}
+	settings.TunnelOnly = true // no shell
+	a.useSavedLogin(conn, settings)
+
+	c := newConnCheck(settings, conn.Name, a.networkProfileName(settings.NetworkProfileID), func(steps []CheckStep) {
+		EventsEmit("connection_check:"+connectionID, steps)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer a.registerConnectCancel(checkCancelKey(connectionID), cancel)()
+	sess, err := sshlayer.Connect(sshlayer.WithCheck(ctx, c.event), a.db, a.vault, settings, sshChanNullSink{},
+		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
+	if sess != nil {
+		sess.Disconnect()
+	}
+	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(err == nil)})
+	return c.finish(err), nil
+}
+
+// ConnectionCheckCancel stops a running check.
+func (a *App) ConnectionCheckCancel(connectionID string) {
+	a.SshCancelConnect(checkCancelKey(connectionID))
+}
+
+func checkCancelKey(id string) string { return "check:" + id }
+
+// useSavedLogin completes resolved settings with what a connect signs in with
+// beside them: the connection's own password and its credential's user.
+func (a *App) useSavedLogin(conn *store.Connection, settings *store.ResolvedSettings) {
+	if conn.PasswordVaultKey != nil && a.vault.Status().Kind == creds.StatusUnlocked {
+		if p, ok, _ := a.vault.Get(*conn.PasswordVaultKey); ok && p != "" {
+			settings.PasswordOverride = &p
+		}
+	}
+	if settings.Username == nil && settings.AuthRef != nil {
+		if cred, e := a.db.GetCredential(*settings.AuthRef); e == nil && cred != nil && cred.DefaultUsername != nil {
+			settings.Username = cred.DefaultUsername
+		}
+	}
+}
+
+func (a *App) networkProfileName(id *string) string {
+	if id == nil {
+		return ""
+	}
+	if p, err := a.db.GetNetworkProfile(*id); err == nil && p != nil {
+		return p.Name
+	}
+	return "network profile"
+}
+
+// connCheck turns the events of a checked connect into its steps.
+type connCheck struct {
+	mu      sync.Mutex
+	steps   []CheckStep
+	net     int // 1 with a network step in front, 0 without
+	hop     int // the hop being tried
+	started time.Time
+	emit    func([]CheckStep)
+}
+
+func newConnCheck(s *store.ResolvedSettings, name, network string, emit func([]CheckStep)) *connCheck {
+	c := &connCheck{emit: emit, started: time.Now()}
+	if network != "" {
+		c.net = 1
+		c.steps = append(c.steps, CheckStep{Kind: "network", Name: network, State: "waiting"})
+	}
+	for _, h := range sshlayer.Hops(s) {
+		st := CheckStep{Kind: "jump", Name: h.Name, Address: net.JoinHostPort(h.Hostname, strconv.Itoa(int(h.Port))), State: "waiting"}
+		if h.Target {
+			st.Kind, st.Name = "target", name
+		}
+		if st.Name == "" {
+			st.Name = h.Hostname
+		}
+		c.steps = append(c.steps, st)
+	}
+	return c
+}
+
+func (c *connCheck) event(ev sshlayer.CheckEvent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := &c.steps[c.net+ev.Hop]
+	switch ev.Phase {
+	case "start":
+		c.hop, c.started = ev.Hop, time.Now()
+		st.State = "running"
+		if ev.Hop == 0 && c.net == 1 { // its tunnel comes up in the first dial
+			st.State, c.steps[0].State = "waiting", "running"
+		}
+	case "dialed":
+		if c.net == 1 {
+			switch ev.Via {
+			case "tunnel":
+				c.steps[0].State = "ok"
+			case "direct":
+				c.steps[0].State = "unused"
+			default:
+				return
+			}
+			c.steps[0].Ms = time.Since(c.started).Milliseconds()
+			st.State = "running"
+		}
+	case "ok":
+		st.State, st.Ms = "ok", time.Since(c.started).Milliseconds()
+	default:
+		return
+	}
+	c.emit(append([]CheckStep(nil), c.steps...))
+}
+
+func (c *connCheck) finish(err error) []CheckStep {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		at := &c.steps[c.net+c.hop]
+		var silent *wg.SilentError
+		// A VPN that did not come up, or whose own peer does not answer: the
+		// first hop was never tried.
+		if c.net == 1 && c.hop == 0 && (errors.As(err, &silent) || c.steps[0].State == "running" && strings.Contains(err.Error(), "network profile:")) {
+			at.State = "waiting"
+			at = &c.steps[0]
+		} else if c.net == 1 && c.steps[0].State == "running" {
+			c.steps[0].State = "waiting"
+		}
+		at.State, at.Error, at.Ms = "failed", err.Error(), time.Since(c.started).Milliseconds()
+		if errors.Is(err, sshlayer.ErrNoSavedLogin) {
+			at.State = "reached"
+		}
+	}
+	return append([]CheckStep{}, c.steps...)
+}

@@ -402,6 +402,15 @@ func isRealMount(fs, mount string, sizeKB int64) bool {
 	if sizeKB <= 0 {
 		return false
 	}
+	// In a container the overlay at / is its disk, and the files the runtime
+	// puts in show up as mounts of the host's.
+	if fs == "overlay" && mount == "/" {
+		return true
+	}
+	switch mount {
+	case "/etc/hosts", "/etc/hostname", "/etc/resolv.conf":
+		return false
+	}
 	switch fs {
 	case "tmpfs", "devtmpfs", "overlay", "squashfs", "none", "udev", "shm", "nsfs":
 		return false

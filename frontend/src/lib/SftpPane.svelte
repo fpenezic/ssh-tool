@@ -704,7 +704,7 @@
         ? (following ? `Following the shell (${shellCwd}) - click to stop` : `Follow the shell's directory (${shellCwd})`)
         : "The shell hasn't reported its directory - its prompt has to emit OSC 7. See the user guide (Follow the shell) for the one-liner."}
       aria-pressed={following}
-    >⇄</button>
+    >Follow shell</button>
     <button
       onclick={cdHere}
       disabled={!cwd}

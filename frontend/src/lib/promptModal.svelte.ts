@@ -4,6 +4,8 @@ interface PromptState {
   password: boolean;
   // An empty answer comes back as "" instead of null (Cancel stays null).
   allowEmpty: boolean;
+  // A folder to choose next to the text (askNewFolder).
+  folder?: { items: { value: string; path: string }[]; value: string };
   resolve: (value: string | null) => void;
 }
 
@@ -13,13 +15,14 @@ class PromptModalStore {
   // vanish and its caller wait forever.
   private waiting: PromptState[] = [];
 
-  show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean }): Promise<string | null> {
+  show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean; folder?: PromptState["folder"] }): Promise<string | null> {
     return new Promise((resolve) => {
       const next: PromptState = {
         message,
         defaultValue: opts?.defaultValue ?? "",
         password: opts?.password ?? false,
         allowEmpty: opts?.allowEmpty ?? false,
+        folder: opts?.folder,
         resolve,
       };
       if (this.pending) this.waiting.push(next);
@@ -43,6 +46,13 @@ class PromptModalStore {
 }
 
 export const promptModal = new PromptModalStore();
+
+/** Name and place of a new folder; "" is the top level. Null on Cancel. */
+export async function askNewFolder(items: { value: string; path: string }[], value: string): Promise<{ name: string; parentId: string } | null> {
+  const folder = $state({ items, value });
+  const name = await promptModal.show("Folder name?", { folder });
+  return name ? { name, parentId: folder.value } : null;
+}
 export const showPrompt = (
   message: string,
   defaultValueOrOpts?: string | { defaultValue?: string; password?: boolean; allowEmpty?: boolean },

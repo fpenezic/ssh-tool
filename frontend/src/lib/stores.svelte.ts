@@ -1447,6 +1447,10 @@ class ViewStore {
     return true;
   }
 
+  // "Add database..." in a connection's menu: DetailPane switches the database
+  // on in that connection's draft, once.
+  switchOnDb = $state<string | null>(null);
+
   // Set by reveal() to ask the connections Sidebar to scroll a row
   // into view once the tree has re-rendered with the ancestors
   // expanded. Sidebar consumes it in an $effect and nulls it back out.

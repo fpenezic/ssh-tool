@@ -11,6 +11,9 @@ import { tree, sessions, paneTabs, view, selection, credentials, type PaneNode }
 import { catalogBindGate } from "./catalogBindGate.svelte";
 import { vncSessions } from "./vncState.svelte.ts";
 import { kafkaTabs, kafkaEnabledFor } from "./kafkaState.svelte";
+import { connectionCheck } from "./connectionCheck.svelte";
+import { offerFolderSettings } from "./folderSettings";
+import { serviceCards, toggleCard } from "./serviceCards.svelte.ts";
 import { dbTabs, dbEnabledFor, dbTabTitle, dbTargetsFor, dbTreeRows } from "./dbState.svelte";
 import { askLogin } from "./loginModal.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
@@ -23,7 +26,7 @@ import { EventsOn } from "./wailsRuntime";
 import { connectPrefs, BULK_CONCURRENT, BULK_STAGGER_MS, BULK_CONFIRM_ABOVE } from "./connectPrefs.svelte";
 import { tunnels } from "./tunnels.svelte.ts";
 import type { MenuItem } from "./contextMenu.svelte.ts";
-import { IconPlay, IconStop, IconTunnel, IconTerminal, IconX, IconMonitor, IconDb, IconKafka } from "./iconMap";
+import { IconPlay, IconStop, IconTunnel, IconTerminal, IconX, IconMonitor, IconDb, IconKafka, IconActivity } from "./iconMap";
 
 // Bulk connect limits come from Settings -> Connection (connectPrefs):
 // confirm above N hosts, at most N handshakes at once, a stagger between
@@ -290,6 +293,7 @@ class ConnectionActionsStore {
     const m = this.movePending;
     this.movePending = null;
     if (!m) return;
+    const moved = m.connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== targetFolderId);
     // Run sequentially: parallel updates against the same SQLite file
     // produce "database is locked" failures which the IPC layer swallows
     // - we'd then see ~50% of the rows actually move and no error.
@@ -312,6 +316,7 @@ class ConnectionActionsStore {
       } catch (e) { console.error("move folder failed", id, e); }
     }
     await tree.load();
+    offerFolderSettings(moved);
   }
 
   cancelMove() { this.movePending = null; }
@@ -850,7 +855,21 @@ class ConnectionActionsStore {
       items.push({ label: "New session…", iconComponent: IconTerminal, onSelect: () => treeSessions.create(id) });
     }
     if (c?.overrides?.vnc_enabled) items.push({ label: "Open VNC console", iconComponent: IconMonitor, onSelect: () => this.openVncConnection(id) });
-    return [...items, ...this.openMenuItems(id)];
+    items.push(...this.openMenuItems(id));
+    if (c && (c.protocol === "ssh" || !c.protocol)) {
+      if (!dbEnabledFor(c)) items.push({ label: "Add database…", iconComponent: IconDb, onSelect: () => void this.addDatabase(id) });
+      if (!tree.isConnectionDisabled(id)) items.push({ label: "Check connection…", iconComponent: IconActivity, onSelect: () => void connectionCheck.open(id) });
+    }
+    return items;
+  }
+
+  // The connection's Services tab with the database switched on, ready to
+  // fill in; nothing is stored before Save.
+  async addDatabase(id: string) {
+    if (!(await selection.selectConnection(id))) return;
+    if (!(await view.forceEditorTab("db"))) return;
+    if (serviceCards.folded.includes("db")) toggleCard("db");
+    view.switchOnDb = id;
   }
 
   // A connection's databases and Kafka, for the context menu and the

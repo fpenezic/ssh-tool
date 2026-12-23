@@ -2,13 +2,14 @@
   import { registerUnsaved } from "./unsaved.svelte.ts";
   import TagInput from "./TagInput.svelte";
   import ExpiryInput from "./ExpiryInput.svelte";
-  import { credentials, selection, view } from "./stores.svelte";
+  import { tree, credentials, selection, view } from "./stores.svelte";
   import { toast } from "./toast.svelte";
   import { expiryInfo } from "./credExpiry";
   import { issues } from "./issues.svelte";
   import { expandedCredentials } from "./treeState.svelte";
   import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
+  import { connectionCheck } from "./connectionCheck.svelte";
   import { IconFolder, IconHost, IconSettings, IconVpn } from "./iconMap";
   import Icon from "./Icon.svelte";
   import { showPrompt } from "./promptModal.svelte.ts";
@@ -1203,6 +1204,9 @@
                 <IconSettings size={13} /> <strong>{u.name}</strong> <span class="muted">({u.role})</span>
               {/if}
             </button>
+            {#if u.kind === "connection" && (tree.connectionById(u.id)?.protocol ?? "ssh") === "ssh"}
+              <button class="link-btn" type="button" title="Sign in there with what is saved, without opening a shell" onclick={() => void connectionCheck.open(u.id)}>Check login</button>
+            {/if}
           </li>
         {/each}
       </ul>
