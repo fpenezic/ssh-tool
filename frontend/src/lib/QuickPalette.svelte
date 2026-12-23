@@ -1185,8 +1185,8 @@
   }
   .sub-tag.hit { background: var(--yellow); color: var(--base); font-weight: 600; }
   .dyn-stopped {
-    color: var(--yellow-text);
-    background: #292318;
+    color: var(--tint-text, var(--yellow-text));
+    background: color-mix(in srgb, var(--yellow) 14%, transparent);
     padding: 0.02rem 0.3rem;
     border-radius: var(--r-sm);
     margin-left: 0.4rem;

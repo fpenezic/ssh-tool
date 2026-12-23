@@ -1019,7 +1019,8 @@
   .ico { width: 1rem; text-align: center; }
 
   /* Row colouring, each rule behind its own view toggle (Colors menu). */
-  .v-dirs .row.dir .ico, .v-dirs .row.dir .nm { color: var(--blue-text); }
+  .v-dirs .row.dir .ico { color: var(--blue); }
+  .v-dirs .row.dir .nm { color: var(--blue-text); }
   .v-dirs .row.dir .nm { font-weight: 600; }
   .v-hidden .row.hidden-f .col { color: var(--overlay1); }
   .v-hidden .row.hidden-f .ico { opacity: 0.6; }
@@ -1027,7 +1028,8 @@
   /* The tint yields to hover and selection, or a selected .part row looks
      exactly like an unselected one (same specificity, later rule wins). */
   .v-temp .row.temp:not(.selected):not(:hover) { background: color-mix(in srgb, var(--peach) 8%, transparent); }
-  .v-temp .row.temp .ico, .v-temp .row.temp .nm { color: var(--peach-text); }
+  .v-temp .row.temp .ico { color: var(--peach); }
+  .v-temp .row.temp .nm { color: var(--peach-text); }
   .v-temp .row.temp .nm { font-style: italic; }
   .temp-badge { display: none; flex: none; font-size: var(--fs-xs); line-height: 1.2; padding: 0 0.3rem; border: 1px solid var(--peach); border-radius: var(--r-sm); color: var(--peach-text); }
   .v-temp .temp-badge { display: inline-block; }
@@ -1035,7 +1037,8 @@
   .v-types .row.k-code .ico { color: var(--green); }
   .v-types .row.k-cap .ico { color: var(--teal); }
   .v-types .row.k-cfg .ico { color: var(--yellow); }
-  .v-types .row.link .ico, .v-types .row.link .nm { color: var(--sapphire-text); }
+  .v-types .row.link .ico { color: var(--sapphire); }
+  .v-types .row.link .nm { color: var(--sapphire-text); }
   .v-owner .row.foreign .col.owner { color: var(--peach-text); }
 
   .view-menu { position: relative; }

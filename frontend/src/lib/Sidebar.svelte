@@ -904,10 +904,10 @@
   .conn-hint { color: var(--yellow-text); font-size: var(--fs-xs); margin-left: 0.3rem; }
   /* Tunnel-only connection: state of its tunnel (app_tunnels.go). */
   .tun-badge { display: inline-flex; align-items: center; margin-left: 0.3rem; color: var(--overlay0); flex-shrink: 0; }
-  .tun-badge.tun-connected { color: var(--green-text); }
-  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow-text); }
-  .tun-badge.tun-error { color: var(--red-text); }
-  .tun-badge.tun-connected.tun-degraded { color: var(--yellow-text); }
+  .tun-badge.tun-connected { color: var(--green); }
+  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow); }
+  .tun-badge.tun-error { color: var(--red); }
+  .tun-badge.tun-connected.tun-degraded { color: var(--yellow); }
 
   /* Empty state - shown when the tree finished loading with zero rows. */
   .empty {
@@ -934,7 +934,7 @@
     0%, 100% { opacity: 0.35; }
     50%      { opacity: 0.6; }
   }
-  .conn-err  { color: var(--red-text); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
+  .conn-err  { color: var(--red); font-size: var(--fs-sm); margin-left: 0.3rem; cursor: help; }
 
   .row { position: relative; }
   .row.drop-before::before,
