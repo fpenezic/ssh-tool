@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { askOpen } from "./askOpen";
   import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { splitHostInput } from "./hostInput";
@@ -759,6 +760,7 @@
     autoReconnect: string;
     sensitive: string;
     disabled: string;
+    confirmOpen: string;
     verbose: string;
     probeLiveness: string;
     keepalive: string;
@@ -886,6 +888,7 @@
         autoReconnect: encodeBool(fsrc.settings.auto_reconnect),
         sensitive: encodeBool(fsrc.settings.sensitive),
         disabled: encodeBool(fsrc.settings.disabled),
+        confirmOpen: encodeBool(fsrc.settings.confirm_open),
         verbose: encodeBool(fsrc.settings.verbose),
         probeLiveness: encodeBool(fsrc.settings.probe_liveness),
         keepalive: fsrc.settings.keepalive_interval !== undefined
@@ -933,6 +936,7 @@
       editingFolder.autoReconnect !== encodeBool(s.auto_reconnect) ||
       editingFolder.sensitive !== encodeBool(s.sensitive) ||
       editingFolder.disabled !== encodeBool(s.disabled) ||
+      editingFolder.confirmOpen !== encodeBool(s.confirm_open) ||
       editingFolder.verbose !== encodeBool(s.verbose) ||
       editingFolder.probeLiveness !== encodeBool(s.probe_liveness) ||
       editingFolder.tunnelOnly !== encodeBool(s.tunnel_only) ||
@@ -990,6 +994,7 @@
     settings.sensitive = decodeBool(editingFolder.sensitive);
     // Disabled is the user's own: never part of a catalog record edit.
     settings.disabled = recordMode ? undefined : decodeBool(editingFolder.disabled);
+    settings.confirm_open = recordMode ? undefined : decodeBool(editingFolder.confirmOpen);
     settings.verbose = decodeBool(editingFolder.verbose);
     settings.probe_liveness = decodeBool(editingFolder.probeLiveness);
     settings.tunnel_only = decodeBool(editingFolder.tunnelOnly);
@@ -1196,6 +1201,7 @@
     autoReconnect: string;
     sensitive: string;
     disabled: string;
+    confirmOpen: string;
     verbose: string;
     keepalive: string;
     vncEnabled: string;
@@ -1783,6 +1789,7 @@
         autoReconnect: encodeBool(src.overrides?.auto_reconnect),
         sensitive: encodeBool(src.overrides?.sensitive),
         disabled: encodeBool(src.overrides?.disabled),
+        confirmOpen: encodeBool(src.overrides?.confirm_open),
         verbose: encodeBool(src.overrides?.verbose),
         keepalive: src.overrides?.keepalive_interval !== undefined
           ? String(src.overrides.keepalive_interval)
@@ -1847,6 +1854,7 @@
       editing.autoReconnect !== encodeBool(o.auto_reconnect) ||
       editing.sensitive !== encodeBool(o.sensitive) ||
       editing.disabled !== encodeBool(o.disabled) ||
+      editing.confirmOpen !== encodeBool(o.confirm_open) ||
       editing.verbose !== encodeBool(o.verbose) ||
       numText(editing.keepalive) !== (o.keepalive_interval !== undefined ? String(o.keepalive_interval) : "") ||
       editing.vncEnabled !== encodeBool(o.vnc_enabled) ||
@@ -1957,6 +1965,7 @@
     overrides.auto_reconnect = decodeBool(editing.autoReconnect);
     overrides.sensitive = decodeBool(editing.sensitive);
     overrides.disabled = recordMode ? undefined : decodeBool(editing.disabled);
+    overrides.confirm_open = recordMode ? undefined : decodeBool(editing.confirmOpen);
     overrides.verbose = decodeBool(editing.verbose);
     {
       const k = numText(editing.keepalive);
@@ -2474,6 +2483,11 @@
 
   async function connect() {
     if (!conn || connecting) return;
+    // connectOne asks for itself; the one-off login below goes past it.
+    if (overrideCredId || overrideUsername || overridePassword) {
+      const id = conn.id;
+      if (!(await askOpen([id])) || conn?.id !== id || connecting) return; // another one is shown by now
+    }
     connectingHere = true;
     const cid = overrideCredId;
     const ouser = overrideUsername;
@@ -2797,6 +2811,10 @@
         <TriState label="Disabled" bind:value={editingFolder.disabled} inherited={!!inhOff.value} from={inhOff.from?.name}
           title="Parked: not in use now, kept for later. Everything here is greyed out in the tree and cannot be opened, and the LLM (MCP) does not see it, until it is enabled again. One connection can opt out. Only on this profile: never sent to a catalog."
           note="On: greyed out, cannot be opened, hidden from the LLM." />
+        {@const inhAsk = tree.inheritedFieldForFolder(folder.id, "confirm_open")}
+        <TriState label="Ask before opening" bind:value={editingFolder.confirmOpen} inherited={!!inhAsk.value} from={inhAsk.from?.name}
+          title="A question before a terminal, tunnel, console, database or Kafka tab is opened here, so production is not opened by a slip. Covers every connection and subfolder here; one can opt out. Reconnecting or duplicating an open session does not ask, nor does what starts by itself. Only on this profile: never sent to a catalog."
+          note="On: asks first, however it is opened." />
       {/if}
       <TriState label="Sensitive" bind:value={editingFolder.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
         title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out."
@@ -3362,6 +3380,10 @@
         <TriState label="Disabled" bind:value={editing.disabled} inherited={!!inhOff.value} from={inhOff.from?.name}
           title="Parked: not in use now, kept for later. Greyed out in the tree, cannot be opened (by hand, as a tunnel or from a workspace) and the LLM (MCP) does not see it, until it is enabled again. Only on this profile: never sent to a catalog."
           note="On: greyed out, cannot be opened, hidden from the LLM." />
+        {@const inhAsk = tree.inheritedFieldForConnection(conn.id, "confirm_open")}
+        <TriState label="Ask before opening" bind:value={editing.confirmOpen} inherited={!!inhAsk.value} from={inhAsk.from?.name}
+          title="A question before a terminal, tunnel, console, database or Kafka tab is opened here, so production is not opened by a slip. Reconnecting or duplicating an open session does not ask, nor does what starts by itself. Only on this profile: never sent to a catalog."
+          note="On: asks first, however it is opened." />
       {/if}
       {#if !isLocal && !isWeb}
         {@const inhSens = tree.inheritedFieldForConnection(conn.id, "sensitive")}

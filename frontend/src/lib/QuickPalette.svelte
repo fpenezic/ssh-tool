@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import { askOpen, askOpenSet } from "./askOpen";
   import { forwardBookmarks } from "./forwardBookmarks";
   import { tree, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { catalogs } from "./catalog.svelte";
@@ -589,6 +590,7 @@
           });
           if (!ok) return;
         }
+        if (!(await askOpen(["dyn:" + e.entryId]))) return;
         try {
           const out = await withTakeover(() => api.sshConnectDynamic(e.folderId, e.entryId));
           if (!out.ok && out.cancelled) return;
@@ -672,6 +674,15 @@
   // is the four that are up. Failures are collected into a single toast
   // rather than one per host, which on a bad subnet would bury the screen.
   async function connectMany(set: Mark[]) {
+    // One question for the whole set; a disabled one is not opened anyway.
+    const done = await askOpenSet(set
+      .filter((m) => (m.kind === "connection" ? !tree.sessionDisabledHint(m.id, m.name) : !tree.isDynamicEntryDisabled(m.folderId, m.entryId)))
+      .map((m) => (m.kind === "connection" ? m.id : "dyn:" + m.entryId)));
+    if (!done) return;
+    try { await connectSet(set); } finally { done(); }
+  }
+
+  async function connectSet(set: Mark[]) {
     const failed: string[] = [];
     // Disabled hosts are not dialled and are not failures: one gets the
     // tree's hint (where to enable it), several one line naming them.

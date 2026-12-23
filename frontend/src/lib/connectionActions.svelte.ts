@@ -3,6 +3,7 @@
 // keyboard shortcut later). Each `open*` function tells App.svelte which
 // modal to render; the modals close themselves through these same flags.
 
+import { askOpen } from "./askOpen";
 import { api, type Connection, type InheritableSettings } from "./api";
 import { treeSessions, terminalSessionRow } from "./treeSessions.svelte";
 import { splitHostInput, hostOverrides } from "./hostInput";
@@ -628,7 +629,7 @@ class ConnectionActionsStore {
       this.refuseDisabled(id);
       return false;
     }
-    if (c.protocol === "local") return this.connectLocal(c);
+    if (c.protocol === "local") return (await askOpen([id])) && this.connectLocal(c);
     if (c.protocol === "web") return this.openWeb(c.id);
     // Unbound catalog slots are asked for here, on the click.
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
@@ -676,8 +677,9 @@ class ConnectionActionsStore {
     // Local-shell connection: spawn a local PTY running its initial
     // command (telnet / serial / "claude" / a REPL). No SSH dial, no
     // credential override, no WG take-over - none of that applies.
-    if (c.protocol === "local") return this.connectLocal(c);
     if (c.protocol === "web") return this.openWeb(c.id);
+    if (!(await askOpen([id]))) { this.clearConnectError(id); return false; }
+    if (c.protocol === "local") return this.connectLocal(c);
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     const override = opts?.overrideCredentialId ?? "";
     // In the store, so the detail pane's Connect button and the tree row
@@ -910,10 +912,11 @@ class ConnectionActionsStore {
       ids = ids.filter((id) => !tree.isConnectionDisabled(id));
       toast.info(off.length > 1 ? `Skipped ${off.length} disabled connections` : `Skipped disabled ${tree.connectionById(off[0])?.name ?? "connection"}`, 4000);
     }
+    if (ids.length === 0 || !(await askOpen(ids))) return;
     // Tunnels in the selection start in the tunnel manager; the rest open
     // terminals as before.
     const tunnelIds = ids.filter((id) => tunnels.isTunnel(id));
-    for (const id of tunnelIds) void tunnels.start(id);
+    for (const id of tunnelIds) void tunnels.start(id, true);
     if (tunnelIds.length > 0) {
       toast.info(
         tunnelIds.length > 1 ? `Starting ${tunnelIds.length} tunnels...` : "Starting tunnel...",
@@ -1021,6 +1024,7 @@ class ConnectionActionsStore {
     // Deduplicated: one attempt per host, and one tracking entry each.
     targets = targets.filter((t, i) => targets.findIndex((u) => u.entryId === t.entryId) === i);
     if (targets.length === 0) return;
+    if (!(await askOpen(targets.map((t) => "dyn:" + t.entryId)))) return;
     await connectPrefs.load();
     if (targets.length > connectPrefs.get(BULK_CONFIRM_ABOVE)) {
       const ok = await showConfirm({
@@ -1112,6 +1116,7 @@ class ConnectionActionsStore {
     const c = tree.connectionById(id);
     if (!c) return false;
     if (this.refuseDisabled(id)) return false;
+    if (!(await askOpen([id]))) { this.clearConnectError(id); return false; }
     if (!(await catalogBindGate([id]))) { this.clearConnectError(id); return false; }
     try {
       let vs: import("./api").VncSession;
@@ -1160,6 +1165,7 @@ class ConnectionActionsStore {
     // A tab opened before the connection was disabled is still brought
     // forward above; only a new session is refused.
     if (this.refuseDisabled(id)) return false;
+    if (!(await askOpen([id]))) return false;
     const sid = await this.openDbSessionOnly(id, targetId, true);
     if (!sid) return false;
     paneTabs.addDbTab(sid, dbTabTitle(dbTabs.get(sid)));
@@ -1234,6 +1240,7 @@ class ConnectionActionsStore {
     }
     // As for a Database tab: an open one comes forward, a new one is refused.
     if (this.refuseDisabled(id)) return false;
+    if (!(await askOpen([id]))) return false;
     const sid = await this.openKafkaSessionOnly(id);
     if (!sid) return false;
     paneTabs.addKafkaTab(sid, `${c.name} (Kafka)`);
@@ -1277,6 +1284,7 @@ class ConnectionActionsStore {
       toast.info(tree.dynamicDisabledHint(meta?.name ?? "This host", folderId), 5000);
       return false;
     }
+    if (!(await askOpen(["dyn:" + entryId]))) return false;
     try {
       const vs = await api.vncOpenProxmox(folderId, entryId);
       vncSessions.set(vs);
@@ -1305,6 +1313,7 @@ class ConnectionActionsStore {
   }
 
   async launchExternal(id: string) {
+    if (!(await askOpen([id]))) return;
     let kind = "windowsterminal";
     try {
       const saved = await api.settingsGet("external_terminal_kind");
@@ -1510,6 +1519,7 @@ class ConnectionActionsStore {
   // (inherited like any setting) or the normal one.
   async openWeb(id: string): Promise<boolean> {
     if (this.refuseDisabled(id)) return false;
+    if (!(await askOpen([id]))) return false;
     try {
       await api.connectionOpenWeb(id);
       return true;

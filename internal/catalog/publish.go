@@ -1358,6 +1358,10 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 		layer["disabled"] = v
 		delete(m, "disabled")
 	}
+	if v, ok := m["confirm_open"]; ok { // the same
+		layer["confirm_open"] = v
+		delete(m, "confirm_open")
+	}
 	// Sent as the catalog's suggestion; the publisher keeps their own.
 	if v, ok := m["tunnel_autostart"]; ok {
 		layer["tunnel_autostart"] = v

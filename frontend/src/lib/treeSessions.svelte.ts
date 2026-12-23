@@ -4,6 +4,7 @@
 // something here changed (a session of that connection came or went, or the
 // user acted on a row) - never polled.
 
+import { askOpen } from "./askOpen";
 import { api, type TerminalSession, type TerminalSessionInput, type TerminalSessionsStatus, type TerminalSessionStateName } from "./api";
 import { selection, sessions, paneTabs, tree, view } from "./stores.svelte";
 import { collapsedSessions } from "./treeState.svelte";
@@ -203,6 +204,7 @@ class TreeSessions {
       toast.info(tree.sessionDisabledHint(row.connection_id, host.name)!, 5000);
       return;
     }
+    if (!(await askOpen([row.connection_id]))) return;
     connectionActions.clearConnectError(row.connection_id);
     // The host's busy state and stage (its pane's Cancel button), as for a
     // connect to the host itself.

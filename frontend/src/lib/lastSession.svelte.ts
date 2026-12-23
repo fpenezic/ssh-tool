@@ -16,6 +16,7 @@
 // a short window and flush() is wired to pagehide so a quit right
 // after opening a tab doesn't lose it.
 
+import { askRestore } from "./askOpen";
 import { api } from "./api";
 import { paneTabs, sessions, tree, view, type PaneTab } from "./stores.svelte";
 import { detachTabsToWindow } from "./detachTabs";
@@ -164,7 +165,7 @@ class LastSessionStore {
     if (recovered > 0) return;
     // The windows detached when the app last quit, one tab list each.
     // Taken (and so forgotten) even in "never" mode, or they would pile up.
-    const windows = ((await api.detachedSessionTake().catch(() => [])) ?? [])
+    let windows = ((await api.detachedSessionTake().catch(() => [])) ?? [])
       .map(parseSpecs)
       .filter((w) => w.length > 0);
     if (this.mode === "never") return;
@@ -199,13 +200,17 @@ class LastSessionStore {
       if (!ok) return;
     }
 
+    [saved, ...windows] = await askRestore([saved, ...windows], "The last session");
+    windows = windows.filter((w) => w.length > 0);
+    if (saved.length + windows.reduce((n, w) => n + w.length, 0) === 0) return;
+
     this.restoring = true;
     beginRestore();
     // Connects run sequentially (preserves tab order) and each one
     // blocks until auth+PTY, so a slow host opens its tab visibly
     // late. The toasts attribute those stragglers - without them a
     // terminal popping up 30s after launch looks like a ghost.
-    const total = saved.length + inWindows;
+    const total = saved.length + windows.reduce((n, w) => n + w.length, 0);
     toast.ok(`Reopening ${total} tab${total === 1 ? "" : "s"} from the last session…`);
     let opened = 0;
     try {

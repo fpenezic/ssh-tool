@@ -7,6 +7,7 @@ interface ConfirmState {
   okLabel: string;
   cancelLabel: string;
   danger: boolean;
+  focusCancel?: boolean;
   // When set, the dialog shows a checkbox with this label and reports
   // its state back. For prompts the user may not want to see again,
   // where a separate settings toggle is the long way round.
@@ -42,6 +43,8 @@ class ConfirmModalStore {
     okLabel?: string;
     cancelLabel?: string;
     danger?: boolean;
+    /** Enter answers Cancel: for a question that guards against a slip. */
+    focusCancel?: boolean;
     checkboxLabel?: string;
     checkedMessage?: string;
     // Initial state of the checkbox (default unchecked).
@@ -63,6 +66,7 @@ class ConfirmModalStore {
         okLabel: opts.okLabel ?? "OK",
         cancelLabel: opts.cancelLabel ?? "Cancel",
         danger: !!opts.danger,
+        focusCancel: !!opts.focusCancel,
         checkboxLabel: opts.checkboxLabel,
         checkedMessage: opts.checkedMessage,
         checked: !!opts.checked,
@@ -107,6 +111,8 @@ export const showConfirm = async (opts: {
   okLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** Enter answers Cancel: for a question that guards against a slip. */
+  focusCancel?: boolean;
 }): Promise<boolean> => (await confirmModal.show(opts)).ok;
 
 // showConfirmWithCheckbox is the same dialog plus an opt-out tickbox,
@@ -117,6 +123,8 @@ export const showConfirmWithCheckbox = (opts: {
   okLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** Enter answers Cancel: for a question that guards against a slip. */
+  focusCancel?: boolean;
   checkboxLabel: string;
   checkedMessage?: string;
 }): Promise<ConfirmResult> => confirmModal.show(opts);

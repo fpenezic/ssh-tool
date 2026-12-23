@@ -21,6 +21,10 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
+### Production
+
+- **Ask before opening.** A new switch on a folder or connection (General, next to Sensitive): a terminal, tunnel, console, database or Kafka tab there opens only after you confirm. A selection or a workspace asks once and lists the connections it is about. One connection can opt out of its folder's setting. It is your own choice and is never sent to a catalog.
+
 ### Import
 
 - **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag.

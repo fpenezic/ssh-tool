@@ -92,8 +92,9 @@ func (t *translator) conn(uuid string) string {
 // local concept; tunnel_autostart is a suggestion that must not start
 // anything until the user enables it in their own layer (PROTOCOL 3.4).
 // disabled is each user's own choice to park a host; a publish never
-// sends it, and one that arrives anyway is not applied.
-var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled"}
+// sends it, and one that arrives anyway is not applied. confirm_open is the
+// same kind of choice.
+var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled", "confirm_open"}
 
 // become_auth_ref goes as a slot like the others: each reader binds the
 // password their own sudo / su asks for, never the publisher's credential.

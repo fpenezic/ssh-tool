@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { askOpen } from "./lib/askOpen";
   import { dismiss } from "./lib/dismiss";
   import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
   import { treeBookmarks } from "./lib/treeBookmarks.svelte";
@@ -324,6 +325,7 @@
   async function reopenLastClosedTab() {
     const entry = closedTabs.pop();
     if (!entry) return;
+    if (!(await askOpen(entry.connectionIds))) { closedTabs.push(entry); return; }
     let firstSession: string | null = null;
     for (const [i, connId] of entry.connectionIds.entries()) {
       const c = tree.connectionById(connId);

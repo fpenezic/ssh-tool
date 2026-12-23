@@ -287,6 +287,11 @@ type InheritableSettings struct {
 	// everything under it; false on a connection opts it out. A local
 	// choice: a catalog publish never sends it.
 	Disabled *bool `json:"disabled,omitempty"`
+	// ConfirmOpen asks before a session to the host is opened by hand, for
+	// production one does not want to land on by a slip. The question is the
+	// UI's (askOpen.ts); nothing is refused here. A local choice like
+	// Disabled: a catalog publish never sends it.
+	ConfirmOpen *bool `json:"confirm_open,omitempty"`
 }
 
 // DbTarget is one database under a connection.
@@ -479,6 +484,8 @@ type ResolvedSettings struct {
 	Sensitive bool `json:"sensitive"`
 	// Disabled: see InheritableSettings. Defaults to false.
 	Disabled bool `json:"disabled"`
+	// ConfirmOpen: see InheritableSettings. Defaults to false.
+	ConfirmOpen bool `json:"confirm_open"`
 	// PasswordOverride carries a per-connection plaintext password resolved
 	// from the vault by app.go before passing to the SSH layer. Never
 	// serialised to JSON (not shown in the resolved-settings preview).

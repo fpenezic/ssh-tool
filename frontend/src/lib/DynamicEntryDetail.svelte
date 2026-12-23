@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { askOpen } from "./askOpen";
   import { untrack } from "svelte";
   import { tree, credentials, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { connectionActions, withTakeover } from "./connectionActions.svelte";
@@ -396,6 +397,8 @@
       });
       if (!ok) return;
     }
+    const askedFor = entry.id;
+    if (!(await askOpen(["dyn:" + askedFor])) || entry?.id !== askedFor || connecting) return; // another host by now
     connectionActions.clearConnectError(synthConnId);
     // What equals the remembered settings is not an override: a plain
     // connect applies those anyway, and sending them as one would change
