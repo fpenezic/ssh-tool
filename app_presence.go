@@ -46,7 +46,10 @@ type presenceState struct {
 	// a tunnel coming up or down and the poll loop each run one, and two
 	// at once raced each other (lost updates, and Nextcloud answering
 	// the second with HTTP 423).
-	io       sync.Mutex
+	io sync.Mutex
+	// claim serialises taking and giving up a profile (presencePublish,
+	// presenceClear); taken before mu and io.
+	claim    sync.Mutex
 	machine  string
 	owned    map[string]string // profileID -> kind, tunnels we own
 	handled  map[string]bool   // honoured kill nonces
@@ -165,6 +168,13 @@ func presenceSave(t presence.Transport, f *presence.File) error {
 // and starts the poll loop if it isn't running. Called when a tunnel
 // comes up.
 func (a *App) presencePublish(profileID, kind string) {
+	// One claim or release at a time: each looks at the tunnel and then
+	// writes, and must not act on what the other has just changed.
+	a.presence.claim.Lock()
+	defer a.presence.claim.Unlock()
+	if !a.tunnelStatus(profileID).Running {
+		return // stopped before this ran (paused while it came up)
+	}
 	a.presence.mu.Lock()
 	if a.presence.owned == nil {
 		a.presence.owned = map[string]string{}
@@ -183,28 +193,44 @@ func (a *App) presencePublish(profileID, kind string) {
 		})
 	})
 	a.ensurePresencePoll()
-	// Publishing runs next to the start. A tunnel stopped meanwhile (paused
-	// while it came up) has cleared its claim already, so take this one back
-	// rather than renew it for a tunnel that is down.
-	if !a.tunnelStatus(profileID).Running {
-		a.presenceClear(profileID)
-	}
 }
 
 // presenceClear drops this machine's ownership of a profile (clean
 // stop). Stops the poll loop when nothing is owned anymore.
 func (a *App) presenceClear(profileID string) {
+	a.presence.claim.Lock()
+	defer a.presence.claim.Unlock()
+	if a.tunnelStatus(profileID).Running {
+		return // started again meanwhile: the claim is the new tunnel's
+	}
 	a.presence.mu.Lock()
 	delete(a.presence.owned, profileID)
-	remaining := len(a.presence.owned)
 	a.presence.mu.Unlock()
 
 	self := a.machineID()
 	a.presenceLoadSave(func(f *presence.File) {
 		f.ClearOwner(profileID, self)
 	})
-	if remaining == 0 {
-		a.stopPresencePoll()
+	a.stopPresencePollIfIdle()
+}
+
+// stopPresencePollIfIdle ends the poll loop once nothing is owned; the look
+// and the stop are one step, so a claim made meanwhile keeps its poller.
+func (a *App) stopPresencePollIfIdle() {
+	a.presence.mu.Lock()
+	defer a.presence.mu.Unlock()
+	if len(a.presence.owned) == 0 && a.presence.pollStop != nil {
+		close(a.presence.pollStop)
+		a.presence.pollStop = nil
+	}
+}
+
+func (a *App) stopPresencePoll() {
+	a.presence.mu.Lock()
+	defer a.presence.mu.Unlock()
+	if a.presence.pollStop != nil {
+		close(a.presence.pollStop)
+		a.presence.pollStop = nil
 	}
 }
 
@@ -220,15 +246,6 @@ func (a *App) ensurePresencePoll() {
 	a.presence.mu.Unlock()
 
 	go a.presencePollLoop(stop)
-}
-
-func (a *App) stopPresencePoll() {
-	a.presence.mu.Lock()
-	if a.presence.pollStop != nil {
-		close(a.presence.pollStop)
-		a.presence.pollStop = nil
-	}
-	a.presence.mu.Unlock()
 }
 
 // presencePollLoop, while any tunnel is owned, refreshes our
