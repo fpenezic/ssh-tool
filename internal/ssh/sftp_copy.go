@@ -30,7 +30,7 @@ func SftpCopy(from *Session, srcs []string, to *Session, dstDir, fromServer, toS
 // CopyResult counts what a copy could not do as asked.
 type CopyResult struct {
 	Skipped   int // links and special files
-	OpenMode  int // the server could not set a file's permissions, others can read it
+	OpenMode  int // files and folders whose permissions the server could not set, open to others
 	LostGroup int // a replaced file belongs to another group now
 }
 
@@ -45,7 +45,7 @@ func (r CopyResult) Notes() []string {
 		}
 	}
 	add(r.Skipped, "1 link or special file was not copied", "%d links or special files were not copied")
-	add(r.OpenMode, "1 file is open to more users than at the source: the server cannot set permissions", "%d files are open to more users than at the source: the server cannot set permissions")
+	add(r.OpenMode, "1 file or folder is open to more users than at the source: the server cannot set permissions", "%d files or folders are open to more users than at the source: the server cannot set permissions")
 	add(r.LostGroup, "1 replaced file belongs to your group now, its old group could not be kept", "%d replaced files belong to your group now, their old group could not be kept")
 	return out
 }
@@ -360,8 +360,12 @@ func (c *copier) run() error {
 		if err != nil {
 			return fmt.Errorf("target: %w", err)
 		}
-		if _, err := setMode(dc, d.dst, fi.Mode(), d.mode|0o700); err != nil {
+		open, err := setMode(dc, d.dst, fi.Mode(), d.mode|0o700)
+		if err != nil {
 			return fmt.Errorf("target: %w", err)
+		}
+		if open {
+			c.res.OpenMode++
 		}
 	}
 	prog := DirProgress{FilesTotal: len(c.files), BytesTotal: c.bytes}

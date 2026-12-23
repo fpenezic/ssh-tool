@@ -512,6 +512,13 @@
     }
 
     if (e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) {
+      // The arrows move the focus onto the rows under a connection without
+      // selecting them: Delete there is not meant for what is selected.
+      const at = document.activeElement as HTMLElement | null;
+      if (["database", "kafka", "bookmark"].includes(at?.dataset.kind ?? "") && at?.getAttribute("aria-selected") !== "true") {
+        e.preventDefault();
+        return;
+      }
       const conns = selection.selectedConnectionIds();
       const folders = selection.selectedFolderIds();
       // A database or bookmark row under the connection holds the
