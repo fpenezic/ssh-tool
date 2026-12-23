@@ -7304,7 +7304,7 @@
             <li class="warn">Warnings: {sshConfigSummary.warnings.length}</li>
           {/if}
         </ul>
-        <ImportNotCarried items={sshConfigSummary.not_carried} note="Each line with the connections it is about. A connection's own lines are in its Notes too; Include and Match are only here. An Include names a file that was not read: paste that file as well. A Match block is listed when it depends on more than the host name and user; its settings, in brackets, may be missing on the connections named." />
+        <ImportNotCarried items={sshConfigSummary.not_carried} note="Each line with the connections it is about. A connection's own lines are in its Notes too; Include and Match are only here. An Include names a file that was not read: put its contents in that place and import again. A Match block is listed when it depends on more than the host name and user; its settings, in brackets, may be missing on the connections named." />
         {#if sshConfigSummary.warnings.length}
           <details>
             <summary>Warnings</summary>

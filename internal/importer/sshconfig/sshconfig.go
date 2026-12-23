@@ -488,7 +488,10 @@ func firstWord(line string) string {
 // "ssh [-q] -W %h:%p [-p port] [-l user] [user@]host", and "" for any other
 // command.
 func jumpOfCommand(cmd string) string {
-	f := strings.Fields(strings.Trim(cmd, `"`))
+	f := words(cmd)
+	if len(f) == 1 { // the whole command in quotes
+		f = words(f[0])
+	}
 	if len(f) > 0 && f[0] == "exec" {
 		f = f[1:]
 	}
@@ -498,7 +501,7 @@ func jumpOfCommand(cmd string) string {
 	if len(f) == 0 {
 		return ""
 	}
-	prog := strings.ToLower(strings.Trim(f[0], `"`))
+	prog := strings.ToLower(f[0])
 	if prog = prog[strings.LastIndexAny(prog, `/\`)+1:]; prog != "ssh" && prog != "ssh.exe" {
 		return ""
 	}
@@ -511,7 +514,9 @@ func jumpOfCommand(cmd string) string {
 		// Quiet, agent and terminal: nothing about the way.
 		case slices.Contains([]string{"-q", "-A", "-a", "-T", "-x"}, f[i]):
 		case f[i] == "-l" && i+1 < len(f):
-			user = f[i+1]
+			if user == "" { // the first one counts, here or before the @
+				user = f[i+1]
+			}
 			i++
 		case f[i] == "-p" && i+1 < len(f):
 			port = f[i+1]
@@ -520,12 +525,18 @@ func jumpOfCommand(cmd string) string {
 			return ""
 		default:
 			host = f[i]
+			if at := strings.LastIndex(host, "@"); at > 0 {
+				if user == "" {
+					user = host[:at]
+				}
+				host = host[at+1:]
+			}
 		}
 	}
 	if !w || host == "" {
 		return ""
 	}
-	if user != "" && !strings.Contains(host, "@") {
+	if user != "" {
 		host = user + "@" + host
 	}
 	if port != "" {

@@ -1961,6 +1961,99 @@ export class SftpEntry {
 }
 
 /**
+ * TransferProgress is a chunk of progress info emitted during up/down.
+ */
+export class TransferProgress {
+    /**
+     * Creates a new TransferProgress instance.
+     * @param {Partial<TransferProgress>} [$$source = {}] - The source object to create the TransferProgress.
+     */
+    constructor($$source = {}) {
+        if (!("transfer_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["transfer_id"] = "";
+        }
+        if (!("bytes" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["bytes"] = 0;
+        }
+        if (!("total" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["total"] = 0;
+        }
+        if (!("done" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["done"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["err"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Recursive transfer fields (zero for single-file transfers).
+             * @member
+             * @type {number | undefined}
+             */
+            this["files_done"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["files_total"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["current_path"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Notes: what a finished server to server copy could not do as asked.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["notes"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TransferProgress instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {TransferProgress}
+     */
+    static createFrom($$source = {}) {
+        const $$createField8_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("notes" in $$parsedSource) {
+            $$parsedSource["notes"] = $$createField8_0($$parsedSource["notes"]);
+        }
+        return new TransferProgress(/** @type {Partial<TransferProgress>} */($$parsedSource));
+    }
+}
+
+/**
  * UnitInfo is one systemd service in the Services tab.
  */
 export class UnitInfo {

@@ -23,6 +23,7 @@
     title={folded ? `Show ${what}` : `Fold away ${what}`}
     onclick={(e) => { e.stopPropagation(); collapsedDbs.toggle(connId); }}
     ondblclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); /* the button's, not the row's */ }}
     onmousedown={(e) => e.stopPropagation()}
   >{#if dbs}<IconDb size={10} />{:else}<IconKafka size={10} />{/if}{n}</button>
 {/if}

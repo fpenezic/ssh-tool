@@ -4110,6 +4110,11 @@ func (a *App) connectTimeout() time.Duration {
 }
 
 func (a *App) makeHostKeyCallback() gossh.HostKeyCallback {
+	return a.makeHostKeyCallbackCtx(context.Background())
+}
+
+// makeHostKeyCallbackCtx takes its question back when ctx ends.
+func (a *App) makeHostKeyCallbackCtx(ctx context.Context) gossh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
 		host, portStr, err := net.SplitHostPort(hostname)
 		if err != nil {
@@ -4197,6 +4202,8 @@ func (a *App) makeHostKeyCallback() gossh.HostKeyCallback {
 		select {
 		case accepted = <-ch:
 		case <-a.ctx.Done():
+		case <-ctx.Done():
+			EventsEmit("host_key_withdrawn", challengeID)
 		case <-time.After(hostKeyTimeout):
 			log.Printf("host key challenge %s timed out after %s; rejecting", challengeID, hostKeyTimeout)
 		}
@@ -7053,7 +7060,7 @@ func (a *App) SftpStartDownload(sessionID, remotePath, localPath string) (string
 				p.Total = st.Size
 			}
 		}
-		EventsEmit(eventName, p)
+		a.transferDone(p)
 	}()
 	return transferID, nil
 }
@@ -7087,7 +7094,7 @@ func (a *App) SftpStartUpload(sessionID, localPath, remotePath string) (string, 
 			p.Bytes = st.Size
 			p.Total = st.Size
 		}
-		EventsEmit(eventName, p)
+		a.transferDone(p)
 	}()
 	return transferID, nil
 }
@@ -7128,7 +7135,7 @@ func (a *App) SftpStartDownloadDir(sessionID, remoteRoot, localRoot string) (str
 		if err != nil {
 			p.Err = err.Error()
 		}
-		EventsEmit(eventName, p)
+		a.transferDone(p)
 	}()
 	return transferID, nil
 }
@@ -7165,7 +7172,7 @@ func (a *App) SftpStartUploadDir(sessionID, localRoot, remoteRoot string) (strin
 		if err != nil {
 			p.Err = err.Error()
 		}
-		EventsEmit(eventName, p)
+		a.transferDone(p)
 	}()
 	return transferID, nil
 }
@@ -7180,6 +7187,26 @@ func (a *App) SftpCancelTransfer(transferID string) {
 	if ok {
 		close(ch)
 	}
+}
+
+// transferDone reports the end of a transfer. It is kept for a while too: one
+// that fails at once ends before the window that started it listens.
+func (a *App) transferDone(p sshlayer.TransferProgress) {
+	transferResults.Store(p.TransferID, p)
+	time.AfterFunc(time.Minute, func() { transferResults.Delete(p.TransferID) })
+	EventsEmit("sftp_progress:"+p.TransferID, p)
+}
+
+var transferResults sync.Map // transfer id -> sshlayer.TransferProgress
+
+// SftpTransferResult is the end of a transfer that is over, nil for one that
+// still runs. Asked once after subscribing to its events.
+func (a *App) SftpTransferResult(transferID string) *sshlayer.TransferProgress {
+	if v, ok := transferResults.Load(transferID); ok {
+		p := v.(sshlayer.TransferProgress)
+		return &p
+	}
+	return nil
 }
 
 func (a *App) releaseTransfer(transferID string) {

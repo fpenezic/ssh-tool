@@ -85,7 +85,7 @@
     error = "";
     try {
       // A typed path that was not opened yet counts: it is what the user sees.
-      if (draft.trim() !== dir) {
+      if (draft !== dir) {
         await list(draft.trim());
         if (error) return;
       }
@@ -105,8 +105,7 @@
 <FleetShell
   title="Copy to server"
   sub={`${itemsLabel(items)}${sourceName ? ` from ${sourceName}` : ""} · goes through this computer, the servers need no connection to each other`}
-  {onClose}
-  onDismiss={() => { if (!busy) onClose(); }}
+  onClose={() => { if (!busy) onClose(); }}
 >
   {#if targets === null}
     <p class="fdim">Loading…</p>

@@ -1,12 +1,13 @@
 package ssh
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -19,10 +20,13 @@ import (
 // keep their permission bits. Links inside a tree and special files are left
 // out and counted.
 //
+// replace are the names in dstDir the user agreed to replace or merge into;
+// another one that is there stops the copy before anything is written.
+//
 // fromServer and toServer name the servers. Equal ones are one server: a copy
 // onto itself or into its own tree is refused then. Progress of one single file has FilesTotal 0.
-func SftpCopy(from *Session, srcs []string, to *Session, dstDir, fromServer, toServer string, onProgress func(DirProgress), cancel <-chan struct{}) (CopyResult, error) {
-	c := &copier{server: toServer, onProgress: onProgress, cancel: cancel}
+func SftpCopy(from *Session, srcs []string, to *Session, dstDir string, replace []string, fromServer, toServer string, onProgress func(DirProgress), cancel <-chan struct{}) (CopyResult, error) {
+	c := &copier{source: fromServer, server: toServer, replace: replace, onProgress: onProgress, cancel: cancel}
 	err := c.copy(from, srcs, to, dstDir, from == to || fromServer == toServer)
 	return c.res, err
 }
@@ -30,7 +34,7 @@ func SftpCopy(from *Session, srcs []string, to *Session, dstDir, fromServer, toS
 // CopyResult counts what a copy could not do as asked.
 type CopyResult struct {
 	Skipped   int // links and special files
-	OpenMode  int // files and folders whose permissions the server could not set, open to others
+	LostMode  int // files and folders whose permissions the server did not set
 	LostGroup int // a replaced file belongs to another group now
 }
 
@@ -45,14 +49,16 @@ func (r CopyResult) Notes() []string {
 		}
 	}
 	add(r.Skipped, "1 link or special file was not copied", "%d links or special files were not copied")
-	add(r.OpenMode, "1 file or folder is open to more users than at the source: the server cannot set permissions", "%d files or folders are open to more users than at the source: the server cannot set permissions")
+	add(r.LostMode, "1 file or folder did not get the permissions it has at the source: the server did not set them", "%d files or folders did not get the permissions they have at the source: the server did not set them")
 	add(r.LostGroup, "1 replaced file belongs to your group now, its old group could not be kept", "%d replaced files belong to your group now, their old group could not be kept")
 	return out
 }
 
 type copier struct {
 	sc, dc     *sftp.Client
+	source     string // names of the two servers
 	server     string
+	replace    []string
 	onProgress func(DirProgress)
 	cancel     <-chan struct{}
 	res        CopyResult
@@ -61,9 +67,22 @@ type copier struct {
 	bytes       int64
 }
 
-// writing holds the .part files being written, "<server>\x00<path>": a second
-// copy to the same place would write into the first one's.
+// writing holds the partial files being written, "<server>\x00<path>": the same
+// copy started twice would write into one.
 var writing sync.Map
+
+// partName is where a file is written until it is whole. The name belongs to
+// this very source, in this version: an ordinary "x.part", an upload's, or what
+// is left of another source or an older version is never taken for its
+// beginning.
+func (c *copier) partName(src string, fi os.FileInfo, dst string) string {
+	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", c.source, src, fi.Size(), fi.ModTime().Unix()))
+	base := path.Base(dst)
+	if len(base) > 200 { // file names end at 255 bytes
+		base = base[:200]
+	}
+	return path.Join(path.Dir(dst), fmt.Sprintf("%s.%x%s", base, h[:5], PartSuffix))
+}
 
 func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, sameServer bool) error {
 	sc, err := from.SFTPClient()
@@ -84,6 +103,9 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 		fi, err := sc.Stat(src)
 		if err != nil {
 			return fmt.Errorf("source: %s: %w", src, err)
+		}
+		if _, err := dc.Lstat(dst); err == nil && !slices.Contains(c.replace, path.Base(src)) && !(sameServer && path.Clean(src) == dst) {
+			return fmt.Errorf("target: %s appeared there meanwhile, nothing was copied", dst)
 		}
 		if sameServer {
 			real, err := sc.RealPath(src)
@@ -155,10 +177,10 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 		}
 	}()
 
-	part := dstPath + PartSuffix
+	part := c.partName(srcPath, fi, dstPath)
 	key := c.server + "\x00" + part
 	if _, busy := writing.LoadOrStore(key, true); busy {
-		return 0, errors.New("target: another copy is writing this file")
+		return 0, errors.New("target: this file is being copied there already")
 	}
 	defer writing.Delete(key)
 	dst, err := dc.OpenFile(part, os.O_RDWR|os.O_CREATE)
@@ -175,9 +197,11 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}
-	// Before any content is in it: a private file must not be readable to
-	// others while it is on its way. Writable, so that it can be resumed.
-	open, err := setMode(dc, part, pi.Mode(), mode|0o200)
+	// Before any content is in it, group first: a private file must not be
+	// readable to others while it is on its way. Writable, so that it can be
+	// resumed.
+	lost := !keepOwner(dc, part, pi, old)
+	kept, err := setMode(dc, part, pi.Mode(), mode|0o200)
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}
@@ -246,17 +270,16 @@ func (c *copier) file(srcPath, dstPath string, onProgress func(written, total in
 	if err := dst.Close(); err != nil {
 		return off + n, fmt.Errorf("target: %w", err)
 	}
-	lost := !keepOwner(dc, part, pi, old)
-	if mode&0o200 == 0 {
-		if _, err := setMode(dc, part, mode|0o200, mode); err != nil {
+	if mode&0o200 == 0 && kept {
+		if kept, err = setMode(dc, part, mode|0o200, mode); err != nil {
 			return off + n, fmt.Errorf("target: %w", err)
 		}
 	}
 	if err := renameReplacing(dc, part, dstPath); err != nil {
 		return off + n, fmt.Errorf("target: %w", err)
 	}
-	if open {
-		c.res.OpenMode++
+	if !kept {
+		c.res.LostMode++
 	}
 	if lost {
 		c.res.LostGroup++
@@ -279,19 +302,20 @@ func keepOwner(cli *sftp.Client, p string, now os.FileInfo, old *sftp.FileStat) 
 }
 
 // setMode sets permission bits, and leaves a setgid bit the parent directory
-// gave. When that fails and the file would be open to more people than it
-// should be, it is an error, or, on a server that knows no permissions, open.
-func setMode(cli *sftp.Client, p string, have, want os.FileMode) (open bool, err error) {
+// gave. False when the server did not set them. That is an error when it could
+// have, and the file would be open to more people than it should be.
+func setMode(cli *sftp.Client, p string, have, want os.FileMode) (set bool, err error) {
 	if have.Perm() == want {
-		return false, nil
+		return true, nil
 	}
 	err = cli.Chmod(p, want|have&os.ModeSetgid)
-	if err == nil || have.Perm()&^want == 0 {
-		return false, nil
+	if err == nil {
+		return true, nil
 	}
 	var st *sftp.StatusError
-	if errors.As(err, &st) && st.FxCode() == sftp.ErrSSHFxOpUnsupported {
-		return true, nil
+	unsupported := errors.As(err, &st) && st.FxCode() == sftp.ErrSSHFxOpUnsupported
+	if unsupported || have.Perm()&^want == 0 {
+		return false, nil
 	}
 	return false, fmt.Errorf("set permissions on %s: %w", p, err)
 }
@@ -339,8 +363,7 @@ func (c *copier) addTree(srcRoot, dstRoot string) error {
 
 func (c *copier) run() error {
 	dc := c.dc
-	// "x" before "x.part", which is the name "x" is written under first.
-	sort.SliceStable(c.files, func(i, j int) bool { return c.files[i].dst < c.files[j].dst })
+	var closing []copyItem     // new folders their owner may not write to
 	for _, d := range c.dirs { // parents first
 		select {
 		case <-c.cancel:
@@ -360,12 +383,14 @@ func (c *copier) run() error {
 		if err != nil {
 			return fmt.Errorf("target: %w", err)
 		}
-		open, err := setMode(dc, d.dst, fi.Mode(), d.mode|0o700)
+		set, err := setMode(dc, d.dst, fi.Mode(), d.mode|0o700)
 		if err != nil {
 			return fmt.Errorf("target: %w", err)
 		}
-		if open {
-			c.res.OpenMode++
+		if !set {
+			c.res.LostMode++
+		} else if d.mode&0o700 != 0o700 {
+			closing = append(closing, d)
 		}
 	}
 	prog := DirProgress{FilesTotal: len(c.files), BytesTotal: c.bytes}
@@ -380,6 +405,18 @@ func (c *copier) run() error {
 		prog.BytesDone = base + n
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.rel, err)
+		}
+	}
+	// Now that everything is in them, the inner ones first.
+	for _, d := range slices.Backward(closing) {
+		fi, err := dc.Stat(d.dst)
+		if err != nil {
+			return fmt.Errorf("target: %w", err)
+		}
+		if set, err := setMode(dc, d.dst, fi.Mode(), d.mode); err != nil {
+			return fmt.Errorf("target: %w", err)
+		} else if !set {
+			c.res.LostMode++
 		}
 	}
 	prog.CurrentPath, prog.FilesDone = "", len(c.files)

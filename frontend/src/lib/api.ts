@@ -2836,12 +2836,14 @@ export const api = {
   connectionCheck: (connectionId: string) => G.ConnectionCheck(connectionId) as unknown as Promise<CheckStep[]>,
   connectionCheckCancel: (connectionId: string) => G.ConnectionCheckCancel(connectionId),
   /** Files and folders of one session's server into a directory of another's. */
-  sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string) =>
-    G.SftpStartCopy(fromSessionId, paths, toSessionId, toDir) as unknown as Promise<string>,
+  sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string, replace: string[]) =>
+    G.SftpStartCopy(fromSessionId, paths, toSessionId, toDir, replace) as unknown as Promise<string>,
   sftpPickUploadDirSource: () =>
     G.SftpPickUploadDirSource() as unknown as Promise<string>,
   sftpPickDownloadDirDest: () =>
     G.SftpPickDownloadDirDest() as unknown as Promise<string>,
+  /** How a transfer ended, null while it runs. */
+  sftpTransferResult: (transferId: string) => G.SftpTransferResult(transferId) as unknown as Promise<SftpTransferProgress | null>,
   sftpCancelTransfer: (transferId: string) => G.SftpCancelTransfer(transferId),
 };
 

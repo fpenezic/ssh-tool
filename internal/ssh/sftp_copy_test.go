@@ -15,6 +15,19 @@ import (
 
 func noProgress(DirProgress) {}
 
+// What these tests find at the target may be replaced.
+var replaceAll = []string{"src", "f", "sub", "d", "x", "x.part", "current", "extra"}
+
+// partOf is the partial name a copy of src from server "a" uses.
+func partOf(t *testing.T, src, dst string) string {
+	t.Helper()
+	fi, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return (&copier{source: "a"}).partName(src, fi, dst)
+}
+
 func TestSftpCopyFile(t *testing.T) {
 	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
 	dir := t.TempDir()
@@ -25,7 +38,7 @@ func TestSftpCopyFile(t *testing.T) {
 	src, dst := filepath.Join(dir, "src"), filepath.Join(into, "src")
 	want := writeRandom(t, src, 3<<20+123) // 0600
 	var last DirProgress
-	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) { last = p }, nil); err != nil {
+	if _, err := SftpCopy(a, []string{src}, b, into, replaceAll, "a", "b", func(p DirProgress) { last = p }, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dst)
@@ -47,13 +60,13 @@ func TestSftpCopyFile(t *testing.T) {
 	if err := os.WriteFile(src, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", noProgress, nil); err != nil {
+	if _, err := SftpCopy(a, []string{src}, b, into, replaceAll, "a", "b", noProgress, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(dst); fi.Size() != 0 || mode() != 0o444 {
 		t.Errorf("replaced: %d bytes, mode %o", fi.Size(), mode())
 	}
-	if _, err := os.Stat(dst + PartSuffix); !os.IsNotExist(err) {
+	if _, err := os.Stat(partOf(t, src, dst)); !os.IsNotExist(err) {
 		t.Error("the .part stayed")
 	}
 }
@@ -81,7 +94,7 @@ func TestSftpCopyFolder(t *testing.T) {
 	extra := filepath.Join(t.TempDir(), "extra")
 	writeRandom(t, extra, 5)
 	var last DirProgress
-	res, err := SftpCopy(a, []string{via, extra}, b, filepath.Dir(dst), "a", "b", func(p DirProgress) { last = p }, nil)
+	res, err := SftpCopy(a, []string{via, extra}, b, filepath.Dir(dst), replaceAll, "a", "b", func(p DirProgress) { last = p }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +130,7 @@ func TestSftpCopyRefusesItself(t *testing.T) {
 		"a folder into itself": {dir, sub},
 		"a file over a folder": {filepath.Join(dir, "f"), sub},
 	} {
-		if _, err := SftpCopy(a, []string{c[0]}, b, c[1], "a", "a", noProgress, nil); err == nil {
+		if _, err := SftpCopy(a, []string{c[0]}, b, c[1], replaceAll, "a", "a", noProgress, nil); err == nil {
 			t.Error(name)
 		}
 	}
@@ -136,11 +149,11 @@ func TestSftpCopyResumesAndCancels(t *testing.T) {
 	src, dst := filepath.Join(dir, "src"), filepath.Join(into, "src")
 	want := writeRandom(t, src, 3<<20)
 	half := len(want) / 2
-	if err := os.WriteFile(dst+PartSuffix, want[:half], 0o600); err != nil {
+	if err := os.WriteFile(partOf(t, src, dst), want[:half], 0o600); err != nil {
 		t.Fatal(err)
 	}
 	first := int64(-1)
-	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) {
+	if _, err := SftpCopy(a, []string{src}, b, into, replaceAll, "a", "b", func(p DirProgress) {
 		if first < 0 {
 			first = p.BytesDone
 		}
@@ -153,7 +166,7 @@ func TestSftpCopyResumesAndCancels(t *testing.T) {
 	cancel := make(chan struct{})
 	close(cancel)
 	_ = os.Remove(dst)
-	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", noProgress, cancel); !errors.Is(err, ErrTransferCancelled) {
+	if _, err := SftpCopy(a, []string{src}, b, into, replaceAll, "a", "b", noProgress, cancel); !errors.Is(err, ErrTransferCancelled) {
 		t.Errorf("cancel: %v", err)
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
@@ -186,7 +199,7 @@ func TestSftpCopyFailsWhenTheSourceBreaksOff(t *testing.T) {
 	src, dst := filepath.Join(dir, "src"), filepath.Join(into, "src")
 	want := writeRandom(t, src, 16<<20)
 	cut := false
-	_, err = SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) {
+	_, err = SftpCopy(a, []string{src}, b, into, replaceAll, "a", "b", func(p DirProgress) {
 		if !cut {
 			cut = true
 			c2sR.Close()
@@ -200,19 +213,19 @@ func TestSftpCopyFailsWhenTheSourceBreaksOff(t *testing.T) {
 		t.Error("a broken copy took the real name")
 	}
 	// What is left is a clean start of the file.
-	part, _ := os.ReadFile(dst + PartSuffix)
+	part, _ := os.ReadFile(partOf(t, src, dst))
 	if !bytes.HasPrefix(want, part) {
 		t.Error("the .part is not the beginning of the source")
 	}
 }
 
-// "x" is written as "x.part" first, so a real "x.part" has to come after it.
+// A real "x.part" is no beginning of "x", copied along or there already.
 func TestSftpCopyKeepsARealPartFile(t *testing.T) {
 	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
 	dir, into := t.TempDir(), t.TempDir()
 	x := writeRandom(t, filepath.Join(dir, "x"), 1000)
 	p := writeRandom(t, filepath.Join(dir, "x.part"), 10)
-	if _, err := SftpCopy(a, []string{filepath.Join(dir, "x.part"), filepath.Join(dir, "x")}, b, into, "a", "b", noProgress, nil); err != nil {
+	if _, err := SftpCopy(a, []string{filepath.Join(dir, "x.part"), filepath.Join(dir, "x")}, b, into, replaceAll, "a", "b", noProgress, nil); err != nil {
 		t.Fatal(err)
 	}
 	gx, _ := os.ReadFile(filepath.Join(into, "x"))
@@ -229,10 +242,10 @@ func TestSftpCopyRefusesASecondWriter(t *testing.T) {
 	src := []string{filepath.Join(dir, "f")}
 	tried := false
 	var second error
-	if _, err := SftpCopy(a, src, b, into, "a", "b", func(DirProgress) {
+	if _, err := SftpCopy(a, src, b, into, replaceAll, "a", "b", func(DirProgress) {
 		if !tried {
 			tried = true
-			_, second = SftpCopy(b2, src, b2, into, "c", "b", noProgress, nil)
+			_, second = SftpCopy(b2, src, b2, into, replaceAll, "a", "b", noProgress, nil)
 		}
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -243,7 +256,7 @@ func TestSftpCopyRefusesASecondWriter(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(into, "f")); !bytes.Equal(got, want) {
 		t.Error("the first copy is damaged")
 	}
-	if _, err := SftpCopy(a, src, b, into, "a", "b", noProgress, nil); err != nil {
+	if _, err := SftpCopy(a, src, b, into, replaceAll, "a", "b", noProgress, nil); err != nil {
 		t.Errorf("the place is still taken: %v", err)
 	}
 }
@@ -262,10 +275,58 @@ func TestSftpCopyKeepsSetgidOfTheParent(t *testing.T) {
 	if fi, err := os.Stat(probe); err != nil || fi.Mode()&os.ModeSetgid == 0 {
 		t.Skip("this file system does not pass setgid on")
 	}
-	if _, err := SftpCopy(a, []string{filepath.Join(dir, "d")}, b, into, "a", "b", noProgress, nil); err != nil {
+	if _, err := SftpCopy(a, []string{filepath.Join(dir, "d")}, b, into, replaceAll, "a", "b", noProgress, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(filepath.Join(into, "d")); fi.Mode()&os.ModeSetgid == 0 || fi.Mode().Perm() != 0o750 {
 		t.Errorf("mode %v", fi.Mode())
+	}
+}
+
+func TestSftpCopyLeavesForeignFilesAlone(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	x := writeRandom(t, filepath.Join(dir, "x"), 1)
+	p := writeRandom(t, filepath.Join(into, "x.part"), 10)
+	src := []string{filepath.Join(dir, "x")}
+	if _, err := SftpCopy(a, src, b, into, nil, "a", "b", noProgress, nil); err != nil {
+		t.Fatal(err)
+	}
+	gx, _ := os.ReadFile(filepath.Join(into, "x"))
+	gp, _ := os.ReadFile(filepath.Join(into, "x.part"))
+	if !bytes.Equal(gx, x) || !bytes.Equal(gp, p) {
+		t.Errorf("x %d bytes, the x.part that was there %d", len(gx), len(gp))
+	}
+	// Now x is there, and nobody agreed to replace it.
+	if _, err := SftpCopy(a, src, b, into, []string{"y"}, "a", "b", noProgress, nil); err == nil || !strings.Contains(err.Error(), "nothing was copied") {
+		t.Errorf("replaced without a word: %v", err)
+	}
+}
+
+func TestSftpCopyKeepsAReadOnlyFolder(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	inner := filepath.Join(dir, "ro", "in")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeRandom(t, filepath.Join(inner, "f"), 10)
+	for _, p := range []string{inner, filepath.Join(dir, "ro")} {
+		if err := os.Chmod(p, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, p := range []string{filepath.Join(dir, "ro"), inner, filepath.Join(into, "ro"), filepath.Join(into, "ro", "in")} {
+			_ = os.Chmod(p, 0o755)
+		}
+	})
+	if _, err := SftpCopy(a, []string{filepath.Join(dir, "ro")}, b, into, nil, "a", "b", noProgress, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"ro", "ro/in"} {
+		if fi, err := os.Stat(filepath.Join(into, p)); err != nil || fi.Mode().Perm() != 0o555 {
+			t.Errorf("%s: %v %v", p, fi, err)
+		}
 	}
 }

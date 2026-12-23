@@ -10,9 +10,10 @@ import (
 )
 
 // SftpStartCopy copies files and folders from one session's server into a
-// directory of another's, through this machine, as one transfer. Progress as in the other transfers; at the
+// directory of another's, through this machine, as one transfer. replace are the
+// names there the user agreed to replace. Progress as in the other transfers; at the
 // end "sftp_changed" tells an open file browser there to list again.
-func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, toDir string) (string, error) {
+func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, toDir string, replace []string) (string, error) {
 	from, ok := a.pool.Get(fromSessionID)
 	if !ok {
 		return "", fmt.Errorf("session not found: %s", fromSessionID)
@@ -25,11 +26,15 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 		return "", fmt.Errorf("nothing to copy")
 	}
 	a.metaMu.Lock()
-	fromConn, toConn := a.sessionMeta[fromSessionID].connectionID, a.sessionMeta[toSessionID].connectionID
+	fromMeta, toMeta := a.sessionMeta[fromSessionID], a.sessionMeta[toSessionID]
 	a.metaMu.Unlock()
-	server := func(conn, session string) string {
-		if conn != "" {
-			return conn
+	// By login and address: a cloned connection leads to the same server.
+	server := func(m sessionMetaEntry, session string) string {
+		switch {
+		case m.endpoint != "":
+			return m.endpoint
+		case m.connectionID != "":
+			return m.connectionID
 		}
 		return session
 	}
@@ -50,7 +55,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 				CurrentPath: last.CurrentPath,
 			}
 		}
-		res, err := sshlayer.SftpCopy(from, paths, to, toDir, server(fromConn, fromSessionID), server(toConn, toSessionID), func(p sshlayer.DirProgress) {
+		res, err := sshlayer.SftpCopy(from, paths, to, toDir, replace, server(fromMeta, fromSessionID), server(toMeta, toSessionID), func(p sshlayer.DirProgress) {
 			last = p
 			EventsEmit(eventName, payload())
 			a.transferProgress(transferID, p.BytesDone, p.BytesTotal)
@@ -69,7 +74,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 		if err != nil {
 			p.Err = err.Error()
 		}
-		EventsEmit(eventName, p)
+		a.transferDone(p)
 		EventsEmit("sftp_changed", map[string]string{"session_id": toSessionID, "dir": toDir})
 	}()
 	return transferID, nil
