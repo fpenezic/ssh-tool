@@ -94,7 +94,7 @@
   // then falls out of the dialog.
   let modalEl = $state<HTMLElement>();
   function onKey(e: KeyboardEvent) {
-    if (quickConnect.open && e.key === "Escape" && isOnTop(modalEl)) { e.preventDefault(); quickConnect.close(); }
+    if (quickConnect.open && e.key === "Escape" && isOnTop(modalEl)) { e.preventDefault(); e.stopPropagation(); quickConnect.close(); }
   }
 </script>
 

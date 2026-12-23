@@ -16,6 +16,10 @@ export function dismiss(node: HTMLElement, opts: Opts) {
   const press = (e: Event) => { if (on() && !node.contains(e.target as Node)) opts.onDismiss(); };
   const key = (e: KeyboardEvent) => {
     if (!on() || e.key !== "Escape") return;
+    // A dialog opened over the menu by its shortcut has the focus: the menu
+    // goes, and the key stays the dialog's.
+    const dialog = document.activeElement?.closest('[aria-modal="true"]');
+    if (dialog && !dialog.contains(node)) { opts.onDismiss(); return; }
     // The menu's own: not also the terminal's or the dialog's behind it.
     e.preventDefault();
     e.stopPropagation();

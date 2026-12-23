@@ -246,7 +246,7 @@
 <!-- On the window: a click on the dialog's text leaves the focus outside it,
      where its own key handler hears nothing. An open folder picker keeps its
      Escape to itself, and so does a dialog above this one. -->
-<svelte:window onkeydowncapture={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !busy && isOnTop(modalEl) && !modalEl?.querySelector("[data-owns-escape]")) { e.preventDefault(); onClose(); } }} />
+<svelte:window onkeydowncapture={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !busy && isOnTop(modalEl) && !modalEl?.querySelector("[data-owns-escape]")) { e.preventDefault(); e.stopPropagation(); onClose(); } }} />
 
 <div class="overlay" role="presentation">
   <div class="modal" role="dialog" aria-modal="true" tabindex="-1" bind:this={modalEl}
