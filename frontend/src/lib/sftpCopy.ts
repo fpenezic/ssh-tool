@@ -46,14 +46,14 @@ export function clashQuestion(c: CopyClash): string {
 async function underOtherCase(items: Pick<SftpEntry, "name">[], to: string, dir: string, there: SftpEntry[]): Promise<SftpEntry[]> {
   const exact = new Set(there.map((e) => e.name));
   const folded = new Map(there.map((e) => [e.name.toLowerCase(), e]));
-  const more: SftpEntry[] = [];
-  for (const { name } of items) {
-    const t = folded.get(name.toLowerCase());
-    if (!t || exact.has(name)) continue;
-    const same = await api.sftpStat(to, `${dir.replace(/\/$/, "")}/${name}`).then(() => true, () => false);
-    if (same) more.push({ ...t, name });
-  }
-  return more.length ? [...there, ...more] : there;
+  const more = items.flatMap(({ name }) => {
+    const t = exact.has(name) ? undefined : folded.get(name.toLowerCase());
+    return t ? [{ ...t, name }] : [];
+  });
+  if (!more.length) return there;
+  // One directory, one rule: the first name answers for all.
+  const same = await api.sftpStat(to, `${dir.replace(/\/$/, "")}/${more[0].name}`).then(() => true, () => false);
+  return same ? [...there, ...more] : there;
 }
 
 /** Starts the copy and returns its transfer id; null when the user said no.
