@@ -68,11 +68,15 @@ async function ask(ids: string[]) {
   });
   if (!ok) return;
   const failed: string[] = [];
-  for (const { conn } of p) {
-    const now = pending([conn.id])[0]; // the dialog may have stood for a while
-    if (!now) continue;
+  for (const { conn, keys } of p) {
+    // The dialog may have stood for a while: only what it named, and only
+    // where the connection still has that very value over this folder's.
+    const now = pending([conn.id])[0];
+    if (!now || now.conn.folder_id !== conn.folder_id) continue;
     const overrides: InheritableSettings = { ...now.conn.overrides };
-    for (const k of now.keys) delete overrides[k];
+    const drop = keys.filter((k) => now.keys.includes(k) && JSON.stringify(overrides[k]) === JSON.stringify(conn.overrides?.[k]));
+    if (!drop.length) continue;
+    for (const k of drop) delete overrides[k];
     try {
       await api.connectionsUpdate({ id: conn.id, overrides });
     } catch (e) {

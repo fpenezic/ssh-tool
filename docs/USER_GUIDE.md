@@ -1369,8 +1369,7 @@ critical, keep a copy.
 
 ### Follow the shell
 
-The **Follow shell** button makes the browser follow the directory your shell is
-in. It is off by default and set per pane.
+The **Follow shell** button makes the browser follow the directory your shell is in. It is off by default and set per pane.
 
 This relies on the shell announcing its directory with OSC 7. Many
 distributions ship it only for their own terminal, so it usually needs

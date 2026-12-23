@@ -243,8 +243,7 @@ export async function applyDrop(
     } catch (e) { console.error("renumber failed", s, e); }
   }
 
-  await tree.load();
-  if (changedFolder) offerFolderSettings([sourceId]);
+  if ((await tree.load()) && changedFolder) offerFolderSettings([sourceId]);
 }
 
 /**
@@ -322,7 +321,8 @@ async function applyMultiToParent(
   // parallel produced "database is locked" failures and ~50% of rows
   // silently stayed put. Sequential is plenty fast at any realistic
   // multi-select size.
-  const moved = connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== destParentId);
+  const leaving = new Set(connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== destParentId));
+  const moved: string[] = [];
   for (const id of connIds) {
     try {
       await api.connectionsUpdate({
@@ -330,6 +330,7 @@ async function applyMultiToParent(
         folderId: destParentId ?? undefined,
         clearFolder: destParentId === null,
       });
+      if (leaving.has(id)) moved.push(id);
     } catch (e) { console.error("multi-drop conn failed", id, e); }
   }
   for (const id of safeFolders) {
@@ -341,8 +342,7 @@ async function applyMultiToParent(
       });
     } catch (e) { console.error("multi-drop folder failed", id, e); }
   }
-  await tree.load();
-  offerFolderSettings(moved);
+  if (await tree.load()) offerFolderSettings(moved);
 }
 
 /**
