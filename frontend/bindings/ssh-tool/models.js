@@ -3470,7 +3470,8 @@ export class CheckStep {
         if (!("state" in $$source)) {
             /**
              * State: "waiting", "running", "ok", "failed", "reached" (it answers, but
-             * no login is saved for it), "unused" (a VPN that was not needed).
+             * no login is saved for it), "more" (it asks for more than is saved),
+             * "unused" (a VPN that was not needed).
              * @member
              * @type {string}
              */
