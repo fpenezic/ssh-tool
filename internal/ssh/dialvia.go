@@ -68,7 +68,7 @@ func DialVia(
 		client, release = c, cleanup
 	}
 
-	c, err := dialThrough(client, addr, timeout)
+	c, err := dialThroughCtx(ctx, client, addr, timeout)
 	if err != nil {
 		release()
 		return nil, func() {}, fmt.Errorf("dial %s from the jump host: %w", addr, err)

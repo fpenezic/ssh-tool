@@ -452,14 +452,31 @@
     return out;
   });
 
-  // The server's own estimate (its statistics), which can be days old: never
-  // shown as if it were counted. The three here count.
-  function countText(n: number): string {
+  // Marks how sure a count is: "~" the server's own estimate (its
+  // statistics, which can be days old), "+" at least that many (a Redis
+  // sample). ClickHouse and a full Redis scan count.
+  function countKind(o: DbObject): "exact" | "about" | "atLeast" {
+    if (info?.engine === "clickhouse") return "exact";
+    if (info?.engine === "redis") return o.comment ? "atLeast" : "exact";
+    return "about";
+  }
+  function countText(o: DbObject): string {
+    const n = o.rows;
     if (n < 0) return "";
-    const about = ["redis", "opensearch", "clickhouse"].includes(info?.engine ?? "") ? "" : "~";
-    if (n >= 1e6) return about + (n / 1e6).toFixed(1) + "M";
-    if (n >= 1e3) return about + (n / 1e3).toFixed(1) + "k";
-    return about + n;
+    const kind = countKind(o);
+    const num = n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+    return (kind === "about" ? "~" : "") + num + (kind === "atLeast" ? "+" : "");
+  }
+  function objTitle(o: DbObject): string {
+    const kind = countKind(o);
+    const parts: string[] = [o.kind];
+    if (o.rows >= 0) {
+      const n = o.rows.toLocaleString("en-US");
+      parts.push(kind === "about" ? `about ${n} rows by the server's statistics (Count rows in the menu counts them)`
+        : kind === "atLeast" ? `at least ${n}` : `${n} rows`);
+    }
+    if (o.size_bytes >= 0) parts.push(formatBytes(o.size_bytes));
+    return parts.join(" · ") + (o.comment ? `\n${o.comment}` : "");
   }
   function startDrag(e: PointerEvent) {
     const x0 = e.clientX;
@@ -528,13 +545,13 @@
                     class:ind2={!!schema}
                     class:sys={o.system}
                     class:on={active?.kind === "table" && active.key === tableKey(d.name, o.schema, o.name)}
-                    title={o.comment || `${o.kind}${o.rows >= 0 ? ` · ${countText(o.rows).startsWith("~") ? "about " : ""}${o.rows.toLocaleString("en-US")} rows${countText(o.rows).startsWith("~") ? " by the server's statistics (Count rows in the menu counts them)" : ""}` : ""}${o.size_bytes >= 0 ? ` · ${formatBytes(o.size_bytes)}` : ""}`}
+                    title={objTitle(o)}
                     onclick={() => openTable(d.name, o)}
                     oncontextmenu={(e) => objMenu(e, d.name, o)}
                   >
                     {#if o.kind === "view" || o.kind === "matview"}<IconView size={12} />{:else}<IconTable size={12} />{/if}
                     <span class="oname">{o.name}</span>
-                    <span class="meta">{countText(o.rows)}</span>
+                    <span class="meta">{countText(o)}</span>
                   </button>
                 {/each}
               {/each}

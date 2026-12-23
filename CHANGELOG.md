@@ -31,7 +31,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Log tail
 
 - **Sudo only when it is needed.** A log your user can read opens without sudo. When it is needed and no saved password fits, the window reliably asks; before, it could sit at "Waiting for log output..." forever. A wrong password is asked for again, and a log that cannot be read says why instead of retrying without end.
-- **All the lines you ask for.** Up to 5000 are shown and searched; before, about 400 arrived and the filter searched only those without a word. The counter now says when older lines have dropped out.
+- **All the lines you ask for.** Up to 5000 are kept and searched, the newest 2000 matches are shown; before, about 400 arrived and the filter searched only those without a word. The counter now says when older lines have dropped out.
 - **Packet capture** asks for the sudo password right away too.
 
 ### VPN and tunnels
@@ -45,7 +45,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Databases and Kafka
 
 - **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.
-- **Estimated row counts are marked** with "~" in the table list. **Count rows** in the menu gives the exact number.
+- **Estimated row counts are marked** with "~" in the table list, a Redis sample with "+". **Count rows** in the menu gives the exact number.
 
 ### Editor and display
 

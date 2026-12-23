@@ -248,3 +248,53 @@ func TestExistingBastionWithAnotherLogin(t *testing.T) {
 		}
 	}
 }
+
+func imported(t *testing.T, text string) map[string]store.Connection {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, err := Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := Apply(db, cfg, ""); err != nil || len(sum.Warnings) != 0 {
+		t.Fatalf("%+v %v", sum, err)
+	}
+	conns, _ := db.ListConnections(nil)
+	by := map[string]store.Connection{}
+	for _, c := range conns {
+		by[c.Name] = c
+	}
+	return by
+}
+
+func TestClearForwardsKeepaliveZeroAndNestedRoute(t *testing.T) {
+	cfg, _ := Parse("Host a\n HostName a.example.com\n LocalForward 8080 x:80\n ClearAllForwardings yes\n ServerAliveInterval 0\nHost *\n ClearAllForwardings no\n ServerAliveInterval 60\n")
+	if a := cfg.Entries[0]; len(a.Forwards) != 0 || len(a.OtherLines) != 0 {
+		t.Errorf("cleared forwards came along: %+v", a)
+	}
+	by := imported(t, `Host a
+ HostName a.example.com
+ ServerAliveInterval 0
+Host front
+ HostName front.example.com
+Host edge
+ HostName edge.example.com
+ User jump
+ ProxyJump front
+Host web
+ HostName web.example.com
+ ProxyJump other@edge
+`)
+	if k := by["a"].Overrides.KeepaliveInterval; k == nil || *k != 0 {
+		t.Errorf("keepalive 0 was lost: %v", k)
+	}
+	// Another login than edge's own: written out, still behind front.
+	j := by["web"].Overrides.JumpHost.Chain
+	if j.ConnectionID == nil || *j.ConnectionID != by["front"].ID || j.Via == nil || j.Via.Hostname != "edge.example.com" || *j.Via.Username != "other" {
+		t.Errorf("web: %+v via %+v", j, j.Via)
+	}
+}

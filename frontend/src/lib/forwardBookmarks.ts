@@ -19,3 +19,18 @@ export function sharedBookmarks(f: PortForward): ProxyBookmark[] {
   }
   return out;
 }
+
+/** Where a browser on this machine reaches a listener bound to addr. */
+export function browseHost(addr: string | null | undefined): string {
+  const a = (addr ?? "").replace(/^\[|\]$/g, "");
+  if (!a || a === "0.0.0.0") return "127.0.0.1";
+  if (a === "::") return "[::1]";
+  return a.includes(":") ? `[${a}]` : a;
+}
+
+/** The URL to save for a page opened on an auto port, which is another one
+ *  next time: the port of its host part becomes {port}. */
+export function withPortPlaceholder(url: string, port: number): string {
+  return url.replace(/^([a-z]+:\/\/(?:\[[^\]]*\]|[^/?#:]+)):(\d+)(?=[/?#]|$)/i,
+    (all, host, p) => (Number(p) === port ? `${host}:{port}` : all));
+}

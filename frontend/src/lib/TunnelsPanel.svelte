@@ -6,6 +6,7 @@
   // "up for" / "next try in" clocks.
   import { tunnels } from "./tunnels.svelte.ts";
   import { api, type ActiveForward, type TunnelInfo, type TunnelForwardInfo } from "./api";
+  import { browseHost } from "./forwardBookmarks";
   import { showPrompt } from "./promptModal.svelte.ts";
   import { view } from "./stores.svelte";
   import { connectionActions } from "./connectionActions.svelte";
@@ -41,8 +42,7 @@
     return `${listen}  ->  ${f.remote_host}:${f.remote_port}`;
   }
   async function openURL(f: ActiveForward) {
-    const host = f.local_addr === "0.0.0.0" ? "127.0.0.1" : f.local_addr;
-    const url = await showPrompt("URL to open:", f.kind === "local" ? `http://${host}:${f.local_port}` : "https://");
+    const url = await showPrompt("URL to open:", f.kind === "local" ? `http://${browseHost(f.local_addr)}:${f.local_port}` : "https://");
     if (!url) return;
     try {
       await api.sshLaunchBrowser(f.id, url);

@@ -31,6 +31,13 @@ class NetworkProfilesStore {
   private gen = 0;
 
   async load(force = false) {
+    // Before the first request: an event during it would be missed.
+    if (!this.subscribed) {
+      this.subscribed = true;
+      EventsOn("network_tunnel_changed", () => {
+        this.load(true).catch(() => {});
+      });
+    }
     if (this.loaded && !force) return;
     const gen = ++this.gen;
     this.loading = true;
@@ -45,12 +52,6 @@ class NetworkProfilesStore {
       if (gen === this.gen) this.error = String(e);
     } finally {
       if (gen === this.gen) this.loading = false;
-    }
-    if (!this.subscribed) {
-      this.subscribed = true;
-      EventsOn("network_tunnel_changed", () => {
-        this.load(true).catch(() => {});
-      });
     }
   }
 

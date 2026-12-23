@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -114,7 +115,7 @@ prompt=$3; shift 3
 for i in 1 2 3; do
   printf '%s' "$prompt" >&2
   read -r pw || exit 1
-  if [ "$pw" = right ]; then exec cat "$(dirname "$0")/secret"; fi
+  if [ "$pw" = right ]; then printf '\nlog\n\nSorry, try again.\n' >&2; exec cat "$(dirname "$0")/secret"; fi
   printf '\nSorry, try again.\n' >&2
 done
 echo 'sudo: 3 incorrect password attempts' >&2
@@ -215,7 +216,7 @@ func TestLogTailSudoPassword(t *testing.T) {
 	rootLine := func(h *LogTailHandle) func() bool {
 		return func() bool {
 			l, _ := h.Snapshot()
-			return len(l) > 0 && l[0].Text == "from root"
+			return slices.ContainsFunc(l, func(l LogTailLine) bool { return l.Text == "from root" })
 		}
 	}
 
@@ -226,9 +227,16 @@ func TestLogTailSudoPassword(t *testing.T) {
 	h.ProvidePassword("right")
 	waitTail(t, h, "the log", rootLine(h))
 	// It drops at once; the reconnect does not ask again.
-	waitTail(t, h, "the second run", func() bool { _, n := h.Snapshot(); return n >= 2 })
-	if l, _ := h.Snapshot(); l[1].Text != "from root" {
-		t.Errorf("lines %v", l)
+	waitTail(t, h, "the second run", func() bool { _, n := h.Snapshot(); return n >= 8 })
+	// The log's own blank line and words are kept, sudo's are not.
+	var text []string
+	l, _ := h.Snapshot()
+	for _, x := range l[:4] {
+		text = append(text, x.Text)
+	}
+	slices.Sort(text)
+	if !slices.Equal(text, []string{"", "Sorry, try again.", "from root", "log"}) {
+		t.Errorf("lines %q", text)
 	}
 	h.Stop()
 
@@ -244,4 +252,23 @@ func TestLogTailSudoPassword(t *testing.T) {
 	h.ProvidePassword("bad")
 	waitTail(t, h, "the end", inState(h, "failed", "3 incorrect password attempts"))
 	<-h.Done()
+}
+
+// Stop ends a tail whose first check hangs on the server.
+func TestLogTailStopDuringProbe(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h, err := StartLogTail(execServer(t, dir), false, false, LogTailOptions{Kind: LogTailContainer, Container: "x"}, nil, func(string, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	h.Stop()
+	select {
+	case <-h.Done():
+	case <-time.After(3 * time.Second):
+		t.Error("still running")
+	}
 }

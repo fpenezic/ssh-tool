@@ -124,3 +124,11 @@ func TestStopEndsOpenConnections(t *testing.T) {
 		t.Errorf("the open connection still works after Stop: %q %v", buf, err)
 	}
 }
+
+func TestHostPort(t *testing.T) {
+	for in, want := range map[string]string{"10.0.0.1": "10.0.0.1:80", "::1": "[::1]:80", "[::1]": "[::1]:80", "db": "db:80"} {
+		if got := hostPort(in, 80); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}

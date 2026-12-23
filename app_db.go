@@ -594,19 +594,25 @@ func clip(s string, n int) string {
 	return s[:n] + "..."
 }
 
+// dbStopWaits ends the runs of a query tab that wait for the way to the
+// server; their scripts do not run.
+func (a *App) dbStopWaits(dh *dbHandle, tabKey string) {
+	a.dbMu.Lock()
+	defer a.dbMu.Unlock()
+	for stop, tab := range dh.waits {
+		if tab == tabKey {
+			(*stop)()
+		}
+	}
+}
+
 // DbCancel stops the statement a query tab is running.
 func (a *App) DbCancel(id, tabKey string) {
 	dh, err := a.dbGet(id)
 	if err != nil {
 		return
 	}
-	a.dbMu.Lock()
-	for stop, tab := range dh.waits {
-		if tab == tabKey {
-			(*stop)()
-		}
-	}
-	a.dbMu.Unlock()
+	a.dbStopWaits(dh, tabKey)
 	if s := dh.h.Session(tabKey); s != nil {
 		go s.Cancel()
 	}
@@ -616,6 +622,7 @@ func (a *App) DbCancel(id, tabKey string) {
 // back by the server.
 func (a *App) DbCloseTab(id, tabKey string) {
 	if dh, err := a.dbGet(id); err == nil {
+		a.dbStopWaits(dh, tabKey)
 		dh.h.CloseSession(tabKey)
 	}
 }
