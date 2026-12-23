@@ -81,14 +81,14 @@
   async function go() {
     const t = targets?.find((x) => x.session_id === target);
     if (!t || busy) return;
-    // A typed path that was not opened yet counts: it is what the user sees.
-    if (draft.trim() !== dir) {
-      await list(draft.trim());
-      if (error) return;
-    }
-    busy = true;
+    busy = true; // first: the server must not change under the check of the path
     error = "";
     try {
+      // A typed path that was not opened yet counts: it is what the user sees.
+      if (draft.trim() !== dir) {
+        await list(draft.trim());
+        if (error) return;
+      }
       const id = await startCopy(sessionId, items, target, dir, t.name);
       if (id) {
         onStarted(id, `${itemsLabel(items)} → ${t.name}:${dir}`);

@@ -2879,8 +2879,8 @@ export interface SftpTransferProgress {
   files_done?: number;
   files_total?: number;
   current_path?: string;
-  /** Links and special files a copy to another server left out. */
-  skipped?: number;
+  /** What a finished copy to another server could not do as asked. */
+  notes?: string[];
 }
 
 export interface ExportSubtreeResult {

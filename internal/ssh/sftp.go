@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -331,8 +332,8 @@ type TransferProgress struct {
 	FilesDone   int    `json:"files_done,omitempty"`
 	FilesTotal  int    `json:"files_total,omitempty"`
 	CurrentPath string `json:"current_path,omitempty"`
-	// Skipped: links and special files a server to server copy left out.
-	Skipped int `json:"skipped,omitempty"`
+	// Notes: what a finished server to server copy could not do as asked.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // progress throttles progress callbacks to every emitEvery or every
@@ -575,7 +576,7 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	// 0 = the client's maximum (64 requests in flight).
 	n, err := dst.ReadFromWithConcurrency(&progressReader{r: src, p: prog, cancel: cancel}, 0)
 	if err != nil {
-		dropAfterHole(dst)
+		dropAfterHole(cli, dst)
 	}
 	if cerr := dst.Close(); err == nil {
 		err = cerr
@@ -589,9 +590,18 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 // dropAfterHole cuts a .part after a failed concurrent write to what is there
 // without a gap: writes behind the failed one may have landed, and a resume
 // compares only the tail. The library leaves the offset at the first error.
-func dropAfterHole(part *sftp.File) {
-	if safe, err := part.Seek(0, io.SeekCurrent); err == nil {
-		_ = part.Truncate(safe)
+// One that cannot be cut goes altogether. With the connection gone neither
+// works, but then no write behind a failed one landed either: servers take
+// them in order.
+func dropAfterHole(cli *sftp.Client, part *sftp.File) {
+	safe, err := part.Seek(0, io.SeekCurrent)
+	if err == nil {
+		err = part.Truncate(safe)
+	}
+	if err != nil {
+		if rerr := cli.Remove(part.Name()); rerr != nil {
+			log.Printf("sftp: %s may have a gap and could not be removed: %v", part.Name(), rerr)
+		}
 	}
 }
 

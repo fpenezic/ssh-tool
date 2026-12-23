@@ -2324,7 +2324,7 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 221. **Secrets that belong to a machine have to survive every way a pulled vault comes in.** (`isVaultMachineLocalAccount`, `internal/creds/adopt.go`) There are three: the live merge, the adoption with a new passphrase, and the file swap at the next start, where nothing can be written before the user types the passphrase (`vault.enc.own` waits for the first unlock). A new `sync:` or per-machine account belongs in that function; the change signal keeps its own, older list on purpose.
 
-222. **A concurrent SFTP write that fails can leave a hole, and one fed by a broken source can look complete.** (`dropAfterHole`, `copyFile` in `internal/ssh`) `ReadFromWithConcurrency` returns the bytes it READ, not a safe length: writes behind the failed one may have landed. The safe length is the file offset it leaves; cut the `.part` there, since a resume compares only the tail. It also takes `io.ErrUnexpectedEOF` from the reader for the end of the file, so a copy from another connection has to look at that side's own error before it renames the `.part`.
+222. **A concurrent SFTP write that fails can leave a hole, and one fed by a broken source can look complete.** (`dropAfterHole`, `copier.file` in `internal/ssh`) `ReadFromWithConcurrency` returns the bytes it READ, not a safe length: writes behind the failed one may have landed. The safe length is the file offset it leaves; cut the `.part` there, since a resume compares only the tail. It also takes `io.ErrUnexpectedEOF` from the reader for the end of the file, so a copy from another connection has to look at that side's own error before it renames the `.part`.
 
 
 ---

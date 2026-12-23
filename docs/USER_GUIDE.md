@@ -1421,7 +1421,7 @@ Select one or more files and folders and click **Copy to server...**. Choose a s
 
 - The data goes through your computer and is not stored on it. The two servers need no connection to each other, and each is reached the way its own session is (jump hosts and VPN included).
 - When something with the same name is there already, you are asked first. A file is replaced; a folder is merged into, and files in it with the same name are replaced.
-- Files and new folders get the permissions they have on the source. A file that is replaced keeps the permissions it had on the target. The owner is the user you are signed in as there.
+- Files and new folders get the permissions they have on the source. A file that is replaced keeps the permissions it had on the target, and its group (and owner, signed in as root) where the server allows it. New ones belong to the user you are signed in as there. You are told when permissions or a group could not be kept.
 - Links inside a folder and special files (sockets, devices) are left out, and you are told how many.
 - A copy that broke off continues where it stopped when you start it again, as uploads and downloads do.
 

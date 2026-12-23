@@ -453,9 +453,7 @@
       if (p.done) {
         un();
         if (direction === "up") refresh();
-        if (p.skipped) {
-          toast.push("info", `${name}: ${p.skipped} link${p.skipped === 1 ? "" : "s"} or special file${p.skipped === 1 ? " was" : "s were"} not copied`);
-        }
+        if (p.notes?.length) toast.push("info", `${name}: ${p.notes.join(". ")}`);
         scheduleSweep();
       }
     });
@@ -565,18 +563,21 @@
     if (!ev.dataTransfer) return;
     // A row outside the selection goes alone, as in a file manager.
     const items = selected.has(e.path) ? sorted.filter((x) => selected.has(x.path)) : [e];
-    sftpDrag.cur = { sessionId, dir: cwd, items };
-    ev.dataTransfer.setData(SFTP_DRAG_TYPE, "1"); // WebKit starts no drag without data
+    const id = `${Date.now()}-${Math.random()}`;
+    sftpDrag.cur = { id, sessionId, dir: cwd, items };
+    ev.dataTransfer.setData(SFTP_DRAG_TYPE, id);
     ev.dataTransfer.effectAllowed = "copy";
   }
 
   let dropOver = $state(false);
-  const droppable = () => {
+  // A drag from elsewhere (another app, text) can come while an old one of
+  // ours was never reported as ended.
+  const droppable = (ev: DragEvent) => {
     const d = sftpDrag.cur;
-    return !!d && !!cwd && !(d.sessionId === sessionId && d.dir === cwd);
+    return !!d && !!ev.dataTransfer?.types.includes(SFTP_DRAG_TYPE) && !!cwd && !(d.sessionId === sessionId && d.dir === cwd);
   };
   function onCopyOver(ev: DragEvent) {
-    if (!droppable() || ev.dataTransfer?.types.includes("Files")) return;
+    if (!droppable(ev)) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
@@ -588,7 +589,8 @@
   async function onCopyDrop(ev: DragEvent) {
     const d = sftpDrag.cur;
     dropOver = false;
-    if (!d || !droppable() || ev.dataTransfer?.types.includes("Files")) return;
+    if (!d || !droppable(ev) || ev.dataTransfer?.getData(SFTP_DRAG_TYPE) !== d.id) return;
+    const dir = cwd; // the one the overlay named; following the shell can move on
     ev.preventDefault();
     ev.stopPropagation();
     sftpDrag.cur = null;
@@ -596,7 +598,7 @@
     try {
       const all = (await api.sshActiveSessions()) ?? [];
       const nameOf = (id: string) => all.find((s) => s.session_id === id)?.name ?? "";
-      const id = await startCopy(d.sessionId, d.items, sessionId, cwd, nameOf(sessionId) || "this server");
+      const id = await startCopy(d.sessionId, d.items, sessionId, dir, nameOf(sessionId) || "this server");
       const from = nameOf(d.sessionId);
       if (id) watchTransfer(id, "copy", itemsLabel(d.items) + (from ? ` from ${from}` : ""));
     } catch (e: any) { error = errMsg(e); }

@@ -25,7 +25,7 @@ func TestSftpCopyFile(t *testing.T) {
 	src, dst := filepath.Join(dir, "src"), filepath.Join(into, "src")
 	want := writeRandom(t, src, 3<<20+123) // 0600
 	var last DirProgress
-	if _, err := SftpCopy(a, []string{src}, b, into, false, func(p DirProgress) { last = p }, nil); err != nil {
+	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) { last = p }, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dst)
@@ -47,7 +47,7 @@ func TestSftpCopyFile(t *testing.T) {
 	if err := os.WriteFile(src, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SftpCopy(a, []string{src}, b, into, false, noProgress, nil); err != nil {
+	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", noProgress, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(dst); fi.Size() != 0 || mode() != 0o444 {
@@ -81,12 +81,12 @@ func TestSftpCopyFolder(t *testing.T) {
 	extra := filepath.Join(t.TempDir(), "extra")
 	writeRandom(t, extra, 5)
 	var last DirProgress
-	skipped, err := SftpCopy(a, []string{via, extra}, b, filepath.Dir(dst), false, func(p DirProgress) { last = p }, nil)
+	res, err := SftpCopy(a, []string{via, extra}, b, filepath.Dir(dst), "a", "b", func(p DirProgress) { last = p }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if skipped != 1 || last.FilesDone != 3 || last.FilesTotal != 3 || last.BytesDone != 70015 {
-		t.Errorf("skipped %d, progress %+v", skipped, last)
+	if res.Skipped != 1 || len(res.Notes()) != 1 || last.FilesDone != 3 || last.FilesTotal != 3 || last.BytesDone != 70015 {
+		t.Errorf("%+v, progress %+v", res, last)
 	}
 	if fi, err := os.Stat(filepath.Join(filepath.Dir(dst), "extra")); err != nil || fi.Size() != 5 {
 		t.Errorf("the second item: %v", err)
@@ -117,7 +117,7 @@ func TestSftpCopyRefusesItself(t *testing.T) {
 		"a folder into itself": {dir, sub},
 		"a file over a folder": {filepath.Join(dir, "f"), sub},
 	} {
-		if _, err := SftpCopy(a, []string{c[0]}, b, c[1], true, noProgress, nil); err == nil {
+		if _, err := SftpCopy(a, []string{c[0]}, b, c[1], "a", "a", noProgress, nil); err == nil {
 			t.Error(name)
 		}
 	}
@@ -140,7 +140,7 @@ func TestSftpCopyResumesAndCancels(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := int64(-1)
-	if _, err := SftpCopy(a, []string{src}, b, into, false, func(p DirProgress) {
+	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) {
 		if first < 0 {
 			first = p.BytesDone
 		}
@@ -153,7 +153,7 @@ func TestSftpCopyResumesAndCancels(t *testing.T) {
 	cancel := make(chan struct{})
 	close(cancel)
 	_ = os.Remove(dst)
-	if _, err := SftpCopy(a, []string{src}, b, into, false, noProgress, cancel); !errors.Is(err, ErrTransferCancelled) {
+	if _, err := SftpCopy(a, []string{src}, b, into, "a", "b", noProgress, cancel); !errors.Is(err, ErrTransferCancelled) {
 		t.Errorf("cancel: %v", err)
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
@@ -186,7 +186,7 @@ func TestSftpCopyFailsWhenTheSourceBreaksOff(t *testing.T) {
 	src, dst := filepath.Join(dir, "src"), filepath.Join(into, "src")
 	want := writeRandom(t, src, 16<<20)
 	cut := false
-	_, err = SftpCopy(a, []string{src}, b, into, false, func(p DirProgress) {
+	_, err = SftpCopy(a, []string{src}, b, into, "a", "b", func(p DirProgress) {
 		if !cut {
 			cut = true
 			c2sR.Close()
@@ -203,5 +203,69 @@ func TestSftpCopyFailsWhenTheSourceBreaksOff(t *testing.T) {
 	part, _ := os.ReadFile(dst + PartSuffix)
 	if !bytes.HasPrefix(want, part) {
 		t.Error("the .part is not the beginning of the source")
+	}
+}
+
+// "x" is written as "x.part" first, so a real "x.part" has to come after it.
+func TestSftpCopyKeepsARealPartFile(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	x := writeRandom(t, filepath.Join(dir, "x"), 1000)
+	p := writeRandom(t, filepath.Join(dir, "x.part"), 10)
+	if _, err := SftpCopy(a, []string{filepath.Join(dir, "x.part"), filepath.Join(dir, "x")}, b, into, "a", "b", noProgress, nil); err != nil {
+		t.Fatal(err)
+	}
+	gx, _ := os.ReadFile(filepath.Join(into, "x"))
+	gp, _ := os.ReadFile(filepath.Join(into, "x.part"))
+	if !bytes.Equal(gx, x) || !bytes.Equal(gp, p) {
+		t.Errorf("x %d bytes, x.part %d bytes", len(gx), len(gp))
+	}
+}
+
+func TestSftpCopyRefusesASecondWriter(t *testing.T) {
+	a, b, b2 := sftpOverLatency(t, 0), sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	want := writeRandom(t, filepath.Join(dir, "f"), 2<<20)
+	src := []string{filepath.Join(dir, "f")}
+	tried := false
+	var second error
+	if _, err := SftpCopy(a, src, b, into, "a", "b", func(DirProgress) {
+		if !tried {
+			tried = true
+			_, second = SftpCopy(b2, src, b2, into, "c", "b", noProgress, nil)
+		}
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if second == nil {
+		t.Error("two copies wrote one file")
+	}
+	if got, _ := os.ReadFile(filepath.Join(into, "f")); !bytes.Equal(got, want) {
+		t.Error("the first copy is damaged")
+	}
+	if _, err := SftpCopy(a, src, b, into, "a", "b", noProgress, nil); err != nil {
+		t.Errorf("the place is still taken: %v", err)
+	}
+}
+
+func TestSftpCopyKeepsSetgidOfTheParent(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(into, 0o755|os.ModeSetgid); err != nil {
+		t.Skip("no setgid here")
+	}
+	probe := filepath.Join(into, "probe")
+	_ = os.Mkdir(probe, 0o755)
+	if fi, err := os.Stat(probe); err != nil || fi.Mode()&os.ModeSetgid == 0 {
+		t.Skip("this file system does not pass setgid on")
+	}
+	if _, err := SftpCopy(a, []string{filepath.Join(dir, "d")}, b, into, "a", "b", noProgress, nil); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(filepath.Join(into, "d")); fi.Mode()&os.ModeSetgid == 0 || fi.Mode().Perm() != 0o750 {
+		t.Errorf("mode %v", fi.Mode())
 	}
 }

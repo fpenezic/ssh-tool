@@ -6,24 +6,25 @@ import { showConfirm } from "./confirmModal.svelte.ts";
 
 /** What is being dragged out of a file browser in this window. The browser
  *  hides a drag's data until the drop, so the target reads it here. */
-export const sftpDrag: { cur: { sessionId: string; dir: string; items: SftpEntry[] } | null } = { cur: null };
+export const sftpDrag: { cur: { id: string; sessionId: string; dir: string; items: SftpEntry[] } | null } = { cur: null };
 export const SFTP_DRAG_TYPE = "application/x-ssh-tool-sftp";
 
 export interface CopyClash {
   files: string[]; // replaced
   folders: string[]; // merged into
+  links: string[]; // a link on either side: where it leads only the server knows
   blocked: string[]; // a file where a folder is, or the other way round
 }
 
 /** What the items meet in the target directory. */
 export function copyClash(items: Pick<SftpEntry, "name" | "is_dir" | "is_link">[], there: SftpEntry[]): CopyClash {
-  const out: CopyClash = { files: [], folders: [], blocked: [] };
+  const out: CopyClash = { files: [], folders: [], links: [], blocked: [] };
   const have = new Map(there.map((e) => [e.name, e]));
   for (const it of items) {
     const t = have.get(it.name);
     if (!t) continue;
-    // Where a link leads is known to the server only; it refuses a mismatch.
-    if (it.is_dir === t.is_dir || it.is_link || t.is_link) (it.is_dir || t.is_dir ? out.folders : out.files).push(it.name);
+    if (it.is_link || t.is_link) out.links.push(it.name);
+    else if (it.is_dir === t.is_dir) (it.is_dir ? out.folders : out.files).push(it.name);
     else out.blocked.push(it.name);
   }
   return out;
@@ -36,6 +37,7 @@ export function clashQuestion(c: CopyClash): string {
   const parts: string[] = [];
   if (c.files.length) parts.push(`${c.files.length === 1 ? "This file is" : "These files are"} there already and will be replaced:\n\n${listed(c.files)}`);
   if (c.folders.length) parts.push(`${c.folders.length === 1 ? "This folder is" : "These folders are"} there already. Files with the same name in ${c.folders.length === 1 ? "it" : "them"} will be replaced, the others stay:\n\n${listed(c.folders)}`);
+  if (c.links.length) parts.push(`${c.links.length === 1 ? "This name is" : "These names are"} there already, with a link on one side or both. A link to a folder is followed: files with the same name in the folder it leads to will be replaced. Anything else is replaced itself:\n\n${listed(c.links)}`);
   return parts.join("\n\n");
 }
 
