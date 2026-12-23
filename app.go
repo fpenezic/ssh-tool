@@ -9603,10 +9603,16 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 	}
 	var savedPwd func() string
 	if in.UseSavedPassword {
-		// Read now, for the connection as it is now: by the time sudo asks
-		// it may have been edited to be another host's.
-		pass := a.resolveSudoCandidate(sid)
-		savedPwd = func() string { return pass }
+		// Asked for only when sudo wants it (it may come from a remote
+		// secret store), and only for the host this tail started on: the
+		// connection may have been edited to be another one's by then.
+		at := a.savedEndpoint(sid)
+		savedPwd = func() string {
+			if at == "" || a.savedEndpoint(sid) != at {
+				return ""
+			}
+			return a.resolveSudoCandidate(sid)
+		}
 	}
 	pump = newLogTailPump(func(b LogTailLineBatch) { EventsEmit("logtail_line_batch:"+tailID, b) })
 	h, err := sshlayer.StartLogTail(target, in.RootUser, in.SudoNoPwd, opts, savedPwd, onLifecycle)
@@ -9629,6 +9635,22 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 	}
 	go pump.run(h)
 	return tailID, nil
+}
+
+// savedEndpoint is where the connection behind a session leads as it is saved
+// now, "" when it is gone.
+func (a *App) savedEndpoint(sessionID string) string {
+	a.metaMu.Lock()
+	id := a.sessionMeta[sessionID].connectionID
+	a.metaMu.Unlock()
+	if id == "" {
+		return ""
+	}
+	s, err := a.resolveAnyConnection(id)
+	if err != nil {
+		return ""
+	}
+	return sessionEndpoint(s)
 }
 
 // forgetSessionTail stops offering a tail that is over to a window that opens

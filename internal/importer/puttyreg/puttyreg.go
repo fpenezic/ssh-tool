@@ -152,17 +152,13 @@ func parseForward(s string) (carry.Forward, bool) {
 		return f, ok
 	}
 	// Listens on IPv6: the same place there.
-	addr := &f.LocalAddr
-	if kind == "remote" {
-		addr = &f.RemoteHost
-	}
-	switch *addr {
+	switch f.LocalAddr {
 	case "127.0.0.1":
-		*addr = "::1"
+		f.LocalAddr = "::1"
 	case "0.0.0.0":
-		*addr = "::"
+		f.LocalAddr = "::"
 	}
-	return f, strings.Contains(*addr, ":")
+	return f, strings.Contains(f.LocalAddr, ":")
 }
 
 // Parse extracts SSH sessions from .reg text.
@@ -334,7 +330,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		sessions[e.Name] = e
 		if c := byName[e.Name]; c != nil {
 			sum.ConnectionsSkipped++
-			if carry.Same(c, e.Host, e.User, e.Port) {
+			if carry.Same(db, c, e.Host, e.User, e.Port) {
 				ids[e.Name] = c.ID
 			}
 			continue

@@ -147,7 +147,7 @@
   function fwdLabel(f: TunnelForwardInfo): string {
     const local = `${f.local_addr || "127.0.0.1"}:${f.local_port || "auto"}`;
     if (f.kind === "dynamic") return `${local}  SOCKS`;
-    if (f.kind === "remote") return `remote :${f.remote_port}  ->  ${local}`;
+    if (f.kind === "remote") return `server ${local}  ->  ${f.remote_host}:${f.remote_port}`;
     return `${local}  ->  ${f.remote_host}:${f.remote_port}`;
   }
 

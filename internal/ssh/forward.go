@@ -134,7 +134,8 @@ func (f *activeForward) closeConns() {
 	f.conns, f.stopped = nil, true
 	f.connMu.Unlock()
 	for c := range open {
-		_ = c.Close()
+		// Each on its own: closing an SSH channel can wait on a stuck write.
+		go func() { _ = c.Close() }()
 	}
 }
 

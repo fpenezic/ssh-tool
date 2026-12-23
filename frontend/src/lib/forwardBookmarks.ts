@@ -29,8 +29,10 @@ export function browseHost(addr: string | null | undefined): string {
 }
 
 /** The URL to save for a page opened on an auto port, which is another one
- *  next time: the port of its host part becomes {port}. */
-export function withPortPlaceholder(url: string, port: number): string {
-  return url.replace(/^([a-z]+:\/\/(?:\[[^\]]*\]|[^/?#:]+)):(\d+)(?=[/?#]|$)/i,
-    (all, host, p) => (Number(p) === port ? `${host}:{port}` : all));
+ *  next time: the port of its host part becomes {port}. Only for the
+ *  forward's own listener; another host's port is that host's. */
+export function withPortPlaceholder(url: string, addr: string | null | undefined, port: number): string {
+  const own = new Set([browseHost(addr).toLowerCase(), "localhost"]);
+  return url.replace(/^([a-z]+:\/\/)(\[[^\]]*\]|[^/?#:]+):(\d+)(?=[/?#]|$)/i,
+    (all, scheme, host, p) => (Number(p) === port && own.has(host.toLowerCase()) ? `${scheme}${host}:{port}` : all));
 }

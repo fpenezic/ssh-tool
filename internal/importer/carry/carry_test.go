@@ -33,3 +33,36 @@ func TestSetRouteTakesTheImportBack(t *testing.T) {
 		t.Errorf("left behind: %+v", conns)
 	}
 }
+
+func TestParseColumns(t *testing.T) {
+	// Every kind listens on Local; a remote forward does so on the server.
+	for _, kind := range []string{"local", "remote"} {
+		f, ok := Parse(kind, "2222", "localhost:22")
+		if want := (Forward{Kind: kind, LocalAddr: "127.0.0.1", LocalPort: 2222, RemoteHost: "localhost", RemotePort: 22}); !ok || f != want {
+			t.Errorf("%+v", f)
+		}
+	}
+}
+
+func TestSameReadsTheFolder(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	user, port := "ops", uint16(2222)
+	f, err := db.CreateFolder(store.NewFolder{Name: "f", Settings: store.InheritableSettings{Username: &user, Port: &port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := db.CreateConnection(store.NewConnection{Name: "edge", Hostname: "edge.example.com", FolderID: &f.ID})
+	for _, k := range []struct {
+		user string
+		port uint16
+		want bool
+	}{{"ops", 2222, true}, {"", 2222, true}, {"other", 2222, false}, {"ops", 0, false}, {"ops", 22, false}} {
+		if got := Same(db, c, "EDGE.example.com", k.user, k.port); got != k.want {
+			t.Errorf("%+v: %v", k, got)
+		}
+	}
+}

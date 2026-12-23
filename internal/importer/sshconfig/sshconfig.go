@@ -463,7 +463,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		byAlias[e.Alias] = e
 		if c := byName[e.Alias]; c != nil {
 			sum.ConnectionsSkipped++
-			if carry.Same(c, e.host(), e.User, uint16(e.Port)) {
+			if carry.Same(db, c, e.host(), e.User, uint16(e.Port)) {
 				ids[e.Alias] = c.ID
 			}
 			alias(e, ids[e.Alias], ids)

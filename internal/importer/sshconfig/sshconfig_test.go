@@ -94,7 +94,7 @@ func TestParseAppliesPatternsInOrder(t *testing.T) {
 	if len(web.Forwards) != 4 || len(web.IdentFile) != 1 {
 		t.Fatalf("web: %+v", web)
 	}
-	if r := web.Forwards[2]; r.Kind != "remote" || r.RemotePort != 2222 || r.LocalAddr != "localhost" || r.LocalPort != 22 {
+	if r := web.Forwards[2]; r.Kind != "remote" || r.LocalAddr != "127.0.0.1" || r.LocalPort != 2222 || r.RemoteHost != "localhost" || r.RemotePort != 22 {
 		t.Errorf("remote forward: %+v", r)
 	}
 	if d := web.Forwards[3]; d.LocalAddr != "0.0.0.0" || d.LocalPort != 1080 {
