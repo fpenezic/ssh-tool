@@ -2833,8 +2833,8 @@ export const api = {
   sftpStartUploadDir: (sessionId: string, localRoot: string, remoteRoot: string) =>
     G.SftpStartUploadDir(sessionId, localRoot, remoteRoot) as unknown as Promise<string>,
   /** The way to a connection step by step, with what is saved. */
-  connectionCheck: (connectionId: string) => G.ConnectionCheck(connectionId) as unknown as Promise<CheckStep[]>,
-  connectionCheckCancel: (connectionId: string) => G.ConnectionCheckCancel(connectionId),
+  connectionCheck: (connectionId: string, runId: string) => G.ConnectionCheck(connectionId, runId) as unknown as Promise<CheckStep[]>,
+  connectionCheckCancel: (runId: string) => G.ConnectionCheckCancel(runId),
   /** Files and folders of one session's server into a directory of another's. */
   sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string, replace: string[]) =>
     G.SftpStartCopy(fromSessionId, paths, toSessionId, toDir, replace) as unknown as Promise<string>,

@@ -536,6 +536,14 @@
   // ----- usage / history -----
   // Tree items reveal in the connections tree; profiles, Infisical
   // servers and the sync target open their Settings section.
+  // Its SSH login is this credential and nothing else: a check there says
+  // something about it. "Used by" also lists jump hosts and one-time codes.
+  function signsInWith(id: string): boolean {
+    const c = tree.connectionById(id);
+    if (!c || !cred || (c.protocol || "ssh") !== "ssh" || c.password_vault_key) return false;
+    return (c.overrides?.auth_ref ?? tree.inheritedFieldForConnection(id, "auth_ref").value) === cred.id;
+  }
+
   function openUsage(u: UsageRef) {
     if (u.kind === "folder" || u.kind === "connection") view.reveal(u.kind, u.id);
     else if (u.kind === "network_profile") view.openNetworkProfile(u.id);
@@ -1204,7 +1212,7 @@
                 <IconSettings size={13} /> <strong>{u.name}</strong> <span class="muted">({u.role})</span>
               {/if}
             </button>
-            {#if u.kind === "connection" && !u.role && !tree.connectionById(u.id)?.password_vault_key && (tree.connectionById(u.id)?.protocol || "ssh") === "ssh"}
+            {#if u.kind === "connection" && !u.role && signsInWith(u.id)}
               <button class="link-btn" type="button" title="Sign in there with what is saved, without opening a shell" onclick={() => void connectionCheck.open(u.id)}>Check login</button>
             {/if}
           </li>

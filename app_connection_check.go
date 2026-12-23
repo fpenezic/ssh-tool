@@ -33,9 +33,10 @@ type CheckStep struct {
 
 // ConnectionCheck goes the whole way to a connection with what is saved, step
 // by step, and closes it again: no shell, no login prompts. Every change is
-// emitted as "connection_check:<id>" with all steps; the last state is the
-// result. The error is only for a check that could not begin.
-func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
+// emitted as "connection_check:<runID>" with all steps; the last state is the
+// result. The error is only for a check that could not begin. runID is the
+// caller's name for this one run.
+func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	conn, err := a.db.GetConnection(connectionID)
 	if err != nil {
 		return nil, err
@@ -60,11 +61,15 @@ func (a *App) ConnectionCheck(connectionID string) ([]CheckStep, error) {
 	a.useSavedLogin(conn, settings)
 
 	c := newConnCheck(settings, conn.Name, a.networkProfileName(settings.NetworkProfileID), func(steps []CheckStep) {
-		EventsEmit("connection_check:"+connectionID, steps)
+		EventsEmit("connection_check:"+runID, steps)
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	defer a.registerConnectCancel(checkCancelKey(connectionID), cancel)()
+	defer a.registerConnectCancel(checkCancelKey(runID), cancel)()
+	defer a.checksCancelled.Delete(runID)
+	if _, early := a.checksCancelled.Load(runID); early { // before there was anything to stop
+		cancel()
+	}
 	sess, err := sshlayer.Connect(sshlayer.WithCheck(ctx, c.event), a.db, a.vault, settings, sshChanNullSink{},
 		a.makeHostKeyCallbackCtx(ctx), a.makeAlgoLookup(), a.connectTimeout(), nil)
 	if sess != nil {
@@ -84,12 +89,13 @@ func hopPasswordSaved(s *store.ResolvedSettings) bool {
 	return false
 }
 
-// ConnectionCheckCancel stops a running check.
-func (a *App) ConnectionCheckCancel(connectionID string) {
-	a.SshCancelConnect(checkCancelKey(connectionID))
+// ConnectionCheckCancel stops a check, also one that is only about to start.
+func (a *App) ConnectionCheckCancel(runID string) {
+	a.checksCancelled.Store(runID, true)
+	a.SshCancelConnect(checkCancelKey(runID))
 }
 
-func checkCancelKey(id string) string { return "check:" + id }
+func checkCancelKey(runID string) string { return "check:" + runID }
 
 // useSavedLogin completes resolved settings with what a connect signs in with
 // beside them: the connection's own password and its credential's user.

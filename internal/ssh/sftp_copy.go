@@ -296,7 +296,11 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 			return off + n, fmt.Errorf("target: %w", err)
 		}
 	}
-	if err := renameReplacing(dc, part, dstPath); err != nil {
+	publish := renameReplacing
+	if fresh { // the plain rename refuses a name that is taken
+		publish = (*sftp.Client).Rename
+	}
+	if err := publish(dc, part, dstPath); err != nil {
 		_ = dc.Chmod(part, mode|0o200) // the next try opens it again
 		return off + n, fmt.Errorf("target: %w", err)
 	}
@@ -397,6 +401,38 @@ func (c *copier) addTree(srcRoot, dstRoot string, fresh bool) error {
 	return nil
 }
 
+// bothListed tells two files from one that answers to both names.
+func bothListed(names []string, a, b string) bool {
+	return slices.Contains(names, a) && slices.Contains(names, b)
+}
+
+// onlyOne refuses a planned path that the target takes for an earlier one in
+// this copy: "A" and "a" where case is ignored. The later would replace the
+// earlier. done holds what is there by now, by folder and lower-case name.
+func (c *copier) onlyOne(done map[string]string, dst string) error {
+	low := path.Join(path.Dir(dst), strings.ToLower(path.Base(dst)))
+	other, met := done[low]
+	done[low] = dst
+	if !met || other == dst {
+		return nil
+	}
+	if _, err := c.dc.Lstat(dst); err != nil {
+		return nil // two names there
+	}
+	list, err := c.dc.ReadDir(path.Dir(dst))
+	if err != nil {
+		return fmt.Errorf("target: %w", err)
+	}
+	names := make([]string, len(list))
+	for i, e := range list {
+		names[i] = e.Name()
+	}
+	if bothListed(names, path.Base(other), path.Base(dst)) {
+		return nil
+	}
+	return fmt.Errorf("target: the server takes %s and %s for one name", path.Base(other), path.Base(dst))
+}
+
 func (c *copier) run() (err error) {
 	dc := c.dc
 	var closing []copyItem // new folders their owner may not write to in the end
@@ -421,11 +457,15 @@ func (c *copier) run() (err error) {
 			}
 		}
 	}()
+	done := map[string]string{}
 	for _, d := range c.dirs { // parents first
 		select {
 		case <-c.cancel:
 			return ErrTransferCancelled
 		default:
+		}
+		if err := c.onlyOne(done, d.dst); err != nil {
+			return err
 		}
 		if fi, err := dc.Stat(d.dst); err == nil {
 			if !fi.IsDir() {
@@ -457,6 +497,9 @@ func (c *copier) run() (err error) {
 	for i, it := range c.files {
 		prog.CurrentPath, prog.FilesDone = it.rel, i
 		c.onProgress(prog)
+		if err := c.onlyOne(done, it.dst); err != nil {
+			return err
+		}
 		base := prog.BytesDone
 		n, err := c.file(it.src, it.dst, it.fresh, func(w, _ int64) {
 			prog.BytesDone = base + w

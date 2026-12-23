@@ -80,6 +80,7 @@ async function ask(ids: string[]) {
   });
   if (!ok) return;
   const failed: string[] = [];
+  const skipped: string[] = [];
   for (const { conn, keys } of p) {
     // The dialog may have stood for a while: only what it named, and only
     // where the connection still has that very value over this folder's.
@@ -87,7 +88,10 @@ async function ask(ids: string[]) {
     if (!now || now.conn.folder_id !== conn.folder_id) continue;
     const overrides: InheritableSettings = { ...now.conn.overrides };
     const drop = keys.filter((k) => now.keys.includes(k) && JSON.stringify(overrides[k]) === JSON.stringify(conn.overrides?.[k]));
-    if (!drop.length) continue;
+    if (!drop.length) {
+      skipped.push(conn.name);
+      continue;
+    }
     for (const k of drop) delete overrides[k];
     try {
       await api.connectionsUpdate({ id: conn.id, overrides });
@@ -97,5 +101,6 @@ async function ask(ids: string[]) {
   }
   await tree.load();
   if (failed.length) toast.err(`Not changed: ${failed.join("; ")}`, 8000);
+  else if (skipped.length) toast.info(`Changed elsewhere meanwhile, left as they are: ${skipped.join(", ")}`, 8000);
   else toast.ok("The folder's settings apply now");
 }

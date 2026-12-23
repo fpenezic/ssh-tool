@@ -400,3 +400,33 @@ func TestShortName(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// "A" and "a" in one copy are two files where case counts, new or merged into.
+// The refusal needs a server that ignores case: only its rule is tested here.
+func TestSftpCopyNamesThatDifferInCase(t *testing.T) {
+	a, b := sftpOverLatency(t, 0), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	for _, p := range []string{"d/A", "d/a", "d/Sub", "d/sub"} {
+		if strings.HasSuffix(strings.ToLower(p), "sub") {
+			_ = os.MkdirAll(filepath.Join(dir, p), 0o755)
+			writeRandom(t, filepath.Join(dir, p, "f"), 10)
+			continue
+		}
+		_ = os.MkdirAll(filepath.Join(dir, "d"), 0o755)
+		writeRandom(t, filepath.Join(dir, p), 10)
+	}
+	for range 2 { // new, then merged into
+		if _, err := SftpCopy(a, []string{filepath.Join(dir, "d")}, b, into, []string{"d"}, "a", "b", noProgress, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"A", "a", "Sub/f", "sub/f"} {
+		want, _ := os.ReadFile(filepath.Join(dir, "d", p))
+		if got, err := os.ReadFile(filepath.Join(into, "d", p)); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if !bothListed([]string{"x", "A", "a"}, "A", "a") || bothListed([]string{"A"}, "A", "a") || bothListed([]string{"a"}, "A", "a") {
+		t.Error("one file is not told from two")
+	}
+}

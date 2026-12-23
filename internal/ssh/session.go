@@ -799,6 +799,10 @@ func Connect(
 	// From startHop: the hops before it are covered by the shared
 	// jump-prefix client. A hop is dialled again when the user changes the
 	// account at its prompt.
+	var authBudget time.Duration
+	if check != nil { // nothing waits for the user
+		authBudget = quietAuthBudget
+	}
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]
 		progress("Connecting to " + h.Label)
@@ -991,7 +995,7 @@ func Connect(
 			debug("%s: TCP up in %s, starting SSH handshake", h.Label, time.Since(t0).Round(time.Millisecond))
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
-			sshConn, chans, reqs, err := clientHandshake(ctx, conn, addr, cfg, connectTimeout)
+			sshConn, chans, reqs, err := boundedHandshake(ctx, conn, addr, cfg, connectTimeout, authBudget)
 			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
 				_ = conn.Close()
 				chain[i].Username, chain[i].typed = user, typed
@@ -1035,7 +1039,7 @@ func Connect(
 			debug("%s: tunnel up in %s, starting SSH handshake", h.Label, time.Since(t0).Round(time.Millisecond))
 			progress("SSH handshake " + h.Label)
 			t0 = time.Now()
-			sshConn, chans, reqs, err := clientHandshake(ctx, netConn, addr, cfg, connectTimeout)
+			sshConn, chans, reqs, err := boundedHandshake(ctx, netConn, addr, cfg, connectTimeout, authBudget)
 			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {
 				_ = netConn.Close()
 				chain[i].Username, chain[i].typed = user, typed
@@ -1813,13 +1817,19 @@ func boundedHandshake(ctx context.Context, conn net.Conn, addr string, cfg *ssh.
 				keySeen = true
 				if timer != nil {
 					timer.Stop()
-					if afterKey > 0 {
-						timer = time.AfterFunc(afterKey, expire)
-					}
 				}
 			}
 			mu.Unlock()
-			return hostKey(host, remote, key)
+			if err := hostKey(host, remote, key); err != nil {
+				return err
+			}
+			// From here: a check may have asked about the key.
+			mu.Lock()
+			if !timedOut && timer != nil && afterKey > 0 {
+				timer = time.AfterFunc(afterKey, expire)
+			}
+			mu.Unlock()
+			return nil
 		}
 	}
 	sshConn, chans, reqs, err := ssh.NewClientConn(cc, addr, &c)

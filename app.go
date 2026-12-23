@@ -219,6 +219,9 @@ type App struct {
 	// replaced (CancelFuncs aren't comparable). Guarded by connectCancelsMu.
 	connectCancelsMu sync.Mutex
 	connectCancels   map[string]*connectCancel
+	// checksCancelled: runs of "Check connection" whose cancel came, maybe
+	// before the run registered.
+	checksCancelled sync.Map
 
 	pendingTabDragMu sync.Mutex
 	pendingTabDrag   *TabDragPayload
