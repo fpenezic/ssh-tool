@@ -53,7 +53,14 @@ async function underOtherCase(items: Pick<SftpEntry, "name">[], to: string, dir:
   if (!more.length) return there;
   // One directory, one rule: the first name answers for all.
   const same = await api.sftpStat(to, `${dir.replace(/\/$/, "")}/${more[0].name}`).then(() => true, () => false);
-  return same ? [...there, ...more] : there;
+  if (!same) return there;
+  const seen = new Map<string, string>();
+  for (const { name } of items) {
+    const other = seen.get(name.toLowerCase());
+    if (other) throw new Error(`Nothing was copied. The server takes ${other} and ${name} for one name.`);
+    seen.set(name.toLowerCase(), name);
+  }
+  return [...there, ...more];
 }
 
 /** Starts the copy and returns its transfer id; null when the user said no.

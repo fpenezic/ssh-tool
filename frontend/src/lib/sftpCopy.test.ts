@@ -48,6 +48,7 @@ it("itemsLabel", () => {
 it("asks about a name in other letters only where the server takes it for the same", async () => {
   await startCopy("a", [e("Readme.md")], "b", "/srv", "mac");
   expect([mock.asked, start.mock.calls[0][4]]).toEqual([1, ["Readme.md"]]);
+  await expect(startCopy("a", [e("README.md"), e("Readme.md")], "b", "/srv", "mac")).rejects.toThrow("for one name");
   mock.ignoresCase = false;
   await startCopy("a", [e("Readme.md")], "b", "/srv", "linux");
   expect([mock.asked, start.mock.calls[1][4]]).toEqual([1, []]);

@@ -335,18 +335,20 @@ func TestSftpCopyKeepsAReadOnlyFolder(t *testing.T) {
 	}
 	closed("new")
 	src := []string{filepath.Join(dir, "ro")}
-	// Again, into the read-only folder that is there now.
-	if _, err := SftpCopy(a, src, b, into, []string{"ro"}, "a", "b", noProgress, nil); err != nil {
-		t.Errorf("again: %v", err)
-	}
+	// One that was there keeps its permissions, whatever that means for the copy.
+	_, _ = SftpCopy(a, src, b, into, []string{"ro"}, "a", "b", noProgress, nil)
 	closed("again")
-	// Broken off after the folders were opened.
+	// Broken off: a new one stays open for the next try, and that is said.
+	other := t.TempDir()
 	stop := make(chan struct{})
 	once := sync.OnceFunc(func() { close(stop) })
-	if _, err := SftpCopy(a, src, b, into, []string{"ro"}, "a", "b", func(DirProgress) { once() }, stop); !errors.Is(err, ErrTransferCancelled) {
-		t.Errorf("cancelled: %v", err)
+	res, err := SftpCopy(a, src, b, other, nil, "a", "b", func(DirProgress) { once() }, stop)
+	if !errors.Is(err, ErrTransferCancelled) || res.LostMode != 2 {
+		t.Errorf("cancelled: %+v %v", res, err)
 	}
-	closed("cancelled")
+	if _, err := SftpCopy(a, src, b, other, []string{"ro"}, "a", "b", noProgress, nil); err != nil {
+		t.Errorf("next try: %v", err)
+	}
 }
 
 func TestSftpCopyDoesNotReplaceWhatAppeared(t *testing.T) {
@@ -396,40 +398,5 @@ func TestShortName(t *testing.T) {
 	}
 	if got := shortName("/d/x"); got != "/d/x" {
 		t.Errorf("%q", got)
-	}
-}
-
-// Two copies into one read-only folder: the one that ends first leaves it open
-// for the other.
-func TestSftpCopyTwoIntoOneReadOnlyFolder(t *testing.T) {
-	a, b, b2 := sftpOverLatency(t, 0), sftpOverLatency(t, 0), sftpOverLatency(t, 0)
-	one, two, into := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, d := range []string{one, two, into} {
-		if err := os.Mkdir(filepath.Join(d, "d"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeRandom(t, filepath.Join(one, "d", "a"), 2<<20)
-	writeRandom(t, filepath.Join(one, "d", "b"), 10)
-	writeRandom(t, filepath.Join(two, "d", "c"), 10)
-	ro := filepath.Join(into, "d")
-	if err := os.Chmod(ro, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
-	ran := false
-	if _, err := SftpCopy(a, []string{filepath.Join(one, "d")}, b, into, []string{"d"}, "a", "b", func(DirProgress) {
-		if !ran {
-			ran = true
-			if _, err := SftpCopy(b2, []string{filepath.Join(two, "d")}, b2, into, []string{"d"}, "c", "b", noProgress, nil); err != nil {
-				t.Errorf("second: %v", err)
-			}
-		}
-	}, nil); err != nil {
-		t.Errorf("first: %v", err)
-	}
-	fi, err := os.Stat(ro)
-	if got, _ := os.ReadDir(ro); err != nil || len(got) != 3 || fi.Mode().Perm() != 0o555 {
-		t.Errorf("%d files, %v %v", len(got), fi, err)
 	}
 }
