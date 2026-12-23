@@ -7297,14 +7297,14 @@
           {/if}
           <li>Port forwards created: {sshConfigSummary.forwards_created}</li>
           {#if sshConfigSummary.jump_unresolved.length}
-            <li class="warn">Jump hosts neither in this config nor among your connections: {sshConfigSummary.jump_unresolved.join(", ")}. The name is used as the address; if it is only a name from another config, edit the jump host.</li>
+            <li class="warn">Jump hosts not linked to a connection: {sshConfigSummary.jump_unresolved.join(", ")}. None of yours has that name, or several do, or its user or port differs. The name is used as the address; if it is not one, edit the jump host.</li>
           {/if}
           <li>IdentityFile paths recorded in notes: {sshConfigSummary.identity_files_noted}</li>
           {#if sshConfigSummary.warnings.length}
             <li class="warn">Warnings: {sshConfigSummary.warnings.length}</li>
           {/if}
         </ul>
-        <ImportNotCarried items={sshConfigSummary.not_carried} note="Each line with the connections it is about; their Notes have it too. An Include names a file that was not read: paste that file as well. A Match block is listed when it depends on more than the host name and user; its settings, in brackets, may be missing on the connections named." />
+        <ImportNotCarried items={sshConfigSummary.not_carried} note="Each line with the connections it is about. A connection's own lines are in its Notes too; Include and Match are only here. An Include names a file that was not read: paste that file as well. A Match block is listed when it depends on more than the host name and user; its settings, in brackets, may be missing on the connections named." />
         {#if sshConfigSummary.warnings.length}
           <details>
             <summary>Warnings</summary>

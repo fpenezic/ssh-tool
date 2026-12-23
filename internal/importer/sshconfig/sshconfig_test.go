@@ -450,3 +450,10 @@ func TestJumpHostFromBefore(t *testing.T) {
 		t.Errorf("%+v", sum)
 	}
 }
+
+func TestCaseInPatterns(t *testing.T) {
+	cfg, err := Parse("Host x\n User Admin\nHost X*\n Port 2100\nMatch user admin\n Port 2200\nMatch user=Admin host X\n Port 2300\n")
+	if err != nil || cfg.Entries[0].Port != 2300 || len(cfg.Left) != 0 {
+		t.Errorf("%+v %v", cfg, err)
+	}
+}
