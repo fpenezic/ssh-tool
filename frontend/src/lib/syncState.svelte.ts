@@ -4,6 +4,7 @@
 // restart, a successful push, or a manual status check that comes
 // back clean).
 
+import { showPrompt } from "./promptModal.svelte.ts";
 import { EventsOn } from "./wailsRuntime";
 import { api } from "./api";
 import { toast } from "./toast.svelte";
@@ -108,15 +109,13 @@ class SyncStateStore {
   // applyLive runs the no-restart pull: store mirrored into the running
   // app, vault merged in place. Frontend stores reload off the
   // profile_reloaded event. Only the rare different-vault-passphrase
-  // case falls back to a restart.
+  // case asks for that passphrase.
   async applyLive() {
     try {
       const res = await api.syncPullLive();
       this.clear();
       if (res.vault_restart_needed) {
-        await this.offerRestart(
-          "Profile updated. The passwords/keys differ and need a restart to apply - the rest is already live.",
-        );
+        await this.askVaultPassphrase(res.device);
       } else {
         toast.ok(`Synced from ${res.device}`, 3000);
       }
@@ -174,15 +173,45 @@ class SyncStateStore {
       this.clear();
       if (res.vault_restart_needed) {
         // Secrets need a restart - surface it, don't silently swallow.
-        await this.offerRestart(
-          "Synced. New passwords/keys need a restart to apply - the rest is already live.",
-        );
+        await this.askVaultPassphrase(res.device);
       } else {
         toast.info(`Auto-synced from ${res.device}`, 2500);
       }
     } catch (e) {
       // Leave the pill lit so a manual pull is still offered.
       console.warn("auto-apply pull:", errMsg(e));
+    }
+  }
+
+  // The pulled vault is locked with a passphrase this app does not have: a new
+  // one, usually. Asked for right away; it is this machine's from then on.
+  // True once the secrets are in. Cancel leaves them to the next start.
+  async askVaultPassphrase(device: string): Promise<boolean> {
+    let wrong = false;
+    for (;;) {
+      const pass = await showPrompt(
+        `${wrong ? "That passphrase does not open it.\n\n" : ""}The passwords and keys from ${device || "the other machine"} are locked with a vault passphrase this app does not have, most likely a new one. ` +
+        "Type it to apply them now. It becomes the vault passphrase on this machine too.",
+        { password: true },
+      );
+      if (!pass) {
+        await this.offerRestart(
+          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase.",
+        );
+        return false;
+      }
+      try {
+        await api.syncAdoptVault(pass);
+        toast.ok("Passwords and keys applied. This machine's vault has the new passphrase now.", 6000);
+        return true;
+      } catch (e) {
+        const m = errMsg(e);
+        if (!/wrong passphrase/.test(m)) {
+          toast.err(m, 10000);
+          return false;
+        }
+        wrong = true;
+      }
     }
   }
 

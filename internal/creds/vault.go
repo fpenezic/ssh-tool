@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -130,6 +131,9 @@ func (v *Vault) Unlock(passphrase string, rememberOnMachine bool) error {
 	if err != nil {
 		return err
 	}
+	if err := takeOwn(v.path, uv); err != nil {
+		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
+	}
 	v.file = uv
 	if rememberOnMachine {
 		_ = WriteSidecar(v.path, passphrase)
@@ -162,6 +166,9 @@ func (v *Vault) AutoUnlock() (bool, error) {
 	uv, err := UnlockVault(v.path, pass)
 	if err != nil {
 		return false, err
+	}
+	if err := takeOwn(v.path, uv); err != nil {
+		log.Printf("vault: this machine's own secrets are not back yet, the next unlock tries again: %v", err)
 	}
 	v.mu.Lock()
 	v.file = uv
@@ -424,12 +431,25 @@ func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string) error {
 }
 
 // isVaultMachineLocalAccount guards accounts that a pulled profile must
-// neither wipe nor overwrite: the sync WebDAV password and passphrase,
+// neither wipe nor overwrite: the sync passphrase and storage logins,
 // every catalog refresh token (CatalogTokenAccount), and the secrets of
 // the KeePass databases and Bitwarden / Vaultwarden servers registered on
 // this machine (their registrations stay on each machine, so a pull from
 // a machine without them must not delete their master passwords here).
 func isVaultMachineLocalAccount(account string) bool {
+	// Every way this machine reaches the sync storage: the settings that go
+	// with them stay on each machine too, and one machine may use a key where
+	// another has a password or its own sign-in.
+	if strings.HasPrefix(account, "sync:") {
+		return true
+	}
+	return isFingerprintLocalAccount(account)
+}
+
+// isFingerprintLocalAccount are the accounts the change signal leaves out. Its
+// own, older list: widening it would make every synced profile look changed
+// after an update.
+func isFingerprintLocalAccount(account string) bool {
 	switch account {
 	case "sync:webdav_password", "sync:passphrase":
 		return true
@@ -441,10 +461,6 @@ func isVaultMachineLocalAccount(account string) bool {
 	}
 	return false
 }
-
-// IsMachineLocalAccount is isVaultMachineLocalAccount for the sync
-// fingerprint, which leaves these accounts out as well.
-func IsMachineLocalAccount(account string) bool { return isVaultMachineLocalAccount(account) }
 
 var machineLocalPrefixes = []string{catalogTokenPrefix, "keepass:", "bitwarden:"}
 

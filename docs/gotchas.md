@@ -2322,6 +2322,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 220. **Do not start a call's clock before the way there stands.** (`transportGate` in `app_sshchan.go`) Database drivers and franz-go give one dial 20 s, and a dial through a LazySSH includes the host key and login prompts. Calls go through `dbReady` / `kafkaReady`, which wait for the transport first.
 
+221. **Secrets that belong to a machine have to survive every way a pulled vault comes in.** (`isVaultMachineLocalAccount`, `internal/creds/adopt.go`) There are three: the live merge, the adoption with a new passphrase, and the file swap at the next start, where nothing can be written before the user types the passphrase (`vault.enc.own` waits for the first unlock). A new `sync:` or per-machine account belongs in that function; the change signal keeps its own, older list on purpose.
+
 
 ---
 

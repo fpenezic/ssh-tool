@@ -5779,6 +5779,19 @@ export function SuperPuttyImport(text, rootFolderID) {
 }
 
 /**
+ * SyncAdoptVault applies the vault a pull left waiting, given the passphrase
+ * it is locked with. The pulled vault takes this one's place, passphrase
+ * included - a new passphrase on another machine is meant for all of them -
+ * and the secrets that belong to this machine stay. "wrong passphrase" leaves
+ * everything as it was.
+ * @param {string} passphrase
+ * @returns {$CancellablePromise<void>}
+ */
+export function SyncAdoptVault(passphrase) {
+    return $Call.ByID(4139322672, passphrase);
+}
+
+/**
  * SyncAutoApplySet toggles automatic background pull (apply incoming
  * changes without asking). Independent of auto-push; meaningful only
  * when auto sync is on.
@@ -5859,8 +5872,9 @@ export function SyncPull() {
  * user with the same passphrase everywhere that's the local one (read
  * from the machine sidecar), so it's silent. If that doesn't open the
  * snapshot's vault (different passphrase across machines), the store is
- * still applied and VaultRestartNeeded is returned so the caller can
- * stage a restart for the secrets - never a passphrase prompt.
+ * still applied, the vault is staged and VaultRestartNeeded is returned:
+ * the UI asks for the new passphrase (SyncAdoptVault) or leaves it to the
+ * next start.
  * @returns {$CancellablePromise<$models.SyncPullLiveResult | null>}
  */
 export function SyncPullLive() {

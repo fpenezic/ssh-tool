@@ -1277,8 +1277,8 @@
       syncState.clear();
       await syncCheckStatus();
       if (res.vault_restart_needed) {
-        syncPulled = true; // shows the restart banner for the secrets
-        toast.ok(`Pulled from ${res.device} - restart to apply passwords/keys`, 8000);
+        // Declined, the banner stays for the secrets.
+        syncPulled = !(await syncState.askVaultPassphrase(res.device));
       } else {
         syncPulled = false;
         toast.ok(`Pulled from ${res.device} - applied`, 4000);
@@ -7057,9 +7057,12 @@
     {#if syncErr}<div class="err">{syncErr}</div>{/if}
     {#if syncPulled}
       <div class="import-summary ok">
-        <strong>Pulled - one restart needed for new passwords/keys.</strong>
-        The connections are already live; the vault secrets apply on the
-        next start.
+        <strong>Pulled - the passwords and keys are not applied yet.</strong>
+        The connections are already live. The vault that came with them is
+        locked with another passphrase; type it now, or at the next start.
+        <div style="margin-top:0.4rem">
+          <button class="primary" onclick={async () => { if (await syncState.askVaultPassphrase("")) { syncPulled = false; await syncCheckStatus(); } }}>Enter the passphrase</button>
+        </div>
         <div style="margin-top:0.4rem">
           {#if isMobile}
             <span class="field-hint">

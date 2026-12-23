@@ -288,7 +288,7 @@ func TestApplyPendingVaultOnly(t *testing.T) {
 	if err := Restore(dest, "pw", storePath, vaultPath); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatalf("StageVaultOnly: %v", err)
 	}
 	if !PendingVaultOnly(storePath) {
@@ -356,7 +356,7 @@ func TestFailedStageKeepsSyncPaused(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(pending, stagingFlag)); !os.IsNotExist(err) {
@@ -405,7 +405,7 @@ func TestClearStaleStagingSupersedesVaultStage(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := ClearStaleStaging(storePath); err != nil {
@@ -442,7 +442,7 @@ func TestClearStaleStagingReportsAStuckStage(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath); err != nil {
+	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	pending := filepath.Join(dir, PendingDir)

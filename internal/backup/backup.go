@@ -266,7 +266,7 @@ func Restore(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
 
 // RestoreWith is Restore with a PrepareStore step before staging.
 func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, false)
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, false, nil)
 }
 
 // StageVaultOnly stages only the vault of srcPath for the next start: the
@@ -274,15 +274,18 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 // under another passphrase). The restart then swaps the vault alone, so
 // what changed in the live store after this call (an edit, a link) is
 // kept rather than replaced by the snapshot's store.
-func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true)
+// own (may be nil) are the accounts that belong to this machine, sealed
+// (creds.SealOwnAccounts): the swap puts them next to the new vault, whose
+// first unlock takes them in.
+func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string, own []byte) error {
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true, own)
 }
 
 // stageMu keeps a stage in progress and ClearStaleStaging apart: the
 // STAGING flag of a running stage is not stale.
 var stageMu sync.Mutex
 
-func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool) error {
+func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool, own []byte) error {
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	raw, err := os.ReadFile(srcPath)
@@ -375,6 +378,14 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err := atomicWrite(filepath.Join(pending, "vault.enc.enc"), stagedVaultBlob); err != nil {
 		return fmt.Errorf("backup: stage vault: %w", err)
 	}
+	if err := os.Remove(filepath.Join(pending, ownFile)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("backup: drop an earlier stage's own secrets: %w", err)
+	}
+	if len(own) > 0 {
+		if err := atomicWrite(filepath.Join(pending, ownFile), own); err != nil {
+			return fmt.Errorf("backup: stage own secrets: %w", err)
+		}
+	}
 	// Wipe the cleartext copies - sealed bytes live on disk now.
 	for i := range storeBytes {
 		storeBytes[i] = 0
@@ -438,6 +449,7 @@ func ClearStaleStaging(storeDBPath string) error {
 		}
 		_ = os.Remove(filepath.Join(dir, "store.db.enc"))
 		_ = os.Remove(filepath.Join(dir, "vault.enc.enc"))
+		_ = os.Remove(filepath.Join(dir, ownFile))
 		log.Printf("backup: withdrew an earlier pull's pending vault; this pull applied a newer one in place")
 	case !os.IsNotExist(err):
 		return fmt.Errorf("read the pending stage: %w", err)
@@ -446,6 +458,51 @@ func ClearStaleStaging(storeDBPath string) error {
 	_ = os.Remove(dir) // succeeds only if empty
 	return nil
 }
+
+// ownFile holds this machine's own secrets next to a vault-only stage.
+const ownFile = "own.sealed"
+
+// StagedVault writes the vault of a pending vault-only stage to a file and
+// returns its path (the caller removes it), so it can be applied without the
+// restart. ErrNoStagedVault when none is pending.
+func StagedVault(storeDBPath string) (string, error) {
+	stageMu.Lock()
+	defer stageMu.Unlock()
+	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
+	raw, err := os.ReadFile(filepath.Join(dir, "READY"))
+	if os.IsNotExist(err) || err == nil && !readyVaultOnly(raw) {
+		return "", ErrNoStagedVault
+	}
+	if err != nil {
+		return "", err
+	}
+	sealed, _ := parseReadyFlag(raw)
+	pass, err := creds.OpenForMachine(sealed)
+	if err != nil {
+		return "", fmt.Errorf("backup: unseal pending passphrase: %w", err)
+	}
+	blob, err := os.ReadFile(filepath.Join(dir, "vault.enc.enc"))
+	if err != nil {
+		return "", err
+	}
+	vault, err := openStaged(blob, string(pass))
+	if err != nil {
+		return "", fmt.Errorf("backup: decrypt staged vault: %w", err)
+	}
+	f, err := os.CreateTemp("", "ssh-tool-pulled-vault-*")
+	if err != nil {
+		return "", err
+	}
+	_, werr := f.Write(vault)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// ErrNoStagedVault: no pulled vault waits for its passphrase.
+var ErrNoStagedVault = errors.New("no pulled vault is waiting")
 
 // removeStagingFlag drops STAGING; a failure is logged, since the flag
 // keeps auto-sync paused (StagePending) until it goes.
@@ -624,6 +681,15 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 			return false, fmt.Errorf("backup: decrypt staged vault: %w", err)
 		}
 		if vaultOnly {
+			// Before the vault: a stop in between leaves them next to the old
+			// vault, which holds the same, and this runs again.
+			if own, err := os.ReadFile(filepath.Join(pending, ownFile)); err == nil {
+				if err := creds.InstallOwnAccounts(vaultEncPath, own); err != nil {
+					return false, fmt.Errorf("backup: keep own secrets: %w", err)
+				}
+			} else if !os.IsNotExist(err) {
+				return false, fmt.Errorf("backup: read own secrets: %w", err)
+			}
 			if err := writeVaultSwap(vaultEncPath, vaultBytes); err != nil {
 				return false, err
 			}
@@ -638,6 +704,7 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 		}
 		_ = os.Remove(stagedStore)
 		_ = os.Remove(stagedVault)
+		_ = os.Remove(filepath.Join(pending, ownFile))
 	}
 
 	// Sidecar is invalidated by the swap (different passphrase scope).

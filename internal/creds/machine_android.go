@@ -66,6 +66,9 @@ func DeleteSidecar(string) error { return nil }
 // flow, which is not used on Android. Provide identity-ish stubs so the
 // backup package still compiles; the data never round-trips through a
 // real Android backup path in this build.
+// machineSealEncrypts: see SealOwnAccounts.
+const machineSealEncrypts = false
+
 func SealForMachine(plaintext []byte) ([]byte, error) { return plaintext, nil }
 
 func OpenForMachine(blob []byte) ([]byte, error) { return blob, nil }
