@@ -223,6 +223,48 @@ func (d *DB) UpdateConnection(in UpdateConnection) (*Connection, error) {
 	return d.GetConnection(in.ID)
 }
 
+// noLoginSQL: neither a credential nor a password of its own, and not a
+// catalog's connection.
+const noLoginSQL = `json_extract(overrides_json, '$.auth_ref') IS NULL AND password_vault_key IS NULL AND catalog_id IS NULL`
+
+// ConnectionsWithoutLogin returns those of ids that exist and have no login of
+// their own.
+func (d *DB) ConnectionsWithoutLogin(ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		var n int
+		if err := d.conn.QueryRow(`SELECT COUNT(*) FROM connections WHERE id = ? AND `+noLoginSQL, id).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// SetLoginWhereNone sets the credential on those of ids that still have no
+// login of their own, all in one transaction, and returns how many that were.
+// It writes that one field, so an edit made meanwhile stays.
+func (d *DB) SetLoginWhereNone(ids []string, credID string) (int, error) {
+	n := 0
+	err := d.WithTx(func(tx *sql.Tx) error {
+		for _, id := range ids {
+			res, err := tx.Exec(`UPDATE connections SET overrides_json = json_set(overrides_json, '$.auth_ref', ?), updated_at = ? WHERE id = ? AND `+noLoginSQL, credID, now(), id)
+			if err != nil {
+				return err
+			}
+			c, _ := res.RowsAffected()
+			n += int(c)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 // BatchOverridePatch describes a batch edit to apply uniformly to many
 // connection overrides_json values. For each field, the rule is:
 //   - field appears in ClearFields -> overrides field is set to nil (inherit

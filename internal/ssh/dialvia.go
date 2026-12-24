@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -143,14 +144,31 @@ func dropSilentPrefix(ctx context.Context, settings *store.ResolvedSettings, err
 
 // askJump asks the far end of client for any answer. The channel closes when
 // one came, or the connection ended (what waits on it fails by itself then).
+//
+// Dials share a question that is still open: requests on one connection wait
+// for each other, and one that is never answered holds its goroutine.
 func askJump(client *ssh.Client) <-chan struct{} {
+	jumpAsks.Lock()
+	defer jumpAsks.Unlock()
+	if ch := jumpAsks.open[client]; ch != nil {
+		return ch
+	}
 	ch := make(chan struct{})
+	jumpAsks.open[client] = ch
 	go func() {
-		defer close(ch)
 		_, _, _ = client.SendRequest("keepalive@ssh-tool", true, nil)
+		jumpAsks.Lock()
+		delete(jumpAsks.open, client)
+		jumpAsks.Unlock()
+		close(ch)
 	}()
 	return ch
 }
+
+var jumpAsks = struct {
+	sync.Mutex
+	open map[*ssh.Client]chan struct{}
+}{open: map[*ssh.Client]chan struct{}{}}
 
 // dialThroughCtx is dialThrough that also gives up when ctx is cancelled, and
 // with a *JumpSilentError when client itself does not answer.

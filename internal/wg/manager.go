@@ -56,21 +56,23 @@ func (t *Tunnel) markSilent(peer string, st Status) {
 
 // isSilent reports whether the peer a dial found dead is still quiet.
 func (t *Tunnel) isSilent() bool {
-	t.mu.Lock()
-	m := t.silent
-	t.mu.Unlock()
-	if m == nil {
-		return false
+	for {
+		t.mu.Lock()
+		m := t.silent
+		t.mu.Unlock()
+		if m == nil {
+			return false
+		}
+		if !t.statusOf(m.peer).heardSince(m.was) {
+			return true
+		}
+		t.mu.Lock()
+		if t.silent == m {
+			t.silent = nil
+		}
+		t.mu.Unlock()
+		// Round again: another dial may have marked another peer meanwhile.
 	}
-	if !t.statusOf(m.peer).heardSince(m.was) {
-		return true
-	}
-	t.mu.Lock()
-	if t.silent == m {
-		t.silent = nil
-	}
-	t.mu.Unlock()
-	return false
 }
 
 // DialContext dials host:port through the tunnel. Hostnames resolve

@@ -330,13 +330,15 @@
   );
   let showHttp = $state(false);
   // The same window the status bar opens from its CPU and disk readout.
-  let statusStats = $state<ServerStats | null>(null);
+  let statusStats = $state<{ sessionId: string; stats: ServerStats } | null>(null);
   let statusLoading = false; // a second answer would reopen a closed window
   async function openStatus() {
     if (node.kind !== "pane" || statusLoading) return;
     statusLoading = true;
     try {
-      statusStats = await api.sshServerStats(node.sessionId);
+      const sessionId = node.sessionId;
+      const stats = await api.sshServerStats(sessionId);
+      statusStats = stats && { sessionId, stats };
     } catch (e) {
       toast.err(`System status: ${errMsg(e)}`);
     } finally {
@@ -961,8 +963,8 @@
     {#if dropZone}
       <div class="drop-indicator {dropZone}"></div>
     {/if}
-    {#if statusStats && node.kind === "pane"}
-      <ServerStatusModal initial={statusStats} connName={paneSession?.name ?? ""} sessionId={node.sessionId}
+    {#if statusStats && node.kind === "pane" && statusStats.sessionId === node.sessionId}
+      <ServerStatusModal initial={statusStats.stats} connName={paneSession?.name ?? ""} sessionId={node.sessionId}
         connectionId={paneSession?.connectionId ?? ""} onClose={() => (statusStats = null)} />
     {/if}
     {#if showHttp && node.kind === "pane"}

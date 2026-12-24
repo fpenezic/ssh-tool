@@ -141,3 +141,18 @@ func TestHopDoesNotSendTheTargetsTOTP(t *testing.T) {
 		t.Fatal("the hop's own TOTP is not offered")
 	}
 }
+
+// A target checked without a login leaves the jump host the one it inherits.
+func TestTargetNoLoginKeepsTheHops(t *testing.T) {
+	user, cred := "ops", "cred"
+	chain := buildHopChain(&store.ResolvedSettings{
+		Hostname: "screen.example.com", Port: 5900, Username: &user, AuthRef: &cred, TargetNoLogin: true,
+		JumpHost: &store.JumpHostSpec{Hostname: "edge.example.com"},
+	})
+	if len(chain) != 2 || chain[0].Username != user || chain[0].AuthRef == nil || *chain[0].AuthRef != cred {
+		t.Fatalf("jump host: %+v", chain)
+	}
+	if chain[1].Username != "" || chain[1].AuthRef != nil {
+		t.Errorf("target: %+v", chain[1])
+	}
+}

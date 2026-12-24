@@ -579,6 +579,21 @@ type IdentityKey struct {
 	Hosts         []string `json:"hosts"`
 }
 
+// keyPath fills in what an IdentityFile says about the host (%h, %n, %p, %r).
+// %% and the home folder are left to whoever opens the file; so is a user the
+// config does not name.
+func (e *Entry) keyPath(path string) string {
+	port := e.Port
+	if port == 0 {
+		port = 22
+	}
+	with := []string{"%%", "%%", "%h", e.host(), "%n", e.Alias, "%p", strconv.Itoa(port)}
+	if e.User != "" {
+		with = append(with, "%r", e.User)
+	}
+	return strings.NewReplacer(with...).Replace(path)
+}
+
 // Summary mirrors the RDM import summary shape so the UI can reuse the
 // same rendering pattern.
 type Summary struct {
@@ -590,7 +605,7 @@ type Summary struct {
 	JumpExisting       []string           `json:"jump_existing"`   // linked to a connection from before, by name
 	ForwardsCreated    int                `json:"forwards_created"`
 	IdentityFilesNoted int                `json:"identity_files_noted"`
-	IdentityKeys       []IdentityKey      `json:"identity_keys"` // the first IdentityFile of each host, by file
+	IdentityKeys       []IdentityKey      `json:"identity_keys"` // every IdentityFile, with its hosts
 	NotCarried         []carry.NotCarried `json:"not_carried"`
 	Warnings           []string           `json:"warnings"`
 }
@@ -737,13 +752,19 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		}
 		if len(e.IdentFile) > 0 {
 			sum.IdentityFilesNoted++
-			i := slices.IndexFunc(sum.IdentityKeys, func(k IdentityKey) bool { return k.Path == e.IdentFile[0] })
+		}
+		for _, path := range e.IdentFile {
+			if path = e.keyPath(path); strings.EqualFold(path, "none") {
+				continue
+			}
+			i := slices.IndexFunc(sum.IdentityKeys, func(k IdentityKey) bool { return k.Path == path })
 			if i < 0 {
 				i = len(sum.IdentityKeys)
-				sum.IdentityKeys = append(sum.IdentityKeys, IdentityKey{Path: e.IdentFile[0]})
+				sum.IdentityKeys = append(sum.IdentityKeys, IdentityKey{Path: path})
 			}
-			k := &sum.IdentityKeys[i]
-			k.ConnectionIDs, k.Hosts = append(k.ConnectionIDs, ids[e.Alias]), append(k.Hosts, e.Alias)
+			if k := &sum.IdentityKeys[i]; !slices.Contains(k.ConnectionIDs, ids[e.Alias]) {
+				k.ConnectionIDs, k.Hosts = append(k.ConnectionIDs, ids[e.Alias]), append(k.Hosts, e.Alias)
+			}
 		}
 		for _, l := range e.OtherLines {
 			if k := firstWord(l); minor[strings.ToLower(k)] {

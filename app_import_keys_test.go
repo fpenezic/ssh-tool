@@ -84,6 +84,17 @@ func TestImportKeyForConnections(t *testing.T) {
 	if c0.Overrides.AuthRef == nil || c1.Overrides.AuthRef == nil || *c0.Overrides.AuthRef != *c1.Overrides.AuthRef || *c2.Overrides.AuthRef != other {
 		t.Errorf("logins: %v %v %v", c0.Overrides.AuthRef, c1.Overrides.AuthRef, c2.Overrides.AuthRef)
 	}
+	// A login saved meanwhile stays, and so does the rest of the edit.
+	user := "ops"
+	if _, err := db.UpdateConnection(store.UpdateConnection{ID: ids[0], Overrides: &store.InheritableSettings{Username: &user}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.SetLoginWhereNone(ids, "key"); err != nil || n != 1 {
+		t.Fatalf("set on %d, %v", n, err)
+	}
+	if c, _ := db.GetConnection(ids[0]); *c.Overrides.AuthRef != "key" || *c.Overrides.Username != user {
+		t.Errorf("%+v", c.Overrides)
+	}
 	pass := "hunter"
 	if n, err := a.ImportKeyForConnections("~/locked", &pass, ids); err == nil || n != 0 {
 		t.Errorf("nobody left without a login: %d, %v", n, err)

@@ -494,6 +494,9 @@ type ResolvedSettings struct {
 	// from the vault by app.go before passing to the SSH layer. Never
 	// serialised to JSON (not shown in the resolved-settings preview).
 	PasswordOverride *string `json:"-"`
+	// TargetNoLogin leaves the login out for the target alone; jump hosts
+	// without one of their own still take Username and AuthRef.
+	TargetNoLogin bool `json:"-"`
 }
 
 // CredentialKind / StorageMode mirror the Rust enums.
