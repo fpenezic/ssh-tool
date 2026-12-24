@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -306,6 +307,99 @@ func (d *DB) IsDynamicFolder(folderID string) (bool, error) {
 		return false, fmt.Errorf("count dynamic_folders: %w", err)
 	}
 	return n > 0, nil
+}
+
+// RetireDynamicFolder ends a folder's inventory once its hosts are connections
+// (made: external id -> connection), in one transaction: every jump chain that
+// names one of the hosts, wherever it is kept, now names the connection, and
+// the cached hosts, the pins and the inventory itself go. A pinned host is
+// already its connection. A linked one stays a reference: links outlive the
+// inventory. The chains are read here, not handed in, so one edited until now
+// is changed as it stands.
+func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error {
+	return d.WithTx(func(tx *sql.Tx) error {
+		ids := make(map[string]string, len(made))
+		for ext, id := range made {
+			ids[ext] = id
+		}
+		pins, err := txPairs(tx, `SELECT external_id, connection_id FROM pinned_dynamic_entries WHERE folder_id = ?`, folderID)
+		if err != nil {
+			return err
+		}
+		for ext, id := range pins {
+			ids[ext] = id
+		}
+		rows, err := tx.Query(linkSelect+` WHERE l.folder_id = ?`, folderID)
+		if err != nil {
+			return err
+		}
+		links, err := scanLinks(rows)
+		if err != nil {
+			return err
+		}
+		for _, l := range links {
+			if l.LocalID != "" {
+				delete(ids, l.ExternalID)
+			}
+		}
+		prefix := "dyn:" + folderID + "/"
+		for _, t := range [][2]string{{"connections", "overrides_json"}, {"folders", "settings_json"}} {
+			chains, err := txPairs(tx, `SELECT id, json_extract(`+t[1]+`, '$.jump_host') FROM `+t[0]+` WHERE instr(`+t[1]+`, ?) > 0 AND json_extract(`+t[1]+`, '$.jump_host') IS NOT NULL`, prefix)
+			if err != nil {
+				return err
+			}
+			for id, raw := range chains {
+				var j JumpHostOverride
+				if err := json.Unmarshal([]byte(raw), &j); err != nil {
+					return fmt.Errorf("jump host of %s: %w", id, err)
+				}
+				changed := false
+				for h := j.Chain; h != nil; h = h.Via {
+					if h.ConnectionID == nil {
+						continue
+					}
+					ext, ok := strings.CutPrefix(*h.ConnectionID, prefix)
+					if to := ids[ext]; ok && to != "" {
+						h.ConnectionID, changed = &to, true
+					}
+				}
+				if !changed {
+					continue
+				}
+				b, err := json.Marshal(j)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(`UPDATE `+t[0]+` SET `+t[1]+` = json_set(`+t[1]+`, '$.jump_host', json(?)), updated_at = ? WHERE id = ?`, string(b), now(), id); err != nil {
+					return err
+				}
+			}
+		}
+		for _, t := range []string{"pinned_dynamic_entries", "dynamic_entries", "dynamic_folders"} {
+			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE folder_id = ?`, folderID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// txPairs reads two text columns, the first one unique.
+func txPairs(tx *sql.Tx, query string, args ...any) (map[string]string, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
 // DeleteDynamicFolder removes the side-table row (and cached entries via

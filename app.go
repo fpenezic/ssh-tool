@@ -1178,29 +1178,11 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 		made[e.ExternalID] = conn.ID
 		created++
 	}
-	if err := a.relinkConverted(folderID, func(ext string) (string, error) {
-		if id := made[ext]; id != "" {
-			return id, nil
-		}
-		if _, ok := linked[ext]; ok || resolver.DynamicLinkedConn == nil {
-			return "", nil // a link stays, and with it the way to its connection
-		}
-		return resolver.DynamicLinkedConn(resolver.DynRef(folderID, ext))
-	}); err != nil {
+	// The inventory goes, pins included: with it gone "the dynamic source" is
+	// no concept any more, and an unpin would refresh a folder that pulls
+	// nothing. Links stay, as the folder row does.
+	if err := a.db.RetireDynamicFolder(folderID, made); err != nil {
 		return 0, errors.Join(err, undo())
-	}
-	// Drop the dynamic side-table row + cached entries. The pin table
-	// would normally outlive the dynamic folder, but at this point the
-	// concept of "the dynamic source" is gone, so clear those too -
-	// otherwise UnpinConnection would refresh-now a folder that no
-	// longer pulls anything.
-	if err := a.db.DeletePinsByFolder(folderID); err != nil {
-		return created, err
-	}
-	// Links stay: the folder row stays too, and a jump chain naming a linked
-	// host keeps resolving to its connection (DynamicLinkedConn).
-	if err := a.db.DeleteDynamicFolder(folderID); err != nil {
-		return created, err
 	}
 	// Stop the refresh timer.
 	if a.inventory != nil {
@@ -3500,6 +3482,9 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	// them without the pointer: point them at this machine's copies.
 	EventsEmit("catalog_changed", map[string]any{})
 	go a.rematerialiseCatalogs()
+	if a.inventory != nil {
+		a.inventory.ReloadLocalFiles()
+	}
 
 	// Merge the vault in place using the local passphrase (same-user,
 	// same-passphrase case). A wrong-passphrase error means the

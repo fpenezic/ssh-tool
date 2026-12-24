@@ -291,7 +291,9 @@ func (d *DB) ContentFingerprint() string {
 		// ref, refresh interval) lives in config_json; a real config change
 		// also touches connections/folders, and add/remove moves the count.
 		{"dynamic_folders", "", ""},
-		{"dynamic_entries", "", ""},
+		// A folder on the machine's own ssh config lists other hosts on every
+		// machine: counted, two of them would push at each other for ever.
+		{"dynamic_entries", "", "folder_id NOT IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')"},
 		// Cached catalog icon images are fetched per machine and left out
 		// of snapshots: not the user's edit.
 		{"images", "", "id NOT LIKE 'catimg-%'"},

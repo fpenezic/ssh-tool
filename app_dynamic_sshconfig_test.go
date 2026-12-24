@@ -1,7 +1,7 @@
 package main
 
 import (
-	"errors"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,8 +115,8 @@ func TestSSHConfigFolder(t *testing.T) {
 	}
 }
 
-// A pinned host is a jump host too: its connection takes its place, looked up
-// before the store is held for the change.
+// A pinned host is a jump host too: its connection takes its place. A try that
+// fails leaves nothing behind.
 func TestConvertWithPinnedJumpHost(t *testing.T) {
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "store.db"))
@@ -129,18 +129,6 @@ func TestConvertWithPinnedJumpHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &App{db: db, inventory: inventory.NewManager(db, nil, nil)}
-	was := resolver.DynamicLinkedConn
-	t.Cleanup(func() { resolver.DynamicLinkedConn = was })
-	broken := errors.New("store is busy")
-	var pinned string
-	fail := true
-	resolver.DynamicLinkedConn = func(ref string) (string, error) {
-		if fail {
-			return "", broken
-		}
-		_, err := db.ListFolders() // as the real one, asks the store
-		return pinned, err
-	}
 	f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh", Provider: "ssh_config", Config: map[string]any{"path": path}})
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +140,7 @@ func TestConvertWithPinnedJumpHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var pinned string
 	for _, e := range entries {
 		if e.Name == "edge" {
 			c, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: f.ID, EntryID: e.ID})
@@ -161,13 +150,31 @@ func TestConvertWithPinnedJumpHost(t *testing.T) {
 			pinned = c.ID
 		}
 	}
-	if _, err := a.ConvertDynamicFolderToStatic(f.ID); !errors.Is(err, broken) {
-		t.Fatalf("a jump host that could not be looked up: %v", err)
+	// A chain that cannot be read stops it.
+	ref := resolver.DynRef(f.ID, "edge")
+	bad, err := db.CreateConnection(store.NewConnection{Name: "bad", Hostname: "example.com", Overrides: store.InheritableSettings{SSHOptions: map[string]string{"x": ref}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if cs, err := db.ListConnections(&f.ID); err != nil || len(cs) != 1 {
-		t.Fatalf("left behind by the failed try: %d, %v", len(cs), err)
+	set := func(chain string) {
+		if err := db.WithTx(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`UPDATE connections SET overrides_json = json_set(overrides_json, '$.jump_host', json(?)) WHERE id = ?`, chain, bad.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	fail = false
+	set(`{"kind":5}`)
+	if _, err := a.ConvertDynamicFolderToStatic(f.ID); err == nil {
+		t.Fatal("an unreadable chain is passed over")
+	}
+	if cs, err := db.ListConnections(&f.ID); err == nil && len(cs) != 1 {
+		t.Fatalf("left behind by the failed try: %d", len(cs))
+	}
+	if df, err := db.GetDynamicFolder(f.ID); err != nil || df == nil {
+		t.Fatalf("the inventory is gone all the same: %v", err)
+	}
+	set(`{"kind":"none"}`)
 	if n, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil || n != 1 {
 		t.Fatalf("%d, %v", n, err)
 	}
