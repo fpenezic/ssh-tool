@@ -2521,6 +2521,7 @@ export const api = {
       last_error: string;
     }>>,
   // Hosts the app adds to the user's ssh config (in a file of its own).
+  credentialSessions: (id: string) => G.CredentialSessions(id) as unknown as Promise<string[] | null>,
   sshConfigHostGet: (folderId: string, name: string) =>
     G.SSHConfigHostGet(folderId, name) as unknown as Promise<SshConfigHost>,
   sshConfigHostSave: (folderId: string, host: SshConfigHost, was: SshConfigHost | null, includeIn: string) =>

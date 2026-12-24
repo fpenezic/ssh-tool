@@ -270,10 +270,13 @@ type Session struct {
 	// device) or "direct" (profile present but auto/paused policy
 	// dialed outside the tunnel).
 	NetworkVia string
-	conn       ssh.Conn      // top-of-chain client connection
-	stack      []*ssh.Client // chain of clients (last one is the target)
-	channel    ssh.Channel
-	requests   <-chan *ssh.Request
+	// Credentials are the ids of the credentials the hops signed in with as
+	// the connect resolved them, one chosen for this connect only included.
+	Credentials []string
+	conn        ssh.Conn      // top-of-chain client connection
+	stack       []*ssh.Client // chain of clients (last one is the target)
+	channel     ssh.Channel
+	requests    <-chan *ssh.Request
 
 	stdin  io.WriteCloser
 	closed chan struct{}
@@ -646,7 +649,14 @@ func Connect(
 	s, err := connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
 	if dropSilentPrefix(ctx, settings, err) {
 		log.Printf("ssh: %v; signing in to it again", err)
-		return connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
+		s, err = connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
+	}
+	if s != nil {
+		for _, h := range buildHopChain(settings) {
+			if h.AuthRef != nil && *h.AuthRef != "" {
+				s.Credentials = append(s.Credentials, *h.AuthRef)
+			}
+		}
 	}
 	return s, err
 }

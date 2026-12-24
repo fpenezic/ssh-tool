@@ -1,7 +1,7 @@
 // Pure helpers for tree drag & drop. Stateless; the actual drag state
 // lives in `drag` in stores.svelte.ts (shared with split-view DnD).
 
-import { afterMove, beforeMove, type MovedFrom } from "./folderSettings";
+import { afterMove, beforeMove } from "./folderSettings";
 import { api, type Folder, type Connection } from "./api";
 import { tree } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
@@ -217,7 +217,7 @@ export async function applyDrop(
 
   const { parentId, sortOrder } = resolveDropTarget(targetKind, target, intent);
   const siblingUpdates = renumber(parentId, sourceKind, sourceId, sortOrder);
-  const was = sourceKind === "connection" && (tree.connectionById(sourceId)?.folder_id ?? null) !== parentId ? beforeMove([sourceId]) : [];
+  const was = sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]);
 
   if (sourceKind === "folder") {
     await api.foldersUpdate({
@@ -242,7 +242,7 @@ export async function applyDrop(
     } catch (e) { console.error("renumber failed", s, e); }
   }
 
-  if ((await tree.load()) && was.length) afterMove(was);
+  if (await tree.load()) afterMove(was);
 }
 
 /**
@@ -320,9 +320,7 @@ async function applyMultiToParent(
   // parallel produced "database is locked" failures and ~50% of rows
   // silently stayed put. Sequential is plenty fast at any realistic
   // multi-select size.
-  const leaving = new Set(connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== destParentId));
-  const was = beforeMove([...leaving]);
-  const moved: MovedFrom[] = [];
+  const was = beforeMove(connIds, safeFolders);
   for (const id of connIds) {
     try {
       await api.connectionsUpdate({
@@ -330,7 +328,6 @@ async function applyMultiToParent(
         folderId: destParentId ?? undefined,
         clearFolder: destParentId === null,
       });
-      moved.push(...was.filter((m) => m.id === id));
     } catch (e) { console.error("multi-drop conn failed", id, e); }
   }
   for (const id of safeFolders) {
@@ -342,7 +339,7 @@ async function applyMultiToParent(
       });
     } catch (e) { console.error("multi-drop folder failed", id, e); }
   }
-  if (await tree.load()) afterMove(moved);
+  if (await tree.load()) afterMove(was);
 }
 
 /**

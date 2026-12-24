@@ -59,25 +59,48 @@ function pending(ids: string[]): { conn: Connection; keys: OwnKey[] }[] {
 const FIELDS = ["username", "auth_ref", "jump_host", "network_profile_id"] as const;
 type Field = (typeof FIELDS)[number];
 export type Login = Partial<Record<Field, unknown>>;
-export interface MovedFrom { id: string; folderId: string | null; sortOrder: number; login: Login }
+interface Item { kind: "folder" | "connection"; id: string; parent: string | null; sort: number }
+/** What a move takes along, and what the connections in it sign in with. */
+export interface MovedFrom { items: Item[]; logins: Map<string, Login> }
+
+type Hop = { connection_id?: string | null; hostname?: string; via?: Hop | null };
+
+// The hops as they are dialled, first one first. A bastion inside the folder
+// that jumps through it is dialled directly: the chain ends at itself.
+export function dialled(jump: unknown, selfId: string): unknown[] | undefined {
+  const j = jump as { kind?: string; chain?: Hop } | undefined;
+  const out: unknown[] = [];
+  for (let h = j?.kind === "chain" ? j.chain : null; h && out.length < 32 && h.connection_id !== selfId; h = h.via) out.push({ ...h, via: undefined });
+  return out.length ? out : undefined;
+}
 
 function loginOf(c: Connection): Login {
   const out: Login = {};
   for (const k of FIELDS) {
     const own = c.overrides?.[k];
-    const v = set(own) && !(k === "username" && own === "") ? own : folderGives(c.folder_id ?? null, k);
+    let v: unknown = set(own) && !(k === "username" && own === "") ? own : folderGives(c.folder_id ?? null, k);
+    if (k === "jump_host") v = dialled(v, c.id);
     if (set(v) && v !== "") out[k] = v;
   }
   return out;
 }
 
-/** What the connections sign in with now: call before a move. */
-export function beforeMove(ids: string[]): MovedFrom[] {
-  return ids.flatMap((id) => {
-    const c = tree.connectionById(id);
-    if (!c || c.catalog_id || (c.protocol && c.protocol !== "ssh")) return [];
-    return [{ id, folderId: c.folder_id ?? null, sortOrder: c.sort_order, login: loginOf(c) }];
-  });
+function under(folderId: string): Connection[] {
+  return [...tree.connectionsIn(folderId), ...tree.childrenOf(folderId).flatMap((f) => under(f.id))];
+}
+
+/** Call before a move, with what is about to go. */
+export function beforeMove(connIds: string[], folderIds: string[] = []): MovedFrom {
+  const conns = connIds.flatMap((id) => tree.connectionById(id) ?? []);
+  const folders = folderIds.flatMap((id) => tree.folderById(id) ?? []);
+  const ssh = [...conns, ...folders.flatMap((f) => under(f.id))].filter((c) => !c.catalog_id && (!c.protocol || c.protocol === "ssh"));
+  return {
+    items: [
+      ...folders.map((f): Item => ({ kind: "folder", id: f.id, parent: f.parent_id ?? null, sort: f.sort_order })),
+      ...conns.map((c): Item => ({ kind: "connection", id: c.id, parent: c.folder_id ?? null, sort: c.sort_order })),
+    ],
+    logins: new Map(ssh.map((c) => [c.id, loginOf(c)])),
+  };
 }
 
 /** The settings that are others after the move. */
@@ -90,38 +113,39 @@ function said(k: Field, v: unknown): string {
   if (k === "username") return String(v);
   if (k === "auth_ref") return credentials.byId(String(v))?.name ?? "another one";
   if (k === "network_profile_id") return networkProfiles.list.find((n) => n.id === v)?.name ?? "another one";
-  const j = v as { kind?: string; chain?: { connection_id?: string | null; hostname?: string } };
-  if (j.kind !== "chain" || !j.chain) return "none";
-  return j.chain.connection_id ? tree.jumpRefLabel(j.chain.connection_id) : (j.chain.hostname ?? "another one");
+  return (v as Hop[]).map((h) => (h.connection_id ? tree.jumpRefLabel(h.connection_id) : (h.hostname ?? "another one"))).join(" -> ");
 }
+
+const parentOf = (i: Item) => (i.kind === "folder" ? tree.folderById(i.id)?.parent_id : tree.connectionById(i.id)?.folder_id) ?? null;
 
 // Dropping a server into another folder can change who it signs in as, at
 // once and out of sight.
-function tellChanged(moved: MovedFrom[]) {
-  const hit = moved.flatMap((m) => {
-    const c = tree.connectionById(m.id);
-    if (!c || (c.folder_id ?? null) === m.folderId) return [];
-    const now = loginOf(c), keys = changedLogin(m.login, now);
-    return keys.length ? [{ m, c, now, keys }] : [];
+function tellChanged(from: MovedFrom) {
+  const hit = [...from.logins].flatMap(([id, was]) => {
+    const c = tree.connectionById(id);
+    if (!c) return [];
+    const now = loginOf(c), keys = changedLogin(was, now);
+    return keys.length ? [{ c, was, now, keys }] : [];
   });
-  if (!hit.length) return;
+  const moved = from.items.map((i) => ({ ...i, to: parentOf(i) })).filter((i) => i.to !== i.parent);
+  if (!hit.length || !moved.length) return;
   const one = hit[0];
   const text = hit.length === 1
-    ? `${one.c.name} now has another ${one.keys.map((k) => `${LABEL[k]}: ${said(k, one.now[k])} (was ${said(k, one.m.login[k])})`).join(", ")}.`
+    ? `${one.c.name} now has another ${one.keys.map((k) => `${LABEL[k]}: ${said(k, one.now[k])} (was ${said(k, one.was[k])})`).join(", ")}.`
     : `${hit.length} connections now have another ${list([...new Set(hit.flatMap((h) => h.keys))])}.`;
-  toast.info(`${text} Click to move ${hit.length === 1 && moved.length === 1 ? "it" : "the connections"} back.`, 15000, () => void undoMove(moved, new Map(hit.map((h) => [h.c.id, h.c.folder_id ?? null]))));
+  toast.info(`${text} Click to undo the move.`, 15000, () => void undoMove(moved));
 }
 
-async function undoMove(moved: MovedFrom[], to: Map<string, string | null>) {
+async function undoMove(moved: (Item & { to: string | null })[]) {
   const failed: string[] = [];
   for (const m of moved) {
-    const c = tree.connectionById(m.id);
+    const name = (m.kind === "folder" ? tree.folderById(m.id)?.name : tree.connectionById(m.id)?.name) ?? "a deleted one";
     // Moved on since, or its old folder is gone: left where it is.
-    const at = to.has(m.id) ? to.get(m.id) : [...to.values()][0];
-    if (!c || (c.folder_id ?? null) !== at || (m.folderId && !tree.folderById(m.folderId))) { failed.push(c?.name ?? "a deleted one"); continue; }
+    if (name === "a deleted one" || parentOf(m) !== m.to || (m.parent && !tree.folderById(m.parent))) { failed.push(name); continue; }
     try {
-      await api.connectionsUpdate({ id: m.id, folderId: m.folderId ?? undefined, clearFolder: m.folderId === null, sortOrder: m.sortOrder });
-    } catch (e) { failed.push(`${c.name}: ${errMsg(e)}`); }
+      if (m.kind === "folder") await api.foldersUpdate({ id: m.id, parentId: m.parent ?? undefined, clearParent: m.parent === null, sortOrder: m.sort });
+      else await api.connectionsUpdate({ id: m.id, folderId: m.parent ?? undefined, clearFolder: m.parent === null, sortOrder: m.sort });
+    } catch (e) { failed.push(`${name}: ${errMsg(e)}`); }
   }
   await tree.load();
   if (failed.length) toast.err(`Not moved back: ${failed.join("; ")}`, 8000);
@@ -129,9 +153,9 @@ async function undoMove(moved: MovedFrom[], to: Map<string, string | null>) {
 }
 
 /** Call after the tree was loaded with the connections in their new folder. */
-export function afterMove(moved: MovedFrom[]) {
-  tellChanged(moved);
-  offerFolderSettings(moved.map((m) => m.id));
+export function afterMove(from: MovedFrom) {
+  tellChanged(from);
+  offerFolderSettings(from.items.filter((i) => i.kind === "connection" && i.parent !== parentOf(i)).map((i) => i.id));
 }
 
 function offerFolderSettings(ids: string[]) {
