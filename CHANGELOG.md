@@ -91,8 +91,6 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 - **A new vault passphrase arrives with sync.** When the vault passphrase was changed on another machine, a pull asks for the new one and applies the passwords and keys right away, instead of asking for a restart. It is this machine's vault passphrase from then on.
 - **A pull leaves this machine's own logins alone.** The SFTP password or key typed into the sync settings and the Dropbox, OneDrive or Google Drive sign-in were replaced by, or deleted for, those of the machine that pushed. With different vault passphrases the sync passphrase, catalog sign-ins and the KeePass and Bitwarden master passwords went the same way.
-- **Vaultwarden 1.38 and later work again.** They refuse a sign-in that does not name a client version, so nothing new arrived from the server. An SSH-key item stored in Vaultwarden is now offered too; the server had been leaving those out.
-- **A Bitwarden sync the server refuses says why.** It used to say that the server was unreachable and that the cached copy was in use.
 - **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
 - **Pausing a network profile while it connects** keeps the tunnel down; before, a tunnel that was still starting came up anyway.
 - **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
@@ -114,6 +112,18 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Dynamic inventory
 
 - **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.
+
+## [1.7.1] - Vaultwarden 1.38 works again
+
+A fix for everyone who reads credentials from Vaultwarden or Bitwarden: Vaultwarden 1.38 and later refused the app's sign-in, and accounts created there use a newer encryption the app could not read. If you use Vaultwarden, install this before or right after you update the server.
+
+### Vaultwarden / Bitwarden
+
+- **Signing in to Vaultwarden 1.38 and later.** The server refuses a client that does not say which version it is, and the app did not. Connections went on with the copy from the last sync, so new items and changed passwords did not arrive; without such a copy, credentials from the server did not work at all.
+- **SSH-key items stored in Vaultwarden are offered**. Vaultwarden left them out of the sync for the same reason.
+- **A sync the server refuses says why.** **Sync** used to say that the server was unreachable and that the cached copy was in use.
+- **The offline copy stays until a newer one can be read.** An answer the app could not read used to replace it, and with the server away nothing was left to sign in with.
+- **Accounts with Bitwarden's newer encryption (V2) can be read**, organizations included. Vaultwarden 1.38 gives it to every account created there, and an older account gets it when it is upgraded.
 
 ## [1.7.0] - Inventory hosts work like connections, link to an existing connection, steps under the Path
 
