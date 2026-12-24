@@ -107,6 +107,11 @@ func ShadowSnapshot(path, nonce string) error {
 	if err := shadowCatalogImages(tx); err != nil {
 		return err
 	}
+	// The hosts of this machine's own ssh config: no other machine has a use
+	// for them, and here the file is read again.
+	if _, err := tx.Exec(`DELETE FROM dynamic_entries WHERE folder_id IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DROP TABLE IF EXISTS ` + shadowPrefix + `meta`); err != nil {
 		return err
 	}

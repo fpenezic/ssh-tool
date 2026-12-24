@@ -118,7 +118,7 @@ func unlinkDynamicEntry(x execer, folderID, externalID string) error {
 const linkSelect = `SELECT l.folder_id, l.external_id, l.connection_id, l.catalog_id, l.remote_uuid, l.name, l.linked_at,
 	COALESCE(CASE WHEN l.remote_uuid <> ''
 		THEN (SELECT c.id FROM connections c WHERE c.catalog_id = l.catalog_id AND c.remote_uuid = l.remote_uuid)
-		ELSE (SELECT c.id FROM connections c WHERE c.id = l.connection_id) END, '')
+		ELSE (SELECT c.id FROM connections c WHERE c.id = l.connection_id) END, '') AS local_id
 	FROM dynamic_entry_links l`
 
 func scanLinks(rows *sql.Rows) ([]DynamicEntryLink, error) {

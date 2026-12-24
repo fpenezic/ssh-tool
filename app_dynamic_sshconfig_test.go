@@ -211,6 +211,18 @@ func TestSSHConfigHopUser(t *testing.T) {
 	was := resolver.DynamicHostLookup
 	resolver.DynamicHostLookup = a.dynamicHostForRef
 	t.Cleanup(func() { resolver.DynamicHostLookup = was })
+	hops := func(when string, rs store.ResolvedSettings, want string) {
+		t.Helper()
+		n := 0
+		for h := rs.JumpHost; h != nil; h = h.Via {
+			if n++; h.Username == nil || *h.Username != want {
+				t.Errorf("%s: %s signs in as %v, want %s", when, h.Hostname, h.Username, want)
+			}
+		}
+		if n != 2 {
+			t.Errorf("%s: %d hops", when, n)
+		}
+	}
 	for _, folderUser := range []string{"", "team"} {
 		var in store.InheritableSettings
 		want := me.Username[strings.LastIndex(me.Username, `\`)+1:]
@@ -244,10 +256,25 @@ func TestSSHConfigHopUser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for h := rs.JumpHost; h != nil; h = h.Via {
-				if h.Username == nil || *h.Username != want {
-					t.Errorf("folder user %q: %s signs in as %v", folderUser, h.Hostname, h.Username)
+			hops("dynamic", rs, want)
+		}
+		if _, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := db.ListConnections(&f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cs {
+			if c.Name == "edge" && folderUser != "" && c.Overrides.Username != nil {
+				t.Error("the folder's user is no longer inherited")
+			}
+			if c.Name == "db" {
+				rs, err := resolver.ResolveWithRefs(db, c, folders)
+				if err != nil {
+					t.Fatal(err)
 				}
+				hops("static", rs, want)
 			}
 		}
 	}
