@@ -25,6 +25,18 @@ import (
 type symKey struct {
 	enc []byte
 	mac []byte
+	// alg is the COSE algorithm of a V2 account's key, 0 for the older
+	// AES-CBC keys. kid is the id a COSE key carries.
+	alg int64
+	kid []byte
+}
+
+// coseAlg is the algorithm of the COSE messages this key opens.
+func (k symKey) coseAlg() int64 {
+	if k.alg == 0 {
+		return coseAESCBCHMAC
+	}
+	return k.alg
 }
 
 // zero wipes the key material. Called when a vault is forgotten.
@@ -80,17 +92,38 @@ func parseEncString(s string) (typ int, iv, ct, mac []byte, err error) {
 		}
 		mac, err = dec(1)
 		return
+	case encCoseEncrypt0_B64:
+		ct, err = dec(0)
+		return
 	default:
 		return typ, nil, nil, nil, fmt.Errorf("bitwarden: unsupported enc type %d", typ)
 	}
 }
 
-// decryptSym decrypts an AES-CBC(+HMAC) EncString with a symmetric key.
+// decryptSym decrypts an EncString with a symmetric key: AES-CBC(+HMAC), or
+// COSE on V2 accounts.
 func decryptSym(s string, key symKey) ([]byte, error) {
+	b, _, err := decryptSymTyped(s, key)
+	return b, err
+}
+
+// decryptSymTyped is decryptSym with the headers of a COSE message.
+func decryptSymTyped(s string, key symKey) ([]byte, map[any]any, error) {
 	typ, iv, ct, mac, err := parseEncString(s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	if typ == encCoseEncrypt0_B64 {
+		return decryptCose(ct, key)
+	}
+	if key.alg != 0 {
+		return nil, nil, fmt.Errorf("bitwarden: enc type %d does not go with a V2 key", typ)
+	}
+	b, err := decryptAES(typ, iv, ct, mac, key)
+	return b, nil, err
+}
+
+func decryptAES(typ int, iv, ct, mac []byte, key symKey) ([]byte, error) {
 	switch typ {
 	case encAesCbc256_B64, encAesCbc128_HmacSha256_B64, encAesCbc256_HmacSha256_B64:
 	default:
@@ -107,7 +140,11 @@ func decryptSym(s string, key symKey) ([]byte, error) {
 			return nil, errors.New("bitwarden: HMAC mismatch (wrong key or tampered data)")
 		}
 	}
-	block, err := aes.NewCipher(key.enc)
+	return decryptCBC(key.enc, iv, ct)
+}
+
+func decryptCBC(key, iv, ct []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -121,14 +158,26 @@ func decryptSym(s string, key symKey) ([]byte, error) {
 
 // decryptToSymKey decrypts an EncString whose plaintext is itself a key.
 func decryptToSymKey(s string, key symKey) (symKey, error) {
-	raw, err := decryptSym(s, key)
+	raw, hdr, err := decryptSymTyped(s, key)
 	if err != nil {
 		return symKey{}, err
+	}
+	if hdr[int64(coseHdrContentType)] == int64(coseContentKey) {
+		return parseCoseKey(raw)
 	}
 	return bytesToSymKey(raw)
 }
 
+// bytesToSymKey reads a key in Bitwarden's raw form: 32 or 64 bytes of an AES
+// key, or a COSE key padded to more than 64 bytes so the two cannot be mixed up.
 func bytesToSymKey(raw []byte) (symKey, error) {
+	if len(raw) > 64 {
+		b, err := unpadBytes(raw)
+		if err != nil {
+			return symKey{}, err
+		}
+		return parseCoseKey(b)
+	}
 	switch len(raw) {
 	case 32:
 		return symKey{enc: raw}, nil

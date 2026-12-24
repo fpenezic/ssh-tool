@@ -139,38 +139,36 @@ func (v *Vault) orgDisplayName(org organization) string {
 
 // cipherInfo decrypts the display metadata of one cipher.
 func (v *Vault) cipherInfo(c *cipherItem) CipherInfo {
-	key, err := v.keyFor(c)
+	it, err := v.open(c)
 	info := CipherInfo{ID: c.ID, Type: c.Type}
 	if err != nil {
 		info.Name = "<locked>"
 		return info
 	}
-	if c.Key != "" {
-		defer key.zero() // an unwrapped item key; the user / org keys are borrowed
-	}
-	if n, e := decStr(c.Name, key); e == nil {
+	defer it.close()
+	if n, e := it.text(it.Name); e == nil {
 		info.Name = n
 	} else {
 		info.Name = "<locked>"
 	}
-	if c.Login != nil {
-		if u, e := decStr(c.Login.Username, key); e == nil {
+	if it.Login != nil {
+		if u, e := it.text(it.Login.Username); e == nil {
 			info.Username = u
 		}
-		info.HasPassword = c.Login.Password != ""
-		info.HasTotp = c.Login.Totp != ""
+		info.HasPassword = it.Login.Password != ""
+		info.HasTotp = it.Login.Totp != ""
 	}
-	if c.SSHKey != nil {
+	if it.SSHKey != nil {
 		info.IsSSHKey = true
 	}
-	for _, f := range c.Fields {
-		if n, e := decStr(f.Name, key); e == nil && n != "" {
+	for _, f := range it.Fields {
+		if n, e := it.text(f.Name); e == nil && n != "" {
 			info.CustomKeys = append(info.CustomKeys, n)
 		}
 	}
 	for _, a := range c.Attachments {
-		// The name is encrypted with the cipher key like a field name.
-		if n, e := decStr(a.FileName, key); e == nil && n != "" {
+		// Outside the item's own data, encrypted with the item key.
+		if n, e := decStr(a.FileName, it.key); e == nil && n != "" {
 			info.Attachments = append(info.Attachments, n)
 		}
 	}
