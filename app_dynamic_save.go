@@ -48,6 +48,7 @@ func (a *App) DynamicEntrySaveAsConnection(dynID, folderID string, repoint bool)
 		return nil, err
 	}
 	synthetic := a.dynamicConnectionFor(entry, "")
+	a.sshConfigSavedUser(&synthetic, entry)
 	synthetic.ID = dynID
 	eff := resolver.EffectiveOverrides(synthetic, folders)
 	var fid *string

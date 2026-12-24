@@ -991,6 +991,7 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	// Ansible per-host vars and the bastion route (frozen to the bastion's
 	// current address, like every other field of a pin).
 	ghost := a.dynamicConnectionFor(entry, "")
+	a.sshConfigSavedUser(&ghost, entry)
 	overrides := ghost.Overrides
 
 	if in.OverrideCredentialID != "" {
@@ -1122,6 +1123,17 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	if df == nil {
 		return 0, fmt.Errorf("not a dynamic folder")
 	}
+	// No refresh from here on: the connections are made from the hosts as they
+	// are listed now, and the jump chains go to those.
+	if a.inventory != nil {
+		a.inventory.Stop(folderID)
+	}
+	done := false
+	defer func() {
+		if !done && a.inventory != nil {
+			a.inventory.Restart(folderID)
+		}
+	}()
 	entries, err := a.db.ListDynamicEntries(folderID)
 	if err != nil {
 		return 0, err
@@ -1158,6 +1170,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 			continue
 		}
 		ghost := a.dynamicConnection(&entries[i], df, "")
+		a.sshConfigSavedUser(&ghost, &entries[i])
 		tags := e.Tags
 		if tags == nil {
 			tags = []string{}
@@ -1185,10 +1198,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 		return 0, errors.Join(err, undo())
 	}
 	go a.rematerialiseCatalogs() // a catalog's jump host may have been one of them
-	// Stop the refresh timer.
-	if a.inventory != nil {
-		a.inventory.Stop(folderID)
-	}
+	done = true
 	a.recordAudit("dynamic.convert", folderID, map[string]string{
 		"created": strconv.Itoa(created),
 		"total":   strconv.Itoa(len(entries)),

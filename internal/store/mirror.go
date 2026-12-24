@@ -245,15 +245,6 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	} else if err := unshadowFrom(tx, src, keepSessions); err != nil {
 		return info, fmt.Errorf("mirror: %w", err)
 	}
-	for _, q := range []string{
-		`DELETE FROM dynamic_entries WHERE ` + ownFile,
-		`INSERT INTO dynamic_entries SELECT * FROM keep_file_entries WHERE ` + ownFile,
-		`DROP TABLE keep_file_entries`,
-	} {
-		if _, err := tx.Exec(q); err != nil {
-			return info, fmt.Errorf("mirror: restore ssh config hosts: %w", err)
-		}
-	}
 	if keepDynSessions {
 		var kept int
 		_ = tx.QueryRow(`SELECT COUNT(*) FROM keep_dynamic_entry_sessions`).Scan(&kept)
@@ -352,6 +343,19 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		if _, err := tx.Exec(`UPDATE ` + t + ` SET icon_image_id = NULL
 			WHERE icon_image_id IS NOT NULL AND icon_image_id NOT IN (SELECT id FROM images)`); err != nil {
 			return info, fmt.Errorf("mirror: session icons: %w", err)
+		}
+	}
+	// This machine's own hosts back, but for those that came with a
+	// connection standing for them: a refresh leaves these out too.
+	for _, q := range []string{
+		`DELETE FROM dynamic_entries WHERE ` + ownFile,
+		`INSERT INTO dynamic_entries SELECT * FROM keep_file_entries k WHERE ` + ownFile + `
+		    AND NOT EXISTS (SELECT 1 FROM pinned_dynamic_entries p WHERE p.folder_id = k.folder_id AND p.external_id = k.external_id)
+		    AND NOT EXISTS (SELECT 1 FROM (` + linkSelect + `) l WHERE l.folder_id = k.folder_id AND l.external_id = k.external_id AND l.local_id <> '')`,
+		`DROP TABLE keep_file_entries`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return info, fmt.Errorf("mirror: restore ssh config hosts: %w", err)
 		}
 	}
 	// A snapshot from a version before schema 28 marks sensitive

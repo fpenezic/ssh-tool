@@ -39,7 +39,7 @@ func (a *App) applySSHConfigHost(c *store.Connection, entry *store.DynamicEntry)
 		if j.User != "" {
 			spec.Username = &j.User
 		} else if j.Alias == "" {
-			spec.Username = a.sshConfigUser(store.Connection{FolderID: &entry.FolderID})
+			spec.Username, _ = a.sshConfigUser(store.Connection{Name: j.Host, FolderID: &entry.FolderID})
 		}
 		if j.Port != 0 {
 			spec.Port = &j.Port
@@ -56,34 +56,50 @@ func (a *App) applySSHConfigHost(c *store.Connection, entry *store.DynamicEntry)
 // user of the host behind it; ssh takes the user of this machine.
 func (a *App) sshConfigHopUser(c *store.Connection, entry *store.DynamicEntry) {
 	if inventory.SSHConfigHostOf(entry.Raw) != nil && c.Overrides.Username == nil {
-		c.Overrides.Username = a.sshConfigUser(*c)
+		c.Overrides.Username, _ = a.sshConfigUser(*c)
+	}
+}
+
+// sshConfigSavedUser is for a host that becomes a connection of its own: as a
+// jump host it is that connection from then on, and nobody fills in this
+// machine's user any more. One its folders or credential set stays inherited.
+func (a *App) sshConfigSavedUser(c *store.Connection, entry *store.DynamicEntry) {
+	if inventory.SSHConfigHostOf(entry.Raw) == nil || c.Overrides.Username != nil {
+		return
+	}
+	if name, machine := a.sshConfigUser(*c); machine {
+		c.Overrides.Username = name
 	}
 }
 
 // sshConfigUser is the user c signs in with: what its folders or its credential
-// set, else this machine's. nil when there is no telling.
-func (a *App) sshConfigUser(c store.Connection) *string {
+// set, else this machine's (machine). nil when there is no telling.
+func (a *App) sshConfigUser(c store.Connection) (name *string, machine bool) {
 	folders, err := a.db.ListFolders()
 	if err != nil {
 		log.Printf("ssh config: %v", err)
-		return nil
+		return nil, false
 	}
 	rs := resolver.ResolveWith(c, folders)
 	if rs.Username != nil && *rs.Username != "" {
-		return rs.Username
+		return rs.Username, false
 	}
 	if rs.AuthRef != nil {
-		if cred, err := a.db.GetCredential(*rs.AuthRef); err == nil && cred != nil && cred.DefaultUsername != nil && *cred.DefaultUsername != "" {
-			return cred.DefaultUsername
+		cred, err := a.db.GetCredential(*rs.AuthRef)
+		if err != nil {
+			log.Printf("ssh config: the user of the credential for %s: %v", c.Name, err)
+		} else if cred != nil && cred.DefaultUsername != nil && *cred.DefaultUsername != "" {
+			return cred.DefaultUsername, false
 		}
 	}
 	u, err := user.Current()
 	if err != nil {
-		return nil
+		log.Printf("ssh config: the user of this machine: %v", err)
+		return nil, false
 	}
-	name := u.Username[strings.LastIndex(u.Username, `\`)+1:] // DOMAIN\name
-	if name == "" {
-		return nil
+	me := u.Username[strings.LastIndex(u.Username, `\`)+1:] // DOMAIN\name
+	if me == "" {
+		return nil, false
 	}
-	return &name
+	return &me, true
 }

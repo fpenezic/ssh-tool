@@ -318,7 +318,7 @@ func TestSSHConfigIncludeThatCannotBeRead(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
 	}
-	home := sshHome(t, map[string]string{"shut/x": "Host x\n"})
+	home := sshHome(t, map[string]string{"shut/x": "Host x\n", "ok/x": "Host y\n", "README": ""})
 	shut := filepath.Join(home, ".ssh", "shut")
 	if err := os.Chmod(shut, 0); err != nil {
 		t.Fatal(err)
@@ -327,13 +327,20 @@ func TestSSHConfigIncludeThatCannotBeRead(t *testing.T) {
 	if _, err := os.ReadDir(shut); err == nil {
 		t.Skip("the mode bits do not count here")
 	}
-	for _, inc := range []string{"shut/x", "shut/*", "[", "sub/[a"} {
+	for _, inc := range []string{"shut/x", "shut/*", "*/x", "s*/*", "[", "sub/[a"} {
 		if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host a\nInclude "+inc+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := (SSHConfig{}).Fetch(context.Background(), nil); err == nil {
 			t.Errorf("Include %s is passed over", inc)
 		}
+	}
+	// Files on the way of a wildcard and folders at its end are no failure.
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Include o*/x R*/x o*\nHost a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetchSSH(t, nil); len(got) != 2 || got["y"] == nil {
+		t.Errorf("%v", got)
 	}
 }
 

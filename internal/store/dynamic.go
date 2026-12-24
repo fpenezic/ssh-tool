@@ -402,25 +402,26 @@ func relinkHops(text string, to func(ref string) string) (string, bool, error) {
 		return "", false, err
 	}
 	changed := false
-	var walk func(v any)
-	walk = func(v any) {
+	// Only in a jump host: another map may have a key of that name.
+	var walk func(v any, inHop bool)
+	walk = func(v any, inHop bool) {
 		switch v := v.(type) {
 		case map[string]any:
 			for k, x := range v {
-				if ref, ok := x.(string); ok && k == "connection_id" {
+				if ref, ok := x.(string); ok && inHop && k == "connection_id" {
 					if id := to(ref); id != "" {
 						v[k], changed = id, true
 					}
 				}
-				walk(x)
+				walk(x, inHop || k == "jump_host")
 			}
 		case []any:
 			for _, x := range v {
-				walk(x)
+				walk(x, inHop)
 			}
 		}
 	}
-	walk(v)
+	walk(v, false)
 	if !changed {
 		return text, false, nil
 	}

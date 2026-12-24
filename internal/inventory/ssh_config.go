@@ -105,9 +105,6 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 		}
 		var out []string
 		for _, f := range files {
-			if st, err := os.Stat(f); errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir() {
-				continue // a folder or a dead link among them, as ssh does
-			}
 			t, err := readSSHConfig(f, &budget)
 			if err != nil {
 				// Without it hosts would vanish from the folder.
@@ -125,41 +122,54 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 	return sshConfigEntries(parsed, pattern)
 }
 
-// includeFiles are the files of an Include path. One that does not exist is
-// passed over as ssh does; a place that cannot be looked into is an error,
-// which Glob keeps to itself.
+// includeFiles are the files of an Include path, wildcards resolved. What does
+// not exist is passed over as ssh does; a place that cannot be looked into is
+// an error, or its hosts would seem to be gone. filepath.Glob keeps that to
+// itself, and lets a wildcard match a leading dot, which the glob of ssh does
+// not (an editor's backup next to the real file).
 func includeFiles(path string) ([]string, error) {
-	files, err := filepath.Glob(path)
-	if err != nil {
+	path = filepath.Clean(path)
+	if _, err := filepath.Match(path, ""); err != nil {
 		return nil, fmt.Errorf("Include %s: %w", path, err)
 	}
-	if len(files) > 0 {
-		return slices.DeleteFunc(files, func(f string) bool { return hiddenMatch(path, f) }), nil
-	}
-	if !strings.ContainsAny(path, "*?[") {
-		_, err = os.Lstat(path)
-	} else if dir := filepath.Dir(path); !strings.ContainsAny(dir, "*?[") {
-		_, err = os.ReadDir(dir)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	return nil, nil
-}
-
-// hiddenMatch: a wildcard matched a name with a leading dot. The glob ssh uses
-// leaves those out (an editor's backup next to the real file), Go's does not.
-func hiddenMatch(pattern, file string) bool {
-	ps, fs := strings.Split(filepath.ToSlash(filepath.Clean(pattern)), "/"), strings.Split(filepath.ToSlash(filepath.Clean(file)), "/")
-	if len(ps) != len(fs) {
-		return false
-	}
-	for i := range ps {
-		if strings.HasPrefix(fs[i], ".") && !strings.HasPrefix(ps[i], ".") {
-			return true
+	root := filepath.VolumeName(path) + string(filepath.Separator)
+	parts := strings.Split(strings.TrimPrefix(path, root), string(filepath.Separator))
+	found := []string{root}
+	for i, part := range parts {
+		var next []string
+		for _, dir := range found {
+			if !strings.ContainsAny(part, "*?[") {
+				next = append(next, filepath.Join(dir, part))
+				continue
+			}
+			names, err := os.ReadDir(dir)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("Include %s: %w", path, err)
+			}
+			for _, n := range names {
+				if ok, _ := filepath.Match(part, n.Name()); ok && (part[0] == '.' || n.Name()[0] != '.') {
+					next = append(next, filepath.Join(dir, n.Name()))
+				}
+			}
+		}
+		// What is there, and on the way a folder.
+		found = found[:0]
+		for _, p := range next {
+			st, err := os.Stat(p)
+			if errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir() == (i == len(parts)-1) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("Include %s: %w", path, err)
+			}
+			found = append(found, p)
 		}
 	}
-	return false
+	sort.Strings(found)
+	return found, nil
 }
 
 // maxSSHConfig is far above any config, all its files together.
