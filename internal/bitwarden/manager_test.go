@@ -33,10 +33,14 @@ type fakeSyncer struct {
 	payload []byte
 	calls   int32
 	offline bool
+	err     error
 }
 
 func (f *fakeSyncer) Sync(_ store.BitwardenServer, _ Credentials) ([]byte, error) {
 	atomic.AddInt32(&f.calls, 1)
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.offline {
 		return nil, errors.New("network down")
 	}
@@ -172,5 +176,50 @@ func TestManagerLockedRejects(t *testing.T) {
 	_, _, err := m.Resolve(store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword})
 	if !errors.Is(err, ErrVaultLocked) {
 		t.Fatalf("want ErrVaultLocked, got %v", err)
+	}
+}
+
+// A server that answers and refuses is not "unreachable": the forced sync says
+// so, while connects keep the copy they have.
+func TestManagerSyncRefused(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &fakeSyncer{payload: fx.sync}
+	m, _, srv := newTestManager(t, fx, syncer)
+	ref := store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	syncer.err = &RefusedError{Op: "login", Status: 400, Msg: "no version"}
+	refused := func(when string) {
+		t.Helper()
+		var re *RefusedError
+		if _, err := m.Sync(srv.ID); !errors.As(err, &re) {
+			t.Fatalf("%s: sync error %v", when, err)
+		}
+		if sec, _, err := m.Resolve(ref); err != nil || sec != "personal-pass" {
+			t.Fatalf("%s: resolve %q, %v", when, sec, err)
+		}
+	}
+	refused("open copy")
+	// A connect right after the refused sync does not change its result.
+	st, err := m.ensureOpen(srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	if st.fresh != FreshStale || st.syncErr == nil {
+		t.Fatalf("a connect changed the sync's result: %v, %v", st.fresh, st.syncErr)
+	}
+	m.Forget() // only the cache on disk is left
+	refused("cache on disk")
+	syncer.err, syncer.offline = nil, true
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshStale {
+		t.Fatalf("offline: %v, %v", fresh, err)
+	}
+	syncer.offline = false
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh == FreshStale {
+		t.Fatalf("back again: %v, %v", fresh, err)
 	}
 }
