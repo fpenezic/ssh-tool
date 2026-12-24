@@ -219,6 +219,9 @@ func dialThroughCtx(ctx context.Context, client *ssh.Client, addr string, timeou
 func jumpDialErr(chain []hop, i int, err error) error {
 	var silent *JumpSilentError
 	if errors.As(err, &silent) {
+		if i == 0 { // over a bastion held outside this chain
+			return fmt.Errorf("jump host: %w", err)
+		}
 		return fmt.Errorf("%s: %w", chain[i-1].Label, err)
 	}
 	return fmt.Errorf("%s: dial through jump: %w", chain[i].Label, err)

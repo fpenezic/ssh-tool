@@ -123,3 +123,10 @@ func TestConnectOverDeadSharedBastion(t *testing.T) {
 		t.Fatalf("still dead: %v, dropped %d, released %d", err, dropped, released)
 	}
 }
+
+func TestJumpDialErrOutsideChain(t *testing.T) {
+	err := jumpDialErr([]hop{{Label: "target a"}}, 0, &JumpSilentError{after: time.Second})
+	if !strings.HasPrefix(err.Error(), "jump host: ") {
+		t.Error(err)
+	}
+}

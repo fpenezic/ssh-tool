@@ -144,7 +144,12 @@ func TestTunnelSingleForward(t *testing.T) {
 	if a.tunnelHoldsForwards(c.ID) {
 		t.Error("a terminal would leave its auto-start forwards out")
 	}
-	a.tunnelForwardHandStopped(c.ID, ids[1], false) // a second one, started there
+	a.tunnelForwardStarted(c.ID, ids[2], "terminal", nil) // runs in a terminal
+	a.tunnelForwardStarted(c.ID, ids[2], "s1", errors.New("port in use"))
+	if e := a.tunnels[c.ID]; len(e.only) != 1 {
+		t.Fatalf("counted a forward that is not on the session: %v", e.only)
+	}
+	a.tunnelForwardStarted(c.ID, ids[1], "s1", nil) // a second one, started there
 	a.tunnelForwardHandStopped(c.ID, ids[0], true)
 	if e := a.tunnels[c.ID]; e == nil || len(e.only) != 1 || !e.only[ids[1]] {
 		t.Fatalf("entry %+v", e)
@@ -152,5 +157,19 @@ func TestTunnelSingleForward(t *testing.T) {
 	a.tunnelForwardHandStopped(c.ID, ids[1], true)
 	if len(a.tunnels) != 0 {
 		t.Error("nothing left to hold, the session stays")
+	}
+
+	// Decided about one entry, meant only for that one, and only while nobody
+	// joined it.
+	was, now := &tunnelEntry{stop: make(chan struct{})}, &tunnelEntry{stop: make(chan struct{}), only: map[string]bool{ids[0]: true}}
+	a.tunnels[c.ID] = now
+	a.tunnelEnd(c.ID, was, nil)
+	a.tunnelEnd(c.ID, now, tunnelHoldsNone)
+	if a.tunnels[c.ID] != now {
+		t.Error("a newer or joined session was ended")
+	}
+	a.tunnelEnd(c.ID, now, nil)
+	if len(a.tunnels) != 0 {
+		t.Error("not ended")
 	}
 }

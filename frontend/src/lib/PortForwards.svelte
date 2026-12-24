@@ -68,7 +68,8 @@
 
   // A stopped tunnel: "start" means start the tunnel (it brings up the
   // auto-start forwards), not open a terminal tab to hang the forward on.
-  const tunnelStopped = $derived(!!tunnel && !tunnelSessionId && !reconnecting);
+  // Not for forwards started one by one: there each row starts its own.
+  const tunnelStopped = $derived(!!tunnel && !tunnel.single && !tunnelSessionId && !reconnecting);
 
   // Live state of THIS connection's forwards, whichever session runs them:
   // the tunnel, a terminal tab, or a terminal next to a running tunnel (the

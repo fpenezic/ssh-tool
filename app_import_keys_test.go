@@ -58,6 +58,15 @@ func TestImportKeyForConnections(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 
+	pw, err := db.CreateConnection(store.NewConnection{Name: "pw", Hostname: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetConnectionPassword(pw.ID, "own"); err != nil {
+		t.Fatal(err)
+	}
+	ids = append(ids, pw.ID)
+
 	for _, p := range []string{"~/notes", "~/missing", "~", "id_ed25519"} {
 		if n, err := a.ImportKeyForConnections(p, nil, ids); err == nil || n != 0 {
 			t.Errorf("%s: %d, %v", p, n, err)

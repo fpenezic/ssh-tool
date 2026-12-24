@@ -226,7 +226,7 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			info.NextRetry = e.nextRetry
 			info.Gen = e.gen
 			info.ByHand = e.byHand
-			info.Single = e.only != nil
+			info.Single = e.only != nil && !rs.TunnelOnly
 		}
 		info.Forwards = []TunnelForwardInfo{}
 		for _, f := range specsByConn[c.ID] {
@@ -313,8 +313,21 @@ func (a *App) tunnelStart(connectionID string, patient bool) error {
 	if err := disabledRefusal(settings); err != nil {
 		return err
 	}
-	if !settings.TunnelOnly {
+	// Forwards started one by one: a failed session is tried again with the
+	// same ones. On a connection that has become a tunnel since, that session
+	// makes room for the tunnel.
+	a.tunnelsMu.Lock()
+	old := a.tunnels[connectionID]
+	var only map[string]bool
+	if old != nil && !settings.TunnelOnly {
+		only = maps.Clone(old.only)
+	}
+	a.tunnelsMu.Unlock()
+	if !settings.TunnelOnly && only == nil {
 		return fmt.Errorf("not a tunnel connection - turn on \"Tunnel only\" in its settings")
+	}
+	if settings.TunnelOnly && old != nil {
+		a.tunnelEnd(connectionID, old, func(e *tunnelEntry) bool { return e.only != nil })
 	}
 	a.tunnelsMu.Lock()
 	if old, ok := a.tunnels[connectionID]; ok {
@@ -326,7 +339,7 @@ func (a *App) tunnelStart(connectionID string, patient bool) error {
 		close(old.stop)
 	}
 	a.tunnelGen++
-	e := &tunnelEntry{state: tunnelConnecting, since: time.Now().Unix(), stop: make(chan struct{}), gen: a.tunnelGen, byHand: !patient}
+	e := &tunnelEntry{state: tunnelConnecting, since: time.Now().Unix(), stop: make(chan struct{}), gen: a.tunnelGen, byHand: !patient, only: only}
 	a.tunnels[connectionID] = e
 	a.tunnelsMu.Unlock()
 	a.emitTunnelsChanged()
@@ -362,6 +375,10 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 		return nil, errors.New("the connection is still being made, try again in a moment")
 	}
 	if e == nil || e.state == tunnelError {
+		if settings.TunnelOnly {
+			a.tunnelsMu.Unlock()
+			return nil, errors.New("this connection runs as a tunnel, start the tunnel")
+		}
 		if e != nil {
 			close(e.stop)
 		}
@@ -377,26 +394,29 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 	}
 
 	a.tunnelsMu.Lock()
-	sessionID, state, why := e.sessionID, e.state, e.err
+	sessionID, state, why, locked := e.sessionID, e.state, e.err, e.vaultLocked
 	current := a.tunnelCurrent(id, e)
 	a.tunnelsMu.Unlock()
 	if !current {
 		return nil, errors.New("stopped while connecting")
 	}
 	if state != tunnelConnected {
-		_ = a.TunnelStop(id) // the caller shows why, nothing to keep
+		a.tunnelEnd(id, e, nil) // the caller shows why, nothing to keep
+		if locked {             // started by a click, so ask for the vault as a connect does
+			EventsEmit("vault_locked_during_connect", map[string]string{"connection_id": id, "hostname": settings.Hostname, "message": why})
+		}
 		return nil, errors.New(why)
 	}
 	var st *sshlayer.ForwardStatus
 	if freePort {
 		if st, err = a.ForwardsStartFreePort(forwardID, sessionID); err == nil {
-			a.tunnelForwardHandStopped(id, forwardID, false)
+			a.tunnelForwardStarted(id, forwardID, sessionID, nil)
 		}
 	} else {
 		st, err = a.ForwardsStart(forwardID, sessionID)
 	}
 	if err != nil && fresh {
-		_ = a.TunnelStop(id)
+		a.tunnelEnd(id, e, tunnelHoldsNone)
 	}
 	return st, err
 }
@@ -404,24 +424,32 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 // TunnelStop takes a tunnel down: cancels a pending connect or reconnect,
 // then disconnects the session. A no-op for a stopped tunnel.
 func (a *App) TunnelStop(connectionID string) error {
+	a.tunnelEnd(connectionID, nil, nil)
+	return nil
+}
+
+// tunnelHoldsNone: no forward joined a one-by-one session.
+func tunnelHoldsNone(e *tunnelEntry) bool { return len(e.only) == 0 }
+
+// tunnelEnd takes the tunnel down, only while it is still the entry the caller
+// decided about (nil: any) and still fits (nil: always): another request can
+// have replaced it or joined it.
+func (a *App) tunnelEnd(connectionID string, want *tunnelEntry, still func(*tunnelEntry) bool) {
 	a.tunnelsMu.Lock()
 	e, ok := a.tunnels[connectionID]
-	sessionID := ""
-	if ok {
-		delete(a.tunnels, connectionID)
-		close(e.stop)
-		sessionID = e.sessionID
+	if !ok || want != nil && e != want || still != nil && !still(e) {
+		a.tunnelsMu.Unlock()
+		return
 	}
+	delete(a.tunnels, connectionID)
+	close(e.stop)
+	sessionID := e.sessionID
 	a.tunnelsMu.Unlock()
-	if !ok {
-		return nil
-	}
 	a.SshCancelConnect(tunnelCancelKey(connectionID))
 	if sessionID != "" {
 		_ = a.SshDisconnect(sessionID)
 	}
 	a.emitTunnelsChanged()
-	return nil
 }
 
 // TunnelsAutostart starts every tunnel marked "start on app launch". The
@@ -699,7 +727,7 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string, stopped b
 			delete(e.fwdErr, forwardID)
 			if len(e.only) == 0 {
 				a.tunnelsMu.Unlock()
-				_ = a.TunnelStop(connectionID)
+				a.tunnelEnd(connectionID, e, tunnelHoldsNone)
 				return
 			}
 		} else {
@@ -720,6 +748,25 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string, stopped b
 	a.tunnelsMu.Unlock()
 	if ok {
 		a.emitTunnelsChanged()
+	}
+}
+
+// tunnelForwardStarted hears of a forward started by hand on a session of the
+// connection, err being how that went. In a tunnel it is no longer "stopped by
+// you" either way, and a failure is a fault the panel shows. A session that
+// holds forwards one by one counts only what came up on it: one started in a
+// terminal ends with that terminal.
+func (a *App) tunnelForwardStarted(connectionID, forwardID, sessionID string, err error) {
+	a.tunnelsMu.Lock()
+	e := a.tunnels[connectionID]
+	other := e != nil && e.only != nil && (err != nil || e.sessionID != sessionID)
+	a.tunnelsMu.Unlock()
+	if other {
+		return
+	}
+	a.tunnelForwardHandStopped(connectionID, forwardID, false)
+	if err != nil {
+		a.tunnelForwardFailed(connectionID, forwardID, err)
 	}
 }
 

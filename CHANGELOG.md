@@ -28,7 +28,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A connection moved into a folder says when it keeps its own** user, port, credential, jump host or network instead of the folder's. Click the message to use the folder's.
 - **Find largest directories** works in a container: its disk is listed, and files like `/etc/hosts` are not taken for one.
 - **Check connection is next to the error**, in the message of a failed connect and beside **Reconnect** on a lost terminal. For a connection that opens as a screen (VNC) it checks the screen's port.
-- **A way that died is found out in seconds.** When a VPN or a jump host dies while you work, the next connect says which one instead of waiting on the old session, and gets through by itself when the way is back. A database or Kafka tab says that the SSH connection under it was lost, after about ten seconds instead of a minute and a half or a bare "unexpected EOF".
+- **A way that died is found out in seconds.** When a VPN or a jump host dies while you work, the next connect says which one instead of waiting on the old session, and gets through by itself when the way is back. A database or Kafka tab says that the SSH connection under it was lost, after about twenty seconds instead of a minute and a half or a bare "unexpected EOF".
 - **A lost terminal says so**: "the connection was lost" instead of a protocol error.
 - **Disk usage, system status** is in the terminal's Tools menu too.
 

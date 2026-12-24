@@ -54,14 +54,14 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	if settings.Hostname == "" {
 		return nil, fmt.Errorf("connection has no hostname")
 	}
-	if (conn.PasswordVaultKey != nil || hopPasswordSaved(settings)) && a.vault.Status().Kind != creds.StatusUnlocked {
+	// A machine opened as a screen, dialled on its own port: there may be no
+	// SSH on it at all. Without a login the check ends once the port answers.
+	screen := settings.VncEnabled && settings.VncDefault && !settings.VncUseTunnel
+	if (conn.PasswordVaultKey != nil && !screen || hopPasswordSaved(settings)) && a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("the vault is locked: unlock it first, the saved password is in it")
 	}
 	settings.TunnelOnly = true // no shell
 	a.useSavedLogin(conn, settings)
-	// A machine opened as a screen, dialled on its own port: there may be no
-	// SSH on it at all. Without a login the check ends once the port answers.
-	screen := settings.VncEnabled && settings.VncDefault && !settings.VncUseTunnel
 	if screen {
 		settings.Port = settings.VncPort
 		settings.Username, settings.AuthRef, settings.PasswordOverride = nil, nil, nil
@@ -82,11 +82,13 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	if sess != nil {
 		sess.Disconnect()
 	}
-	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(err == nil)})
 	steps := c.finish(err)
+	ok := err == nil
 	if last := &steps[len(steps)-1]; screen && last.State == "reached" {
 		last.State, last.Error = "open", ""
+		ok = true
 	}
+	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(ok)})
 	return steps, nil
 }
 

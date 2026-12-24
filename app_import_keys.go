@@ -47,14 +47,26 @@ func (a *App) ImportKeyForConnections(path string, passphrase *string, connectio
 		return 0, fmt.Errorf("%s: not a private key this app can use: %w", path, err)
 	}
 
-	var want []*store.Connection
-	for _, id := range connectionIDs {
+	// noLogin returns the connection as it is now, nil when it has a login (a
+	// credential or a password of its own) or is gone since the import.
+	noLogin := func(id string) (*store.Connection, error) {
 		c, err := a.db.GetConnection(id)
-		if err != nil {
-			continue // deleted since the import
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
 		}
-		if c.Overrides.AuthRef == nil && c.CatalogID == nil {
-			want = append(want, c)
+		if err != nil || c.Overrides.AuthRef != nil || c.PasswordVaultKey != nil || c.CatalogID != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+	var want []string
+	for _, id := range connectionIDs {
+		c, err := noLogin(id)
+		if err != nil {
+			return 0, err
+		}
+		if c != nil {
+			want = append(want, id)
 		}
 	}
 	if len(want) == 0 {
@@ -67,7 +79,14 @@ func (a *App) ImportKeyForConnections(path string, passphrase *string, connectio
 		return 0, err
 	}
 	n := 0
-	for _, c := range want {
+	for _, id := range want {
+		c, err := noLogin(id) // again: it may have been saved meanwhile
+		if err != nil {
+			return n, err
+		}
+		if c == nil {
+			continue
+		}
 		o := c.Overrides
 		o.AuthRef = &res.Credential.ID
 		if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &o}); err != nil {

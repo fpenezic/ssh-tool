@@ -7309,7 +7309,7 @@
       <textarea bind:value={sshConfigText} rows="10" placeholder="Host bastion\n  HostName bastion.example.com\n  User ops\n..."></textarea>
     </label>
     <div class="actions">
-      <button class="primary" disabled={sshConfigBusy || !sshConfigText} onclick={importSshConfig}>
+      <button class="primary" disabled={sshConfigBusy || keyBusy || !sshConfigText} onclick={importSshConfig}>
         {sshConfigBusy ? "Importing…" : "Import"}
       </button>
     </div>
