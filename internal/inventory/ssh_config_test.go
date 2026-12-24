@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"ssh-tool/internal/store"
 )
 
 // sshHome writes files under a home folder of its own and returns it.
@@ -228,6 +230,74 @@ Host * !j1
 		}
 		if e.Hostname != said["hostname"] || h.User != said["user"] || strconv.Itoa(int(h.Port)) != said["port"] || strings.Join(jumps, ",") != said["proxyjump"] {
 			t.Errorf("%s: %s@%s:%d via %v, ssh says %s@%s:%s via %s", e.ExternalID, h.User, e.Hostname, h.Port, jumps, said["user"], said["hostname"], said["port"], said["proxyjump"])
+		}
+	}
+}
+
+// The timed refresh takes over a change of the way in, keeps what is
+// remembered for a host this machine's file does not have, and does not look
+// like an edit to the sync.
+func TestSSHConfigTimedRefresh(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "Host a\n  Port 1\n"})
+	db, err := store.Open(filepath.Join(home, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	f, err := db.CreateFolder(store.NewFolder{Name: "ssh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "ssh_config", Config: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: f.ID, ExternalID: "elsewhere", Username: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	sum := db.ContentFingerprint()
+	m := NewManager(db, nil, nil)
+	for _, port := range []string{"1", "2", "2"} {
+		if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host a\n  Port "+port+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Refresh(context.Background(), f.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		es, err := db.ListDynamicEntries(f.ID)
+		if err != nil || len(es) != 1 {
+			t.Fatalf("%d hosts, %v", len(es), err)
+		}
+		if got := SSHConfigHostOf(es[0].Raw).Port; strconv.Itoa(int(got)) != port {
+			t.Errorf("port %d, the file says %s", got, port)
+		}
+	}
+	if p, err := db.GetDynamicEntryPref(f.ID, "elsewhere"); err != nil || p == nil {
+		t.Errorf("another machine's host is forgotten: %v", err)
+	}
+	if db.ContentFingerprint() != sum {
+		t.Error("a refresh looks like an edit of the profile")
+	}
+}
+
+func TestSSHConfigIncludeThatCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	home := sshHome(t, map[string]string{"shut/x": "Host x\n"})
+	shut := filepath.Join(home, ".ssh", "shut")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
+	if _, err := os.ReadDir(shut); err == nil {
+		t.Skip("the mode bits do not count here")
+	}
+	for _, inc := range []string{"shut/x", "shut/*", "[", "sub/[a"} {
+		if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host a\nInclude "+inc+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (SSHConfig{}).Fetch(context.Background(), nil); err == nil {
+			t.Errorf("Include %s is passed over", inc)
 		}
 	}
 }

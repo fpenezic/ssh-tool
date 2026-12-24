@@ -272,8 +272,16 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// Passwords remembered at the connect prompt live in the vault, not in
 	// the prefs table; they go once the prune they belong with committed
 	// (while the vault is locked they wait for a later refresh).
+	//
+	// A file of this machine speaks only for this machine: in a synced
+	// profile the host may be in another one's, with what was remembered for
+	// it there. Nothing is forgotten for such a folder.
+	local := f.Provider == SSHConfig{}.Name()
+	if local {
+		keep = nil
+	}
 	pruneVault := func() {
-		if m.vault == nil {
+		if m.vault == nil || local {
 			return
 		}
 		keepSet := make(map[string]bool, len(keep))
@@ -369,8 +377,10 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// The prune of what hosts the provider no longer lists commits with the
 	// list (or alone when the list is unchanged), under the stamp check: a
 	// pull or an edit of the folder meanwhile drops both, never one.
-	if !force && f.LastError == "" && sameDynamicEntries(m.db, folderID, rows) {
-		if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {
+	if !force && f.LastError == "" && sameDynamicEntries(m.db, f, rows) {
+		if local {
+			// nothing to prune, see above
+		} else if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {
 			if errors.Is(err, store.ErrStaleRefresh) {
 				log.Printf("inventory %s: %v; result dropped", folderID, err)
 				return nil
@@ -400,9 +410,10 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 
 // sameDynamicEntries reports whether the freshly fetched rows carry
 // the same functional content as the cache (order-insensitive; row
-// ids and Raw excluded - Raw embeds per-poll metrics like uptime).
-func sameDynamicEntries(db *store.DB, folderID string, fresh []store.DynamicEntry) bool {
-	current, err := db.ListDynamicEntries(folderID)
+// ids and Raw excluded - Raw embeds per-poll metrics like uptime - but for
+// what a provider keeps there for the connect).
+func sameDynamicEntries(db *store.DB, f *store.DynamicFolder, fresh []store.DynamicEntry) bool {
+	current, err := db.ListDynamicEntries(f.FolderID)
 	if err != nil || len(current) != len(fresh) {
 		return false
 	}
@@ -414,7 +425,7 @@ func sameDynamicEntries(db *store.DB, folderID string, fresh []store.DynamicEntr
 		sort.Strings(tags)
 		return strings.Join([]string{
 			e.ExternalID, e.Name, e.Hostname, e.Kind, e.Status,
-			strings.Join(tags, "\x1f"),
+			strings.Join(tags, "\x1f"), connectSettings(f.Provider, e.Raw),
 		}, "\x1e")
 	}
 	seen := make(map[string]int, len(current))
@@ -429,6 +440,38 @@ func sameDynamicEntries(db *store.DB, folderID string, fresh []store.DynamicEntr
 		seen[k]--
 	}
 	return true
+}
+
+// connectSettings is the part of a row's payload that decides how the host is
+// reached (user, port, jump hosts): "" for providers that keep none there.
+func connectSettings(provider string, raw []byte) string {
+	switch provider {
+	case SSHConfig{}.Name():
+		return string(raw)
+	case Ansible{}.Name():
+		var h ansibleHost
+		if json.Unmarshal(raw, &h) != nil {
+			return string(raw)
+		}
+		vars, _ := json.Marshal(h.Vars) // keys sorted
+		return string(vars)
+	}
+	return ""
+}
+
+// ReloadLocalFiles reads the folders on a file of this machine again soon: a
+// pulled profile brings the rows of the machine that pushed it.
+func (m *Manager) ReloadLocalFiles() {
+	folders, err := m.db.ListDynamicFolders()
+	if err != nil {
+		log.Printf("inventory: ListDynamicFolders: %v", err)
+		return
+	}
+	for _, f := range folders {
+		if f.Provider == (SSHConfig{}).Name() {
+			m.startTimer(f)
+		}
+	}
 }
 
 // Restart re-spins the timer for a folder (after a config / interval

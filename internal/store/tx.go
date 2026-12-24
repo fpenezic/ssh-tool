@@ -188,32 +188,6 @@ func (d *DB) UpdateFolderSettingsTx(tx *sql.Tx, folderID string, settings Inheri
 	return nil
 }
 
-// SetFolderJumpHostTx sets a folder's jump host inside tx and nothing else, so
-// an edit saved since the caller read the folder stays.
-func (d *DB) SetFolderJumpHostTx(tx *sql.Tx, folderID string, j *JumpHostOverride) error {
-	return setJumpHost(tx, `UPDATE folders SET settings_json = json_set(settings_json, '$.jump_host', json(?)), updated_at = ? WHERE id = ?`, folderID, j)
-}
-
-// SetConnectionJumpHostTx is SetFolderJumpHostTx for a connection.
-func (d *DB) SetConnectionJumpHostTx(tx *sql.Tx, connID string, j *JumpHostOverride) error {
-	return setJumpHost(tx, `UPDATE connections SET overrides_json = json_set(overrides_json, '$.jump_host', json(?)), updated_at = ? WHERE id = ?`, connID, j)
-}
-
-func setJumpHost(x execer, query, id string, j *JumpHostOverride) error {
-	b, err := json.Marshal(j)
-	if err != nil {
-		return err
-	}
-	res, err := x.Exec(query, string(b), now(), id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
 // SetConnectionNotesTx replaces a connection's notes inside tx.
 func (d *DB) SetConnectionNotesTx(tx *sql.Tx, connID, notes string) error {
 	res, err := tx.Exec(

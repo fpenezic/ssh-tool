@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -96,7 +97,11 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 		if !filepath.IsAbs(arg) { // as in ssh, whatever file it stands in
 			arg = filepath.Join(home, ".ssh", arg)
 		}
-		files, _ := filepath.Glob(arg)
+		files, err := includeFiles(arg)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			return nil
+		}
 		var out []string
 		for _, f := range files {
 			t, err := readSSHConfig(f, &budget)
@@ -114,6 +119,28 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 	}
 	pattern, _ := cfg["host_pattern"].(string)
 	return sshConfigEntries(parsed, pattern)
+}
+
+// includeFiles are the files of an Include path. One that does not exist is
+// passed over as ssh does; a place that cannot be looked into is an error,
+// which Glob keeps to itself.
+func includeFiles(path string) ([]string, error) {
+	files, err := filepath.Glob(path)
+	if err != nil {
+		return nil, fmt.Errorf("Include %s: %w", path, err)
+	}
+	if len(files) > 0 {
+		return files, nil
+	}
+	if !strings.ContainsAny(path, "*?[") {
+		_, err = os.Lstat(path)
+	} else if dir := filepath.Dir(path); !strings.ContainsAny(dir, "*?[") {
+		_, err = os.ReadDir(dir)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // maxSSHConfig is far above any config, all its files together.

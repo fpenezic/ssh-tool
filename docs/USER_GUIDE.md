@@ -3202,7 +3202,7 @@ a single entry); we don't mirror Ansible's DAG.
 
 **SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. The app only reads it.
 
-- **File** - empty means `~/.ssh/config` on the machine the app runs on; a synced folder therefore shows each machine its own. `Include` files are followed.
+- **File** - empty means `~/.ssh/config` on the machine the app runs on; a synced folder therefore shows each machine its own. What you remember for a host stays in the profile when the host is only in another machine's file, or leaves the file for a while. `Include` files are followed.
 - **Hosts** - optional patterns as on a `Host` line (`web*, !web9`). Exclusions alone (`!git.example.com`) mean all the others.
 
 Settings are worked out as ssh does, `Host *` and the `Match` blocks on a name or user included. A host gets its `HostName`, `User`, `Port`, `ServerAliveInterval` and `ProxyJump` (or `ProxyCommand ssh -W`); further names of the same host become tags. A jump host that is in the folder signs in as it does when you open it, with the login remembered for it. `ProxyJump none` goes direct even when the folder has a jump host. What the app cannot apply (another `ProxyCommand`, `Match exec`, port forwards) is listed as **Not applied** in the host's pane.
