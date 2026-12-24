@@ -2523,11 +2523,12 @@ export const api = {
   // Hosts the app adds to the user's ssh config (in a file of its own).
   sshConfigHostGet: (folderId: string, name: string) =>
     G.SSHConfigHostGet(folderId, name) as unknown as Promise<SshConfigHost>,
-  sshConfigHostSave: (folderId: string, host: SshConfigHost, edit: boolean, includeIn: string) =>
-    G.SSHConfigHostSave(folderId, host as any, edit, includeIn) as unknown as Promise<{
+  sshConfigHostSave: (folderId: string, host: SshConfigHost, was: SshConfigHost | null, includeIn: string) =>
+    G.SSHConfigHostSave(folderId, host as any, was as any, includeIn) as unknown as Promise<{
       needs_include: boolean; include: string; config: string; new_config: boolean;
       backup: string; hidden: boolean; entry_id: string;
     }>,
+  sshConfigHostUsers: (name: string) => G.SSHConfigHostUsers(name) as unknown as Promise<string[] | null>,
   sshConfigHostRemove: (folderId: string, name: string) =>
     G.SSHConfigHostRemove(folderId, name) as unknown as Promise<void>,
   dynamicFolderRefreshNow: (folderId: string) =>

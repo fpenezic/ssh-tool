@@ -130,24 +130,18 @@ func (a *App) SSHConfigHostGet(folderID, name string) (*sshconfig.HostLines, err
 }
 
 // SSHConfigHostSave adds a host to the ssh config the folder follows, or
-// changes one the app added. When the answer says NeedsInclude nothing was
+// changes one the app added (was: as its form showed it). When the answer says NeedsInclude nothing was
 // written: ask, then call again with its Config as includeIn.
-func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, edit bool, includeIn string) (*inventory.SSHConfigWrite, error) {
+func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, was *sshconfig.HostLines, includeIn string) (*inventory.SSHConfigWrite, error) {
 	cfg, err := a.sshConfigFolder(folderID)
 	if err != nil {
 		return nil, err
 	}
-	folders, err := a.db.ListDynamicFolders()
+	others, err := a.sshConfigConfigs()
 	if err != nil {
 		return nil, err
 	}
-	var others []map[string]any
-	for _, f := range folders {
-		if f.FolderID != folderID && f.Provider == (inventory.SSHConfig{}).Name() {
-			others = append(others, f.Config)
-		}
-	}
-	out, err := inventory.SaveSSHConfigHost(cfg, host, edit, includeIn, others)
+	out, err := inventory.SaveSSHConfigHost(cfg, host, was, includeIn, others)
 	if err != nil || out.NeedsInclude {
 		return out, err
 	}
@@ -165,6 +159,31 @@ func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, edit 
 		}
 	}
 	return out, nil
+}
+
+// sshConfigConfigs are the configurations of all folders on an ssh config.
+func (a *App) sshConfigConfigs() ([]map[string]any, error) {
+	folders, err := a.db.ListDynamicFolders()
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	for _, f := range folders {
+		if f.Provider == (inventory.SSHConfig{}).Name() {
+			out = append(out, f.Config)
+		}
+	}
+	return out, nil
+}
+
+// SSHConfigHostUsers lists the hosts that go through a host the app added, in
+// any followed config.
+func (a *App) SSHConfigHostUsers(name string) ([]string, error) {
+	cfgs, err := a.sshConfigConfigs()
+	if err != nil {
+		return nil, err
+	}
+	return inventory.SSHConfigJumpUsers(cfgs, name), nil
 }
 
 // SSHConfigHostRemove takes a host the app added out of the ssh config.

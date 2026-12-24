@@ -51,6 +51,9 @@ func TestSetAndRemoveHost(t *testing.T) {
 			t.Errorf("%+v from %q", h, got)
 		}
 	}
+	if got := SetHost("Host a\n    IdentityFile one\n    IdentityFile two\n", HostLines{Name: "a"}); got != "Host a\n" {
+		t.Errorf("a cleared key leaves %q", got)
+	}
 	if h, ok := ReadHost(text, "a"); !ok || h.Address != "a1" {
 		t.Errorf("%+v", h)
 	}

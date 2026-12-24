@@ -24,12 +24,7 @@ class SshHostModal {
   close() { this.pending = null; }
 
   async remove(folderId: string, entry: { id: string; name: string }) {
-    // The file is one for all folders on an ssh config.
-    const folders = Object.keys(tree.dynamicFolders).filter(isSshConfigFolder);
-    await Promise.all(folders.filter((f) => !tree.dynamicEntries[f]).map((f) => tree.loadDynamicEntries(f)));
-    const behind = [...new Set(folders.flatMap((f) => tree.dynamicEntries[f] ?? [])
-      .filter((e) => (e.raw as any)?.ssh_config?.jumps?.some((j: any) => j.alias === entry.name))
-      .map((e) => e.name))];
+    const behind = (await api.sshConfigHostUsers(entry.name).catch(() => null)) ?? [];
     const ok = await showConfirm({
       title: `Remove ${entry.name} from the ssh config?`,
       message:

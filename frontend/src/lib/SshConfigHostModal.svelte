@@ -2,7 +2,7 @@
   // Adds a host to the user's ssh config, or changes one the app added
   // (sshHostModal).
   import { sshHostModal } from "./sshHostModal.svelte.ts";
-  import { api } from "./api";
+  import { api, type SshConfigHost } from "./api";
   import { tree, view } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { modalKeys } from "./modalKeys";
@@ -21,9 +21,12 @@
   const keys = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] as string | undefined).filter((k) => !!k))] as string[];
   const users = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.user as string | undefined).filter((u) => !!u))] as string[];
   const all = tree.dynamicEntries[folderId] ?? [];
-  let key = $state(!editing && keys.length === 1 && all.every((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] === keys[0]) ? keys[0] : "");
+  let key = $state(!editing && keys.length === 1 && all.every((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] === keys[0]) && !(all.length === 1 && ofHost(keys[0], all[0])) ? keys[0] : "");
+  // A path made from the host's own name (IdentityFile ~/.ssh/%h).
+  function ofHost(path: string, e: { name: string; hostname: string }) { return path.includes(e.name) || path.includes(e.hostname); }
   let err = $state<string | null>(null);
   let busy = $state(false);
+  let was: SshConfigHost | null = null; // as the form was opened
   let loaded = $state(!editing);
   // Set once the backend says that the config has to change for this host.
   let ask = $state<{ include: string; config: string; new_config: boolean } | null>(null);
@@ -32,6 +35,7 @@
 
   if (editing) {
     api.sshConfigHostGet(folderId, editing).then((h) => {
+      was = h;
       address = h.address;
       user = h.user;
       port = h.port ? String(h.port) : "";
@@ -50,7 +54,7 @@
     if (p && !(/^\d+$/.test(p) && +p >= 1 && +p <= 65535)) { err = "The port is a number from 1 to 65535"; return; }
     busy = true;
     try {
-      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump, key }, !!editing, includeIn);
+      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump, key }, was, includeIn);
       if (r.needs_include) { ask = r; return; }
       const shown = name.trim();
       if (r.entry_id) {
