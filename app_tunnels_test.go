@@ -165,6 +165,19 @@ func TestTunnelSingleForward(t *testing.T) {
 	if e := a.tunnels[c.ID]; e == nil || !e.only[ids[2]] {
 		t.Fatalf("entry %+v", e)
 	}
+	// Somebody is about to start one: the last stop leaves the session.
+	a.tunnelsMu.Lock()
+	release := a.tunnelHold(c.ID, a.tunnels[c.ID])
+	a.tunnelsMu.Unlock()
+	a.tunnelForwardHandStopped(c.ID, ids[2])
+	if a.tunnels[c.ID] == nil {
+		t.Fatal("ended under a start that is on its way")
+	}
+	a.tunnelForwardStarted(c.ID, ids[2], "s1", nil)
+	release()
+	if a.tunnels[c.ID] == nil {
+		t.Fatal("ended with a forward on it")
+	}
 	// Stopped before it listened: it is not taken in.
 	booked = a.tunnelForwardStarting(c.ID, ids[1], "s1")
 	a.tunnelForwardHandStopped(c.ID, ids[1])

@@ -389,6 +389,10 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 		e = &tunnelEntry{state: tunnelConnecting, since: time.Now().Unix(), stop: make(chan struct{}), gen: a.tunnelGen, byHand: true, only: map[string]bool{}}
 		a.tunnels[id] = e
 	}
+	// Held from here on: the last forward on it may be stopped before this one
+	// gets as far as starting.
+	release := a.tunnelHold(id, e)
+	defer release()
 	a.tunnelsMu.Unlock()
 	if fresh {
 		a.emitTunnelsChanged()
@@ -414,9 +418,6 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 		st, err = a.ForwardsStartFreePort(forwardID, sessionID)
 	} else {
 		st, err = a.ForwardsStart(forwardID, sessionID)
-	}
-	if err != nil && fresh {
-		a.tunnelEnd(id, e, tunnelHoldsNone)
 	}
 	return st, err
 }
@@ -754,6 +755,29 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 type startingForward struct {
 	id      string
 	stopped bool
+}
+
+// tunnelHold keeps a one-by-one session from being ended for want of a forward
+// until the returned func runs, which ends it if there is still none. Caller
+// holds tunnelsMu, but not for the returned func.
+func (a *App) tunnelHold(connectionID string, e *tunnelEntry) func() {
+	if e.only == nil {
+		return func() {}
+	}
+	f := &startingForward{}
+	if e.starting == nil {
+		e.starting = map[*startingForward]bool{}
+	}
+	e.starting[f] = true
+	return func() {
+		a.tunnelsMu.Lock()
+		delete(e.starting, f)
+		none := tunnelHoldsNone(e)
+		a.tunnelsMu.Unlock()
+		if none {
+			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
+		}
+	}
 }
 
 var errStoppedWhileStarting = errors.New("stopped while starting")
