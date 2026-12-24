@@ -48,7 +48,7 @@ func fetchSSH(t *testing.T, cfg map[string]any) map[string]*SSHConfigHost {
 }
 
 func TestSSHConfigHosts(t *testing.T) {
-	sshHome(t, map[string]string{
+	files := map[string]string{
 		"config": "\ufeffInclude config.d/*\n" + `
 Host edge
   HostName edge.example.com
@@ -78,7 +78,8 @@ Host *
 `,
 		"config.d/a":     "Host inc\n  HostName inc.example.com\n  User other\n",
 		"config.d/empty": "",
-	})
+	}
+	sshHome(t, files)
 	alive := uint32(30)
 	toEdge := []SSHConfigJump{{Alias: "edge"}}
 	got := fetchSSH(t, map[string]any{})
@@ -86,7 +87,7 @@ Host *
 		"edge":  {Alias: "edge.example.com", User: "gate", Port: 2222, Keepalive: &alive},
 		"web1":  {Alias: "web1.example.com", User: "me", Keepalive: &alive, Jumps: toEdge},
 		"web2":  {Alias: "web2.example.com", User: "me", Keepalive: &alive, Jumps: toEdge},
-		"db":    {Alias: "db", User: "me", Keepalive: &alive, Jumps: []SSHConfigJump{{Host: "edge.example.com", User: "root", Port: 2222}, {Host: "mid.example.com", Port: 24}}, NotApplied: []string{"port forwards: 1"}},
+		"db":    {Alias: "db", User: "me", Keepalive: &alive, Jumps: []SSHConfigJump{{Host: "edge.example.com", User: "root", Port: 2222}, {Host: "mid.example.com", User: "me", Port: 24}}, NotApplied: []string{"port forwards: 1"}},
 		"odd":   {Alias: "odd", User: "me", Keepalive: &alive, NotApplied: []string{"ProxyCommand /usr/bin/nc -X 5 %h %p"}},
 		"plain": {Alias: "plain", User: "me", Keepalive: &alive, Direct: true},
 		"inc":   {Alias: "inc.example.com", User: "other", Keepalive: &alive},
@@ -102,6 +103,28 @@ Host *
 	if len(got) != len(want) {
 		t.Errorf("%d hosts", len(got))
 	}
+
+	// A jump host no Host line spells out takes what its patterns say, and a
+	// bastion that is told to jump through itself keeps the hops before it.
+	sshHome(t, map[string]string{"config": `
+Host app
+  ProxyJump jump1
+Host gw
+Host jump*
+  HostName %h.example.com
+  User gate
+  Port 2222
+Host *
+  ProxyJump first.example.com,gw
+`})
+	got = fetchSSH(t, nil)
+	if j := got["app"].Jumps; !reflect.DeepEqual(j, []SSHConfigJump{{Host: "first.example.com"}, {Alias: "gw"}, {Host: "jump1.example.com", User: "gate", Port: 2222}}) {
+		t.Errorf("pattern jump host: %+v", j)
+	}
+	if j := got["gw"].Jumps; !reflect.DeepEqual(j, []SSHConfigJump{{Host: "first.example.com"}}) {
+		t.Errorf("bastion through itself: %+v", j)
+	}
+	sshHome(t, files)
 
 	// A jump host the filter leaves out is written into the hosts behind it.
 	got = fetchSSH(t, map[string]any{"path": "~/.ssh/config", "host_pattern": "web*, !web2"})
@@ -137,6 +160,7 @@ func TestSSHConfigAgreesWithSSH(t *testing.T) {
 	home := sshHome(t, map[string]string{
 		"top":    "User from-top\nHost t1\n  Port 1001\nHost *.lab\n  User lab\n",
 		"inside": "User from-inside\nHost n1\n  Port 1002\nHost *\n  HostName inside.example.com\n",
+		"hidden": "Host nobody\n  HostName nobody.example.com\nHost t1\n  ServerAliveInterval 7\n",
 		"late":   "Host t1 n1 x.lab z\n  HostName late.example.com\n  User late\nMatch originalhost z\n  Port 1003\n",
 	})
 	config := strings.ReplaceAll(`
@@ -152,7 +176,9 @@ Include @/late @/missing
 User global-end
 Host j1
   User jumper
-Host *
+Match originalhost t1
+  Include @/hidden
+Host * !j1
   User last
   ProxyJump j1
 `, "@", filepath.ToSlash(filepath.Join(home, ".ssh")))
@@ -167,10 +193,13 @@ Host *
 	if len(entries) != 5 {
 		t.Errorf("%d hosts", len(entries))
 	}
+	if out, err := exec.Command(ssh, "-G", "-F", os.DevNull, "probe").CombinedOutput(); err != nil {
+		t.Skipf("this ssh has no -G: %v %s", err, out)
+	}
 	for _, e := range entries {
 		out, err := exec.Command(ssh, "-G", "-F", path, e.ExternalID).CombinedOutput()
 		if err != nil {
-			t.Skipf("ssh -G: %v %s", err, out)
+			t.Fatalf("ssh -G %s: %v %s", e.ExternalID, err, out)
 		}
 		said := map[string]string{}
 		for _, l := range strings.Split(string(out), "\n") {
@@ -182,8 +211,8 @@ Host *
 		for _, j := range h.Jumps {
 			jumps = append(jumps, j.Alias+j.Host)
 		}
-		if e.ExternalID == "j1" { // ssh would jump through itself
-			jumps = []string{"j1"}
+		if h.Port == 0 {
+			h.Port = 22
 		}
 		if e.Hostname != said["hostname"] || h.User != said["user"] || strconv.Itoa(int(h.Port)) != said["port"] || strings.Join(jumps, ",") != said["proxyjump"] {
 			t.Errorf("%s: %s@%s:%d via %v, ssh says %s@%s:%s via %s", e.ExternalID, h.User, e.Hostname, h.Port, jumps, said["user"], said["hostname"], said["port"], said["proxyjump"])

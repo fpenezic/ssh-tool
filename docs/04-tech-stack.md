@@ -31,17 +31,7 @@
 
 ClickHouse (HTTP interface), OpenSearch / Elasticsearch (REST) and
 Redis (own RESP2 client) need no driver library.
-The dynamic inventory providers (`internal/inventory/{proxmox,
-hetzner,digitalocean,linode,vultr,scaleway,aws_ec2}.go`) hit
-provider HTTP APIs directly with `net/http` - no SDK dependencies.
-The same holds for the external credential backends: Bitwarden /
-Vaultwarden (`internal/bitwarden`) implements the EncString crypto
-natively, and Infisical (`internal/infisical`) talks to its REST API,
-both without vendor SDKs. Only KeePass needs a library, because the
-`.kdbx` container format is not something to reimplement.
-The Ansible provider (`internal/inventory/ansible.go`) parses a
-local `.ini` or `.yml` inventory file in-process; no Python
-runtime / `ansible-inventory` shell-out. The ssh config provider (`ssh_config.go`) reads the file with the importer's own parser (`internal/importer/sshconfig`); its test compares the result with `ssh -G`.
+The dynamic inventory providers (`internal/inventory/{proxmox,hetzner,digitalocean,linode,vultr,scaleway,aws_ec2}.go`) hit provider HTTP APIs directly with `net/http` - no SDK dependencies. The same holds for the external credential backends: Bitwarden / Vaultwarden (`internal/bitwarden`) implements the EncString crypto natively, and Infisical (`internal/infisical`) talks to its REST API, both without vendor SDKs. Only KeePass needs a library, because the `.kdbx` container format is not something to reimplement. The Ansible provider (`internal/inventory/ansible.go`) parses a local `.ini` or `.yml` inventory file in-process; no Python runtime / `ansible-inventory` shell-out. The ssh config provider (`ssh_config.go`) reads the file with the importer's own parser (`internal/importer/sshconfig`); its test compares the result with `ssh -G`.
 
 ## Frontend (Node 20)
 

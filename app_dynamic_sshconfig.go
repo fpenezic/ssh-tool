@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/resolver"
@@ -49,10 +50,9 @@ func applySSHConfigHost(c *store.Connection, entry *store.DynamicEntry) {
 
 // relinkDynHops points the hops that name hosts of a folder at the connections
 // those became. Reports whether there was one.
-func relinkDynHops(j *store.JumpHostOverride, folderID string, connFor func(externalID string) string) bool {
-	changed := false
+func relinkDynHops(j *store.JumpHostOverride, folderID string, connFor func(externalID string) (string, error)) (changed bool, err error) {
 	if j == nil {
-		return false
+		return false, nil
 	}
 	for h := j.Chain; h != nil; h = h.Via {
 		if h.ConnectionID == nil {
@@ -62,17 +62,21 @@ func relinkDynHops(j *store.JumpHostOverride, folderID string, connFor func(exte
 		if !ok || f != folderID {
 			continue
 		}
-		if id := connFor(ext); id != "" {
+		id, err := connFor(ext)
+		if err != nil {
+			return false, fmt.Errorf("jump host %s: %w", ext, err)
+		}
+		if id != "" {
 			h.ConnectionID, changed = &id, true
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // relinkConverted does that wherever a jump chain is kept. The inventory those
 // hosts are named in is about to go: a pinned host, another folder or any
 // connection that jumps through one would be left without its way.
-func (a *App) relinkConverted(folderID string, connFor func(externalID string) string) error {
+func (a *App) relinkConverted(folderID string, connFor func(externalID string) (string, error)) error {
 	conns, err := a.db.ListConnections(nil)
 	if err != nil {
 		return err
@@ -81,19 +85,33 @@ func (a *App) relinkConverted(folderID string, connFor func(externalID string) s
 	if err != nil {
 		return err
 	}
+	// All looked up before the transaction: it holds the store's only
+	// connection, a read beside it would wait forever.
+	var cs []store.Connection
+	for _, c := range conns {
+		if ok, err := relinkDynHops(c.Overrides.JumpHost, folderID, connFor); err != nil {
+			return err
+		} else if ok {
+			cs = append(cs, c)
+		}
+	}
+	var fs []store.Folder
+	for _, f := range folders {
+		if ok, err := relinkDynHops(f.Settings.JumpHost, folderID, connFor); err != nil {
+			return err
+		} else if ok {
+			fs = append(fs, f)
+		}
+	}
 	return a.db.WithTx(func(tx *sql.Tx) error {
-		for i := range conns {
-			if j := conns[i].Overrides.JumpHost; relinkDynHops(j, folderID, connFor) {
-				if err := a.db.PatchConnectionOverridesTx(tx, conns[i].ID, store.InheritableSettings{JumpHost: j}, nil); err != nil {
-					return err
-				}
+		for _, c := range cs {
+			if err := a.db.PatchConnectionOverridesTx(tx, c.ID, store.InheritableSettings{JumpHost: c.Overrides.JumpHost}, nil); err != nil {
+				return err
 			}
 		}
-		for i := range folders {
-			if relinkDynHops(folders[i].Settings.JumpHost, folderID, connFor) {
-				if err := a.db.UpdateFolderSettingsTx(tx, folders[i].ID, folders[i].Settings); err != nil {
-					return err
-				}
+		for _, f := range fs {
+			if err := a.db.UpdateFolderSettingsTx(tx, f.ID, f.Settings); err != nil {
+				return err
 			}
 		}
 		return nil

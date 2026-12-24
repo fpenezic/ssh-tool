@@ -229,6 +229,8 @@ type Parsed struct {
 	// Left is what in the file as a whole was not read: included files, and
 	// Match blocks with the hosts they may apply to.
 	Left []carry.NotCarried
+
+	blocks []block
 }
 
 // Parse reads the config text and returns one Entry per host alias that is
@@ -246,16 +248,6 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 	var aliases []string
 	var left carry.Left
 	seen := map[string]bool{}
-	// reachable: a host named in a file that is only included for others gets
-	// nothing from it.
-	reachable := func(a string, within []int) bool {
-		for _, i := range within {
-			if blocks[i].match == nil && !blocks[i].matches(a) {
-				return false
-			}
-		}
-		return true
-	}
 	var read func(text string, within []int, depth int) error
 	read = func(text string, within []int, depth int) error {
 		scanner := bufio.NewScanner(strings.NewReader(text))
@@ -299,7 +291,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 				ps := words(val)
 				blocks = append(blocks, block{patterns: ps, within: within})
 				for _, a := range ps {
-					if !strings.ContainsAny(a, "*?!") && !seen[a] && reachable(a, within) {
+					if !strings.ContainsAny(a, "*?!") && !seen[a] {
 						seen[a] = true
 						aliases = append(aliases, a)
 					}
@@ -314,42 +306,18 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 	if err := read(text, nil, 0); err != nil {
 		return nil, err
 	}
-	out := &Parsed{}
+	out := &Parsed{blocks: blocks}
 	for _, a := range aliases {
-		e := Entry{Alias: a}
-		applied := make([]bool, len(blocks))
-		for i, b := range blocks {
-			yes, known := false, true
-			switch {
-			case b.again > 0:
-				yes = applied[b.again-1]
-			case slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] }):
-			default:
-				yes, known = b.applies(&e)
-			}
-			applied[i] = yes
-			if !known {
-				left.Add(b.summary(), a)
-			}
-			if !yes {
-				continue
-			}
-			for _, d := range b.lines {
-				applyDirective(&e, d)
-			}
+		e, applied, undecided := settle(blocks, a)
+		for _, l := range undecided {
+			left.Add(l, a)
 		}
-		e.HostName = strings.NewReplacer("%%", "%", "%h", a).Replace(e.HostName)
-		// "ssh -W %h:%p %r@bastion": the hop is dialled as the host's user.
-		port := e.Port
-		if port == 0 {
-			port = 22
-		}
-		tokens := strings.NewReplacer("%%", "%", "%r", e.User, "%h", e.host(), "%n", a, "%p", strconv.Itoa(port))
-		for i, h := range e.ProxyJump {
-			e.ProxyJump[i] = strings.TrimPrefix(tokens.Replace(h), "@")
-		}
-		if e.noFwd { // ssh would not open them either
-			e.Forwards = nil
+		// Named only in files that are included for others: ssh would find
+		// nothing for it either.
+		if !slices.ContainsFunc(blocks, func(b block) bool {
+			return b.again == 0 && slices.Contains(b.patterns, a) && !slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] })
+		}) {
+			continue
 		}
 		if i := sameHost(out.Entries, e, blocks); i >= 0 {
 			out.Entries[i].AlsoKnownAs = append(out.Entries[i].AlsoKnownAs, a)
@@ -359,6 +327,54 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 	}
 	out.Left = left.List()
 	return out, nil
+}
+
+// settle works out what applies to one name: the entry, the blocks that did,
+// and the Match lines that could not be decided.
+func settle(blocks []block, a string) (e Entry, applied []bool, undecided []string) {
+	e = Entry{Alias: a}
+	applied = make([]bool, len(blocks))
+	for i, b := range blocks {
+		yes, known := false, true
+		switch {
+		case b.again > 0:
+			yes = applied[b.again-1]
+		case slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] }):
+		default:
+			yes, known = b.applies(&e)
+		}
+		applied[i] = yes
+		if !known {
+			undecided = append(undecided, b.summary())
+		}
+		if !yes {
+			continue
+		}
+		for _, d := range b.lines {
+			applyDirective(&e, d)
+		}
+	}
+	e.HostName = strings.NewReplacer("%%", "%", "%h", a).Replace(e.HostName)
+	// "ssh -W %h:%p %r@bastion": the hop is dialled as the host's user.
+	port := e.Port
+	if port == 0 {
+		port = 22
+	}
+	tokens := strings.NewReplacer("%%", "%", "%r", e.User, "%h", e.host(), "%n", a, "%p", strconv.Itoa(port))
+	for i, h := range e.ProxyJump {
+		e.ProxyJump[i] = strings.TrimPrefix(tokens.Replace(h), "@")
+	}
+	if e.noFwd { // ssh would not open them either
+		e.Forwards = nil
+	}
+	return e, applied, undecided
+}
+
+// Lookup is what ssh would use for a name no Host line spells out: the
+// settings of the patterns it matches. A jump host is often such a name.
+func (p *Parsed) Lookup(name string) *Entry {
+	e, _, _ := settle(p.blocks, name)
+	return &e
 }
 
 // summary is a Match line with the settings under it.
@@ -792,6 +808,15 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 				}
 				if u := &sum.JumpUnresolved[n]; !slices.Contains(u.Hosts, of) {
 					u.Hosts = append(u.Hosts, of)
+				}
+				// No connection, but the patterns it matches still count.
+				w := cfg.Lookup(host)
+				hop.Host = w.host()
+				if hop.User == "" {
+					hop.User = w.User
+				}
+				if hop.Port == 0 {
+					hop.Port = uint16(w.Port)
 				}
 			}
 			hops = append(hops, hop)
