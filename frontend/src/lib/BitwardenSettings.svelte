@@ -185,7 +185,9 @@
       const fresh = await api.bitwardenSync(s.id);
       toast.ok(fresh === "stale"
         ? "Server unreachable - using the cached copy"
-        : "Synced from the server");
+        : fresh === "unsaved"
+          ? "Synced, but the offline copy could not be saved on this machine"
+          : "Synced from the server");
       await load();
     } catch (e) {
       toast.err("Sync: " + errMsg(e));

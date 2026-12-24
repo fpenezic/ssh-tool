@@ -58,6 +58,7 @@ const (
 	FreshFetched Freshness = "fetched" // just synced from the server
 	FreshCached  Freshness = "cached"  // cache within staleAfter, no re-sync
 	FreshStale   Freshness = "stale"   // cache used because the server was unreachable
+	FreshUnsaved Freshness = "unsaved" // Sync only: fetched, the offline copy could not be stored
 )
 
 // ErrVaultLocked signals the caller to run the unlock gate before retrying.
@@ -89,6 +90,7 @@ type openState struct {
 	openedAt time.Time
 	fresh    Freshness
 	syncErr  error // why fresh is FreshStale
+	unsaved  bool  // fetched, but the copy on disk could not be replaced
 }
 
 // Manager is concurrency-safe.
@@ -265,6 +267,9 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 	if st.fresh == FreshStale && errors.As(st.syncErr, &ref) {
 		return "", &KeptCopyError{Refused: ref}
 	}
+	if st.fresh == FreshFetched && st.unsaved {
+		return FreshUnsaved, nil
+	}
 	return st.fresh, nil
 }
 
@@ -396,7 +401,7 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	if old, ok := m.open[srv.ID]; ok {
 		old.vault.Forget()
 	}
-	st := &openState{vault: v, openedAt: time.Now(), fresh: got.fresh, syncErr: got.syncErr}
+	st := &openState{vault: v, openedAt: time.Now(), fresh: got.fresh, syncErr: got.syncErr, unsaved: keepErr != nil}
 	m.open[srv.ID] = st
 	out := *st
 	return &out, nil
@@ -433,8 +438,10 @@ func (m *Manager) loadSync(srv store.BitwardenServer) (loaded, error) {
 
 	hash := hashHex(raw)
 	if hash == srv.LastHash {
-		// Unchanged: the copy on disk is this answer already.
-		if cached, cerr := m.readCache(srv.ID); cerr == nil {
+		// Unchanged: the copy on disk is this answer already. Compared, not
+		// taken for granted: the file and the hash are two writes, and the
+		// second may have failed.
+		if cached, cerr := m.readCache(srv.ID); cerr == nil && hashHex(cached) == hash {
 			return loaded{raw: cached, fresh: FreshCached, hash: hash}, nil
 		}
 	}
