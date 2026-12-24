@@ -163,7 +163,7 @@ func TestSSHConfigIncludeKeepsOtherHosts(t *testing.T) {
 // The file read twice, by the new line and by one further down, is no change
 // for the hosts in it.
 func TestSSHConfigIncludeTwice(t *testing.T) {
-	sshHome(t, map[string]string{"config": "Host *\n  User admin\nInclude config.d/*\n"})
+	sshHome(t, map[string]string{"config": "Host *\n  User admin\n  IdentityFile ~/.ssh/id\nInclude config.d/*\n"})
 	saveHost(t, sshconfig.HostLines{Name: "a", Key: "~/.ssh/a"}, false)
 	if !saveHost(t, sshconfig.HostLines{Name: "b", User: "root"}, false) {
 		t.Error("not asked about the line at the top")

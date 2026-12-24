@@ -281,13 +281,25 @@ func checkWay(p *sshconfig.Parsed, name string) error {
 }
 
 // sameWay: ssh would do the same for both. A file that is read twice lists its
-// keys and forwards twice.
+// keys and forwards twice, and one that is read earlier lists them earlier.
 func sameWay(a, b *sshconfig.Entry) bool {
+	if !sameSet(a.IdentFile, b.IdentFile) || !sameSet(a.Forwards, b.Forwards) || !sameSet(a.OtherLines, b.OtherLines) {
+		return false
+	}
 	x, y := *a, *b
 	for _, e := range []*sshconfig.Entry{&x, &y} {
-		e.IdentFile, e.Forwards, e.OtherLines = once(e.IdentFile), once(e.Forwards), once(e.OtherLines)
+		e.IdentFile, e.Forwards, e.OtherLines = nil, nil, nil
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+func sameSet[T any](a, b []T) bool {
+	in := func(l, all []T) bool {
+		return !slices.ContainsFunc(l, func(v T) bool {
+			return !slices.ContainsFunc(all, func(o T) bool { return reflect.DeepEqual(o, v) })
+		})
+	}
+	return in(a, b) && in(b, a)
 }
 
 // sameFor: name is reached as before, also when a Match block nobody can judge
@@ -301,16 +313,6 @@ func sameFor(before, after *sshconfig.Parsed, name string) bool {
 	return !slices.ContainsFunc(after.Possible(name), func(e sshconfig.Entry) bool {
 		return !slices.ContainsFunc(might, func(o sshconfig.Entry) bool { return sameWay(&o, &e) })
 	})
-}
-
-func once[T any](l []T) []T {
-	var out []T
-	for _, v := range l {
-		if !slices.ContainsFunc(out, func(o T) bool { return reflect.DeepEqual(o, v) }) {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // maxJumpNames is far above the jump hosts any config leads to; a pattern with

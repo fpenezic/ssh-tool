@@ -5,6 +5,7 @@ import { tree, selection } from "./stores.svelte";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { toast } from "./toast.svelte";
 import { errMsg } from "./connectErrors";
+import { dynRef } from "./jumpRefs";
 
 // What the backend put on the row: written by the app, so it can be changed.
 export function ownSshHost(entry: { raw?: any } | null | undefined): boolean {
@@ -32,11 +33,20 @@ class SshHostModal {
     } catch (e) {
       console.warn("ssh config: jump hosts:", e);
     }
+    // Other folders may read the host from the same file.
+    const inApp = new Set<string>();
+    for (const [fid, entries] of Object.entries(tree.dynamicEntries)) {
+      if (!isSshConfigFolder(fid) || !entries.some((e) => e.name === entry.name && ownSshHost(e))) continue;
+      for (const u of tree.bastionMap.get(dynRef(fid, entry.name)) ?? []) {
+        if (!behind.includes(u.label)) inApp.add(u.label);
+      }
+    }
     const ok = await showConfirm({
       title: `Remove ${entry.name} from the ssh config?`,
       message:
         `It goes from the file, so ssh in a terminal no longer knows ${entry.name} either.` +
         (behind.length ? `\n\nJump host for: ${behind.join(", ")}. They will look for a machine of that name instead.` : "") +
+        (inApp.size ? `\n\nJump host in the app for: ${[...inApp].join(", ")}. A jump host picked from this folder stops working there.` : "") +
         (unread ? `\n\nCould not check ${unread} for hosts that use it as a jump host.` : ""),
       okLabel: "Remove",
       danger: true,
