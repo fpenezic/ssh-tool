@@ -41,14 +41,15 @@ type silentMark struct {
 
 // markSilent remembers a dead peer for the status, and tells it once.
 func (t *Tunnel) markSilent(peer string, st Status) {
-	if t.isSilent() {
-		return
-	}
+	t.isSilent() // drops a mark of a peer heard since
 	t.mu.Lock()
-	t.silent = &silentMark{peer: peer, was: st}
+	first := t.silent == nil
+	if first || t.silent.peer != peer {
+		t.silent = &silentMark{peer: peer, was: st}
+	}
 	tell := t.onSilence
 	t.mu.Unlock()
-	if tell != nil {
+	if first && tell != nil {
 		go tell()
 	}
 }

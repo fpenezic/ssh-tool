@@ -5399,12 +5399,9 @@ func (a *App) ForwardsDelete(id string) error {
 	if cur, err := a.db.GetPortForward(id); err == nil && cur.RemoteUUID != nil {
 		return fmt.Errorf("this forward comes from a shared catalog; disable it instead of deleting it")
 	}
-	// Stop any active instances of this spec first.
-	for _, s := range a.forwards.List("") {
-		if s.ID == id {
-			_ = a.ForwardsStop(id)
-		}
-	}
+	// Stopped first, also when it is not listening right now: a session that
+	// reconnects would come back for it.
+	_ = a.ForwardsStop(id)
 	return a.db.DeletePortForward(id)
 }
 
@@ -5904,13 +5901,7 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 		}
 	}
 	st, err := a.startForwardFor(sess, spec, false)
-	// Started by hand: no longer "stopped by you" either way; a failure is
-	// a fault the panel shows (tunnelForwardHandStopped no-ops without a
-	// tunnel on the connection).
-	a.tunnelForwardHandStopped(spec.ConnectionID, forwardID, false)
-	if err != nil {
-		a.tunnelForwardFailed(spec.ConnectionID, forwardID, err)
-	}
+	a.tunnelForwardStarted(spec.ConnectionID, forwardID, sessionID, err)
 	return st, err
 }
 

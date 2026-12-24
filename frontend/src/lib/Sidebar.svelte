@@ -151,6 +151,7 @@
     const ok = await connectionActions.connectDefault(connId);
     if (!ok) {
       const last = connectionActions.lastConnectError[connId];
+      errWasLive = liveConnIds.has(connId);
       connectErrId = connId;
       connectErr   = last?.message ?? "connect failed";
     }
@@ -164,12 +165,17 @@
         .map((t) => t.connectionId)
     )
   );
-  // Connected since, whichever way: the mark of the failed try goes.
+  // Connected since, whichever way: the mark of the failed try goes. One that
+  // was connected all along (a second terminal failed) keeps it.
+  let errWasLive = false;
   $effect(() => {
-    if (connectErrId && liveConnIds.has(connectErrId)) {
+    if (!connectErrId) return;
+    const live = liveConnIds.has(connectErrId);
+    if (live && !errWasLive) {
       connectErrId = null;
       connectErr = null;
     }
+    errWasLive = live;
   });
 
   let lastClickId = "";

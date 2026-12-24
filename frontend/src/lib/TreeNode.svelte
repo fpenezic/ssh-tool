@@ -192,6 +192,7 @@
     if (!ok && last) {
       // Surface a brief inline marker. The full error + debug log
       // lives in DetailPane via connectionActions.lastConnectError.
+      errWasLive = liveConnIds.has(connId);
       connectErrId = connId;
       connectErr   = last?.message ?? "connect failed";
     }
@@ -472,12 +473,17 @@
   // Live sessions and the focused pane's connection, from one store-level
   // derived for every row (liveTree).
   const liveConnIds = $derived(liveTree.ids);
-  // Connected since, whichever way: the mark of the failed try goes.
+  // Connected since, whichever way: the mark of the failed try goes. One that
+  // was connected all along (a second terminal failed) keeps it.
+  let errWasLive = false;
   $effect(() => {
-    if (connectErrId && liveConnIds.has(connectErrId)) {
+    if (!connectErrId) return;
+    const live = liveConnIds.has(connectErrId);
+    if (live && !errWasLive) {
       connectErrId = null;
       connectErr = null;
     }
+    errWasLive = live;
   });
   const activeConnId = $derived(liveTree.activeConnId);
   // How many live connections live in this folder's subtree, for the

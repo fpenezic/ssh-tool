@@ -13,6 +13,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -49,6 +50,8 @@ type LazySSH struct {
 	closed   bool
 	ctx      context.Context
 	cancel   context.CancelFunc
+
+	heard atomic.Int64 // when a connection over the session last got data
 
 	testTimes *guardTimes
 }
@@ -169,10 +172,12 @@ func (l *LazySSH) Close() {
 }
 
 // What a slow call and the session under it get: after askAfter the session is
-// asked for an answer, again every askEvery, and has answerIn to give it.
+// asked for an answer, again every askEvery, and has answerIn to give it. That is
+// long on purpose: a session taken for dead takes every query and open
+// transaction of the tab with it.
 type guardTimes struct{ askAfter, askEvery, answerIn time.Duration }
 
-var defaultTimes = guardTimes{askAfter: 6 * time.Second, askEvery: 15 * time.Second, answerIn: 5 * time.Second}
+var defaultTimes = guardTimes{askAfter: 6 * time.Second, askEvery: 15 * time.Second, answerIn: 15 * time.Second}
 
 func (l *LazySSH) times() guardTimes {
 	if l.testTimes != nil {
@@ -185,8 +190,10 @@ func (l *LazySSH) times() guardTimes {
 // there any more.
 var ErrSessionGone = errors.New("the SSH connection this goes through was lost, try again to connect anew")
 
-// alive asks the far end of c for any answer.
+// alive asks the far end of c for any answer. Data that arrives meanwhile is
+// one too: on a slow link a large result is queued ahead of the reply.
 func (l *LazySSH) alive(c *ssh.Client) bool {
+	start := time.Now().UnixNano()
 	asked := make(chan error, 1)
 	go func() {
 		_, _, err := c.SendRequest("keepalive@ssh-tool", true, nil)
@@ -196,7 +203,7 @@ func (l *LazySSH) alive(c *ssh.Client) bool {
 	case err := <-asked:
 		return err == nil
 	case <-time.After(l.times().answerIn):
-		return false
+		return l.heard.Load() > start
 	}
 }
 
@@ -224,7 +231,9 @@ func (l *LazySSH) Guard(timeout time.Duration) (context.Context, context.CancelF
 				return
 			case <-t.C:
 			}
-			if c, _ := l.current(); c != nil && !l.alive(c) && ctx.Err() == nil {
+			if c, _ := l.current(); c != nil && !l.alive(c) {
+				// Dropped also when the call ended meanwhile: the next one
+				// would only wait on the same dead session.
 				end(ErrSessionGone)
 				l.Invalidate(c)
 				return
@@ -238,13 +247,20 @@ func (l *LazySSH) Guard(timeout time.Duration) (context.Context, context.CancelF
 // Explain says so when err comes from the SSH session under a call: an "EOF"
 // or a timeout of a database tells nothing about the way to it. The dead
 // session is dropped, so the next dial goes the whole way again and fails, if
-// it does, at the step that is down.
+// it does, at the step that is down. An error of that dial is passed on as is.
 func (l *LazySSH) Explain(err error) error {
 	if l == nil || err == nil || errors.Is(err, ErrSessionGone) || !maybeTransport(err) {
 		return err
 	}
-	c, over := l.current()
-	if over || c != nil && l.alive(c) {
+	l.mu.Lock()
+	c, over, connecting, failed := l.client, l.closed, l.inflight != nil, l.lastErr
+	l.mu.Unlock()
+	switch {
+	case over || c == nil && connecting:
+		return err
+	case c == nil && failed != nil:
+		return failed
+	case c != nil && l.alive(c):
 		return err // the error is the server's own
 	}
 	l.Invalidate(c)
@@ -280,7 +296,7 @@ func (l *LazySSH) Dial(ctx context.Context, _, addr string) (net.Conn, error) {
 		}
 		var conn net.Conn
 		if conn, err = c.DialContext(ctx, "tcp", addr); err == nil {
-			return conn, nil
+			return heardConn{conn, &l.heard}, nil
 		}
 		var refused *ssh.OpenChannelError
 		if errors.As(err, &refused) || ctx.Err() != nil {
@@ -289,4 +305,18 @@ func (l *LazySSH) Dial(ctx context.Context, _, addr string) (net.Conn, error) {
 		l.Invalidate(c)
 	}
 	return nil, err
+}
+
+// heardConn notes when data arrives.
+type heardConn struct {
+	net.Conn
+	at *atomic.Int64
+}
+
+func (c heardConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.at.Store(time.Now().UnixNano())
+	}
+	return n, err
 }
