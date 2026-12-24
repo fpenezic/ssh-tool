@@ -26,6 +26,7 @@ import Lock from "@lucide/svelte/icons/lock";
 import Plus from "@lucide/svelte/icons/plus";
 import FilePlus from "@lucide/svelte/icons/file-plus";
 import X from "@lucide/svelte/icons/x";
+import Check from "@lucide/svelte/icons/check";
 import RotateCw from "@lucide/svelte/icons/rotate-cw";
 import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 import Trash from "@lucide/svelte/icons/trash";
@@ -69,6 +70,7 @@ export {
   Plus as IconPlus,
   FilePlus as IconFilePlus,
   X as IconX,
+  Check as IconCheck,
   RotateCw as IconRotateCw,
   RefreshCw as IconRefresh,
   Trash as IconTrash,

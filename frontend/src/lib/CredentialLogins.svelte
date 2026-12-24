@@ -5,6 +5,7 @@
   import { sessions, tree, view } from "./stores.svelte";
   import { connectionsWith, keyFilesBeside } from "./credentialLogins";
   import { checkSummary } from "./connectionCheck.svelte";
+  import { IconAlertTriangle, IconCheck, IconX } from "./iconMap";
   import { askOpen } from "./askOpen";
   import { errMsg } from "./connectErrors";
 
@@ -83,7 +84,7 @@
     <ul>
       {#each results as r (r.id)}
         <li>
-          <span class="mark {r.tone}" aria-hidden="true">{r.tone === "ok" ? "✓" : r.tone === "warn" ? "!" : "✕"}</span>
+          <span class="mark {r.tone}" aria-hidden="true">{#if r.tone === "ok"}<IconCheck size={13} />{:else if r.tone === "warn"}<IconAlertTriangle size={13} />{:else}<IconX size={13} />{/if}</span>
           <button type="button" class="link" onclick={() => view.reveal("connection", r.id)}>{r.name}</button>
           <span class="muted">{r.text}</span>
         </li>
@@ -110,7 +111,7 @@
   .link:hover:not(:disabled) { background: none; text-decoration: underline; }
   ul { list-style: none; margin: 0.4rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
   li { display: flex; gap: 0.5rem; align-items: baseline; font-size: var(--fs-sm); }
-  .mark { width: 1rem; text-align: center; }
+  .mark { width: 1rem; display: inline-flex; justify-content: center; align-self: center; }
   .ok { color: var(--green-text, var(--green)); }
   .warn { color: var(--yellow-text); }
   .err { color: var(--red-text); }

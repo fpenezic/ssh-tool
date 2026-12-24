@@ -139,9 +139,10 @@ function tellChanged(from: MovedFrom) {
 async function undoMove(moved: (Item & { to: string | null })[]) {
   const failed: string[] = [];
   for (const m of moved) {
-    const name = (m.kind === "folder" ? tree.folderById(m.id)?.name : tree.connectionById(m.id)?.name) ?? "a deleted one";
+    const row = m.kind === "folder" ? tree.folderById(m.id) : tree.connectionById(m.id);
+    const name = row?.name ?? "a deleted one";
     // Moved on since, or its old folder is gone: left where it is.
-    if (name === "a deleted one" || parentOf(m) !== m.to || (m.parent && !tree.folderById(m.parent))) { failed.push(name); continue; }
+    if (!row || parentOf(m) !== m.to || (m.parent && !tree.folderById(m.parent))) { failed.push(name); continue; }
     try {
       if (m.kind === "folder") await api.foldersUpdate({ id: m.id, parentId: m.parent ?? undefined, clearParent: m.parent === null, sortOrder: m.sort });
       else await api.connectionsUpdate({ id: m.id, folderId: m.parent ?? undefined, clearFolder: m.parent === null, sortOrder: m.sort });

@@ -504,17 +504,20 @@
   }
 
   async function doRotateKey() {
-    if (!cred) return;
+    if (!cred || rotating) return;
+    // All of it as it is now: another credential may be selected while this
+    // one waits for an answer.
     const id = cred.id;
-    const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
+    const req = {
+      id,
+      generate_new: rotateMode === "generate",
+      private_openssh: rotateMode === "import" ? rotatePem : undefined,
+      passphrase: rotatePassphrase || undefined,
+    };
     rotating = true; rotateErr = null;
     try {
-      await api.credentialsRotateKey({
-        id: cred.id,
-        generate_new: rotateMode === "generate",
-        private_openssh: rotateMode === "import" ? rotatePem : undefined,
-        passphrase: rotatePassphrase || undefined,
-      });
+      const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
+      await api.credentialsRotateKey(req);
       await credentials.load();
       rotateOpen = false;
       rotatePem = "";
@@ -533,12 +536,12 @@
   let pwRotateErr = $state<string | null>(null);
 
   async function doRotatePassword() {
-    if (!cred) return;
-    const id = cred.id;
-    const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
+    if (!cred || pwRotating) return;
+    const id = cred.id, password = newPassword;
     pwRotating = true; pwRotateErr = null;
     try {
-      await api.credentialsRotatePassword(cred.id, newPassword);
+      const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
+      await api.credentialsRotatePassword(id, password);
       await credentials.load();
       pwRotateOpen = false;
       newPassword = "";
