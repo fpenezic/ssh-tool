@@ -95,6 +95,20 @@ func TestImportKeyForConnections(t *testing.T) {
 	if c, _ := db.GetConnection(ids[0]); *c.Overrides.AuthRef != "key" || *c.Overrides.Username != user {
 		t.Errorf("%+v", c.Overrides)
 	}
+	// Another folder's key of the same file name.
+	if err := os.Mkdir(filepath.Join(dir, "b"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b", "ops-key"), pem.EncodeToMemory(plain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	late, err := db.CreateConnection(store.NewConnection{Name: "late", Hostname: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.ImportKeyForConnections("~/b/ops-key", nil, []string{late.ID}); err != nil || n != 1 {
+		t.Errorf("same file name: %d, %v", n, err)
+	}
 	pass := "hunter"
 	if n, err := a.ImportKeyForConnections("~/locked", &pass, ids); err == nil || n != 0 {
 		t.Errorf("nobody left without a login: %d, %v", n, err)
