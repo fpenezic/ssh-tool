@@ -161,8 +161,8 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, was *sshconfig
 			return nil, "", err
 		}
 		wrong := differs(entryOf(p, h.Name), h)
-		if wrong == "" && p.UndecidedBefore(h.Name) {
-			wrong = undecided // a block nobody can judge may set something before
+		if wrong == "" && slices.ContainsFunc(p.Possible(h.Name), func(e sshconfig.Entry) bool { return differs(&e, h) != "" }) {
+			wrong = undecided // a block nobody can judge would set it before
 		}
 		if wrong == "" {
 			if err = checkWay(p, h.Name); err == nil && was != nil { // a new host nobody goes through yet
@@ -192,7 +192,11 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, was *sshconfig
 			return nil, fmt.Errorf("%s sets another %s for %s; change it there", f.own, again, h.Name)
 		}
 		// The file may hold hosts added for another config.
-		for _, name := range usedNames(now) {
+		names, all := usedNames(now)
+		if !all {
+			return nil, fmt.Errorf("the jump hosts in %s do not come to an end", f.config)
+		}
+		for _, name := range names {
 			if name != h.Name && !sameWay(now.Lookup(name), then.Lookup(name)) {
 				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
@@ -292,35 +296,44 @@ func once[T any](l []T) []T {
 	return out
 }
 
+// maxJumpNames is far above the jump hosts any config leads to; a pattern with
+// "ProxyJump a-%h,b-%h" makes new names at every step.
+const maxJumpNames = 4096
+
 // usedNames are the hosts of a config and the jump hosts on their way, also
-// those that only a pattern describes.
-func usedNames(p *sshconfig.Parsed) []string {
-	var out []string
+// those that only a pattern describes. The hosts come first, then what is
+// nearest to them. all is false when there was no end to the jump hosts.
+func usedNames(p *sshconfig.Parsed) (out []string, all bool) {
 	seen := map[string]bool{}
-	var add func(name string, depth int)
-	add = func(name string, depth int) {
-		if seen[name] || depth > maxHops {
-			return
-		}
-		seen[name] = true
-		out = append(out, name)
-		for _, hop := range p.Lookup(name).ProxyJump {
-			_, host, _ := sshconfig.Hop(hop)
-			add(host, depth+1)
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
 		}
 	}
 	for _, e := range p.Entries {
 		for _, n := range append([]string{e.Alias}, e.AlsoKnownAs...) {
-			add(n, 0)
+			add(n)
 		}
 	}
-	return out
+	limit := len(out) + maxJumpNames
+	for i := 0; i < len(out); i++ {
+		for _, hop := range p.Lookup(out[i]).ProxyJump {
+			if len(out) >= limit {
+				return out, false
+			}
+			_, host, _ := sshconfig.Hop(hop)
+			add(host)
+		}
+	}
+	return out, true
 }
 
 // newLoop is an error when a host whose way came to an end before has one
 // without an end after.
 func newLoop(before, after *sshconfig.Parsed) error {
-	for _, n := range usedNames(after) {
+	names, _ := usedNames(after) // all hosts are in it in any case
+	for _, n := range names {
 		if err := checkWay(after, n); err != nil && checkWay(before, n) == nil {
 			return err
 		}
@@ -352,26 +365,56 @@ func (f sshConfigFiles) clash(cfg map[string]any, name string, edit bool, own, n
 	return nil
 }
 
-// SSHConfigJumpUsers are the hosts of the configs that name name as a jump
-// host.
-func SSHConfigJumpUsers(cfgs []map[string]any, name string) []string {
-	out := []string{}
+// SSHConfigUsers are the hosts that go through another one.
+type SSHConfigUsers struct {
+	Hosts []string `json:"hosts"`
+	// Unread are the configs that could not be looked into.
+	Unread []string `json:"unread"`
+}
+
+// SSHConfigJumpUsers are the hosts of the configs whose way in leads through
+// name, directly or behind other jump hosts.
+func SSHConfigJumpUsers(cfgs []map[string]any, name string) SSHConfigUsers {
+	out := SSHConfigUsers{Hosts: []string{}, Unread: []string{}}
 	for _, cfg := range cfgs {
 		f, err := sshConfigPaths(cfg)
 		if err != nil {
+			path, _ := cfg["path"].(string)
+			out.Unread = append(out.Unread, path)
 			continue
 		}
 		p, _, err := f.parse(nil)
 		if err != nil {
+			if _, exists, rerr := readRaw(f.config); (exists || rerr != nil) && !slices.Contains(out.Unread, f.config) {
+				out.Unread = append(out.Unread, f.config) // one that is not there has no hosts
+			}
 			continue
 		}
 		for _, e := range p.Entries {
-			if e.Alias != name && !slices.Contains(out, e.Alias) && slices.ContainsFunc(e.ProxyJump, func(h string) bool { _, host, _ := sshconfig.Hop(h); return host == name }) {
-				out = append(out, e.Alias)
+			if e.Alias != name && !slices.Contains(out.Hosts, e.Alias) && goesThrough(p, e.Alias, name) {
+				out.Hosts = append(out.Hosts, e.Alias)
 			}
 		}
 	}
 	return out
+}
+
+// goesThrough: as in checkWay, the first jump host of a list has a way of its
+// own.
+func goesThrough(p *sshconfig.Parsed, from, name string) bool {
+	for range maxHops {
+		hops := p.Lookup(from).ProxyJump
+		if len(hops) == 0 {
+			return false
+		}
+		for _, h := range hops {
+			if _, host, _ := sshconfig.Hop(h); host == name {
+				return true
+			}
+		}
+		_, from, _ = sshconfig.Hop(hops[0])
+	}
+	return false
 }
 
 // differs names the first setting that ssh would take from elsewhere. One

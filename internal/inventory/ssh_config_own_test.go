@@ -5,8 +5,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/importer/sshconfig"
 )
@@ -262,7 +264,7 @@ func TestSSHConfigSaveSeenFromAnotherConfig(t *testing.T) {
 	if _, err := SaveSSHConfigHost(nil, gate, nil, "", others); err != nil {
 		t.Fatal(err)
 	}
-	if got := SSHConfigJumpUsers(others, "gate"); len(got) != 1 || got[0] != "relay" {
+	if got := SSHConfigJumpUsers(others, "gate").Hosts; len(got) != 1 || got[0] != "relay" {
 		t.Errorf("behind gate: %v", got)
 	}
 	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate", Jump: "relay"}, &gate, "", others); err == nil || !strings.Contains(err.Error(), "team") {
@@ -295,6 +297,7 @@ func TestSSHConfigAddHostInclude(t *testing.T) {
 		"too late for the user":            {"Host *\n  User other\nInclude config.d/*\n", true},
 		"included for one host":            {"Host gate\n  Include config.d/*\n", true},
 		"after a block of unknown":         {"Match localuser *\n  User old\nMatch all\nInclude config.d/*\n", true},
+		"unknown, but sets nothing asked":  {"Match localuser *\n  ForwardAgent yes\nMatch all\nInclude config.d/*\n", false},
 		"a wildcard before one of unknown": {"Include config.d/*\nMatch localuser *\n  User old\n", false},
 		"late, but nothing before":         {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
 	} {
@@ -437,5 +440,68 @@ func TestSSHConfigAddHostWithSSH(t *testing.T) {
 		if err != nil || *back != h {
 			t.Errorf("read back %+v, want %+v (%v)", back, h, err)
 		}
+	}
+}
+
+// Who goes through a host, and what could not be looked into.
+func TestSSHConfigJumpUsers(t *testing.T) {
+	home := sshHome(t, map[string]string{
+		"config": "Host web\n  ProxyJump jump\nHost jump*\n  ProxyJump gate\nHost db\n  ProxyJump a,gate\nHost late\n  ProxyJump gate2,web\n",
+		"broken": "Include bad[\nHost x\n",
+	})
+	got := SSHConfigJumpUsers([]map[string]any{nil, {"path": filepath.Join(home, ".ssh/broken")}, {"path": filepath.Join(home, "gone")}}, "gate")
+	if !slices.Equal(got.Hosts, []string{"web", "db"}) || !slices.Equal(got.Unread, []string{filepath.Join(home, ".ssh/broken")}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Names that multiply at every step do not keep a save from coming back.
+func TestSSHConfigEndlessJumpNames(t *testing.T) {
+	endless := "Host seed\nHost *\n  ProxyJump a-%h,b-%h,c-%h\n"
+	home := sshHome(t, map[string]string{"config": OwnSSHInclude + "\n", "team": OwnSSHInclude + "\n" + endless})
+	others := []map[string]any{{"path": filepath.Join(home, ".ssh/team")}}
+	start := time.Now()
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", Jump: "none"}, nil, "", others); err != nil {
+		t.Error(err)
+	}
+	cfg := map[string]any{"path": filepath.Join(home, ".ssh/lone")}
+	if err := os.WriteFile(filepath.Join(home, ".ssh/lone"), []byte(endless), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveSSHConfigHost(cfg, sshconfig.HostLines{Name: "app", Jump: "none"}, nil, "", nil); err == nil || !strings.Contains(err.Error(), "come to an end") {
+		t.Errorf("%v", err)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// The other config reaches the app's file by another path.
+func TestSSHConfigSaveSeenThroughALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	home := sshHome(t, map[string]string{"config": OwnSSHInclude + "\n", "team": "Include ~/linked/ssh-tool\nHost relay\n  ProxyJump gate\n"})
+	gate := sshconfig.HostLines{Name: "gate"}
+	saveHost(t, gate, false)
+	if err := os.Symlink(filepath.Join(home, ".ssh/config.d"), filepath.Join(home, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	others := []map[string]any{{"path": filepath.Join(home, ".ssh/team")}}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate", Jump: "relay"}, &gate, "", others); err == nil || !strings.Contains(err.Error(), "team") {
+		t.Errorf("%v", err)
+	}
+}
+
+// An empty section of the name above a Match block does not make the host the
+// app wrote below it come first.
+func TestSSHConfigEditBelowUndecided(t *testing.T) {
+	sshHome(t, map[string]string{
+		"config":            "Host web\nMatch localuser *\n  User old\nMatch all\nInclude config.d/ssh-tool\n",
+		"config.d/ssh-tool": "Host web\n",
+	})
+	r, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", User: "ops"}, &sshconfig.HostLines{Name: "web"}, "", nil)
+	if err != nil || !r.NeedsInclude {
+		t.Errorf("%+v %v", r, err)
 	}
 }

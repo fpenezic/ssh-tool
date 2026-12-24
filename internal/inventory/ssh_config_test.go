@@ -98,6 +98,7 @@ Host *
 	}
 	for _, n := range []string{"web1", "web2"} {
 		want[n].IdentityFiles = []string{"~/.ssh/" + n}
+		want[n].KeyFromHost = true
 	}
 	for n, w := range want {
 		if !reflect.DeepEqual(got[n], w) {

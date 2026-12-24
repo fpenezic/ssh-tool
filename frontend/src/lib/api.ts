@@ -2528,7 +2528,7 @@ export const api = {
       needs_include: boolean; include: string; config: string; new_config: boolean;
       backup: string; hidden: boolean; entry_id: string;
     }>,
-  sshConfigHostUsers: (name: string) => G.SSHConfigHostUsers(name) as unknown as Promise<string[] | null>,
+  sshConfigHostUsers: (name: string) => G.SSHConfigHostUsers(name) as unknown as Promise<{ hosts: string[] | null; unread: string[] | null }>,
   sshConfigHostRemove: (folderId: string, name: string) =>
     G.SSHConfigHostRemove(folderId, name) as unknown as Promise<void>,
   dynamicFolderRefreshNow: (folderId: string) =>

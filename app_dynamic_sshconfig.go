@@ -178,12 +178,13 @@ func (a *App) sshConfigConfigs() ([]map[string]any, error) {
 
 // SSHConfigHostUsers lists the hosts that go through a host the app added, in
 // any followed config.
-func (a *App) SSHConfigHostUsers(name string) ([]string, error) {
+func (a *App) SSHConfigHostUsers(name string) (*inventory.SSHConfigUsers, error) {
 	cfgs, err := a.sshConfigConfigs()
 	if err != nil {
 		return nil, err
 	}
-	return inventory.SSHConfigJumpUsers(cfgs, name), nil
+	users := inventory.SSHConfigJumpUsers(cfgs, name)
+	return &users, nil
 }
 
 // SSHConfigHostRemove takes a host the app added out of the ssh config.

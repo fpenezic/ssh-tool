@@ -18,11 +18,16 @@
   let jump = $state("");
   // Key files the other hosts here use. When it is the same one everywhere, a
   // new host starts with it: without it ssh in a terminal could not sign in.
-  const keys = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] as string | undefined).filter((k) => !!k))] as string[];
+  // A path made from the host's own values (IdentityFile ~/.ssh/%r) is not one.
+  function keyOf(e: { raw?: unknown }): string {
+    const h = (e.raw as any)?.ssh_config;
+    return (!h?.key_from_host && h?.identity_files?.[0]) || "";
+  }
+  const keys = [...new Set((tree.dynamicEntries[folderId] ?? []).map(keyOf).filter((k) => !!k))];
   const users = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.user as string | undefined).filter((u) => !!u))] as string[];
   const all = tree.dynamicEntries[folderId] ?? [];
-  let key = $state(!editing && keys.length === 1 && all.every((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] === keys[0]) && !(all.length === 1 && ofHost(keys[0], all[0])) ? keys[0] : "");
-  // A path made from the host's own name (IdentityFile ~/.ssh/%h).
+  let key = $state(!editing && keys.length === 1 && all.every((e) => keyOf(e) === keys[0]) && !(all.length === 1 && ofHost(keys[0], all[0])) ? keys[0] : "");
+  // A path named after the host itself (IdentityFile ~/.ssh/web).
   function ofHost(path: string, e: { name: string; hostname: string }) { return path.includes(e.name) || path.includes(e.hostname); }
   let err = $state<string | null>(null);
   let busy = $state(false);

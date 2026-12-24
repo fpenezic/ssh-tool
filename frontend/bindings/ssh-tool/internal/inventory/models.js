@@ -7,6 +7,53 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * SSHConfigUsers are the hosts that go through another one.
+ */
+export class SSHConfigUsers {
+    /**
+     * Creates a new SSHConfigUsers instance.
+     * @param {Partial<SSHConfigUsers>} [$$source = {}] - The source object to create the SSHConfigUsers.
+     */
+    constructor($$source = {}) {
+        if (!("hosts" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["hosts"] = [];
+        }
+        if (!("unread" in $$source)) {
+            /**
+             * Unread are the configs that could not be looked into.
+             * @member
+             * @type {string[]}
+             */
+            this["unread"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SSHConfigUsers instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SSHConfigUsers}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hosts" in $$parsedSource) {
+            $$parsedSource["hosts"] = $$createField0_0($$parsedSource["hosts"]);
+        }
+        if ("unread" in $$parsedSource) {
+            $$parsedSource["unread"] = $$createField1_0($$parsedSource["unread"]);
+        }
+        return new SSHConfigUsers(/** @type {Partial<SSHConfigUsers>} */($$parsedSource));
+    }
+}
+
+/**
  * SSHConfigWrite is the outcome of SaveSSHConfigHost.
  */
 export class SSHConfigWrite {
@@ -85,3 +132,6 @@ export class SSHConfigWrite {
         return new SSHConfigWrite(/** @type {Partial<SSHConfigWrite>} */($$parsedSource));
     }
 }
+
+// Private type creation functions
+const $$createType0 = $Create.Array($Create.Any);
