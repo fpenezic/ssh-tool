@@ -1,9 +1,10 @@
 package main
 
 import (
-	"database/sql"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ssh-tool/internal/inventory"
@@ -150,33 +151,33 @@ func TestConvertWithPinnedJumpHost(t *testing.T) {
 			pinned = c.ID
 		}
 	}
-	// A chain that cannot be read stops it.
-	ref := resolver.DynRef(f.ID, "edge")
-	bad, err := db.CreateConnection(store.NewConnection{Name: "bad", Hostname: "example.com", Overrides: store.InheritableSettings{SSHOptions: map[string]string{"x": ref}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := func(chain string) {
-		if err := db.WithTx(func(tx *sql.Tx) error {
-			_, err := tx.Exec(`UPDATE connections SET overrides_json = json_set(overrides_json, '$.jump_host', json(?)) WHERE id = ?`, chain, bad.ID)
-			return err
-		}); err != nil {
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Conn().Exec(q, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	set(`{"kind":5}`)
+	// What the user chose for a catalog's rows is changed where it is kept.
+	ref := resolver.DynRef(f.ID, "edge")
+	exec(`INSERT INTO catalog_bindings (catalog_id, slot_uuid, kind, target_id, updated_at) VALUES ('cat', 'slot', 'jump', ?, 1)`, ref)
+	exec(`INSERT INTO catalog_overrides (catalog_id, remote_uuid, kind, json, updated_at) VALUES ('cat', 'rec', 'folder', ?, 1)`, `{"later":12345678901234567890,"settings":{"jump_host":{"kind":"chain","chain":{"hostname":"","connection_id":"`+ref+`"}}}}`)
+	exec(`CREATE TRIGGER no_way BEFORE DELETE ON dynamic_folders BEGIN SELECT RAISE(ABORT, 'no way'); END`)
 	if _, err := a.ConvertDynamicFolderToStatic(f.ID); err == nil {
-		t.Fatal("an unreadable chain is passed over")
+		t.Fatal("a failure is passed over")
 	}
-	if cs, err := db.ListConnections(&f.ID); err == nil && len(cs) != 1 {
-		t.Fatalf("left behind by the failed try: %d", len(cs))
+	if cs, err := db.ListConnections(&f.ID); err != nil || len(cs) != 1 {
+		t.Fatalf("left behind by the failed try: %d, %v", len(cs), err)
 	}
-	if df, err := db.GetDynamicFolder(f.ID); err != nil || df == nil {
-		t.Fatalf("the inventory is gone all the same: %v", err)
-	}
-	set(`{"kind":"none"}`)
+	exec(`DROP TRIGGER no_way`)
 	if n, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil || n != 1 {
 		t.Fatalf("%d, %v", n, err)
+	}
+	var bound, over string
+	if err := db.Conn().QueryRow(`SELECT b.target_id, o.json FROM catalog_bindings b, catalog_overrides o`).Scan(&bound, &over); err != nil {
+		t.Fatal(err)
+	}
+	if bound != pinned || !strings.Contains(over, `"connection_id":"`+pinned+`"`) || !strings.Contains(over, "12345678901234567890") {
+		t.Errorf("the catalog's choices: %s, %s", bound, over)
 	}
 	cs, err := db.ListConnections(&f.ID)
 	if err != nil {
@@ -185,6 +186,69 @@ func TestConvertWithPinnedJumpHost(t *testing.T) {
 	for _, c := range cs {
 		if c.Name == "web" && *c.Overrides.JumpHost.Chain.ConnectionID != pinned {
 			t.Errorf("jumps through %s", *c.Overrides.JumpHost.Chain.ConnectionID)
+		}
+	}
+}
+
+// A jump host the config names no user for signs in as this machine's user,
+// not as the user of the host behind it.
+func TestSSHConfigHopUser(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	path := filepath.Join(dir, "c")
+	if err := os.WriteFile(path, []byte("Host edge\nHost db\n  User postgres\n  ProxyJump edge,mid.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: db, inventory: inventory.NewManager(db, nil, nil)}
+	was := resolver.DynamicHostLookup
+	resolver.DynamicHostLookup = a.dynamicHostForRef
+	t.Cleanup(func() { resolver.DynamicHostLookup = was })
+	for _, folderUser := range []string{"", "team"} {
+		var in store.InheritableSettings
+		want := me.Username[strings.LastIndex(me.Username, `\`)+1:]
+		if folderUser != "" {
+			in.Username, want = &folderUser, folderUser
+		}
+		f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh" + folderUser, Provider: "ssh_config", Config: map[string]any{"path": path}, Settings: in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.DynamicFolderRefreshNow(f.ID); err != nil {
+			t.Fatal(err)
+		}
+		folders, err := db.ListFolders()
+		if err != nil {
+			t.Fatal(err)
+		}
+		es, err := db.ListDynamicEntries(f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range es {
+			c := a.dynamicConnectionFor(&es[i], "")
+			if es[i].Name == "edge" && c.Overrides.Username != nil {
+				t.Errorf("opened itself it is asked for, got %s", *c.Overrides.Username)
+			}
+			if es[i].Name != "db" {
+				continue
+			}
+			rs, err := resolver.ResolveWithRefs(db, c, folders)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for h := rs.JumpHost; h != nil; h = h.Via {
+				if h.Username == nil || *h.Username != want {
+					t.Errorf("folder user %q: %s signs in as %v", folderUser, h.Hostname, h.Username)
+				}
+			}
 		}
 	}
 }

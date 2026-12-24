@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -104,6 +105,9 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 		}
 		var out []string
 		for _, f := range files {
+			if st, err := os.Stat(f); errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir() {
+				continue // a folder or a dead link among them, as ssh does
+			}
 			t, err := readSSHConfig(f, &budget)
 			if err != nil {
 				// Without it hosts would vanish from the folder.
@@ -130,7 +134,7 @@ func includeFiles(path string) ([]string, error) {
 		return nil, fmt.Errorf("Include %s: %w", path, err)
 	}
 	if len(files) > 0 {
-		return files, nil
+		return slices.DeleteFunc(files, func(f string) bool { return hiddenMatch(path, f) }), nil
 	}
 	if !strings.ContainsAny(path, "*?[") {
 		_, err = os.Lstat(path)
@@ -141,6 +145,21 @@ func includeFiles(path string) ([]string, error) {
 		return nil, err
 	}
 	return nil, nil
+}
+
+// hiddenMatch: a wildcard matched a name with a leading dot. The glob ssh uses
+// leaves those out (an editor's backup next to the real file), Go's does not.
+func hiddenMatch(pattern, file string) bool {
+	ps, fs := strings.Split(filepath.ToSlash(filepath.Clean(pattern)), "/"), strings.Split(filepath.ToSlash(filepath.Clean(file)), "/")
+	if len(ps) != len(fs) {
+		return false
+	}
+	for i := range ps {
+		if strings.HasPrefix(fs[i], ".") && !strings.HasPrefix(ps[i], ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // maxSSHConfig is far above any config, all its files together.
@@ -196,10 +215,10 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 	match := hostFilter(pattern)
 	for i := range parsed.Entries {
 		e := &parsed.Entries[i]
-		shown[e.Alias] = match(e.Alias)
-		for _, n := range append([]string{e.Alias}, e.AlsoKnownAs...) {
+		names := append([]string{e.Alias}, e.AlsoKnownAs...)
+		shown[e.Alias] = match(names)
+		for _, n := range names {
 			byName[n] = e
-			shown[e.Alias] = shown[e.Alias] || match(n)
 		}
 	}
 	// Match blocks nobody could decide, by host.
@@ -216,8 +235,10 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 		}
 		return e.Port
 	}
-	var route func(e *sshconfig.Entry, depth int) []SSHConfigJump
-	route = func(e *sshconfig.Entry, depth int) []SSHConfigJump {
+	// via: the hosts whose own way in is being worked out.
+	var route func(e *sshconfig.Entry, via ...string) []SSHConfigJump
+	route = func(e *sshconfig.Entry, via ...string) []SSHConfigJump {
+		via = append(via, e.Alias)
 		var hops []SSHConfigJump
 		for i, h := range e.ProxyJump {
 			user, host, at := sshconfig.Hop(h)
@@ -225,13 +246,12 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 			if j == nil {
 				j = parsed.Lookup(host)
 			}
-			same := (user == "" || user == j.User) && (at == 0 || int(at) == port(j))
-			if same && j.Alias == e.Alias {
+			if slices.Contains(via, j.Alias) {
 				// "Host * / ProxyJump bastion" reaches the bastion too. It
 				// needs what comes before itself, no more.
 				return hops
 			}
-			if same && shown[j.Alias] {
+			if (user == "" || user == j.User) && (at == 0 || int(at) == port(j)) && shown[j.Alias] {
 				hops = append(hops, SSHConfigJump{Alias: j.Alias})
 				continue
 			}
@@ -244,8 +264,8 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 			}
 			// Written out, the first hop keeps its own way in; ssh sets that
 			// of the later ones itself.
-			if i == 0 && depth < 8 {
-				hops = append(hops, route(j, depth+1)...)
+			if i == 0 && len(via) < 8 {
+				hops = append(hops, route(j, via...)...)
 			}
 			hops = append(hops, hop)
 		}
@@ -261,7 +281,7 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 		o := e.Overrides()
 		h := SSHConfigHost{
 			Alias: e.Alias, User: e.User, Port: uint16(e.Port), Keepalive: o.KeepaliveInterval,
-			Jumps: route(e, 0), Direct: e.Direct(),
+			Jumps: route(e), Direct: e.Direct(),
 			IdentityFiles: e.KeyPaths(), NotApplied: append(e.NotApplied(), undecided[e.Alias]...),
 		}
 		if n := len(e.Forwards); n > 0 {
@@ -281,15 +301,23 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 }
 
 // hostFilter reads a pattern list; one of exclusions only is about all others.
-func hostFilter(list string) func(string) bool {
-	var ps []string
-	only := true
+// A host is out when one of its names is excluded, in when one is listed.
+func hostFilter(list string) func(names []string) bool {
+	var in, out []string
 	for _, p := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-		ps = append(ps, p)
-		only = only && strings.HasPrefix(p, "!")
+		if not, ok := strings.CutPrefix(p, "!"); ok {
+			out = append(out, not)
+		} else {
+			in = append(in, p)
+		}
 	}
-	if only {
-		ps = append(ps, "*")
+	if len(in) == 0 {
+		in = []string{"*"}
 	}
-	return func(name string) bool { return sshconfig.MatchName(ps, name) }
+	return func(names []string) bool {
+		hit := func(ps []string) bool {
+			return slices.ContainsFunc(names, func(n string) bool { return sshconfig.MatchName(ps, n) })
+		}
+		return !hit(out) && hit(in)
+	}
 }

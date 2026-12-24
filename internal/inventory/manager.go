@@ -459,8 +459,8 @@ func connectSettings(provider string, raw []byte) string {
 	return ""
 }
 
-// ReloadLocalFiles reads the folders on a file of this machine again soon: a
-// pulled profile brings the rows of the machine that pushed it.
+// ReloadLocalFiles reads the folders on a file of this machine again, also
+// those without a timer: a pull can bring one, or change which file it is.
 func (m *Manager) ReloadLocalFiles() {
 	folders, err := m.db.ListDynamicFolders()
 	if err != nil {
@@ -468,9 +468,15 @@ func (m *Manager) ReloadLocalFiles() {
 		return
 	}
 	for _, f := range folders {
-		if f.Provider == (SSHConfig{}).Name() {
-			m.startTimer(f)
+		if f.Provider != (SSHConfig{}).Name() {
+			continue
 		}
+		m.startTimer(f) // new here with the pull, or on another interval
+		go func(id string) {
+			if err := m.Refresh(context.Background(), id, false); err != nil {
+				log.Printf("inventory: read %s again: %v", id, err)
+			}
+		}(f.FolderID)
 	}
 }
 
