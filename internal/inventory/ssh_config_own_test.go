@@ -25,10 +25,10 @@ func readFile(t *testing.T, path string) string {
 func saveHost(t *testing.T, h sshconfig.HostLines, edit bool) (asked bool) {
 	t.Helper()
 	cfg := map[string]any{}
-	r, err := SaveSSHConfigHost(cfg, h, edit, false)
+	r, err := SaveSSHConfigHost(cfg, h, edit, "", nil)
 	if err == nil && r.NeedsInclude {
 		asked = true
-		r, err = SaveSSHConfigHost(cfg, h, edit, true)
+		r, err = SaveSSHConfigHost(cfg, h, edit, r.Config, nil)
 	}
 	if err != nil {
 		t.Fatalf("save %+v: %v", h, err)
@@ -39,12 +39,22 @@ func saveHost(t *testing.T, h sshconfig.HostLines, edit bool) (asked bool) {
 	return asked
 }
 
+// agreed is a yes about the config at its usual place.
+func agreed(t *testing.T) string {
+	t.Helper()
+	f, err := sshConfigPaths(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.config
+}
+
 func TestSSHConfigAddHost(t *testing.T) {
 	const config = "# mine\nHost *\n  User everyone\n  Port 2200\n\nHost old\n  HostName old.example.com\n"
 	home := sshHome(t, map[string]string{"config": config})
 	path, own := filepath.Join(home, ".ssh/config"), filepath.Join(home, ".ssh/config.d/ssh-tool")
 
-	r, err := SaveSSHConfigHost(map[string]any{}, sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}, false, false)
+	r, err := SaveSSHConfigHost(map[string]any{}, sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}, false, "", nil)
 	if err != nil || !r.NeedsInclude || r.NewConfig {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -96,11 +106,11 @@ func TestSSHConfigAddHost(t *testing.T) {
 	}
 
 	for name, h := range map[string]sshconfig.HostLines{"twice": {Name: "web"}, "in the config": {Name: "old"}} {
-		if _, err := SaveSSHConfigHost(nil, h, false, true); err == nil {
+		if _, err := SaveSSHConfigHost(nil, h, false, agreed(t), nil); err == nil {
 			t.Errorf("%s: added", name)
 		}
 	}
-	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "old"}, true, true); err == nil {
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "old"}, true, agreed(t), nil); err == nil {
 		t.Error("changed a host of the user's own")
 	}
 	if RemoveSSHConfigHost(nil, "old") == nil {
@@ -118,7 +128,7 @@ func TestSSHConfigAddHost(t *testing.T) {
 func TestSSHConfigAddHostKnownElsewhere(t *testing.T) {
 	home := sshHome(t, map[string]string{"config": "", "team": "Host x\n"})
 	saveHost(t, sshconfig.HostLines{Name: "web", Address: "one.example.com"}, false)
-	_, err := SaveSSHConfigHost(map[string]any{"path": filepath.Join(home, ".ssh/team")}, sshconfig.HostLines{Name: "web", Address: "two.example.com"}, false, true)
+	_, err := SaveSSHConfigHost(map[string]any{"path": filepath.Join(home, ".ssh/team")}, sshconfig.HostLines{Name: "web", Address: "two.example.com"}, false, agreed(t), nil)
 	if err == nil || !strings.Contains(err.Error(), OwnSSHInclude) {
 		t.Errorf("%v", err)
 	}
@@ -133,7 +143,7 @@ func TestSSHConfigIncludeKeepsOtherHosts(t *testing.T) {
 	home := sshHome(t, map[string]string{"config": "", "team": team})
 	saveHost(t, sshconfig.HostLines{Name: "db", Address: "db.home.example.com"}, false)
 	path := filepath.Join(home, ".ssh/team")
-	if _, err := SaveSSHConfigHost(map[string]any{"path": path}, sshconfig.HostLines{Name: "web"}, false, true); err == nil || !strings.Contains(err.Error(), "db") {
+	if _, err := SaveSSHConfigHost(map[string]any{"path": path}, sshconfig.HostLines{Name: "web"}, false, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "db") {
 		t.Errorf("%v", err)
 	}
 	if readFile(t, path) != team {
@@ -143,17 +153,78 @@ func TestSSHConfigIncludeKeepsOtherHosts(t *testing.T) {
 
 func TestSSHConfigJumpLoop(t *testing.T) {
 	sshHome(t, map[string]string{"config": "Host *\n  ProxyJump gate\n"})
-	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate"}, false, true); err == nil || !strings.Contains(err.Error(), "gate -> gate") {
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate"}, false, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "gate -> gate") {
 		t.Errorf("%v", err)
 	}
 	saveHost(t, sshconfig.HostLines{Name: "gate", Jump: "none"}, false)
 	saveHost(t, sshconfig.HostLines{Name: "db"}, false)
 	saveHost(t, sshconfig.HostLines{Name: "web", Jump: "db"}, false)
-	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "db", Jump: "me@web:22"}, true, true); err == nil || !strings.Contains(err.Error(), "db -> web -> db") {
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "db", Jump: "me@web:22"}, true, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "db -> web -> db") {
 		t.Errorf("%v", err)
 	}
 	// A later hop does not follow its own way.
 	saveHost(t, sshconfig.HostLines{Name: "db", Jump: "gate,web"}, true)
+}
+
+func TestSSHConfigJumpsWithoutEnd(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "Host a\n  ProxyJump b\nHost b\n  ProxyJump a\nHost x-*\n  ProxyJump x-%h\n"})
+	for name, h := range map[string]sshconfig.HostLines{"a circle of others": {Name: "web", Jump: "a"}, "ever longer": {Name: "x-web"}} {
+		if _, err := SaveSSHConfigHost(nil, h, false, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "jump hosts") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	saveHost(t, sshconfig.HostLines{Name: "x-direct", Jump: "none"}, false)
+	if _, err := os.Stat(filepath.Join(home, ".ssh/config.d/ssh-tool")); err != nil {
+		t.Error(err)
+	}
+}
+
+// The yes is about one file, another one is asked about again.
+func TestSSHConfigIncludeOnlyWhereAgreed(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "Host x\n"})
+	r, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web"}, false, filepath.Join(home, ".ssh/other"), nil)
+	if err != nil || !r.NeedsInclude || readFile(t, agreed(t)) != "Host x\n" {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
+// Another config that reads the app's file has the name already.
+func TestSSHConfigAddHostUsedElsewhere(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": OwnSSHInclude + "\n", "team": OwnSSHInclude + "\nHost db\n  HostName db.work.example.com\n"})
+	saveHost(t, sshconfig.HostLines{Name: "web"}, false)
+	others := []map[string]any{{"path": filepath.Join(home, ".ssh/team")}, {"path": "/gone"}}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "db"}, false, "", others); err == nil || !strings.Contains(err.Error(), "team") {
+		t.Errorf("%v", err)
+	}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "new"}, false, "", others); err != nil {
+		t.Error(err)
+	}
+}
+
+// A file that somebody saved in the meantime is not written over, and the
+// Include line does not stay without the host.
+func TestSSHConfigWriteStale(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "new\n"})
+	path := agreed(t)
+	if err := writeConfigFile(path, "old\n", "mine\n"); err == nil || readFile(t, path) != "new\n" {
+		t.Errorf("%v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Mkdir(filepath.Join(home, ".ssh/config.d"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web"}, false, path, nil); err == nil {
+		t.Error("written into a closed folder")
+	}
+	left, _ := os.ReadDir(filepath.Dir(path))
+	if len(left) != 2 || readFile(t, path) != "new\n" {
+		t.Errorf("left behind: %v %q", left, readFile(t, path))
+	}
 }
 
 // The config is found where it is, and left alone when it reads the file.
@@ -167,6 +238,7 @@ func TestSSHConfigAddHostInclude(t *testing.T) {
 		"a wildcard include":       {"Include config.d/*\nHost *\n  User other\n", false},
 		"too late for the user":    {"Host *\n  User other\nInclude config.d/*\n", true},
 		"included for one host":    {"Host gate\n  Include config.d/*\n", true},
+		"after a block of unknown": {"Match localuser *\n  User old\nMatch all\nInclude config.d/*\n", true},
 		"late, but nothing before": {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -216,7 +288,7 @@ func TestSSHConfigAddHostFiles(t *testing.T) {
 		if err := os.Chmod(path, 0o400); err != nil {
 			t.Fatal(err)
 		}
-		_, err := SaveSSHConfigHost(nil, host, false, true)
+		_, err := SaveSSHConfigHost(nil, host, false, agreed(t), nil)
 		if err == nil || !strings.Contains(err.Error(), OwnSSHInclude) {
 			t.Errorf("%v", err)
 		}
@@ -230,7 +302,7 @@ func TestSSHConfigAddHostFiles(t *testing.T) {
 		if err := os.Symlink("gone", filepath.Join(home, ".ssh/config")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := SaveSSHConfigHost(nil, host, false, true); err == nil {
+		if _, err := SaveSSHConfigHost(nil, host, false, agreed(t), nil); err == nil {
 			t.Error("replaced the link")
 		}
 	})
@@ -251,7 +323,7 @@ func TestSSHConfigAddHostWithSSH(t *testing.T) {
 	if err != nil {
 		t.Skip("no ssh")
 	}
-	home := sshHome(t, map[string]string{"config": "Host *\n  User everyone\n  ProxyJump gate\nHost gate\n  ProxyJump none\n"})
+	home := sshHome(t, map[string]string{"config": "Host gate\n  ProxyJump none\nHost *\n  User everyone\n  ProxyJump gate\n"})
 	hosts := []sshconfig.HostLines{
 		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none"},
 		{Name: "six", Address: "2001:db8::1", Jump: "a@gate:2022,[2001:db8::2]:22"},

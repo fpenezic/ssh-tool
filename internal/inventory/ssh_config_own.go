@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/importer/sshconfig"
 )
 
@@ -96,9 +97,11 @@ func notOwn(name string, f sshConfigFiles) error {
 	return fmt.Errorf("%s is not in %s, so it can only be changed where it is written", name, f.own)
 }
 
-// SaveSSHConfigHost adds a host, or changes one the app added (edit). Without
-// addInclude it writes nothing when the user's config would have to change.
-func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclude bool) (*SSHConfigWrite, error) {
+// SaveSSHConfigHost adds a host, or changes one the app added (edit). When the
+// user's config has to change for it, it writes only if includeIn is that very
+// file, the one the user agreed to. others are the configurations of further
+// folders on an ssh config, which may read the app's file too.
+func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit bool, includeIn string, others []map[string]any) (*SSHConfigWrite, error) {
 	h, err := h.Clean()
 	if err != nil {
 		return nil, err
@@ -110,10 +113,11 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 	ownMu.Lock()
 	defer ownMu.Unlock()
 
-	own, _, err := readRaw(f.own)
+	ownWas, _, err := readRaw(f.own)
 	if err != nil {
 		return nil, err
 	}
+	own := ownWas
 	config, exists, err := readRaw(f.config)
 	if err != nil {
 		return nil, err
@@ -133,6 +137,11 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 			// Another config may read it from there.
 			return nil, fmt.Errorf("%s is already in %s, which %s does not read. To read it, put this line at its top: %s", h.Name, f.own, f.config, OwnSSHInclude)
 		}
+		for _, o := range append([]map[string]any{{}}, others...) {
+			if err := f.clash(o, h.Name); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if own == "" {
 		own = ownSSHHeader + "\n"
@@ -149,10 +158,13 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 			return nil, "", err
 		}
 		wrong := differs(entryOf(p, h.Name), h)
-		if way := loop(p, h.Name); wrong == "" && way != "" {
-			return nil, "", fmt.Errorf("the jump hosts go in a circle: %s. Jump host \"none\" makes one of them direct", way)
+		if wrong == "" && f.config != f.own && undecided(p, h.Name) && !f.includeFirst(config) {
+			wrong = "Match" // a block nobody can judge may set something before
 		}
-		return p, wrong, nil
+		if wrong == "" {
+			err = checkWay(p, h.Name)
+		}
+		return p, wrong, err
 	}
 	out := &SSHConfigWrite{Include: OwnSSHInclude, Config: f.config, NewConfig: !exists}
 	pattern, _ := cfg["host_pattern"].(string)
@@ -170,12 +182,12 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 			return nil, fmt.Errorf("%s sets another %s for %s; change it there", f.own, again, h.Name)
 		}
 		// The file may hold hosts added for another config.
-		for _, e := range now.Entries {
-			if e.Alias != h.Name && !reflect.DeepEqual(now.Lookup(e.Alias), then.Lookup(e.Alias)) {
-				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, e.Alias, f.config)
+		for _, name := range usedNames(now) {
+			if name != h.Name && !reflect.DeepEqual(now.Lookup(name), then.Lookup(name)) {
+				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
 		}
-		if !addInclude {
+		if includeIn != f.config {
 			out.NeedsInclude = true
 			return out, nil
 		}
@@ -184,7 +196,10 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 			return nil, fmt.Errorf("%s could not be changed (%w). Put this line at its top yourself, then save again: %s", f.config, err, OwnSSHInclude)
 		}
 	}
-	if err := writeConfigFile(f.own, own); err != nil {
+	if err := writeConfigFile(f.own, ownWas, own); err != nil {
+		if wrong != "" {
+			err = errors.Join(err, undoConfig(f.config, config, withInclude(config), out.Backup))
+		}
 		return nil, err
 	}
 	return out, nil
@@ -205,7 +220,7 @@ func RemoveSSHConfigHost(cfg map[string]any, name string) error {
 	if _, ok := sshconfig.ReadHost(own, name); !ok {
 		return notOwn(name, f)
 	}
-	return writeConfigFile(f.own, sshconfig.RemoveHost(own, name))
+	return writeConfigFile(f.own, own, sshconfig.RemoveHost(own, name))
 }
 
 func entryOf(p *sshconfig.Parsed, name string) *sshconfig.Entry {
@@ -222,26 +237,73 @@ func entryOf(p *sshconfig.Parsed, name string) *sshconfig.Entry {
 	return nil
 }
 
-// loop is the way from name through first jump hosts back to it, "" when it
-// ends. ssh starts itself again for every hop, so that would never stop; only
-// the first hop still follows its own ProxyJump.
-func loop(p *sshconfig.Parsed, name string) string {
+// maxHops is more than any real chain; ProxyJump jump-%h never ends.
+const maxHops = 16
+
+// checkWay refuses jump hosts that do not come to an end. ssh starts itself
+// again for every hop; only the first of a list still follows its own way.
+func checkWay(p *sshconfig.Parsed, name string) error {
 	way := []string{name}
 	for at := name; ; {
 		hops := p.Lookup(at).ProxyJump
 		if len(hops) == 0 {
-			return ""
+			return nil
 		}
-		_, next, _ := sshconfig.Hop(hops[0])
-		if next == name {
-			return strings.Join(append(way, name), " -> ")
+		_, at, _ = sshconfig.Hop(hops[0])
+		circle := slices.Contains(way, at)
+		if way = append(way, at); circle {
+			return fmt.Errorf("the jump hosts go in a circle: %s. Jump host \"none\" makes one of them direct", strings.Join(way, " -> "))
 		}
-		if slices.Contains(way, next) { // not through this host
-			return ""
+		if len(way) > maxHops {
+			return fmt.Errorf("the jump hosts do not come to an end: %s ...", strings.Join(way[:4], " -> "))
 		}
-		way = append(way, next)
-		at = next
 	}
+}
+
+// undecided: a Match block may or may not apply to name.
+func undecided(p *sshconfig.Parsed, name string) bool {
+	return slices.ContainsFunc(p.Left, func(l carry.NotCarried) bool { return slices.Contains(l.Hosts, name) })
+}
+
+// usedNames are the hosts of a config and the jump hosts they name.
+func usedNames(p *sshconfig.Parsed) []string {
+	var out []string
+	for _, e := range p.Entries {
+		out = append(append(out, e.Alias), e.AlsoKnownAs...)
+		for _, hop := range e.ProxyJump {
+			_, host, _ := sshconfig.Hop(hop)
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// includeFirst: the config begins with the app's file.
+func (f sshConfigFiles) includeFirst(config string) bool {
+	for _, l := range strings.Split(strings.TrimPrefix(config, "\ufeff"), "\n") {
+		if l = strings.TrimSpace(l); l == "" || l[0] == '#' {
+			continue
+		}
+		w := strings.Fields(l)
+		return len(w) > 1 && strings.EqualFold(w[0], "Include") && expandHome(w[1], f.home) == f.own
+	}
+	return false
+}
+
+// clash: another config that reads the app's file has a host of this name.
+func (f sshConfigFiles) clash(cfg map[string]any, name string) error {
+	o, err := sshConfigPaths(cfg)
+	if err != nil || o.config == f.config {
+		return nil
+	}
+	p, own, err := o.parse(nil)
+	if err != nil { // that folder shows it, or there is no such file
+		return nil
+	}
+	if own != "" && entryOf(p, name) != nil {
+		return fmt.Errorf("%s is already in %s, which reads the same file of added hosts", name, o.config)
+	}
+	return nil
 }
 
 // differs names the first setting that ssh would take from elsewhere. One
@@ -295,7 +357,7 @@ func changeConfig(path, old, text string, exists bool) (backup string, err error
 			return "", fmt.Errorf("backup: %w", err)
 		}
 	}
-	if err := writeConfigFile(path, text); err != nil {
+	if err := writeConfigFile(path, old, text); err != nil {
 		if backup != "" {
 			os.Remove(backup) // nothing changed
 		}
@@ -304,10 +366,23 @@ func changeConfig(path, old, text string, exists bool) (backup string, err error
 	return backup, nil
 }
 
-// writeConfigFile replaces a file in one step. A link stays one, the file it
+// undoConfig takes the Include line out again when the hosts could not be
+// written: what the app's file held before would count from now on.
+func undoConfig(path, old, text, backup string) error {
+	if backup == "" { // there was no config
+		return os.Remove(path)
+	}
+	if err := writeConfigFile(path, text, old); err != nil {
+		return err
+	}
+	return os.Remove(backup)
+}
+
+// writeConfigFile replaces a file in one step, if it still says old. A link stays one, the file it
 // leads to is written; a new file and new folders are for the user only, as
 // ssh wants them.
-func writeConfigFile(path, text string) error {
+func writeConfigFile(path, old, text string) error {
+	asked := path
 	mode := fs.FileMode(0o600)
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
@@ -340,6 +415,12 @@ func writeConfigFile(path, text string) error {
 	}
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		return err
+	}
+	// An editor may have saved in the meantime.
+	if now, _, err := readRaw(asked); err != nil {
+		return err
+	} else if now != old {
+		return fmt.Errorf("%s was changed by another program just now; try again", asked)
 	}
 	// On Windows a scanner may hold the file open for a moment.
 	for wait := 25 * time.Millisecond; ; wait *= 2 {

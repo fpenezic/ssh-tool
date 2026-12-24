@@ -2692,7 +2692,7 @@
         </button>
         {#if !folder.catalog_id}
           {#if isSshConfigFolder(folder.id) && !isMobile}
-            <button onclick={() => sshHostModal.add(folder!.id)} title="Add a host to your ssh config; ssh in a terminal knows it too">+ Host</button>
+            <button onclick={() => sshHostModal.add(folder!.id)} title="Add a host to the ssh config this folder follows">+ Host</button>
           {/if}
           <button onclick={addSubfolder} title="New subfolder">+ Folder</button>
           <button onclick={addConnectionHere} title="New connection here">+ Connection</button>
