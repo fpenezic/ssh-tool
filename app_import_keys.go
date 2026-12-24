@@ -54,8 +54,14 @@ func (a *App) ImportKeyForConnections(path string, passphrase *string, connectio
 	if len(free) == 0 {
 		return 0, errors.New("every one of these connections has a login set already, or is gone")
 	}
+	have, err := a.db.ListCredentials()
+	if err != nil {
+		return 0, err
+	}
+	// Files in two folders can have one name, id_ed25519 above all.
+	name := a.uniqueCredentialName(filepath.Base(file), have)
 	res, err := a.CredentialsCreate(creds.CreateInput{
-		Kind: "key_import_paste", Name: filepath.Base(file), PrivateOpenSSH: string(raw), Passphrase: passphrase,
+		Kind: "key_import_paste", Name: name, PrivateOpenSSH: string(raw), Passphrase: passphrase,
 	})
 	if err != nil {
 		return 0, err
