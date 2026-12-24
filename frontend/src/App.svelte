@@ -82,6 +82,8 @@
   import { appPrefs } from "./lib/appPrefs.svelte";
   import { updateCheck } from "./lib/updateCheck.svelte";
   import { desktopAlerts } from "./lib/desktopAlerts.svelte";
+  import { sshHostModal } from "./lib/sshHostModal.svelte.ts";
+  import SshConfigHostModal from "./lib/SshConfigHostModal.svelte";
   import { dynEditor } from "./lib/dynEditor.svelte";
   import DynamicFolderEditor from "./lib/DynamicFolderEditor.svelte";
   import { vaultPrefs } from "./lib/vaultPrefs.svelte";
@@ -1927,6 +1929,10 @@
       initialProvider={dynEditor.provider}
       onClose={() => dynEditor.close()}
     />
+  {/if}
+
+  {#if sshHostModal.pending}
+    <SshConfigHostModal />
   {/if}
 
   <ContextMenu />

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ssh-tool/internal/importer/sshconfig"
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
@@ -295,5 +296,54 @@ func TestSSHConfigHopUser(t *testing.T) {
 				hops("static", rs, want)
 			}
 		}
+	}
+}
+
+// Add, change and remove a host through the folder.
+func TestSSHConfigHostInTheApp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	db, err := store.Open(filepath.Join(dir, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	a := &App{db: db, inventory: inventory.NewManager(db, nil, nil)}
+	f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh", Provider: "ssh_config", Config: map[string]any{"host_pattern": "!hidden"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sshconfig.HostLines{Name: "web", Address: "web.example.com"}
+	r, err := a.SSHConfigHostSave(f.ID, h, false, false)
+	if err != nil || !r.NeedsInclude || !r.NewConfig {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err = a.SSHConfigHostSave(f.ID, h, false, true); err != nil || r.EntryID == "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	row := r.EntryID
+	h.Port = 2222
+	if r, err = a.SSHConfigHostSave(f.ID, h, true, false); err != nil || r.EntryID != row {
+		t.Fatalf("the row is another one: %+v %v", r, err)
+	}
+	if got, err := a.SSHConfigHostGet(f.ID, "web"); err != nil || *got != h {
+		t.Errorf("%+v %v", got, err)
+	}
+	if r, err = a.SSHConfigHostSave(f.ID, sshconfig.HostLines{Name: "hidden"}, false, false); err != nil || !r.Hidden || r.EntryID != "" {
+		t.Errorf("%+v %v", r, err)
+	}
+	if err := a.SSHConfigHostRemove(f.ID, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := db.ListDynamicEntries(f.ID); err != nil || len(entries) != 0 {
+		t.Errorf("%+v %v", entries, err)
+	}
+	static, err := db.CreateFolder(store.NewFolder{Name: "static"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SSHConfigHostSave(static.ID, h, false, true); err == nil {
+		t.Error("written for a folder that follows no ssh config")
 	}
 }

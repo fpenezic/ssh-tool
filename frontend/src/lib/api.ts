@@ -1548,6 +1548,8 @@ export interface DynamicEntryLink {
   pinned?: boolean;
 }
 
+export interface SshConfigHost { name: string; address: string; user: string; port: number; jump: string }
+
 export const api = {
   ping: (name: string) => G.Ping(name),
   setWindowTitle: (title: string) => G.SetWindowTitle(title),
@@ -2518,6 +2520,16 @@ export const api = {
       last_pulled_at: number | null;
       last_error: string;
     }>>,
+  // Hosts the app adds to the user's ssh config (in a file of its own).
+  sshConfigHostGet: (folderId: string, name: string) =>
+    G.SSHConfigHostGet(folderId, name) as unknown as Promise<SshConfigHost>,
+  sshConfigHostSave: (folderId: string, host: SshConfigHost, edit: boolean, addInclude: boolean) =>
+    G.SSHConfigHostSave(folderId, host as any, edit, addInclude) as unknown as Promise<{
+      needs_include: boolean; include: string; config: string; new_config: boolean;
+      backup: string; hidden: boolean; entry_id: string;
+    }>,
+  sshConfigHostRemove: (folderId: string, name: string) =>
+    G.SSHConfigHostRemove(folderId, name) as unknown as Promise<void>,
   dynamicFolderRefreshNow: (folderId: string) =>
     G.DynamicFolderRefreshNow(folderId),
   dynamicFolderPreviewHosts: (provider: string, config: Record<string, any>) =>

@@ -11,6 +11,68 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as carry$0 from "../carry/models.js";
 
 /**
+ * HostLines is a host as the app writes it into its own config file. An empty
+ * field is left out, so that what the config says for more hosts applies.
+ */
+export class HostLines {
+    /**
+     * Creates a new HostLines instance.
+     * @param {Partial<HostLines>} [$$source = {}] - The source object to create the HostLines.
+     */
+    constructor($$source = {}) {
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("address" in $$source)) {
+            /**
+             * HostName; empty: the name is the address
+             * @member
+             * @type {string}
+             */
+            this["address"] = "";
+        }
+        if (!("user" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["user"] = "";
+        }
+        if (!("port" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["port"] = 0;
+        }
+        if (!("jump" in $$source)) {
+            /**
+             * ProxyJump as written: hops with commas, or "none"
+             * @member
+             * @type {string}
+             */
+            this["jump"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HostLines instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {HostLines}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HostLines(/** @type {Partial<HostLines>} */($$parsedSource));
+    }
+}
+
+/**
  * IdentityKey is a key file and the imported connections that sign in with it.
  */
 export class IdentityKey {

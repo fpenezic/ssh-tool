@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sshHostModal, isSshConfigFolder } from "./sshHostModal.svelte.ts";
   import { askOpen } from "./askOpen";
   import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
@@ -2690,6 +2691,9 @@
           {#if savedHint && !folderDirty}✓ Saved{:else if folderDirty}{saveWord} *{:else}{saveWord}{/if}
         </button>
         {#if !folder.catalog_id}
+          {#if isSshConfigFolder(folder.id) && !isMobile}
+            <button onclick={() => sshHostModal.add(folder!.id)} title="Add a host to your ssh config; ssh in a terminal knows it too">+ Host</button>
+          {/if}
           <button onclick={addSubfolder} title="New subfolder">+ Folder</button>
           <button onclick={addConnectionHere} title="New connection here">+ Connection</button>
           <button class="danger" onclick={deleteFolder}>Delete</button>

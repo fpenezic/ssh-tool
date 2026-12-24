@@ -1,0 +1,267 @@
+package inventory
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"ssh-tool/internal/importer/sshconfig"
+)
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// saveHost saves with the user's yes to the Include line, and says whether
+// that was asked for.
+func saveHost(t *testing.T, h sshconfig.HostLines, edit bool) (asked bool) {
+	t.Helper()
+	cfg := map[string]any{}
+	r, err := SaveSSHConfigHost(cfg, h, edit, false)
+	if err == nil && r.NeedsInclude {
+		asked = true
+		r, err = SaveSSHConfigHost(cfg, h, edit, true)
+	}
+	if err != nil {
+		t.Fatalf("save %+v: %v", h, err)
+	}
+	if r.NeedsInclude {
+		t.Fatalf("save %+v: asks again", h)
+	}
+	return asked
+}
+
+func TestSSHConfigAddHost(t *testing.T) {
+	const config = "# mine\nHost *\n  User everyone\n  Port 2200\n\nHost old\n  HostName old.example.com\n"
+	home := sshHome(t, map[string]string{"config": config})
+	path, own := filepath.Join(home, ".ssh/config"), filepath.Join(home, ".ssh/config.d/ssh-tool")
+
+	r, err := SaveSSHConfigHost(map[string]any{}, sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}, false, false)
+	if err != nil || !r.NeedsInclude || r.NewConfig {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := os.Stat(own); err == nil || readFile(t, path) != config {
+		t.Fatal("written before the user agreed")
+	}
+	if !saveHost(t, sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}, false) {
+		t.Error("the Include line went in unasked")
+	}
+	if got := readFile(t, path); got != "# Hosts added in ssh-tool\n"+OwnSSHInclude+"\n\n"+config {
+		t.Errorf("config:\n%s", got)
+	}
+	backups, _ := filepath.Glob(path + ".before-ssh-tool-*")
+	if len(backups) != 1 || readFile(t, backups[0]) != config {
+		t.Errorf("backups %v", backups)
+	}
+	if saveHost(t, sshconfig.HostLines{Name: "db", Jump: "web"}, false) {
+		t.Error("asked a second time")
+	}
+	if runtime.GOOS != "windows" {
+		for p, want := range map[string]os.FileMode{own: 0o600, filepath.Dir(own): 0o700, path: 0o600, backups[0]: 0o600} {
+			if st, err := os.Stat(p); err != nil || st.Mode().Perm() != want {
+				t.Errorf("%s: %v %v", p, st.Mode(), err)
+			}
+		}
+	}
+	got := fetchSSH(t, nil)
+	if h := got["web"]; h == nil || !h.Own || h.User != "ops" || h.Port != 2200 || h.Alias != "web.example.com" {
+		t.Errorf("web %+v", h)
+	}
+	if h := got["db"]; h == nil || !h.Own || h.User != "everyone" || len(h.Jumps) != 1 || h.Jumps[0].Alias != "web" {
+		t.Errorf("db %+v", h)
+	}
+	if h := got["old"]; h == nil || h.Own {
+		t.Errorf("old %+v", h)
+	}
+
+	// An emptied field goes; what else is written there stays.
+	if err := os.WriteFile(own, []byte(strings.Replace(readFile(t, own), "    User ops\n", "    user ops\n    IdentityFile ~/.ssh/web\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveHost(t, sshconfig.HostLines{Name: "web", Address: "web2.example.com"}, true)
+	if h := fetchSSH(t, nil)["web"]; h.User != "everyone" || h.Alias != "web2.example.com" || len(h.IdentityFiles) != 1 {
+		t.Errorf("edited %+v", h)
+	}
+	h, err := ReadSSHConfigHost(nil, "web")
+	if err != nil || *h != (sshconfig.HostLines{Name: "web", Address: "web2.example.com"}) {
+		t.Errorf("read %+v %v", h, err)
+	}
+
+	for name, h := range map[string]sshconfig.HostLines{"twice": {Name: "web"}, "in the config": {Name: "old"}} {
+		if _, err := SaveSSHConfigHost(nil, h, false, true); err == nil {
+			t.Errorf("%s: added", name)
+		}
+	}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "old"}, true, true); err == nil {
+		t.Error("changed a host of the user's own")
+	}
+	if RemoveSSHConfigHost(nil, "old") == nil {
+		t.Error("removed a host of the user's own")
+	}
+	if err := RemoveSSHConfigHost(nil, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetchSSH(t, nil); got["web"] != nil || got["db"] == nil || got["old"] == nil {
+		t.Errorf("after removal %v", got)
+	}
+}
+
+// The config is found where it is, and left alone when it reads the file.
+func TestSSHConfigAddHostInclude(t *testing.T) {
+	host := sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}
+	for name, c := range map[string]struct {
+		config string
+		asks   bool
+	}{
+		"no config":                {"", true},
+		"a wildcard include":       {"Include config.d/*\nHost *\n  User other\n", false},
+		"too late for the user":    {"Host *\n  User other\nInclude config.d/*\n", true},
+		"included for one host":    {"Host gate\n  Include config.d/*\n", true},
+		"late, but nothing before": {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{}
+			if c.config != "" {
+				files["config"] = c.config
+			}
+			sshHome(t, files)
+			if asked := saveHost(t, host, false); asked != c.asks {
+				t.Errorf("asked: %v", asked)
+			}
+			if h := fetchSSH(t, nil)["web"]; h == nil || h.User != "ops" || !h.Own {
+				t.Errorf("web %+v", h)
+			}
+		})
+	}
+}
+
+func TestSSHConfigAddHostFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links and modes")
+	}
+	host := sshconfig.HostLines{Name: "web"}
+	t.Run("a link stays one", func(t *testing.T) {
+		home := sshHome(t, map[string]string{"../dotfiles/config": "Host old\r\n  User x\r\n"})
+		real, link := filepath.Join(home, "dotfiles/config"), filepath.Join(home, ".ssh/config")
+		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := errorsJoin(os.Chmod(real, 0o644), os.Symlink(real, link)); err != nil {
+			t.Fatal(err)
+		}
+		saveHost(t, host, false)
+		if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("no link any more: %v %v", st, err)
+		}
+		if st, _ := os.Stat(real); st.Mode().Perm() != 0o644 {
+			t.Errorf("mode %v", st.Mode())
+		}
+		if got := readFile(t, real); got != "# Hosts added in ssh-tool\r\n"+OwnSSHInclude+"\r\n\r\nHost old\r\n  User x\r\n" {
+			t.Errorf("%q", got)
+		}
+	})
+	t.Run("read-only", func(t *testing.T) {
+		home := sshHome(t, map[string]string{"config": "Host old\n"})
+		path := filepath.Join(home, ".ssh/config")
+		if err := os.Chmod(path, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		_, err := SaveSSHConfigHost(nil, host, false, true)
+		if err == nil || !strings.Contains(err.Error(), OwnSSHInclude) {
+			t.Errorf("%v", err)
+		}
+		left, _ := os.ReadDir(filepath.Dir(path))
+		if len(left) != 1 || readFile(t, path) != "Host old\n" {
+			t.Errorf("left behind: %v", left)
+		}
+	})
+	t.Run("a link to nowhere", func(t *testing.T) {
+		home := sshHome(t, map[string]string{"x": ""})
+		if err := os.Symlink("gone", filepath.Join(home, ".ssh/config")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SaveSSHConfigHost(nil, host, false, true); err == nil {
+			t.Error("replaced the link")
+		}
+	})
+}
+
+func errorsJoin(errs ...error) error {
+	for _, e := range errs {
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// What the app writes, ssh reads the same way.
+func TestSSHConfigAddHostWithSSH(t *testing.T) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh")
+	}
+	home := sshHome(t, map[string]string{"config": "Host *\n  User everyone\n  ProxyJump gate\nHost gate\n  ProxyJump none\n"})
+	hosts := []sshconfig.HostLines{
+		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none"},
+		{Name: "six", Address: "2001:db8::1", Jump: "a@gate:2022,[2001:db8::2]:22"},
+		{Name: "zone", Address: "fe80::1%eth0"},
+		{Name: "win", User: `CORP\ana`},
+		{Name: "bare"},
+	}
+	for _, h := range hosts {
+		saveHost(t, h, false)
+	}
+	// ssh finds the config, and "~", by the account and not by $HOME.
+	text := strings.ReplaceAll(readFile(t, filepath.Join(home, ".ssh/config")), "~", home)
+	path := filepath.Join(home, "for-ssh")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hosts {
+		out, err := exec.Command(ssh, "-G", "-F", path, h.Name).CombinedOutput()
+		if err != nil {
+			t.Fatalf("ssh -G %s: %v %s", h.Name, err, out)
+		}
+		got := map[string]string{}
+		for _, l := range strings.Split(string(out), "\n") {
+			k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
+			if _, ok := got[k]; !ok {
+				got[k] = v
+			}
+		}
+		want := map[string]string{"hostname": h.Address, "user": h.User, "port": "22", "proxyjump": h.Jump}
+		if h.Address == "" {
+			want["hostname"] = h.Name
+		}
+		if h.User == "" {
+			want["user"] = "everyone"
+		}
+		if h.Port != 0 {
+			want["port"] = "2222"
+		}
+		switch h.Jump {
+		case "":
+			want["proxyjump"] = "gate"
+		case "none":
+			want["proxyjump"] = ""
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: ssh has %s %q, want %q", h.Name, k, got[k], v)
+			}
+		}
+		back, err := ReadSSHConfigHost(nil, h.Name)
+		if err != nil || *back != h {
+			t.Errorf("read back %+v, want %+v (%v)", back, h, err)
+		}
+	}
+}

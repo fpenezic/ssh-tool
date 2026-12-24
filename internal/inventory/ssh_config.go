@@ -7,7 +7,8 @@
 //	  "host_pattern": "web*,!web9"  // optional, ssh's own pattern list
 //	}
 //
-// The file is only read, Include files too. Reading it is what the importer
+// The file is only read, Include files too (hosts added in the app:
+// ssh_config_own.go). Reading it is what the importer
 // does (package sshconfig), so both agree on what a config means.
 package inventory
 
@@ -47,6 +48,8 @@ type SSHConfigHost struct {
 	// Shown only: no key is read from disk by itself.
 	IdentityFiles []string `json:"identity_files,omitempty"`
 	NotApplied    []string `json:"not_applied,omitempty"`
+	// Own: written by the app into its own file, so it can be changed here.
+	Own bool `json:"own,omitempty"`
 }
 
 // SSHConfigJump is one jump host: another host of the same folder (Alias), or
@@ -70,42 +73,66 @@ func SSHConfigHostOf(raw []byte) *SSHConfigHost {
 }
 
 func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
-	home, err := os.UserHomeDir()
+	f, err := sshConfigPaths(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("ssh config: home folder: %w", err)
+		return nil, err
 	}
-	path, _ := cfg["path"].(string)
-	if path = strings.TrimSpace(path); path == "" {
-		path = DefaultSSHConfig
+	parsed, own, err := f.parse(nil)
+	if err != nil {
+		return nil, err
 	}
-	path = expandHome(path, home)
-	if !filepath.IsAbs(path) {
-		return nil, fmt.Errorf("ssh config: %q is not a full path", path)
-	}
+	pattern, _ := cfg["host_pattern"].(string)
+	return sshConfigEntries(parsed, pattern, own)
+}
+
+// parse reads the config with everything it includes. own is the text of the
+// app's file when the config reads it. texts stand in for what is on disk, for
+// a look at a change before it is made.
+func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed, own string, err error) {
 	budget := maxSSHConfig
-	text, err := readSSHConfig(path, &budget)
+	read := func(path string) (string, error) {
+		t, ok := texts[path]
+		if !ok {
+			var err error
+			if t, err = readSSHConfig(path, &budget); err != nil {
+				return "", err
+			}
+		}
+		t = strings.TrimPrefix(t, "\ufeff")
+		if path == f.own {
+			own = t
+		}
+		return t, nil
+	}
+	text, err := read(f.config)
 	if err != nil {
-		return nil, fmt.Errorf("ssh config: %w", err)
+		return nil, "", fmt.Errorf("ssh config: %w", err)
 	}
 	var failed error
-	parsed, err := sshconfig.ParseFiles(text, func(arg string) []string {
+	parsed, err = sshconfig.ParseFiles(text, func(arg string) []string {
 		arg, err := expandEnv(arg)
 		if err != nil { // ssh warns and reads on: an include for another machine
 			log.Printf("ssh config: %v", err)
 			return nil
 		}
-		arg = expandHome(arg, home)
+		arg = expandHome(arg, f.home)
 		if !filepath.IsAbs(arg) { // as in ssh, whatever file it stands in
-			arg = filepath.Join(home, ".ssh", arg)
+			arg = filepath.Join(f.home, ".ssh", arg)
 		}
 		files, err := includeFiles(arg)
 		if err != nil {
 			failed = errors.Join(failed, err)
 			return nil
 		}
+		for p := range texts { // not on disk yet
+			if ok, _ := filepath.Match(filepath.Clean(arg), p); ok && !slices.Contains(files, p) {
+				files = append(files, p)
+				sort.Strings(files)
+			}
+		}
 		var out []string
-		for _, f := range files {
-			t, err := readSSHConfig(f, &budget)
+		for _, p := range files {
+			t, err := read(p)
 			if err != nil {
 				// Without it hosts would vanish from the folder.
 				failed = errors.Join(failed, err)
@@ -116,10 +143,9 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 		return out
 	})
 	if err = errors.Join(err, failed); err != nil {
-		return nil, fmt.Errorf("ssh config: %w", err)
+		return nil, "", fmt.Errorf("ssh config: %w", err)
 	}
-	pattern, _ := cfg["host_pattern"].(string)
-	return sshConfigEntries(parsed, pattern)
+	return parsed, own, nil
 }
 
 // includeFiles are the files of an Include path, wildcards resolved. What does
@@ -176,25 +202,30 @@ func includeFiles(path string) ([]string, error) {
 const maxSSHConfig = 4 << 20
 
 func readSSHConfig(path string, budget *int) (string, error) {
+	b, err := readConfigFile(path, budget)
+	return strings.TrimPrefix(string(b), "\ufeff"), err
+}
+
+func readConfigFile(path string, budget *int) ([]byte, error) {
 	// Before the open: that would wait forever on a pipe.
 	if st, err := os.Stat(path); err != nil {
-		return "", err
+		return nil, err
 	} else if !st.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is not a file", path)
+		return nil, fmt.Errorf("%s is not a file", path)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, int64(*budget)+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if *budget -= len(b); *budget < 0 {
-		return "", fmt.Errorf("%s: too large for an ssh config", path)
+		return nil, fmt.Errorf("%s: too large for an ssh config", path)
 	}
-	return strings.TrimPrefix(string(b), "\ufeff"), nil
+	return b, nil
 }
 
 // expandEnv fills in ${NAME}, the one form ssh knows.
@@ -219,7 +250,7 @@ func expandHome(path, home string) string {
 	return path
 }
 
-func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error) {
+func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, error) {
 	byName := map[string]*sshconfig.Entry{}
 	shown := map[string]bool{}
 	match := hostFilter(pattern)
@@ -294,6 +325,7 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 			Jumps: route(e), Direct: e.Direct(),
 			IdentityFiles: e.KeyPaths(), NotApplied: append(e.NotApplied(), undecided[e.Alias]...),
 		}
+		_, h.Own = sshconfig.ReadHost(own, e.Alias)
 		if n := len(e.Forwards); n > 0 {
 			h.NotApplied = append(h.NotApplied, fmt.Sprintf("port forwards: %d", n))
 		}

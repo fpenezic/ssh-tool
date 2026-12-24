@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"os/user"
 	"strings"
 
+	"ssh-tool/internal/importer/sshconfig"
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
@@ -102,4 +105,77 @@ func (a *App) sshConfigUser(c store.Connection) (name *string, machine bool) {
 		return nil, false
 	}
 	return &me, true
+}
+
+// sshConfigFolder is the configuration of a folder that follows an ssh config.
+func (a *App) sshConfigFolder(folderID string) (map[string]any, error) {
+	df, err := a.db.GetDynamicFolder(folderID)
+	if err != nil {
+		return nil, err
+	}
+	if df == nil || df.Provider != (inventory.SSHConfig{}).Name() {
+		return nil, errors.New("this folder does not follow an ssh config")
+	}
+	return df.Config, nil
+}
+
+// SSHConfigHostGet is a host the app added, as its form shows it: what is
+// written for it, not what the config adds from elsewhere.
+func (a *App) SSHConfigHostGet(folderID, name string) (*sshconfig.HostLines, error) {
+	cfg, err := a.sshConfigFolder(folderID)
+	if err != nil {
+		return nil, err
+	}
+	return inventory.ReadSSHConfigHost(cfg, name)
+}
+
+// SSHConfigHostSave adds a host to the ssh config the folder follows, or
+// changes one the app added. When the answer says NeedsInclude nothing was
+// written: ask, then call again with addInclude.
+func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, edit, addInclude bool) (*inventory.SSHConfigWrite, error) {
+	cfg, err := a.sshConfigFolder(folderID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := inventory.SaveSSHConfigHost(cfg, host, edit, addInclude)
+	if err != nil || out.NeedsInclude {
+		return out, err
+	}
+	name := strings.TrimSpace(host.Name)
+	a.recordAudit("ssh_config_host_save", name, map[string]string{"folder_id": folderID})
+	a.sshConfigChanged(folderID)
+	entries, err := a.db.ListDynamicEntries(folderID)
+	if err != nil {
+		log.Printf("ssh config: %v", err) // the host is written
+		return out, nil
+	}
+	for _, e := range entries {
+		if e.ExternalID == name {
+			out.EntryID = e.ID
+		}
+	}
+	return out, nil
+}
+
+// SSHConfigHostRemove takes a host the app added out of the ssh config.
+func (a *App) SSHConfigHostRemove(folderID, name string) error {
+	cfg, err := a.sshConfigFolder(folderID)
+	if err != nil {
+		return err
+	}
+	if err := inventory.RemoveSSHConfigHost(cfg, name); err != nil {
+		return err
+	}
+	a.recordAudit("ssh_config_host_remove", name, map[string]string{"folder_id": folderID})
+	a.sshConfigChanged(folderID)
+	return nil
+}
+
+// sshConfigChanged reads the folder again, and the others that may follow the
+// same file. A failure shows on the folder.
+func (a *App) sshConfigChanged(folderID string) {
+	if err := a.inventory.Refresh(context.Background(), folderID, true); err != nil {
+		log.Printf("ssh config: read %s again: %v", folderID, err)
+	}
+	a.inventory.ReloadLocalFiles()
 }

@@ -8,6 +8,7 @@
     IconGlobe, dynamicEntryIcon,
     IconHost, IconUser, IconLock, IconClipboardCopy, IconTerminal, IconFolder,
   } from "./iconMap";
+  import { sshHostModal, ownSshHost } from "./sshHostModal.svelte.ts";
   import { dynRef } from "./jumpRefs";
   import { explain as explainConnectError, unwrapRaw as unwrapConnectErr, errMsg } from "./connectErrors";
   import { toast } from "./toast.svelte";
@@ -650,6 +651,9 @@
       >
         {showOverride ? "✕" : "Use different credential…"}
       </button>
+      {#if ownSshHost(entry)}
+        <button onclick={() => sshHostModal.edit(folderId, entry!.name)} title="Change the address, user, port or jump host in your ssh config">Edit…</button>
+      {/if}
       <button onclick={refreshFolder} title="Refresh inventory">Refresh</button>
       <button
         onclick={pinAsConnection}
@@ -761,7 +765,7 @@
       <span class="muted">from <code class="mono">{folder.name}</code></span>
     {/if}
     <span class="muted">·</span>
-    <span class="muted small">read-only - backed by the provider, not the local DB.</span>
+    <span class="muted small">{ownSshHost(entry) ? "added in this app, in your ssh config" : "read-only - backed by the provider, not the local DB."}</span>
   </p>
 
   <section class="facts-grid">
