@@ -333,7 +333,7 @@ func (d *cborReader) item(depth int) (any, error) {
 		}
 		return append([]byte{}, s...), nil
 	case 4:
-		out := make([]any, 0, arg)
+		out := make([]any, 0, min(arg, 64)) // arg is only a claim, nested arrays would add up
 		for ; arg > 0; arg-- {
 			v, err := d.item(depth + 1)
 			if err != nil {
