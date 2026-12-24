@@ -39,6 +39,9 @@ func TestSetAndRemoveHost(t *testing.T) {
 	if got, want := SetHost("Host d\r\n", HostLines{Name: "e", Port: 22}), "Host d\r\n\r\nHost e\r\n    Port 22\r\n"; got != want {
 		t.Errorf("%q", got)
 	}
+	if got, want := SetHost("\ufeffHost a\n", HostLines{Name: "a", Port: 1}), "\ufeffHost a\n    Port 1\n"; got != want {
+		t.Errorf("%q", got)
+	}
 	if h, ok := ReadHost(text, "a"); !ok || h.Address != "a1" {
 		t.Errorf("%+v", h)
 	}

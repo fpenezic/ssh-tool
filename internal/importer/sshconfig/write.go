@@ -134,7 +134,7 @@ func sections(lines []string) []section {
 	var out []section
 	open := false
 	for i, l := range lines {
-		l = strings.TrimSpace(l)
+		l = strings.TrimSpace(strings.TrimPrefix(l, "\ufeff")) // an editor's mark at the start
 		if l == "" || l[0] == '#' {
 			continue
 		}
