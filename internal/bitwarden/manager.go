@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -286,8 +287,9 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 
 // DeleteCache removes a server's sealed cache and drops any open state.
 func (m *Manager) DeleteCache(serverID string) {
-	_ = os.Remove(m.cachePath(serverID))
+	// Under m.mu, as the write is: an answer on its way cannot put the file back.
 	m.mu.Lock()
+	_ = os.Remove(m.cachePath(serverID))
 	if st, ok := m.open[serverID]; ok {
 		st.vault.Forget()
 		delete(m.open, serverID)
@@ -321,7 +323,15 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	}
 	m.mu.Unlock()
 
-	raw, fresh, syncErr, err := m.loadSync(srv)
+	// The registration as it is now: the caller read it before it waited for
+	// this server's lock, and the address may have been changed meanwhile.
+	now, err := m.store.GetBitwardenServer(srv.ID)
+	if err != nil {
+		return nil, err
+	}
+	srv = *now
+
+	got, err := m.loadSync(srv)
 	if err != nil {
 		// Re-sync failed but we still hold a decrypted copy: keep serving it
 		// marked stale rather than breaking an in-flight connect.
@@ -353,9 +363,15 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 		return nil, ErrVaultLocked
 	}
 
-	v, err := OpenVault(raw, master)
+	v, err := OpenVault(got.raw, master)
 	if err != nil {
 		return nil, err
+	}
+	// Sealed before m.mu is taken: the sealer has the app vault's own lock.
+	var sealed []byte
+	var keepErr error
+	if got.fresh == FreshFetched {
+		sealed, keepErr = m.sealer.Seal(got.raw)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -365,49 +381,64 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 		v.Forget()
 		return nil, ErrVaultLocked
 	}
+	// Only now does the answer replace the copy on disk: it could be read, and
+	// it is from the server this registration still names.
+	// A copy that could not be stored (a full disk) is no reason to refuse the
+	// login it was fetched for; the hash stays too, so the next sync tries again.
+	if keepErr == nil && got.fresh == FreshFetched {
+		keepErr = m.writeCache(srv.ID, sealed)
+	}
+	if keepErr != nil {
+		log.Printf("bitwarden: the offline copy of %s was not updated: %v", srv.ID, keepErr)
+	} else if got.hash != "" {
+		_ = m.store.TouchBitwardenSync(srv.ID, time.Now().Unix(), got.hash)
+	}
 	if old, ok := m.open[srv.ID]; ok {
 		old.vault.Forget()
 	}
-	st := &openState{vault: v, openedAt: time.Now(), fresh: fresh, syncErr: syncErr}
+	st := &openState{vault: v, openedAt: time.Now(), fresh: got.fresh, syncErr: got.syncErr}
 	m.open[srv.ID] = st
 	out := *st
 	return &out, nil
 }
 
+// loaded is what loadSync found.
+type loaded struct {
+	raw     []byte
+	fresh   Freshness
+	hash    string // of the server's answer; empty when it gave none
+	syncErr error  // why fresh is FreshStale
+}
+
 // loadSync returns the sync JSON and its freshness. It syncs from the server
 // (comparing a content hash to skip re-decrypt when unchanged), falling back to
-// the sealed on-disk cache when that fails; syncErr then says why.
-func (m *Manager) loadSync(srv store.BitwardenServer) (raw []byte, fresh Freshness, syncErr, err error) {
+// the sealed on-disk cache when that fails. It writes nothing: the caller
+// stores the answer once it could be opened.
+func (m *Manager) loadSync(srv store.BitwardenServer) (loaded, error) {
 	creds, err := m.lookup(srv.APIKeyRef)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
-			return cached, FreshStale, err, nil
+			return loaded{raw: cached, fresh: FreshStale, syncErr: err}, nil
 		}
-		return nil, "", nil, fmt.Errorf("bitwarden: api key unavailable and no cache: %w", err)
+		return loaded{}, fmt.Errorf("bitwarden: api key unavailable and no cache: %w", err)
 	}
 
-	raw, err = m.syncer.Sync(srv, creds)
+	raw, err := m.syncer.Sync(srv, creds)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
-			return cached, FreshStale, err, nil
+			return loaded{raw: cached, fresh: FreshStale, syncErr: err}, nil
 		}
-		return nil, "", nil, fmt.Errorf("bitwarden: sync %s and no cache: %w", srv.Name, err)
+		return loaded{}, fmt.Errorf("bitwarden: sync %s and no cache: %w", srv.Name, err)
 	}
 
 	hash := hashHex(raw)
 	if hash == srv.LastHash {
-		// Unchanged: reuse the cache (already decrypted-cheaply upstream by the
-		// staleness check; here we just touch the timestamp).
+		// Unchanged: the copy on disk is this answer already.
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
-			_ = m.store.TouchBitwardenSync(srv.ID, time.Now().Unix(), hash)
-			return cached, FreshCached, nil, nil
+			return loaded{raw: cached, fresh: FreshCached, hash: hash}, nil
 		}
 	}
-	if err := m.writeCache(srv.ID, raw); err != nil {
-		return nil, "", nil, err
-	}
-	_ = m.store.TouchBitwardenSync(srv.ID, time.Now().Unix(), hash)
-	return raw, FreshFetched, nil, nil
+	return loaded{raw: raw, fresh: FreshFetched, hash: hash}, nil
 }
 
 func (m *Manager) cachePath(serverID string) string {
@@ -422,15 +453,23 @@ func (m *Manager) readCache(serverID string) ([]byte, error) {
 	return m.sealer.Open(sealed)
 }
 
-func (m *Manager) writeCache(serverID string, plaintext []byte) error {
+// writeCache replaces a server's sealed copy in one step, so a write that
+// fails halfway leaves the previous one.
+func (m *Manager) writeCache(serverID string, sealed []byte) error {
 	if err := os.MkdirAll(m.cacheDir, 0o700); err != nil {
 		return fmt.Errorf("bitwarden: cache dir: %w", err)
 	}
-	sealed, err := m.sealer.Seal(plaintext)
-	if err != nil {
-		return fmt.Errorf("bitwarden: seal cache: %w", err)
+	path := m.cachePath(serverID)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, sealed, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("bitwarden: write cache: %w", err)
 	}
-	return os.WriteFile(m.cachePath(serverID), sealed, 0o600)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("bitwarden: write cache: %w", err)
+	}
+	return nil
 }
 
 func hashHex(b []byte) string {
