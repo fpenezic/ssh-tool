@@ -52,6 +52,15 @@ func (h HostLines) Clean() (HostLines, error) {
 		strings.ContainsFunc(h.Key, func(r rune) bool { return r != ' ' && unprintable(r) }) {
 		return h, fmt.Errorf("key file %q has characters that an ssh config cannot carry", h.Key)
 	}
+	for i := 0; i < len(h.Key); i++ {
+		if h.Key[i] != '%' {
+			continue
+		}
+		// ssh gives up on the host at a token it does not know.
+		if i++; i == len(h.Key) || !strings.ContainsRune("%CdhijkLlnpru", rune(h.Key[i])) {
+			return h, fmt.Errorf("key file %q: ssh reads %% as the start of a token, write %%%% for the sign itself", h.Key)
+		}
+	}
 	hops := strings.FieldsFunc(h.Jump, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	h.Jump = strings.Join(hops, ",")
 	if strings.EqualFold(h.Jump, "none") {

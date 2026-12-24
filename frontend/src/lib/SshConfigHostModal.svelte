@@ -20,7 +20,8 @@
   // new host starts with it: without it ssh in a terminal could not sign in.
   const keys = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] as string | undefined).filter((k) => !!k))] as string[];
   const users = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.user as string | undefined).filter((u) => !!u))] as string[];
-  let key = $state(!editing && keys.length === 1 ? keys[0] : "");
+  const all = tree.dynamicEntries[folderId] ?? [];
+  let key = $state(!editing && keys.length === 1 && all.every((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] === keys[0]) ? keys[0] : "");
   let err = $state<string | null>(null);
   let busy = $state(false);
   let loaded = $state(!editing);

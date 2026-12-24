@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/importer/sshconfig"
 )
 
@@ -158,7 +157,7 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit bool, inc
 			return nil, "", err
 		}
 		wrong := differs(entryOf(p, h.Name), h)
-		if wrong == "" && f.config != f.own && undecided(p, h.Name) && !f.includeFirst(config) {
+		if wrong == "" && f.config != f.own && p.UndecidedBefore(h.Name) {
 			wrong = "Match" // a block nobody can judge may set something before
 		}
 		if wrong == "" {
@@ -183,7 +182,7 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit bool, inc
 		}
 		// The file may hold hosts added for another config.
 		for _, name := range usedNames(now) {
-			if name != h.Name && !reflect.DeepEqual(now.Lookup(name), then.Lookup(name)) {
+			if name != h.Name && !sameWay(now.Lookup(name), then.Lookup(name)) {
 				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
 		}
@@ -260,9 +259,24 @@ func checkWay(p *sshconfig.Parsed, name string) error {
 	}
 }
 
-// undecided: a Match block may or may not apply to name.
-func undecided(p *sshconfig.Parsed, name string) bool {
-	return slices.ContainsFunc(p.Left, func(l carry.NotCarried) bool { return slices.Contains(l.Hosts, name) })
+// sameWay: ssh would do the same for both. A file that is read twice lists its
+// keys and forwards twice.
+func sameWay(a, b *sshconfig.Entry) bool {
+	x, y := *a, *b
+	for _, e := range []*sshconfig.Entry{&x, &y} {
+		e.IdentFile, e.Forwards, e.OtherLines = once(e.IdentFile), once(e.Forwards), once(e.OtherLines)
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+func once[T any](l []T) []T {
+	var out []T
+	for _, v := range l {
+		if !slices.ContainsFunc(out, func(o T) bool { return reflect.DeepEqual(o, v) }) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // usedNames are the hosts of a config and the jump hosts they name.
@@ -276,18 +290,6 @@ func usedNames(p *sshconfig.Parsed) []string {
 		}
 	}
 	return out
-}
-
-// includeFirst: the config begins with the app's file.
-func (f sshConfigFiles) includeFirst(config string) bool {
-	for _, l := range strings.Split(strings.TrimPrefix(config, "\ufeff"), "\n") {
-		if l = strings.TrimSpace(l); l == "" || l[0] == '#' {
-			continue
-		}
-		w := strings.Fields(l)
-		return len(w) > 1 && strings.EqualFold(w[0], "Include") && expandHome(w[1], f.home) == f.own
-	}
-	return false
 }
 
 // clash: another config that reads the app's file has a host of this name.
