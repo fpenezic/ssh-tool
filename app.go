@@ -5905,10 +5905,12 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 
 // startByHand starts a forward and books it with the tunnel it runs in.
 func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*sshlayer.ForwardStatus, error) {
-	booked := a.tunnelForwardStarting(spec.ConnectionID, sess.ID)
+	booked := a.tunnelForwardStarting(spec.ConnectionID, spec.ID, sess.ID)
 	st, err := a.startForwardFor(sess, spec, false)
-	booked(spec.ID, err)
-	return st, err
+	if err = booked(err); err != nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 // ForwardsStop tears down a running forward by spec id.

@@ -154,18 +154,28 @@ func TestTunnelSingleForward(t *testing.T) {
 		t.Fatalf("entry %+v", e)
 	}
 	// The last one is stopped while another is coming up: that one keeps it.
-	booked := a.tunnelForwardStarting(c.ID, "s1")
+	booked := a.tunnelForwardStarting(c.ID, ids[2], "s1")
 	a.tunnelForwardHandStopped(c.ID, ids[1])
 	if a.tunnels[c.ID] == nil {
 		t.Fatal("ended under a forward that is starting")
 	}
-	booked(ids[2], nil)
+	if err := booked(nil); err != nil {
+		t.Fatal(err)
+	}
 	if e := a.tunnels[c.ID]; e == nil || !e.only[ids[2]] {
 		t.Fatalf("entry %+v", e)
 	}
-	booked = a.tunnelForwardStarting(c.ID, "s1")
+	// Stopped before it listened: it is not taken in.
+	booked = a.tunnelForwardStarting(c.ID, ids[1], "s1")
+	a.tunnelForwardHandStopped(c.ID, ids[1])
+	if err := booked(nil); !errors.Is(err, errStoppedWhileStarting) || a.tunnels[c.ID].only[ids[1]] {
+		t.Fatalf("stopped while starting: %v, %v", err, a.tunnels[c.ID].only)
+	}
+	booked = a.tunnelForwardStarting(c.ID, ids[1], "s1")
 	a.tunnelForwardHandStopped(c.ID, ids[2])
-	booked(ids[1], errors.New("port in use"))
+	if err := booked(errors.New("port in use")); err == nil {
+		t.Fatal("the failure is hidden")
+	}
 	if len(a.tunnels) != 0 {
 		t.Error("nothing left to hold, the session stays")
 	}

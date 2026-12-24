@@ -1978,7 +1978,7 @@ Below the connection editor: **Port forwards** section. Three kinds:
   the second does not start the forwards the first already runs, and
   the Port forwards section shows each forward's state whichever
   session holds it.
-- Each forward has a Start / Stop toggle on the row. With no terminal open it reads **Connect & start**: it signs in without a shell and starts only that forward, and **Stop** on the last one ends that session.
+- Each forward has a Start / Stop toggle on the row. With no terminal open it reads **Connect & start**: it signs in without a shell and starts only that forward, and **Stop** on the last one ends that session. Like a tunnel it comes back by itself after a lost connection, until you stop it.
 - A local port that is already taken says by what: another tunnel (by
   name and connection), another program, or a Windows reserved port
   range. **Start on a free port** runs it once on a free port and keeps

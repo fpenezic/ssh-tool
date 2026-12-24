@@ -81,8 +81,10 @@
     syncing = true;
     err = null;
     try {
-      await api.bitwardenSync(id);
+      const fresh = await api.bitwardenSync(id);
       if (id === serverId) await loadTree();
+      if (id === serverId && !err && fresh === "unsaved")
+        err = "The offline copy could not be saved on this machine: a new item works only while the server can be reached.";
     } catch (e) {
       // Refused, with a copy to go on with: list that copy, it may be newer
       // than what is shown here.
