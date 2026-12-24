@@ -574,14 +574,23 @@ func TestSSHConfigHardLinkIsAnotherFile(t *testing.T) {
 	}
 }
 
-// The keys of the user's own hosts keep their order: a server lets in only so
-// many tries.
-func TestSSHConfigIncludeKeepsKeyOrder(t *testing.T) {
-	sshHome(t, map[string]string{
-		"config":            "Host db\n  IdentityFile ~/.ssh/one\nHost *\n  User admin\nInclude config.d/*\n",
-		"config.d/ssh-tool": "Host d*\n  IdentityFile ~/.ssh/two\n",
-	})
-	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", User: "root"}, nil, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "settings for db") {
-		t.Errorf("%v", err)
+// Reading the app's file first may change the order of settings. For the keys
+// of the user's own hosts that counts: a server lets in only so many tries.
+func TestSSHConfigIncludeAndOrder(t *testing.T) {
+	const db = "Host db\n  IdentityFile ~/.ssh/one\n  Compression yes\n"
+	for name, c := range map[string]struct {
+		config, own string
+		refused     bool
+	}{
+		"a pattern with a key":     {db, "Host d*\n  IdentityFile ~/.ssh/two\n", true},
+		"the same name with a key": {db, "Host db\n  IdentityFile ~/.ssh/two\n", true},
+		"other settings":           {db, "Host *\n  ServerAliveCountMax 3\n", false},
+		"only in the app's file":   {"Host *\n  IdentityFile ~/.ssh/one\n", "Host a b\n  IdentityFile ~/.ssh/two\n", false},
+	} {
+		sshHome(t, map[string]string{"config": c.config + "Host *\n  User admin\nInclude config.d/*\n", "config.d/ssh-tool": c.own})
+		_, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", User: "root"}, nil, agreed(t), nil)
+		if refused := err != nil && strings.Contains(err.Error(), "settings for db"); refused != c.refused || !refused && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

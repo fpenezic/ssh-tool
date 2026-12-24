@@ -200,9 +200,14 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, was *sshconfig
 		if !all {
 			return nil, fmt.Errorf("the jump hosts in %s do not come to an end", f.config)
 		}
-		added := sshconfig.OwnHosts(own)
+		texts := map[string]string{f.config: config}
+		texts[f.own] = ""
+		without, _, err := f.parse(texts)
+		if err != nil {
+			return nil, err
+		}
 		for _, name := range names {
-			if name != h.Name && !sameFor(now, then, name, added[name]) {
+			if name != h.Name && !sameFor(now, then, name, entryOf(now, name) != nil && entryOf(without, name) == nil) {
 				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
 		}
@@ -282,15 +287,18 @@ func checkWay(p *sshconfig.Parsed, name string) error {
 }
 
 // sameWay: ssh would do the same for both. A file that is read twice lists its
-// keys and forwards twice. moved: one that is read earlier may list them
-// earlier, too.
+// settings twice, and one that is read earlier lists them earlier. Only the
+// keys are tried in order; moved: that may have changed, too.
 func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	x, y := *a, *b
 	for _, e := range []*sshconfig.Entry{&x, &y} {
 		e.IdentFile, e.Forwards, e.OtherLines = once(e.IdentFile), once(e.Forwards), once(e.OtherLines)
 	}
-	if moved && sameSet(x.IdentFile, y.IdentFile) && sameSet(x.Forwards, y.Forwards) && sameSet(x.OtherLines, y.OtherLines) {
-		y.IdentFile, y.Forwards, y.OtherLines = x.IdentFile, x.Forwards, x.OtherLines
+	if !sameSet(x.IdentFile, y.IdentFile) || !sameSet(x.Forwards, y.Forwards) || !sameSet(x.OtherLines, y.OtherLines) {
+		return false
+	}
+	if y.Forwards, y.OtherLines = x.Forwards, x.OtherLines; moved {
+		y.IdentFile = x.IdentFile
 	}
 	return reflect.DeepEqual(x, y)
 }
@@ -315,7 +323,8 @@ func sameSet[T any](a, b []T) bool {
 }
 
 // sameFor: name is reached as before, also when a Match block nobody can judge
-// does apply. A host of the app's own may get its key tried before the others.
+// does apply. A host that is only in the app's file may get its key
+// tried before the others.
 func sameFor(before, after *sshconfig.Parsed, name string, own bool) bool {
 	was := before.Lookup(name)
 	if !sameWay(was, after.Lookup(name), own) {
