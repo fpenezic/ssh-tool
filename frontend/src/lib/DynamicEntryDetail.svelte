@@ -277,6 +277,16 @@
       out.push({ label: "State", value: !r.online ? "offline" : r.connected ? "online, tunnel open" : "online" });
       if (r.ssh_host_key) out.push({ label: "NetBird SSH host key", value: "published (trusted without a prompt)" });
       if (r.version) out.push({ label: "Agent version", value: r.version, mono: true });
+    } else if (provider === "ssh_config") {
+      const h = r.ssh_config ?? {};
+      if (h.user) out.push({ label: "User", value: h.user, mono: true });
+      if (h.port) out.push({ label: "Port", value: String(h.port), mono: true });
+      if (h.jumps?.length) {
+        const hop = (j: any) => j.alias ?? `${j.user ? j.user + "@" : ""}${j.host}${j.port ? ":" + j.port : ""}`;
+        out.push({ label: "Jump via", value: h.jumps.map(hop).join(" → "), mono: true });
+      }
+      if (h.identity_files?.length) out.push({ label: "Key file (not read)", value: h.identity_files.join(", "), mono: true });
+      if (h.not_applied?.length) out.push({ label: "Not applied", value: h.not_applied.join("; "), mono: true });
     } else if (provider === "ansible") {
       // Ansible payload is { name, groups, vars }. Surface the
       // vars that matter for connect (user/port/host already

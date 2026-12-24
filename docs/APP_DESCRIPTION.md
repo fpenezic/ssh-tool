@@ -35,7 +35,7 @@ A tree of connections with folder-level inherited settings, an encrypted credent
 
 **Kafka, Database, VNC** - per-connection tabs riding the SSH session: Kafka topics, consumer (last N per partition or of the whole topic), produce and groups; PostgreSQL, MySQL, Oracle, SQL Server, Db2, ClickHouse, OpenSearch / Elasticsearch and Redis with read-only guards, a spreadsheet-like grid (in-place editing in a table's Data view) and whole-table export; a noVNC console.
 
-**Dynamic inventory** - Proxmox VE, Hetzner, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and Ansible inventories as auto-populated folders.
+**Dynamic inventory** - Proxmox VE, Hetzner, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible inventories and `~/.ssh/config` as auto-populated folders.
 
 **Import / sync** - Devolutions RDM, ssh_config, MobaXterm, PuTTY / KiTTY, SuperPuTTY and kafka-tool imports; encrypted profile sync over WebDAV, SFTP, Dropbox, OneDrive or Google Drive; encrypted backups.
 

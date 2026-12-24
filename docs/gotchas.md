@@ -2342,6 +2342,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 230. **A tunnel entry with `only` is not a tunnel.** (`tunnelEntry.only` in `app_tunnels.go`) Connect & start on an ordinary connection keeps its forwards in the tunnel list, because that is where shell-less sessions live. Whatever asks "does this connection run as a tunnel" (a terminal leaving its auto-start forwards out, the detail pane, the tree) must skip these (`TunnelInfo.Single`), or a terminal opened beside one comes up without its forwards. `only` holds what runs on that session and nothing else: a forward started in a terminal must not be booked there.
 
+231. **An `Include` in an ssh config splits the section it stands in.** (`ParseFiles` in `internal/importer/sshconfig`) What follows the line still belongs to that `Host` block, and the blocks of the included file count only where it applies, so putting the text in place of the line gives other hosts the settings. The section is resumed with the answer it gave before (`block.again`), not asked again: a `Match user` could answer differently by then. Relative paths start at `~/.ssh` whatever file they are in. `TestSSHConfigAgreesWithSSH` holds the parser against `ssh -G`; extend it before touching the rules.
+
 
 ---
 

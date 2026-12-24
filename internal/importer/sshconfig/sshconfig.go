@@ -129,6 +129,11 @@ type block struct {
 	match    []criterion // of a Match section; patterns is nil then
 	raw      string      // its line, for a Match section
 	lines    []directive
+	// An Include splits the section it is in: what follows it is a section
+	// that applies when that one did (again, its index + 1), and the sections
+	// of the included file apply only within it.
+	again  int
+	within []int
 }
 
 // criterion is one condition of a Match line.
@@ -228,55 +233,101 @@ type Parsed struct {
 
 // Parse reads the config text and returns one Entry per host alias that is
 // not a pattern, in file order.
-func Parse(text string) (*Parsed, error) {
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	scanner.Buffer(make([]byte, 1024), 1024*1024)
+func Parse(text string) (*Parsed, error) { return ParseFiles(text, nil) }
 
+// maxIncludeDepth is ssh's own limit on files that include files.
+const maxIncludeDepth = 16
+
+// ParseFiles is Parse for a config that may pull in others: include returns
+// the texts an Include argument stands for, in order. nil lists the Include
+// lines as not read.
+func ParseFiles(text string, include func(arg string) []string) (*Parsed, error) {
 	blocks := []block{{patterns: []string{"*"}}}
 	var aliases []string
 	var left carry.Left
 	seen := map[string]bool{}
-	for scanner.Scan() {
-		raw := scanner.Text()
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, val := splitKV(line)
-		if key == "" {
-			continue
-		}
-		switch strings.ToLower(key) {
-		case "match":
-			blocks = append(blocks, block{match: criteria(words(val)), raw: line})
-			continue
-		case "include":
-			left.Add(line, "")
-			continue
-		case "host":
-			// One Host line can name several aliases; each becomes a
-			// connection of its own.
-			ps := words(val)
-			blocks = append(blocks, block{patterns: ps})
-			for _, a := range ps {
-				if !strings.ContainsAny(a, "*?!") && !seen[a] {
-					seen[a] = true
-					aliases = append(aliases, a)
-				}
+	// reachable: a host named in a file that is only included for others gets
+	// nothing from it.
+	reachable := func(a string, within []int) bool {
+		for _, i := range within {
+			if blocks[i].match == nil && !blocks[i].matches(a) {
+				return false
 			}
-			continue
 		}
-		b := &blocks[len(blocks)-1]
-		b.lines = append(b.lines, directive{key: key, val: val, raw: line, args: words(val)})
+		return true
 	}
-	if err := scanner.Err(); err != nil {
+	var read func(text string, within []int, depth int) error
+	read = func(text string, within []int, depth int) error {
+		scanner := bufio.NewScanner(strings.NewReader(text))
+		scanner.Buffer(make([]byte, 1024), 1024*1024)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, val := splitKV(line)
+			if key == "" {
+				continue
+			}
+			switch strings.ToLower(key) {
+			case "match":
+				blocks = append(blocks, block{match: criteria(words(val)), raw: line, within: within})
+				continue
+			case "include":
+				if include == nil || depth >= maxIncludeDepth {
+					left.Add(line, "")
+					continue
+				}
+				at := len(blocks) - 1
+				if blocks[at].again > 0 {
+					at = blocks[at].again - 1
+				}
+				resume := block{patterns: blocks[at].patterns, again: at + 1}
+				for _, arg := range words(val) {
+					for _, t := range include(arg) {
+						blocks = append(blocks, resume)
+						if err := read(t, append(slices.Clone(within), at), depth+1); err != nil {
+							return err
+						}
+					}
+				}
+				blocks = append(blocks, resume)
+				continue
+			case "host":
+				// One Host line can name several aliases; each becomes a
+				// connection of its own.
+				ps := words(val)
+				blocks = append(blocks, block{patterns: ps, within: within})
+				for _, a := range ps {
+					if !strings.ContainsAny(a, "*?!") && !seen[a] && reachable(a, within) {
+						seen[a] = true
+						aliases = append(aliases, a)
+					}
+				}
+				continue
+			}
+			b := &blocks[len(blocks)-1]
+			b.lines = append(b.lines, directive{key: key, val: val, raw: line, args: words(val)})
+		}
+		return scanner.Err()
+	}
+	if err := read(text, nil, 0); err != nil {
 		return nil, err
 	}
 	out := &Parsed{}
 	for _, a := range aliases {
 		e := Entry{Alias: a}
-		for _, b := range blocks {
-			yes, known := b.applies(&e)
+		applied := make([]bool, len(blocks))
+		for i, b := range blocks {
+			yes, known := false, true
+			switch {
+			case b.again > 0:
+				yes = applied[b.again-1]
+			case slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] }):
+			default:
+				yes, known = b.applies(&e)
+			}
+			applied[i] = yes
 			if !known {
 				left.Add(b.summary(), a)
 			}
@@ -812,6 +863,41 @@ func (e Entry) host() string {
 	}
 	return e.Alias
 }
+
+// Host is the address ssh would dial.
+func (e Entry) Host() string { return e.host() }
+
+// Direct: the config says that no jump host is used (ProxyJump none), which is
+// more than saying nothing about one.
+func (e Entry) Direct() bool {
+	return e.proxySet && len(e.ProxyJump) == 0 && !slices.ContainsFunc(e.OtherLines, func(l string) bool { return strings.EqualFold(firstWord(l), "ProxyCommand") })
+}
+
+// Overrides is what the host sets for itself, jump hosts left out.
+func (e Entry) Overrides() store.InheritableSettings { return e.overrides() }
+
+// KeyPaths are the host's key files with the host's own values filled in.
+func (e *Entry) KeyPaths() []string {
+	var out []string
+	for _, f := range e.IdentFile {
+		if !strings.EqualFold(f, "none") {
+			out = append(out, e.keyPath(f, e.Alias))
+		}
+	}
+	return out
+}
+
+// NotApplied are the host's settings the app has no counterpart for, without
+// those that only tune the ssh program.
+func (e Entry) NotApplied() []string {
+	return slices.DeleteFunc(slices.Clone(e.OtherLines), func(l string) bool { return minor[strings.ToLower(firstWord(l))] })
+}
+
+// Hop is a jump host as written: "[user@]host[:port]".
+func Hop(s string) (user, host string, port uint16) { return splitHop(s) }
+
+// MatchName is ssh's pattern list on a name: one matches, no negated one does.
+func MatchName(patterns []string, name string) bool { return matchPatterns(patterns, name) }
 
 func (e Entry) overrides() store.InheritableSettings {
 	o := store.InheritableSettings{}

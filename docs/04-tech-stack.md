@@ -41,7 +41,7 @@ both without vendor SDKs. Only KeePass needs a library, because the
 `.kdbx` container format is not something to reimplement.
 The Ansible provider (`internal/inventory/ansible.go`) parses a
 local `.ini` or `.yml` inventory file in-process; no Python
-runtime / `ansible-inventory` shell-out.
+runtime / `ansible-inventory` shell-out. The ssh config provider (`ssh_config.go`) reads the file with the importer's own parser (`internal/importer/sshconfig`); its test compares the result with `ssh -G`.
 
 ## Frontend (Node 20)
 

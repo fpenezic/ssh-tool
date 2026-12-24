@@ -2636,6 +2636,7 @@ export const api = {
       error?: string;
     }[]>,
 
+  pickSSHConfigFile: () => G.PickSSHConfigFile() as unknown as Promise<string>,
   pickAnsibleInventoryFile: () =>
     G.PickAnsibleInventoryFile() as unknown as Promise<string>,
   pickPuttyKeyFile: () =>

@@ -121,7 +121,7 @@ ssh-tool/
 │  ├─ wg/                  userspace WireGuard (wireguard-go + netstack) network profiles
 │  ├─ tunnelhelper/        sidecar (plugin) process manager: spawn, login relay, SOCKS5 dialer
 │  ├─ totp/                RFC 6238 codes from otpauth URIs / KeePass fields
-│  ├─ inventory/           dynamic providers: Proxmox, Hetzner, DO, Linode, Vultr, Scaleway, AWS EC2, Ansible
+│  ├─ inventory/           dynamic providers: Proxmox, Hetzner, DO, Linode, Vultr, Scaleway, AWS EC2, Ansible, ~/.ssh/config
 │  ├─ kafka/               Kafka tab: franz-go client dialing through the connection's SSH session
 │  ├─ dbx/                 Database tab: PostgreSQL / MySQL / Oracle / SQL Server / Db2 / ClickHouse / OpenSearch / Redis, sessions, read-only guards
 │  ├─ sshchan/             LazySSH: a tab's TCP connections as direct-tcpip channels on one SSH session
