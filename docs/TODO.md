@@ -516,6 +516,7 @@ locally. Remaining for a real distributable:
 
 ## Tech debt
 
+- **Shared catalogs probe Bitwarden servers under the apply lock.** `rematerialiseCatalogsWith` holds `rt.apply` while `PrepareExternal` asks every registered server for each unbound slot; one that does not answer can hold catalog edits and syncs for up to 30 s per slot. Probe first, then take the lock to materialise.
 - **api.ts cleanup** - decide if the plain-interface facade stays,
   or wire a Wails autogen post-processor that emits cleaner TS
   without the `convertValues` class member. Right now we cast at

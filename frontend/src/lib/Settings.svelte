@@ -7339,7 +7339,7 @@
           {/if}
           <li>IdentityFile paths recorded in notes: {sshConfigSummary.identity_files_noted}</li>
           {#if !isMobile && sshConfigSummary.identity_keys?.length}
-            <li>Keys these connections sign in with. Add copies the file into the vault as one credential and sets it on all of them:
+            <li>Keys these connections sign in with. Add copies the file into the vault as one credential and sets it on those without a login of their own:
               <ul>
                 {#each sshConfigSummary.identity_keys as k (k.path)}
                   <li>
