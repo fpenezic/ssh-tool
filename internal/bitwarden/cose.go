@@ -212,6 +212,7 @@ func openCBCHMAC(key symKey, iv, ct, aad []byte) ([]byte, error) {
 
 // parseCoseKey reads a symmetric COSE_Key.
 func parseCoseKey(b []byte) (symKey, error) {
+	defer clear(b) // the parts are copied out: wiping the key must not leave this one
 	v, err := decodeCBOR(b)
 	if err != nil {
 		return symKey{}, err
