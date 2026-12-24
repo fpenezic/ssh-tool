@@ -57,6 +57,14 @@ export class HostLines {
              */
             this["jump"] = "";
         }
+        if (!("key" in $$source)) {
+            /**
+             * IdentityFile, for ssh in a terminal: the app reads no key from disk
+             * @member
+             * @type {string}
+             */
+            this["key"] = "";
+        }
 
         Object.assign(this, $$source);
     }

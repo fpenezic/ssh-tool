@@ -320,6 +320,8 @@ func differs(e *sshconfig.Entry, h sshconfig.HostLines) string {
 		return "Port"
 	case h.Jump != "" && e.Jump() != h.Jump:
 		return "ProxyJump"
+	case h.Key != "" && !slices.Contains(e.IdentFile, h.Key):
+		return "IdentityFile"
 	}
 	return ""
 }

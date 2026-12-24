@@ -19,6 +19,7 @@ type HostLines struct {
 	User    string `json:"user"`
 	Port    int    `json:"port"`
 	Jump    string `json:"jump"` // ProxyJump as written: hops with commas, or "none"
+	Key     string `json:"key"`  // IdentityFile, for ssh in a terminal: the app reads no key from disk
 }
 
 // badChars are what ssh refuses in a host or user name, a shell's own
@@ -45,6 +46,11 @@ func (h HostLines) Clean() (HostLines, error) {
 	}
 	if err := checkUser(h.User); err != nil {
 		return h, err
+	}
+	h.Key = strings.TrimSpace(h.Key)
+	if strings.ContainsAny(h.Key, "\"'") || strings.Contains(h.Key, `\\`) || strings.HasSuffix(h.Key, `\`) ||
+		strings.ContainsFunc(h.Key, func(r rune) bool { return r != ' ' && unprintable(r) }) {
+		return h, fmt.Errorf("key file %q has characters that an ssh config cannot carry", h.Key)
 	}
 	hops := strings.FieldsFunc(h.Jump, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	h.Jump = strings.Join(hops, ",")
@@ -120,6 +126,11 @@ func (h HostLines) lines() []string {
 		add("Port", strconv.Itoa(h.Port))
 	}
 	add("ProxyJump", h.Jump)
+	if strings.ContainsAny(h.Key, " #") {
+		add("IdentityFile", `"`+h.Key+`"`)
+	} else {
+		add("IdentityFile", h.Key)
+	}
 	return out
 }
 
@@ -212,6 +223,8 @@ func ReadHost(text, name string) (HostLines, bool) {
 			h.Port, _ = strconv.Atoi(w[0])
 		case "proxyjump":
 			h.Jump = w[0]
+		case "identityfile":
+			h.Key = w[0]
 		}
 	}
 	return h, true
@@ -229,8 +242,13 @@ func SetHost(text string, h HostLines) string {
 		}
 		return text + strings.Join(append([]string{"Host " + h.Name}, h.lines()...), eol) + eol
 	}
+	keys := 0
 	kept := slices.DeleteFunc(slices.Clone(lines[s.from+1:s.to]), func(l string) bool {
 		key, _ := splitKV(strings.TrimSpace(l))
+		if strings.EqualFold(key, "identityfile") { // all of them count; the form shows the first
+			keys++
+			return keys == 1
+		}
 		return slices.Contains([]string{"hostname", "user", "port", "proxyjump"}, strings.ToLower(key))
 	})
 	return strings.Join(slices.Concat(lines[:s.from+1], h.lines(), kept, lines[s.to:]), eol)
