@@ -315,22 +315,23 @@ func TestSSHConfigHostInTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := sshconfig.HostLines{Name: "web", Address: "web.example.com"}
-	r, err := a.SSHConfigHostSave(f.ID, h, false, "")
+	was := h
+	r, err := a.SSHConfigHostSave(f.ID, h, nil, "")
 	if err != nil || !r.NeedsInclude || !r.NewConfig {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if r, err = a.SSHConfigHostSave(f.ID, h, false, r.Config); err != nil || r.EntryID == "" {
+	if r, err = a.SSHConfigHostSave(f.ID, h, nil, r.Config); err != nil || r.EntryID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	row := r.EntryID
 	h.Port = 2222
-	if r, err = a.SSHConfigHostSave(f.ID, h, true, ""); err != nil || r.EntryID != row {
+	if r, err = a.SSHConfigHostSave(f.ID, h, &was, ""); err != nil || r.EntryID != row {
 		t.Fatalf("the row is another one: %+v %v", r, err)
 	}
 	if got, err := a.SSHConfigHostGet(f.ID, "web"); err != nil || *got != h {
 		t.Errorf("%+v %v", got, err)
 	}
-	if r, err = a.SSHConfigHostSave(f.ID, sshconfig.HostLines{Name: "hidden"}, false, ""); err != nil || !r.Hidden || r.EntryID != "" {
+	if r, err = a.SSHConfigHostSave(f.ID, sshconfig.HostLines{Name: "hidden"}, nil, ""); err != nil || !r.Hidden || r.EntryID != "" {
 		t.Errorf("%+v %v", r, err)
 	}
 	if err := a.SSHConfigHostRemove(f.ID, "web"); err != nil {
@@ -343,7 +344,7 @@ func TestSSHConfigHostInTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.SSHConfigHostSave(static.ID, h, false, ""); err == nil {
+	if _, err := a.SSHConfigHostSave(static.ID, h, nil, ""); err == nil {
 		t.Error("written for a folder that follows no ssh config")
 	}
 }

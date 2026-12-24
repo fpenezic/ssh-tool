@@ -256,7 +256,7 @@ func SetHost(text string, h HostLines) string {
 		key, _ := splitKV(strings.TrimSpace(l))
 		if strings.EqualFold(key, "identityfile") { // all of them count; the form shows the first
 			keys++
-			return keys == 1
+			return h.Key == "" || keys == 1
 		}
 		return slices.Contains([]string{"hostname", "user", "port", "proxyjump"}, strings.ToLower(key))
 	})
