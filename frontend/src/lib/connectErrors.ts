@@ -74,7 +74,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    match: "the SSH connection this goes through was lost",
+    match: "the ssh connection this goes through was lost",
     to: {
       summary: "The SSH connection this goes through was lost",
       hint: "Try again: that connects anew, and says where the way stops when it still does.",

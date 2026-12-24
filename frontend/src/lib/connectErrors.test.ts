@@ -101,5 +101,7 @@ it("says that a jump host did not get to the server behind it", () => {
 
 it("names a jump host that went silent, and the session under a database", () => {
   expect(explain("jump edge.example.com: the open connection to the jump host does not answer (waited 11s)").summary).toBe("The jump host stopped answering at jump host (edge.example.com)");
-  expect(explain("the SSH connection this goes through was lost, try again to connect anew (unexpected EOF)").summary).toContain("was lost");
+  const gone = explain("the SSH connection this goes through was lost, try again to connect anew (unexpected EOF)");
+  expect(gone.summary).toBe("The SSH connection this goes through was lost");
+  expect(gone.hint).toContain("Try again");
 });

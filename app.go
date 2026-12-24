@@ -5910,7 +5910,7 @@ func (a *App) ForwardsStop(forwardID string) error {
 	if spec, err := a.db.GetPortForward(forwardID); err == nil {
 		// A forward the user stops in a running tunnel is not a fault: the
 		// tunnel must not read as degraded for it (TunnelsList).
-		a.tunnelForwardHandStopped(spec.ConnectionID, forwardID, true)
+		a.tunnelForwardHandStopped(spec.ConnectionID, forwardID)
 	}
 	return a.forwards.Stop(forwardID)
 }
