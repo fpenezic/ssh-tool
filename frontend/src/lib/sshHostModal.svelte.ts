@@ -30,7 +30,7 @@ class SshHostModal {
     const ok = await showConfirm({
       title: `Remove ${entry.name} from the ssh config?`,
       message:
-        `ssh ${entry.name} stops working in a terminal too.` +
+        `It goes from the file, so ssh in a terminal no longer knows ${entry.name} either.` +
         (behind.length ? `\n\nJump host for: ${behind.join(", ")}. They will look for a machine of that name instead.` : ""),
       okLabel: "Remove",
       danger: true,
