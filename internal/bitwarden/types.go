@@ -58,13 +58,13 @@ type syncResp struct {
 	// UserDecryption is what newer servers say about unlocking with the
 	// master password. Absent on older ones.
 	UserDecryption struct {
-		MasterPasswordUnlock *masterPasswordUnlock `json:"MasterPasswordUnlock"`
+		KeySalt *keySalt `json:"MasterPasswordUnlock"`
 	} `json:"UserDecryption"`
 }
 
-// masterPasswordUnlock names the salt of the master key. It starts out as the
+// keySalt names the salt of the master key. It starts out as the
 // email address and stays when the address changes.
-type masterPasswordUnlock struct {
+type keySalt struct {
 	Salt string `json:"Salt"`
 }
 

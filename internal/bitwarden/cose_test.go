@@ -259,7 +259,7 @@ func TestOpenV2Vault(t *testing.T) {
 		}
 		sr.Profile.PrivateKey = encCose(t, der, user, 42)
 		sr.Profile.Key = encSym(t, padTo(coseKeyBytes(user), 65), stretchMasterKey(mk))
-		sr.UserDecryption.MasterPasswordUnlock = &masterPasswordUnlock{Salt: salt}
+		sr.UserDecryption.KeySalt = &keySalt{Salt: salt}
 		long := strings.Repeat("0123456789abcdef", 40) // several padding blocks
 		sr.Ciphers = append(sr.Ciphers,
 			cipherItem{ID: "v2-plain", Type: cipherTypeLogin, Name: text("v2", user), Login: &loginData{Password: text("direct", user)}},
