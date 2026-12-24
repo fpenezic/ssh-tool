@@ -757,7 +757,10 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		var paths []string
 		for _, name := range append([]string{e.Alias}, e.AlsoKnownAs...) {
 			for _, f := range e.IdentFile {
-				if f = e.keyPath(f, name); !strings.EqualFold(f, "none") && !slices.Contains(paths, f) {
+				if strings.EqualFold(f, "none") {
+					continue
+				}
+				if f = e.keyPath(f, name); !slices.Contains(paths, f) {
 					paths = append(paths, f)
 				}
 			}
