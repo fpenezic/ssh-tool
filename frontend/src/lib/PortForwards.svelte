@@ -521,13 +521,30 @@
   let freePortFor = $state<PortForward | null>(null);
   const PORT_TAKEN = /local port \d+ is (already used by|in use by)/;
 
+  // Not connected: only this forward comes up, with no shell and none of the
+  // connection's others. An inventory host has no row to hold such a session,
+  // it is opened as usual.
+  const alone = $derived(!activeSession && !connection.id.startsWith("dyn:"));
+  async function startAlone(spec: PortForward, freePort = false): Promise<ForwardStatus | null> {
+    connecting = true;
+    try {
+      return await tunnels.startForward(connection.id, spec.id, freePort);
+    } finally {
+      connecting = false;
+    }
+  }
+
   async function startForward(spec: PortForward) {
     err = null;
     freePortFor = null;
-    const sid = await ensureSession();
-    if (!sid) return;
     try {
-      await api.forwardsStart(spec.id, sid);
+      if (alone) {
+        await startAlone(spec);
+      } else {
+        const sid = await ensureSession();
+        if (!sid) return;
+        await api.forwardsStart(spec.id, sid);
+      }
       await reload();
     } catch (e: any) {
       err = errMsg(e);
@@ -538,10 +555,16 @@
   async function startOnFreePort(spec: PortForward) {
     err = null;
     freePortFor = null;
-    const sid = await ensureSession();
-    if (!sid) return;
     try {
-      const st = await api.forwardsStartFreePort(spec.id, sid);
+      let st: ForwardStatus | null;
+      if (alone) {
+        st = await startAlone(spec, true);
+      } else {
+        const sid = await ensureSession();
+        if (!sid) return;
+        st = await api.forwardsStartFreePort(spec.id, sid);
+      }
+      if (!st) return;
       toast.info(`Started on port ${st.local_port} for this run`);
       await reload();
     } catch (e: any) {
@@ -1005,7 +1028,7 @@
               {:else}
               <button class="primary" onclick={() => startForward(spec)}
                 disabled={connecting || reconnecting}
-                title={tunnelSessionId ? "Start this forward in the running tunnel" : activeSession ? "Start this forward" : "Connect to the server and start this forward"}>
+                title={tunnelSessionId ? "Start this forward in the running tunnel" : activeSession ? "Start this forward" : alone ? "Connect without a terminal and start only this forward" : "Connect to the server and start this forward"}>
                 {connecting ? "Connecting…" : activeSession ? "Start" : "Connect & start"}
               </button>
               {/if}

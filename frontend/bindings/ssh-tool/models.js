@@ -11532,6 +11532,15 @@ export class TunnelInfo {
         }
         if (/** @type {any} */(false)) {
             /**
+             * Single: not a tunnel connection, only some of its forwards are held up
+             * without a terminal. Forwards lists just those.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["single"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * Disabled: the connection is disabled, so the tunnel cannot start.
              * @member
              * @type {boolean | undefined}

@@ -472,6 +472,13 @@
   // Live sessions and the focused pane's connection, from one store-level
   // derived for every row (liveTree).
   const liveConnIds = $derived(liveTree.ids);
+  // Connected since, whichever way: the mark of the failed try goes.
+  $effect(() => {
+    if (connectErrId && liveConnIds.has(connectErrId)) {
+      connectErrId = null;
+      connectErr = null;
+    }
+  });
   const activeConnId = $derived(liveTree.activeConnId);
   // How many live connections live in this folder's subtree, for the
   // folder-row badge.

@@ -51,7 +51,7 @@
 
 <FleetShell
   title="TLS certificates"
-  sub={`${scope.label} · ${scope.ids.length} host${scope.ids.length === 1 ? "" : "s"} · dialled directly from this machine, by the name each connection uses`}
+  sub={`${scope.label} · ${scope.ids.length} host${scope.ids.length === 1 ? "" : "s"} · reached the way each connection goes, through its jump hosts and VPN`}
   onClose={() => fleet.close()}
 >
   <div class="row">

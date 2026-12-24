@@ -10,13 +10,15 @@
   import { paneTabs, sessions, drag, tree, view, mcpShared, mcpBridge, type PaneNode } from "./stores.svelte";
   import { fleet, TLS_WARN_DAYS } from "./fleetStore.svelte";
   import { reopenLike } from "./treeSessions.svelte";
-  import { api, dbEngineInfo } from "./api";
+  import { api, dbEngineInfo, type ServerStats } from "./api";
+  import ServerStatusModal from "./ServerStatusModal.svelte";
+  import { connectionCheck } from "./connectionCheck.svelte";
   import { copyText, copySensitive } from "./clipboard";
   import {
     IconHost, IconUser, IconLock, IconClipboardCopy, IconFolder,
     IconRotateCw, IconSplitH, IconSplitV, IconX, IconBroadcast, IconPopOut,
     IconActivity, IconGlobe, IconTunnel, IconSearch, IconSettings, IconVpn,
-    IconBot, IconFile, IconCopy, IconChevronDown, IconWrench, IconShieldCheck,
+    IconBot, IconFile, IconCopy, IconChevronDown, IconWrench, IconShieldCheck, IconDisk,
   } from "./iconMap";
   import { broadcast } from "./broadcast.svelte";
   import { tcpdump } from "./tcpdumpStore.svelte";
@@ -327,6 +329,16 @@
     node.kind === "pane" ? logtail.statsOf(node.sessionId) : null,
   );
   let showHttp = $state(false);
+  // The same window the status bar opens from its CPU and disk readout.
+  let statusStats = $state<ServerStats | null>(null);
+  async function openStatus() {
+    if (node.kind !== "pane") return;
+    try {
+      statusStats = await api.sshServerStats(node.sessionId);
+    } catch (e) {
+      toast.err(`System status: ${errMsg(e)}`);
+    }
+  }
   // Header menus: Copy (host / user / password / ssh command) and Tools
   // (the one-host tools). One open at a time; any click elsewhere closes.
   let copyMenuOpen = $state(false);
@@ -597,6 +609,13 @@
             title="Reconnect (open a fresh SSH session)"
             onclick={(e) => { e.stopPropagation(); reconnectLeaf(); }}
           ><IconRotateCw size={12} /> Reconnect</button>
+          {#if paneSession.connectionId && tree.connectionById(paneSession.connectionId)}
+            <button
+              class="reconnect-inline quiet"
+              title="Try the VPN, every jump host and the login one by one, and see where it stops"
+              onclick={(e) => { e.stopPropagation(); void connectionCheck.open(paneSession!.connectionId); }}
+            ><IconActivity size={12} /> Check connection</button>
+          {/if}
         {/if}
       {/if}
       <div class="pane-actions" use:tooltipGroup>
@@ -631,7 +650,7 @@
                 class="tools"
                 class:open={toolsMenuOpen}
                 class:has-active={toolsBusy}
-                title={toolsBusy ? `Tools - ${toolsBusyText}` : "Tools: packet capture, log tail, HTTP request, TLS certificate, port forwards"}
+                title={toolsBusy ? `Tools - ${toolsBusyText}` : "Tools: disk usage and system status, packet capture, log tail, HTTP request, TLS certificate, port forwards"}
                 aria-haspopup="menu"
                 aria-expanded={toolsMenuOpen}
                 onclick={(e) => { e.stopPropagation(); openHeaderMenu("tools"); }}
@@ -639,6 +658,9 @@
               {#if toolsMenuOpen}
                 <div class="hdr-menu" role="menu" use:headerMenu>
                   <div class="menu-head">Watch</div>
+                  <button role="menuitem" class="c-status" disabled={paneSession?.status !== "connected"} onclick={(e) => { e.stopPropagation(); toolsMenuOpen = false; void openStatus(); }}>
+                    <IconDisk size={13} />Disk usage, system status
+                  </button>
                   <button role="menuitem" class="c-logtail" onclick={(e) => { e.stopPropagation(); toolsMenuOpen = false; logtail.open(node.sessionId); }}>
                     <IconFile size={13} />Log tail
                     {#if logtailMode === "minimized" && logtailStats}<span class="hint live">running · {logtailStats.lines} lines</span>{:else if logtailMode === "open"}<span class="hint live">open</span>{/if}
@@ -935,6 +957,10 @@
     {#if dropZone}
       <div class="drop-indicator {dropZone}"></div>
     {/if}
+    {#if statusStats && node.kind === "pane"}
+      <ServerStatusModal initial={statusStats} connName={paneSession?.name ?? ""} sessionId={node.sessionId}
+        connectionId={paneSession?.connectionId ?? ""} onClose={() => (statusStats = null)} />
+    {/if}
     {#if showHttp && node.kind === "pane"}
       <HttpModal sessionId={node.sessionId} onClose={() => (showHttp = false)} />
     {/if}
@@ -1065,6 +1091,8 @@
     font-weight: 600;
   }
   .reconnect-inline:hover { background: var(--sapphire); }
+  .reconnect-inline.quiet { background: var(--surface0); color: var(--text); }
+  .reconnect-inline.quiet:hover { background: var(--surface1); }
   .pane-host {
     color: var(--overlay0);
     overflow: hidden;

@@ -1071,7 +1071,7 @@
 
   // This connection's tunnel, when it is a tunnel-only connection; the
   // header then offers Start / Stop tunnel ahead of Open terminal.
-  const connTunnel = $derived(conn ? tunnels.byConnection(conn.id) : undefined);
+  const connTunnel = $derived(conn && tunnels.isTunnel(conn.id) ? tunnels.byConnection(conn.id) : undefined);
 
   // A setting as the folder chain from folderId upwards sets it (the value
   // an "(inherit)" choice gets), with the name of the folder that sets it.
@@ -3166,6 +3166,10 @@
             <summary>Show raw error</summary>
             <pre>{raw}</pre>
           </details>
+        {/if}
+        {#if conn && (conn.protocol === "ssh" || !conn.protocol)}
+          <button class="err-check" onclick={() => void connectionCheck.open(conn!.id)}
+            title="Try the VPN, every jump host and the login one by one, and see where it stops">Check connection</button>
         {/if}
       </div>
     {/if}

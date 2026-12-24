@@ -11,6 +11,59 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as carry$0 from "../carry/models.js";
 
 /**
+ * IdentityKey is a key file and the imported connections that sign in with it.
+ */
+export class IdentityKey {
+    /**
+     * Creates a new IdentityKey instance.
+     * @param {Partial<IdentityKey>} [$$source = {}] - The source object to create the IdentityKey.
+     */
+    constructor($$source = {}) {
+        if (!("path" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["path"] = "";
+        }
+        if (!("connection_ids" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["connection_ids"] = [];
+        }
+        if (!("hosts" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["hosts"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IdentityKey instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {IdentityKey}
+     */
+    static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("connection_ids" in $$parsedSource) {
+            $$parsedSource["connection_ids"] = $$createField1_0($$parsedSource["connection_ids"]);
+        }
+        if ("hosts" in $$parsedSource) {
+            $$parsedSource["hosts"] = $$createField2_0($$parsedSource["hosts"]);
+        }
+        return new IdentityKey(/** @type {Partial<IdentityKey>} */($$parsedSource));
+    }
+}
+
+/**
  * Summary mirrors the RDM import summary shape so the UI can reuse the
  * same rendering pattern.
  */
@@ -79,6 +132,14 @@ export class Summary {
              */
             this["identity_files_noted"] = 0;
         }
+        if (!("identity_keys" in $$source)) {
+            /**
+             * the first IdentityFile of each host, by file
+             * @member
+             * @type {IdentityKey[]}
+             */
+            this["identity_keys"] = [];
+        }
         if (!("not_carried" in $$source)) {
             /**
              * @member
@@ -103,10 +164,11 @@ export class Summary {
      * @returns {Summary}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType1;
-        const $$createField5_0 = $$createType2;
-        const $$createField8_0 = $$createType1;
+        const $$createField4_0 = $$createType2;
+        const $$createField5_0 = $$createType0;
+        const $$createField8_0 = $$createType4;
         const $$createField9_0 = $$createType2;
+        const $$createField10_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_unresolved" in $$parsedSource) {
             $$parsedSource["jump_unresolved"] = $$createField4_0($$parsedSource["jump_unresolved"]);
@@ -114,17 +176,22 @@ export class Summary {
         if ("jump_existing" in $$parsedSource) {
             $$parsedSource["jump_existing"] = $$createField5_0($$parsedSource["jump_existing"]);
         }
+        if ("identity_keys" in $$parsedSource) {
+            $$parsedSource["identity_keys"] = $$createField8_0($$parsedSource["identity_keys"]);
+        }
         if ("not_carried" in $$parsedSource) {
-            $$parsedSource["not_carried"] = $$createField8_0($$parsedSource["not_carried"]);
+            $$parsedSource["not_carried"] = $$createField9_0($$parsedSource["not_carried"]);
         }
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField9_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField10_0($$parsedSource["warnings"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }
 }
 
 // Private type creation functions
-const $$createType0 = carry$0.NotCarried.createFrom;
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = carry$0.NotCarried.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = IdentityKey.createFrom;
+const $$createType4 = $Create.Array($$createType3);

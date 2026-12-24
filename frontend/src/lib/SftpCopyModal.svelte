@@ -42,10 +42,8 @@
         seen.add(key);
         return true;
       });
-      if (targets.length === 1) {
-        target = targets[0].session_id;
-        await list("");
-      }
+      // Never preselected, not even when only one is open: the wrong server
+      // is one click away then.
     } catch (e: any) {
       targets ??= [];
       error = errMsg(e);
@@ -113,11 +111,12 @@
     <p>No other server is open. Open a terminal to the one you want to copy to, then try again.</p>
   {:else}
     <div class="col">
-      <label for="sc-target" class="fdim">Server (the ones you have open)</label>
+      <label for="sc-target" class="fdim">Server</label>
       <select id="sc-target" class="fselect" bind:value={target} onchange={pick} disabled={busy}>
         <option value="" disabled>Choose a server</option>
         {#each targets as t (t.session_id)}<option value={t.session_id}>{label(t)}</option>{/each}
       </select>
+      <span class="fdim">Only servers you have open are listed. For another one, open a terminal to it first.</span>
     </div>
     {#if target}
       <div class="col">

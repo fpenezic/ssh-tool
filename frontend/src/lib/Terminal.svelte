@@ -529,13 +529,18 @@
     emitSearchState();
     setTimeout(() => term?.focus(), 0);
   }
+  let searching = false;
+  function markHit(find: () => void) {
+    searching = true;
+    try { find(); } finally { searching = false; }
+  }
   function findNext() {
     if (!search || !searchQuery) return;
-    search.findNext(searchQuery, { decorations: searchDecorations() });
+    markHit(() => search!.findNext(searchQuery, { decorations: searchDecorations() }));
   }
   function findPrev() {
     if (!search || !searchQuery) return;
-    search.findPrevious(searchQuery, { decorations: searchDecorations() });
+    markHit(() => search!.findPrevious(searchQuery, { decorations: searchDecorations() }));
   }
   function searchDecorations() {
     // Reuse the active theme's accent for the match highlight so it
@@ -738,6 +743,7 @@
     // Linux convention: selecting text auto-copies. Closest we get to
     // the X primary selection without a real primary clipboard.
     if (copyPastePrefs.mode !== "linux") return;
+    if (searching) return; // the search marks its hit as a selection
     // A Ctrl+click on a link drags a one-character selection into being
     // before the link fires. Copying that would replace the clipboard the
     // user is about to need - including one a TUI just wrote via OSC 52.

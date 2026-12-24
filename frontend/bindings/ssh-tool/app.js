@@ -2638,13 +2638,28 @@ export function FoldersUpdate($in) {
 }
 
 /**
+ * ForwardStartAlone connects to the forward's connection without a shell and
+ * starts just this forward, or adds it when such a session is up already. It
+ * returns when the forward listens; a failure leaves nothing running.
+ * freePort: on any free local port instead of the saved one.
+ * @param {string} forwardID
+ * @param {boolean} freePort
+ * @returns {$CancellablePromise<ssh$0.ForwardStatus | null>}
+ */
+export function ForwardStartAlone(forwardID, freePort) {
+    return $Call.ByID(574018933, forwardID, freePort).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType158($result);
+    }));
+}
+
+/**
  * ForwardsActive returns running forwards (optionally filtered by session).
  * @param {string} sessionID
  * @returns {$CancellablePromise<ssh$0.ForwardStatus[]>}
  */
 export function ForwardsActive(sessionID) {
     return $Call.ByID(3377199405, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType158($result);
+        return $$createType159($result);
     }));
 }
 
@@ -2654,7 +2669,7 @@ export function ForwardsActive(sessionID) {
  */
 export function ForwardsCreate($in) {
     return $Call.ByID(169157747, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType160($result);
+        return $$createType161($result);
     }));
 }
 
@@ -2672,7 +2687,7 @@ export function ForwardsDelete(id) {
  */
 export function ForwardsList(connectionID) {
     return $Call.ByID(601298219, connectionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType161($result);
+        return $$createType162($result);
     }));
 }
 
@@ -2684,7 +2699,7 @@ export function ForwardsList(connectionID) {
  */
 export function ForwardsListAll() {
     return $Call.ByID(1758171822).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType161($result);
+        return $$createType162($result);
     }));
 }
 
@@ -2694,7 +2709,7 @@ export function ForwardsListAll() {
  */
 export function ForwardsOverview() {
     return $Call.ByID(527012476).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType163($result);
+        return $$createType164($result);
     }));
 }
 
@@ -2710,7 +2725,7 @@ export function ForwardsOverview() {
  */
 export function ForwardsPortCheck(addr, port, excludeID) {
     return $Call.ByID(704200788, addr, port, excludeID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType164($result);
+        return $$createType165($result);
     }));
 }
 
@@ -2742,7 +2757,7 @@ export function ForwardsSetDisabled(id, disabled) {
  */
 export function ForwardsStart(forwardID, sessionID) {
     return $Call.ByID(720013585, forwardID, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType165($result);
+        return $$createType158($result);
     }));
 }
 
@@ -2755,7 +2770,7 @@ export function ForwardsStart(forwardID, sessionID) {
  */
 export function ForwardsStartFreePort(forwardID, sessionID) {
     return $Call.ByID(2582093672, forwardID, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType165($result);
+        return $$createType158($result);
     }));
 }
 
@@ -2774,7 +2789,7 @@ export function ForwardsStop(forwardID) {
  */
 export function ForwardsUpdate($in) {
     return $Call.ByID(2050473026, $in).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType160($result);
+        return $$createType161($result);
     }));
 }
 
@@ -3043,6 +3058,20 @@ export function ImportArchive(req) {
     return $Call.ByID(3382034674, req).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType176($result);
     }));
+}
+
+/**
+ * ImportKeyForConnections copies a private key file into the vault as one
+ * credential and sets it on the connections that have none of their own. The
+ * user asks for it per file after an import, nothing reads a key by itself.
+ * Returns how many connections got it.
+ * @param {string} path
+ * @param {string | null} passphrase
+ * @param {string[]} connectionIDs
+ * @returns {$CancellablePromise<number>}
+ */
+export function ImportKeyForConnections(path, passphrase, connectionIDs) {
+    return $Call.ByID(3768860331, path, passphrase, connectionIDs);
 }
 
 /**
@@ -6908,14 +6937,14 @@ const $$createType154 = ssh$0.FleetTransferHost.createFrom;
 const $$createType155 = $Create.Array($$createType154);
 const $$createType156 = $Create.Array($$createType137);
 const $$createType157 = ssh$0.ForwardStatus.createFrom;
-const $$createType158 = $Create.Array($$createType157);
-const $$createType159 = store$0.PortForward.createFrom;
-const $$createType160 = $Create.Nullable($$createType159);
-const $$createType161 = $Create.Array($$createType159);
-const $$createType162 = $models.ActiveForward.createFrom;
-const $$createType163 = $Create.Array($$createType162);
-const $$createType164 = $models.PortCheckResult.createFrom;
-const $$createType165 = $Create.Nullable($$createType157);
+const $$createType158 = $Create.Nullable($$createType157);
+const $$createType159 = $Create.Array($$createType157);
+const $$createType160 = store$0.PortForward.createFrom;
+const $$createType161 = $Create.Nullable($$createType160);
+const $$createType162 = $Create.Array($$createType160);
+const $$createType163 = $models.ActiveForward.createFrom;
+const $$createType164 = $Create.Array($$createType163);
+const $$createType165 = $models.PortCheckResult.createFrom;
 const $$createType166 = $models.FactsHostResult.createFrom;
 const $$createType167 = $Create.Array($$createType166);
 const $$createType168 = $models.InstallState.createFrom;

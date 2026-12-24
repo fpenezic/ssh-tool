@@ -171,8 +171,10 @@
     if (isVisible()) rfb?.focus();
   }
 
+  let refused = false;
   async function onDisconnect(e: any) {
     if (destroyed) return;
+    if (refused) return; // the server said why and hung up
     if (e?.detail?.clean) {
       status = "disconnected";
       setTabStatus("disconnected");
@@ -212,7 +214,8 @@
 
   function onSecurityFailure(e: any) {
     const reason = e?.detail?.reason || "authentication failed";
-    fail(`VNC security failure: ${reason}`);
+    refused = true;
+    fail(`The console refused the connection: ${reason}`);
   }
 
   // The server wants credentials noVNC doesn't have. detail.types lists
@@ -253,6 +256,7 @@
   }
 
   function reconnect() {
+    refused = false;
     teardownRfb();
     connect();
   }
