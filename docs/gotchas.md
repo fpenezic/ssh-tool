@@ -2336,6 +2336,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 227. **Whether a WireGuard peer lives is only told by asking it.** (`asking` in `internal/wg/manager.go`) A handshake is good for three minutes, so its age says nothing about a peer that died a minute ago. No data coming back says nothing either: a living peer in front of a dead host is just as quiet, its keepalive takes ten seconds. A slow dial therefore asks for a new handshake before its deadline. wireguard-go drops such a request within `RekeyTimeout` of the last one without a word, so a peer that answered in the last seconds is not asked and counts as living.
 
+228. **A Bitwarden server asks which client is calling, and believes the answer.** (`clientVersion` in `internal/bitwarden/client.go`) Vaultwarden 1.38 refuses every login without `Bitwarden-Client-Version` (`version_header_missing`), and older ones quietly leave SSH-key items (type 5) out of `/api/sync` without it. The value is a promise about formats, not a label: from 2026.10.1 on the server also hands over V2 accounts, whose keys and fields are COSE (enc string type 7, XChaCha20-Poly1305). Raise it only together with that support in `crypto.go`. A refusal is a `RefusedError`: a connect still falls back to the cached copy, a sync asked for by hand reports it.
+
 
 ---
 

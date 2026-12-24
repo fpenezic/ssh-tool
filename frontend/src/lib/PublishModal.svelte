@@ -140,7 +140,7 @@
         if (mine !== seq) return;
         // Your own login is left out unless you tick it. The changed choice
         // asks for a new preview; this one, which would send it, is dropped.
-        const own = (p.users ?? []).filter((u) => u.own && skipUsers[u.name] === undefined);
+        const own = (p.users ?? []).filter((u) => u.own && !Object.hasOwn(skipUsers, u.name));
         if (own.length > 0) {
           skipUsers = { ...skipUsers, ...Object.fromEntries(own.map((u) => [u.name, true])) };
           return;

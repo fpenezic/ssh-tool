@@ -240,7 +240,7 @@
     <div class="gi-sub">
       For a server that cannot reach the internet: it borrows this
       computer's connection for downloads and updates (HTTP and HTTPS),
-      until you stop it.
+      until you stop it or disconnect.
     </div>
     {#if reverseProxies.length === 0}
       <div class="gi-row">

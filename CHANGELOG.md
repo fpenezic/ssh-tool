@@ -83,6 +83,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 - **A new vault passphrase arrives with sync.** When the vault passphrase was changed on another machine, a pull asks for the new one and applies the passwords and keys right away, instead of asking for a restart. It is this machine's vault passphrase from then on.
 - **A pull leaves this machine's own logins alone.** The SFTP password or key typed into the sync settings and the Dropbox, OneDrive or Google Drive sign-in were replaced by, or deleted for, those of the machine that pushed. With different vault passphrases the sync passphrase, catalog sign-ins and the KeePass and Bitwarden master passwords went the same way.
+- **Vaultwarden 1.38 and later work again.** They refuse a sign-in that does not name a client version, so nothing new arrived from the server. An SSH-key item stored in Vaultwarden is now offered too; the server had been leaving those out.
+- **A Bitwarden sync the server refuses says why.** It used to say that the server was unreachable and that the cached copy was in use.
 - **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
 - **Pausing a network profile while it connects** keeps the tunnel down; before, a tunnel that was still starting came up anyway.
 - **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
