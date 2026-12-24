@@ -278,6 +278,9 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 			err = fmt.Errorf("target: %w", err)
 		}
 	}
+	if err == nil && off+n < fi.Size() {
+		err = errors.New("source: the file became shorter while it was copied, start again")
+	}
 	if err != nil {
 		dropAfterHole(dc, dst)
 		return off + n, err

@@ -92,6 +92,8 @@ func hopPasswordSaved(s *store.ResolvedSettings) bool {
 // ConnectionCheckCancel stops a check, also one that is only about to start.
 func (a *App) ConnectionCheckCancel(runID string) {
 	a.checksCancelled.Store(runID, true)
+	// One that came after the run ended meets nobody who takes it out.
+	time.AfterFunc(time.Minute, func() { a.checksCancelled.Delete(runID) })
 	a.SshCancelConnect(checkCancelKey(runID))
 }
 
