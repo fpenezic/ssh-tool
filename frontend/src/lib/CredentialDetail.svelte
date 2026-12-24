@@ -498,9 +498,9 @@
   let rotateErr = $state<string | null>(null);
 
   // The sessions open when a secret was replaced, for the note under "Used by".
-  let changed = $state<{ credId: string; open: string[] } | null>(null);
+  let changed = $state<Record<string, string[]>>({});
   function noteChange(credId: string, open: string[]) {
-    changed = { credId, open: [...new Set([...(changed?.credId === credId ? changed.open : []), ...open])] };
+    changed[credId] = [...new Set([...(changed[credId] ?? []), ...open])];
   }
 
   async function doRotateKey() {
@@ -1239,7 +1239,7 @@
     {/if}
 
     {#key cred.id}
-      <CredentialLogins {cred} changed={changed?.credId === cred.id ? changed.open : null} />
+      <CredentialLogins {cred} changed={changed[cred.id] ?? null} />
     {/key}
 
     <!-- History -->

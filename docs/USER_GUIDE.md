@@ -784,15 +784,7 @@ When a credential is selected:
   the credential, so nothing is left referencing a deleted one.
 - **History** - list of past rotations (timestamp / note /
   rotated_by). Metadata-only audit trail.
-- **Previous secrets** (passwords, API tokens and keys) - collapsible
-  panel listing up to the last 5 rotations, newest first. Every
-  successful rotation seals the previous value into the vault
-  automatically; click **Reveal** for a 30-second view, **Copy**
-  to put it on the clipboard (auto-clears after 30s too), or
-  **×** to forget a single snapshot. Deleting the credential
-  purges every history entry alongside the live one. Retention
-  is hard-coded at 5 today; a configurable slider is on the
-  roadmap.
+- **Previous secrets** (passwords, API tokens and keys) - collapsible panel listing up to the last 5 rotations, newest first. Every successful rotation seals the previous value into the vault automatically; click **Reveal** for a 30-second view, **Copy** to put it on the clipboard (auto-clears after 30s too), or **×** to forget a single snapshot. Deleting the credential purges every history entry alongside the live one. Retention is hard-coded at 5 today; a configurable slider is on the roadmap.
 
 A click on empty space in the credential list, or **Esc** there, clears
 the selection.

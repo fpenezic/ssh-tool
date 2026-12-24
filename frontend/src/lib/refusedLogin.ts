@@ -14,7 +14,8 @@ function origin(connId: string | undefined, field: "auth_ref" | "username", valu
   const c = connId ? tree.connectionById(connId) : null;
   if (!c || !value) return "";
   const own = c.overrides?.[field];
-  if (own) return own === value ? ` (set on ${c.name})` : "";
+  // "" is a choice for a credential (none), and no user name.
+  if (own !== undefined && own !== null && (own !== "" || field === "auth_ref")) return own === value ? ` (set on ${c.name})` : "";
   const inh = tree.inheritedFieldForConnection(c.id, field);
   // Another value than the tree gives: a login chosen for this connect only.
   return inh.from && inh.value === value ? ` (from ${inh.from.name})` : "";

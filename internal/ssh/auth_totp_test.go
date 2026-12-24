@@ -99,7 +99,9 @@ func TestTargetAuthPromptsOnlyForCode(t *testing.T) {
 	defer func() { InteractiveAuthHook = old }()
 	sp, _ := totp.Parse(testTOTP)
 	var asked []string
-	InteractiveAuthHook = func(_ context.Context, _ PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
+	var hop PromptHop
+	InteractiveAuthHook = func(_ context.Context, h PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
+		hop = h
 		for _, p := range ps {
 			asked = append(asked, p.Text)
 		}
@@ -110,6 +112,9 @@ func TestTargetAuthPromptsOnlyForCode(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != "Verification code: " {
 		t.Fatalf("user was asked %q, want only the code", asked)
+	}
+	if hop.PasswordRefused {
+		t.Error("the password was taken, not refused")
 	}
 }
 
@@ -133,5 +138,23 @@ func TestKIAutofillRules(t *testing.T) {
 	var none *kiAutofill
 	if _, m := none.answer([]string{"a", "b"}, nil); len(m) != 2 {
 		t.Fatalf("nil filler missing = %v", m)
+	}
+}
+
+// A code asked for again says nothing about the password.
+func TestCodeAskedAgainIsNoRefusedPassword(t *testing.T) {
+	old := InteractiveAuthHook
+	defer func() { InteractiveAuthHook = old }()
+	var hop PromptHop
+	InteractiveAuthHook = func(_ context.Context, h PromptHop, _, _ string, ps []InteractiveAuthPrompt) (PromptReply, error) {
+		hop = h
+		return PromptReply{Answers: make([]string, len(ps))}, nil
+	}
+	fill := &kiAutofill{password: "pw", totp: testTOTP, pwUsed: true, totpUsed: true}
+	for q, want := range map[string]bool{"One-time password: ": false, "Password: ": true} {
+		ask := interactiveKI(&hopLogin{}, fill).(ssh.KeyboardInteractiveChallenge)
+		if _, err := ask("", "", []string{q}, []bool{false}); err != nil || hop.PasswordRefused != want {
+			t.Errorf("%q: refused %v, %v", q, hop.PasswordRefused, err)
+		}
 	}
 }

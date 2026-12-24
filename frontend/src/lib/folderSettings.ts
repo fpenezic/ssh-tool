@@ -109,7 +109,7 @@ function tellChanged(moved: MovedFrom[]) {
   const text = hit.length === 1
     ? `${one.c.name} now has another ${one.keys.map((k) => `${LABEL[k]}: ${said(k, one.now[k])} (was ${said(k, one.m.login[k])})`).join(", ")}.`
     : `${hit.length} connections now have another ${list([...new Set(hit.flatMap((h) => h.keys))])}.`;
-  toast.info(`${text} Click to undo the move.`, 15000, () => void undoMove(moved, new Map(hit.map((h) => [h.c.id, h.c.folder_id ?? null]))));
+  toast.info(`${text} Click to move ${hit.length === 1 && moved.length === 1 ? "it" : "the connections"} back.`, 15000, () => void undoMove(moved, new Map(hit.map((h) => [h.c.id, h.c.folder_id ?? null]))));
 }
 
 async function undoMove(moved: MovedFrom[], to: Map<string, string | null>) {

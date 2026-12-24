@@ -22,6 +22,10 @@ describe("refusedText", () => {
     expect(refusedText({ connection_id: "web3", user: "me", refused_key: "Other", refused_key_id: "o" })).toBe("Other was refused for user me.");
     expect(refusedText({ user: "me", refused_password: true })).toBe("The saved password was refused for user me.");
   });
+  it("takes no credential set on the connection for its own", () => {
+    (tree as any).allConnections = [conn("x", "g", { auth_ref: "" })];
+    expect(refusedText({ connection_id: "x", refused_key: "K", refused_key_id: "k" })).toBe("K was refused.");
+  });
   it("is empty when nothing was tried", () => expect(refusedText({ user: "me", connection_id: "web1" })).toBe(""));
 });
 
@@ -31,7 +35,7 @@ it("changedLogin names what a move changes", () => {
 });
 
 it("tabErr translates a silent VPN and nothing else", () => {
-  const t = tabErr('target b: dial: VPN "office" did not answer (last answer 20:23): dial tcp: lookup b on 10.0.0.1: i/o timeout');
+  const t = tabErr('target b: dial: VPN "office" did not answer (last answer 20:23): dial tcp: lookup b on dns.example.com: i/o timeout');
   expect(t).toContain("VPN office did not answer (last answer 20:23)");
   expect(t).not.toContain("dial tcp");
   expect(tabErr("permission denied for table orders")).toBe("permission denied for table orders");

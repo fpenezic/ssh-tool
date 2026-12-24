@@ -102,7 +102,7 @@
     ],
   };
 
-  let hostnameSource = $state<string>("name");
+  let hostnameSource = $state<string>(untrack(() => HOSTNAME_OPTIONS[provider]?.[0]?.value) ?? "name");
   // Proxmox guest_ip only: keep the first address inside this CIDR.
   let ipSubnet = $state("");
   // Region/zone for providers that scope by it. Scaleway requires
