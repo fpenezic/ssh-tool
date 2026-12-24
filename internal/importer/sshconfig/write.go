@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,6 +77,10 @@ func (h HostLines) Clean() (HostLines, error) {
 		}
 		if err := checkUser(user); err != nil {
 			return h, fmt.Errorf("jump host %q: %w", hop, err)
+		}
+		if strings.Contains(user, `\`) && runtime.GOOS != "windows" {
+			// ssh hands it to a shell as it is, which takes the backslash out.
+			return h, fmt.Errorf("jump host %q: ssh loses the backslash of a user written here. Set the user on the jump host's own entry instead", hop)
 		}
 		if name, port, err := net.SplitHostPort(host); err == nil {
 			if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {

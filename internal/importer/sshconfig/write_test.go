@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -56,5 +57,13 @@ func TestSetAndRemoveHost(t *testing.T) {
 	}
 	if h, ok := ReadHost(text, "a"); !ok || h.Address != "a1" {
 		t.Errorf("%+v", h)
+	}
+}
+
+// "ssh -l CORP\ana" goes through a shell, except on Windows.
+func TestJumpHostWithADomainUser(t *testing.T) {
+	_, err := HostLines{Name: "web", Jump: `CORP\ana@gate`}.Clean()
+	if (err == nil) != (runtime.GOOS == "windows") {
+		t.Error(err)
 	}
 }
