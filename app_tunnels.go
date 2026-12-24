@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"sort"
 	"strings"
@@ -61,6 +62,10 @@ type tunnelEntry struct {
 	// fwdErr: why a forward did not come up when the tunnel started or
 	// reconnected, shown in the panel until it runs again.
 	fwdErr map[string]string
+	// only, when not nil: an ordinary connection's session that holds just
+	// these forwards, started one by one (ForwardStartAlone). It ends with the
+	// last of them, and a terminal on the connection does not mind it.
+	only map[string]bool
 	// gen numbers this start (App.tunnelGen), so the frontend can tell the
 	// outcome of the start it asked for from a list that predates it.
 	gen uint64
@@ -118,6 +123,9 @@ type TunnelInfo struct {
 	// asked for by the user. See tunnelEntry.
 	Gen    uint64 `json:"gen"`
 	ByHand bool   `json:"by_hand"`
+	// Single: not a tunnel connection, only some of its forwards are held up
+	// without a terminal. Forwards lists just those.
+	Single bool `json:"single,omitempty"`
 	// Disabled: the connection is disabled, so the tunnel cannot start.
 	Disabled bool `json:"disabled,omitempty"`
 }
@@ -133,7 +141,7 @@ func (a *App) tunnelHoldsForwards(connectionID string) bool {
 	defer a.tunnelsMu.Unlock()
 	e, ok := a.tunnels[connectionID]
 	// A failed tunnel holds nothing; a terminal may bring the forwards up.
-	return ok && e.state != tunnelError
+	return ok && e.state != tunnelError && e.only == nil
 }
 
 // TunnelsList returns every tunnel-only connection plus any tunnel still
@@ -171,6 +179,7 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 		for k, v := range e.fwdErr {
 			cp.fwdErr[k] = v
 		}
+		cp.only = maps.Clone(e.only)
 		entries[id] = cp
 	}
 	a.tunnelsMu.Unlock()
@@ -217,9 +226,13 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			info.NextRetry = e.nextRetry
 			info.Gen = e.gen
 			info.ByHand = e.byHand
+			info.Single = e.only != nil
 		}
 		info.Forwards = []TunnelForwardInfo{}
 		for _, f := range specsByConn[c.ID] {
+			if info.Single && !e.only[f.ID] {
+				continue
+			}
 			fi := TunnelForwardInfo{
 				ID:          f.ID,
 				Kind:        f.Kind,
@@ -319,6 +332,73 @@ func (a *App) tunnelStart(connectionID string, patient bool) error {
 	a.emitTunnelsChanged()
 	go a.tunnelConnectLoop(connectionID, e, "", patient, false)
 	return nil
+}
+
+// ForwardStartAlone connects to the forward's connection without a shell and
+// starts just this forward, or adds it when such a session is up already. It
+// returns when the forward listens; a failure leaves nothing running.
+// freePort: on any free local port instead of the saved one.
+func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.ForwardStatus, error) {
+	spec, err := a.db.GetPortForward(forwardID)
+	if err != nil {
+		return nil, err
+	}
+	if spec.Disabled {
+		return nil, errForwardDisabled
+	}
+	id := spec.ConnectionID
+	settings, err := resolver.ResolveConnection(a.db, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := disabledRefusal(settings); err != nil {
+		return nil, err
+	}
+
+	a.tunnelsMu.Lock()
+	e, fresh := a.tunnels[id], false
+	if e != nil && e.state != tunnelConnected && e.state != tunnelError {
+		a.tunnelsMu.Unlock()
+		return nil, errors.New("the connection is still being made, try again in a moment")
+	}
+	if e == nil || e.state == tunnelError {
+		if e != nil {
+			close(e.stop)
+		}
+		a.tunnelGen++
+		fresh = true
+		e = &tunnelEntry{state: tunnelConnecting, since: time.Now().Unix(), stop: make(chan struct{}), gen: a.tunnelGen, byHand: true, only: map[string]bool{}}
+		a.tunnels[id] = e
+	}
+	a.tunnelsMu.Unlock()
+	if fresh {
+		a.emitTunnelsChanged()
+		a.tunnelConnectLoop(id, e, "", false, false)
+	}
+
+	a.tunnelsMu.Lock()
+	sessionID, state, why := e.sessionID, e.state, e.err
+	current := a.tunnelCurrent(id, e)
+	a.tunnelsMu.Unlock()
+	if !current {
+		return nil, errors.New("stopped while connecting")
+	}
+	if state != tunnelConnected {
+		_ = a.TunnelStop(id) // the caller shows why, nothing to keep
+		return nil, errors.New(why)
+	}
+	var st *sshlayer.ForwardStatus
+	if freePort {
+		if st, err = a.ForwardsStartFreePort(forwardID, sessionID); err == nil {
+			a.tunnelForwardHandStopped(id, forwardID, false)
+		}
+	} else {
+		st, err = a.ForwardsStart(forwardID, sessionID)
+	}
+	if err != nil && fresh {
+		_ = a.TunnelStop(id)
+	}
+	return st, err
 }
 
 // TunnelStop takes a tunnel down: cancels a pending connect or reconnect,
@@ -499,7 +579,19 @@ func (a *App) tunnelConnectLoop(connectionID string, e *tunnelEntry, oldSessionI
 			for k := range e.handStopped {
 				skip[k] = true
 			}
+			only := maps.Clone(e.only)
 			a.tunnelsMu.Unlock()
+			if only != nil {
+				specs, err := a.db.ListPortForwards(connectionID)
+				if err != nil {
+					log.Printf("tunnels: %s: list forwards: %v", connectionID, err)
+				}
+				for _, f := range specs {
+					if !only[f.ID] {
+						skip[f.ID] = true
+					}
+				}
+			}
 			// Every saved forward comes up (the connection exists for them,
 			// auto-start flag or not), on a start and on a reconnect alike -
 			// a forward that failed last time gets another try (a remote
@@ -601,7 +693,20 @@ func (a *App) tunnelSessionClosed(connectionID, sessionID string, userInitiated 
 func (a *App) tunnelForwardHandStopped(connectionID, forwardID string, stopped bool) {
 	a.tunnelsMu.Lock()
 	e, ok := a.tunnels[connectionID]
-	if ok {
+	if ok && e.only != nil {
+		if stopped {
+			delete(e.only, forwardID)
+			delete(e.fwdErr, forwardID)
+			if len(e.only) == 0 {
+				a.tunnelsMu.Unlock()
+				_ = a.TunnelStop(connectionID)
+				return
+			}
+		} else {
+			e.only[forwardID] = true
+			delete(e.fwdErr, forwardID)
+		}
+	} else if ok {
 		if stopped {
 			if e.handStopped == nil {
 				e.handStopped = map[string]bool{}
