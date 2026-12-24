@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -649,14 +650,7 @@ func Connect(
 	s, err := connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
 	if dropSilentPrefix(ctx, settings, err) {
 		log.Printf("ssh: %v; signing in to it again", err)
-		s, err = connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
-	}
-	if s != nil {
-		for _, h := range buildHopChain(settings) {
-			if h.AuthRef != nil && *h.AuthRef != "" {
-				s.Credentials = append(s.Credentials, *h.AuthRef)
-			}
-		}
+		return connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
 	}
 	return s, err
 }
@@ -845,6 +839,16 @@ func connect(
 	if check != nil { // nothing waits for the user
 		authBudget = quietAuthBudget
 	}
+	unused := map[int]bool{} // hops whose credential gave nothing, a password covered it
+	credentials := func() []string {
+		var out []string
+		for i, h := range chain {
+			if h.AuthRef != nil && *h.AuthRef != "" && !unused[i] && !slices.Contains(out, *h.AuthRef) {
+				out = append(out, *h.AuthRef)
+			}
+		}
+		return out
+	}
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]
 		progress("Connecting to " + h.Label)
@@ -874,6 +878,7 @@ func connect(
 			}
 			auth, err := ResolveAuth(ctx, cred, vault, progress)
 			if err != nil {
+				unused[i] = true
 				// If we're on the last hop and a per-connection password override
 				// is set, that override will cover auth. Don't hard-fail here -
 				// the inherited credential may be broken (e.g. RDM-imported
@@ -1135,6 +1140,7 @@ func connect(
 			stack:         clients,
 			closed:        make(chan struct{}),
 			NetworkVia:    networkVia,
+			Credentials:   credentials(),
 			releasePrefix: releasePrefix,
 			tunnelOnly:    true,
 		}
@@ -1212,6 +1218,7 @@ func connect(
 		stdin:         stdin,
 		closed:        make(chan struct{}),
 		NetworkVia:    networkVia,
+		Credentials:   credentials(),
 		releasePrefix: releasePrefix,
 	}
 
