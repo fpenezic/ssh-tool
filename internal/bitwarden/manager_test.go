@@ -3,6 +3,7 @@ package bitwarden
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -193,7 +194,8 @@ func TestManagerSyncRefused(t *testing.T) {
 	refused := func(when string) {
 		t.Helper()
 		var re *RefusedError
-		if _, err := m.Sync(srv.ID); !errors.As(err, &re) {
+		var kept *KeptCopyError
+		if _, err := m.Sync(srv.ID); !errors.As(err, &re) || !errors.As(err, &kept) || !strings.HasPrefix(err.Error(), "Not synced, the copy from the last sync stays in use") {
 			t.Fatalf("%s: sync error %v", when, err)
 		}
 		if sec, _, err := m.Resolve(ref); err != nil || sec != "personal-pass" {
@@ -214,6 +216,19 @@ func TestManagerSyncRefused(t *testing.T) {
 	}
 	m.Forget() // only the cache on disk is left
 	refused("cache on disk")
+	// Nothing to go on with is another case, whatever the server's text says.
+	m.DeleteCache(srv.ID)
+	msg := syncer.err
+	syncer.err = &RefusedError{Op: "login", Status: 400, Msg: "Not synced, the copy from the last sync stays in use"}
+	var kept *KeptCopyError
+	if _, err := m.Sync(srv.ID); err == nil || errors.As(err, &kept) || strings.HasPrefix(err.Error(), "Not synced") {
+		t.Fatalf("no copy: %v", err)
+	}
+	syncer.err = nil
+	if _, err := m.Sync(srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	syncer.err = msg
 	syncer.err, syncer.offline = nil, true
 	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshStale {
 		t.Fatalf("offline: %v, %v", fresh, err)

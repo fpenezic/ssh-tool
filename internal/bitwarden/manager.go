@@ -234,6 +234,17 @@ func (m *Manager) serverHolding(cipherID string) (*openState, error) {
 	return nil, fmt.Errorf("bitwarden: the item's server is not registered on this machine, and no registered server holds it: %w", ErrCipherNotFound)
 }
 
+// KeptCopyError is a sync the server refused while the copy from the last one
+// is open and in use. The picker knows it by the start of its text, which no
+// other error here has: what follows is the server's own.
+type KeptCopyError struct{ Refused *RefusedError }
+
+func (e *KeptCopyError) Error() string {
+	return "Not synced, the copy from the last sync stays in use: " + e.Refused.Error()
+}
+
+func (e *KeptCopyError) Unwrap() error { return e.Refused }
+
 // Sync forces a re-login + re-sync of one server, ignoring staleness.
 func (m *Manager) Sync(serverID string) (Freshness, error) {
 	if !m.secrets.Unlocked() {
@@ -251,7 +262,7 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 	// until something is changed, so the one who asked for a sync is told.
 	var ref *RefusedError
 	if st.fresh == FreshStale && errors.As(st.syncErr, &ref) {
-		return "", fmt.Errorf("%w. The copy from the last sync stays in use", ref)
+		return "", &KeptCopyError{Refused: ref}
 	}
 	return st.fresh, nil
 }
