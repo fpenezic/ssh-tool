@@ -267,3 +267,19 @@ func TestOpenV2Vault(t *testing.T) {
 		}
 	}
 }
+
+// Locking wipes the parsed key, so the buffer it was read from must not keep
+// a second copy.
+func TestCoseKeyBufferWiped(t *testing.T) {
+	raw, err := base64.StdEncoding.DecodeString(sdkXAESKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := bytesToSymKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, k.enc) {
+		t.Error("the key is still in the buffer it came from")
+	}
+}
