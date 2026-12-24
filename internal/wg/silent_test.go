@@ -3,12 +3,19 @@ package wg
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/curve25519"
+	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // A dial through a tunnel whose peer never answers blames the VPN.
@@ -68,5 +75,77 @@ func TestPeerForRoutes(t *testing.T) {
 		if got, ok := tun.routeFor(netip.MustParseAddr(ip)); got != want || ok != (want != "") {
 			t.Errorf("%s: peer %q", ip, got)
 		}
+	}
+}
+
+// A peer that answered a moment ago and died is told from one that lives in
+// front of a dead host.
+func TestPeerDiedAfterItAnswered(t *testing.T) {
+	t.Parallel()
+	priv := func(b byte) device.NoisePrivateKey {
+		var k device.NoisePrivateKey
+		k[0], k[31] = b&248, 64
+		return k
+	}
+	pub := func(k device.NoisePrivateKey) []byte {
+		p, err := curve25519.X25519(k[:], curve25519.Basepoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mine, theirs := priv(8), priv(16)
+	tdev, tnet, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("10.9.0.1")}, nil, 1420)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := device.NewDevice(tdev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	defer far.Close()
+	if err := far.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=0\npublic_key=%x\nallowed_ip=10.9.0.2/32\n", hex.EncodeToString(theirs[:]), pub(mine))); err != nil {
+		t.Fatal(err)
+	}
+	if err := far.Up(); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tnet.ListenTCP(&net.TCPAddr{Port: 22})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	dump, _ := far.IpcGet()
+	port := ""
+	for _, l := range strings.Split(dump, "\n") {
+		if v, ok := strings.CutPrefix(l, "listen_port="); ok {
+			port = v
+		}
+	}
+	m := NewManager()
+	defer m.StopAll()
+	tun, err := m.Ensure(&Profile{ID: "p", Name: "office", PrivateKey: base64.StdEncoding.EncodeToString(mine[:]), Addresses: []string{"10.9.0.2/32"},
+		Peers: []Peer{{PublicKey: base64.StdEncoding.EncodeToString(pub(theirs)), Endpoint: "127.0.0.1:" + port, AllowedIPs: []string{"10.9.0.0/24"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func(addr string, d time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), d)
+		defer cancel()
+		c, err := tun.DialContext(ctx, "tcp", addr)
+		if c != nil {
+			c.Close()
+		}
+		return err
+	}
+	if err := dial("10.9.0.1:22", 3*time.Second); err != nil {
+		t.Fatalf("the peer does not work: %v", err)
+	}
+	var se *SilentError
+	time.Sleep(6500 * time.Millisecond) // a second handshake is not sent sooner
+	if err := dial("10.9.0.77:22", askBefore+500*time.Millisecond); err == nil || errors.As(err, &se) {
+		t.Errorf("a dead host behind a living VPN: %v", err)
+	}
+	time.Sleep(6500 * time.Millisecond)
+	far.Close()
+	if err := dial("10.9.0.1:22", askBefore+500*time.Millisecond); !errors.As(err, &se) || se.LastHandshake == 0 {
+		t.Errorf("the VPN died: %v", err)
 	}
 }

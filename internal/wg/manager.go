@@ -38,11 +38,13 @@ type Tunnel struct {
 // A dial that timed out while the peer is silent comes back as *SilentError.
 func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	var went []netip.Addr // the addresses that were dialled
+	asked := t.askWhenSlow(ctx)
 	c, err := t.dial(ctx, network, addr, &went)
+	quiet := asked.stop()
 	if err != nil && timedOut(err) {
 		// Only the peer the packets went to counts: another one may answer,
 		// and an address no peer carries never leaves this machine.
-		if st, silent := t.silentPeer(went); silent {
+		if st, silent := t.silentPeer(went, quiet); silent {
 			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
 		}
 	}
@@ -71,6 +73,74 @@ func (e *SilentError) Error() string {
 }
 
 func (e *SilentError) Unwrap() error { return e.Err }
+
+const (
+	askBefore = 3 * time.Second         // how long before a dial's deadline the peers are asked
+	askLeast  = 1500 * time.Millisecond // what an answer gets at least, or the silence says nothing
+)
+
+// asking is the question to the peers of a slow dial: a new handshake. A peer
+// that lives answers it at once. Data alone does not tell: a peer in front of a
+// dead host has nothing to send back either, its keepalive takes ten seconds.
+type asking struct {
+	t     *Tunnel
+	timer *time.Timer
+
+	mu    sync.Mutex
+	since time.Time
+	asked map[string]Status // as they were when asked
+}
+
+func (t *Tunnel) askWhenSlow(ctx context.Context) *asking {
+	a := &asking{t: t}
+	wait := 2 * askBefore
+	if dl, ok := ctx.Deadline(); ok {
+		wait = time.Until(dl) - askBefore
+	}
+	a.timer = time.AfterFunc(max(wait, 0), a.ask)
+	return a
+}
+
+func (a *asking) ask() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked = map[string]Status{}
+	for _, r := range a.t.routes {
+		if _, done := a.asked[r.peer]; done {
+			continue
+		}
+		st := a.t.statusOf(r.peer)
+		// The device sends no second handshake this soon.
+		if time.Since(time.Unix(st.LastHandshake, 0)) < device.RekeyTimeout+time.Second {
+			continue
+		}
+		var key device.NoisePublicKey
+		if key.FromHex(r.peer) != nil {
+			continue
+		}
+		if p := a.t.dev.LookupPeer(key); p != nil && p.SendHandshakeInitiation(false) == nil {
+			a.asked[r.peer] = st
+		}
+	}
+	a.since = time.Now()
+}
+
+// stop ends the watch and returns the peers that were asked and stayed silent.
+func (a *asking) stop() map[string]bool {
+	a.timer.Stop()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	quiet := map[string]bool{}
+	if a.since.IsZero() || time.Since(a.since) < askLeast {
+		return quiet
+	}
+	for peer, before := range a.asked {
+		if now := a.t.statusOf(peer); now.RxBytes == before.RxBytes && now.LastHandshake == before.LastHandshake {
+			quiet[peer] = true
+		}
+	}
+	return quiet
+}
 
 // timedOut also reads the text: netstack's own timeouts are plain errors.
 func timedOut(err error) bool {
@@ -265,18 +335,21 @@ func (m *Manager) Status(profileID string) Status {
 // silentPeer finds the peer a timed out dial waited for and tells whether it
 // has not answered lately: the one that carries the addresses dialled, or the
 // resolver's when the name was not resolved.
-func (t *Tunnel) silentPeer(ips []netip.Addr) (Status, bool) {
+// quiet are the peers that did not answer a handshake during the dial: how
+// lately they answered before says nothing then.
+func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]bool) (Status, bool) {
 	if len(ips) == 0 {
 		ips = t.dns
 	}
 	var last Status
 	found := false
 	for _, ip := range ips {
-		st, ok := t.peerFor(ip)
+		key, ok := t.routeFor(ip)
 		if !ok {
 			continue
 		}
-		if st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
+		st := t.statusOf(key)
+		if !quiet[key] && st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
 			return Status{}, false
 		}
 		last, found = st, true
@@ -284,16 +357,8 @@ func (t *Tunnel) silentPeer(ips []netip.Addr) (Status, bool) {
 	return last, found
 }
 
-// peerFor is the state of the peer whose allowed IPs carry ip. The longest
-// prefix wins, and of two equal ones the later peer, as in the device.
-func (t *Tunnel) peerFor(ip netip.Addr) (Status, bool) {
-	key, ok := t.routeFor(ip)
-	if !ok {
-		return Status{}, false
-	}
-	return t.statusOf(key), true
-}
-
+// routeFor is the peer whose allowed IPs carry ip. The longest prefix wins, and
+// of two equal ones the later peer, as in the device.
 func (t *Tunnel) routeFor(ip netip.Addr) (string, bool) {
 	key, bits := "", -1
 	for _, r := range t.routes {

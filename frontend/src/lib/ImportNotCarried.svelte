@@ -30,7 +30,7 @@
   </div>
 {/if}
 {#if minor.length}
-  <p class="minor">Also left out, with nothing to do about it: {minor.map((i) => i.what).join(", ")}.</p>
+  <p class="minor">Also left out, but you need not do anything: ssh-tool works without {minor.length === 1 ? "it" : "them"}: {minor.map((i) => i.what).join(", ")}.</p>
 {/if}
 
 <style>

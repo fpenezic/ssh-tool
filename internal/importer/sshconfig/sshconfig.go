@@ -579,7 +579,7 @@ type Summary struct {
 	ConnectionsSkipped int                `json:"connections_skipped"`
 	AliasesMerged      int                `json:"aliases_merged"`
 	JumpLinked         int                `json:"jump_linked"` // connections whose jump hosts are links
-	JumpUnresolved     []string           `json:"jump_unresolved"`
+	JumpUnresolved     []carry.NotCarried `json:"jump_unresolved"` // with the connections that go through each
 	JumpExisting       []string           `json:"jump_existing"` // linked to a connection from before, by name
 	ForwardsCreated    int                `json:"forwards_created"`
 	IdentityFilesNoted int                `json:"identity_files_noted"`
@@ -596,7 +596,7 @@ type Summary struct {
 // every host behind it. Any other one is written out, and named in
 // Summary.JumpUnresolved.
 func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
-	sum := &Summary{JumpUnresolved: []string{}, JumpExisting: []string{}, Warnings: []string{}}
+	sum := &Summary{JumpUnresolved: []carry.NotCarried{}, JumpExisting: []string{}, Warnings: []string{}}
 	var left carry.Left
 	for _, l := range cfg.Left {
 		left.Add(l.What, "")
@@ -671,9 +671,9 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 
 	// The jump hosts once every connection has an id: a config may name a
 	// bastion below the hosts behind it.
-	unresolved := map[string]bool{}
-	var route func(e Entry, depth int) (hops []carry.Hop, linked bool)
-	route = func(e Entry, depth int) (hops []carry.Hop, linked bool) {
+	unresolved := map[string]int{} // index in sum.JumpUnresolved
+	var route func(e Entry, of string, depth int) (hops []carry.Hop, linked bool)
+	route = func(e Entry, of string, depth int) (hops []carry.Hop, linked bool) {
 		for i, h := range e.ProxyJump {
 			user, host, port := splitHop(h)
 			j, known := byAlias[host]
@@ -699,7 +699,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 					// Written out, the first hop keeps its own way in; ssh
 					// sets that of the later ones itself.
 					if i == 0 && depth < 8 {
-						hops, linked = route(j, depth+1)
+						hops, linked = route(j, of, depth+1)
 					}
 				}
 			} else if id := before(user, host, port); id != "" {
@@ -708,9 +708,16 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 					fromBefore[h] = true
 					sum.JumpExisting = append(sum.JumpExisting, h)
 				}
-			} else if !unresolved[h] {
-				unresolved[h] = true
-				sum.JumpUnresolved = append(sum.JumpUnresolved, h)
+			} else {
+				n, seen := unresolved[h]
+				if !seen {
+					n = len(sum.JumpUnresolved)
+					unresolved[h] = n
+					sum.JumpUnresolved = append(sum.JumpUnresolved, carry.NotCarried{What: h})
+				}
+				if u := &sum.JumpUnresolved[n]; !slices.Contains(u.Hosts, of) {
+					u.Hosts = append(u.Hosts, of)
+				}
 			}
 			hops = append(hops, hop)
 		}
@@ -726,14 +733,14 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		for _, l := range e.OtherLines {
 			if k := firstWord(l); minor[strings.ToLower(k)] {
 				left.AddMinor(k, e.Alias)
-			} else if strings.HasSuffix(strings.ToLower(k), "forward") && !strings.EqualFold(k, "ForwardAgent") {
-				// Others of the host may well have come along: which one did not.
+			} else if strings.HasSuffix(strings.ToLower(k), "forward") && !strings.EqualFold(k, "ForwardAgent") || strings.EqualFold(k, "ProxyCommand") {
+				// Which one it is matters, not only that there was one.
 				left.Add(l, e.Alias)
 			} else {
 				left.Add(k, e.Alias)
 			}
 		}
-		hops, linked := route(e, 0)
+		hops, linked := route(e, e.Alias, 0)
 		if len(hops) > 0 {
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
