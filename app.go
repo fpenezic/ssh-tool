@@ -991,13 +991,12 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	// Ansible per-host vars and the bastion route (frozen to the bastion's
 	// current address, like every other field of a pin).
 	ghost := a.dynamicConnectionFor(entry, "")
-	a.sshConfigSavedUser(&ghost, entry)
-	overrides := ghost.Overrides
-
 	if in.OverrideCredentialID != "" {
 		oc := in.OverrideCredentialID
-		overrides.AuthRef = &oc
+		ghost.Overrides.AuthRef = &oc
 	}
+	a.sshConfigSavedUser(&ghost, entry) // after the credential: that can bring the user
+	overrides := ghost.Overrides
 
 	// A pinned Proxmox guest keeps its console: enable VNC so the "Open
 	// VNC console" action shows, and the open path routes back through
