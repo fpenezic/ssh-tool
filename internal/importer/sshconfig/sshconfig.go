@@ -383,14 +383,26 @@ func (p *Parsed) Lookup(name string) *Entry {
 
 // Possible is what ssh would use for name if a Match block that cannot be judged
 // did apply, one outcome for each such block. When all of them have a value
-// right, none of the blocks comes in before it.
+// right, none of the blocks comes in before it. A block may bring up others,
+// those of a file it includes: they are tried with it applying.
 func (p *Parsed) Possible(name string) []Entry {
 	var out []Entry
-	_, _, undecided := settle(p.blocks, name)
-	for _, i := range undecided {
-		e, _, _ := settle(p.blocks, name, i)
-		out = append(out, e)
+	seen := map[int]bool{}
+	var try func(assume []int)
+	try = func(assume []int) {
+		e, _, undecided := settle(p.blocks, name, assume...)
+		if len(assume) > 0 {
+			out = append(out, e)
+		}
+		undecided = slices.DeleteFunc(undecided, func(i int) bool { return seen[i] })
+		for _, i := range undecided {
+			seen[i] = true
+		}
+		for _, i := range undecided {
+			try(append(slices.Clone(assume), i))
+		}
 	}
+	try(nil)
 	return out
 }
 
@@ -924,10 +936,23 @@ func (e *Entry) KeyPaths() []string {
 	return out
 }
 
-// KeyFromHost: the key's path is made from the host's own values (%h, %r), so
-// it is no path for another host.
+// KeyFromHost: the path of the first key is made from the host's own values
+// (%h, %r), so it is no path for another host.
 func (e *Entry) KeyFromHost() bool {
-	return slices.ContainsFunc(e.IdentFile, func(f string) bool { return strings.Contains(f, "%") })
+	for _, f := range e.IdentFile {
+		if strings.EqualFold(f, "none") {
+			continue
+		}
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == '%' {
+				if i++; strings.IndexByte("hnprkjC", f[i]) >= 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // NotApplied are the host's settings the app has no counterpart for, without

@@ -153,16 +153,17 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 }
 
 // known is the name we have for a file that was reached by another one, through
-// a link: a text that stands in for it, or the app's own file.
+// a link: a text that stands in for it, or the app's own file. A hard link is
+// not that: a save replaces the file under one name, the other keeps the old.
 func (f sshConfigFiles) known(path string, texts map[string]string) string {
 	if _, ok := texts[path]; ok || path == f.own {
 		return path
 	}
-	st, err := os.Stat(path)
+	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return path
 	}
-	same := func(p string) bool { o, err := os.Stat(p); return err == nil && os.SameFile(st, o) }
+	same := func(p string) bool { r, err := filepath.EvalSymlinks(p); return err == nil && r == real }
 	if same(f.own) {
 		return f.own
 	}

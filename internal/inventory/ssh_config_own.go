@@ -59,7 +59,11 @@ func sshConfigPaths(cfg map[string]any) (sshConfigFiles, error) {
 	if !filepath.IsAbs(path) {
 		return sshConfigFiles{}, fmt.Errorf("ssh config: %q is not a full path", path)
 	}
-	return sshConfigFiles{home: home, config: filepath.Clean(path), own: expandHome(OwnSSHConfig, home)}, nil
+	f := sshConfigFiles{home: home, config: filepath.Clean(path), own: expandHome(OwnSSHConfig, home)}
+	if f.known(f.config, nil) == f.own { // a link to it
+		f.config = f.own
+	}
+	return f, nil
 }
 
 // readRaw is a file's text as it is, "" when there is none.
@@ -197,7 +201,7 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, was *sshconfig
 			return nil, fmt.Errorf("the jump hosts in %s do not come to an end", f.config)
 		}
 		for _, name := range names {
-			if name != h.Name && !sameWay(now.Lookup(name), then.Lookup(name)) {
+			if name != h.Name && !sameFor(now, then, name) {
 				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
 		}
@@ -286,6 +290,19 @@ func sameWay(a, b *sshconfig.Entry) bool {
 	return reflect.DeepEqual(x, y)
 }
 
+// sameFor: name is reached as before, also when a Match block nobody can judge
+// does apply.
+func sameFor(before, after *sshconfig.Parsed, name string) bool {
+	was := before.Lookup(name)
+	if !sameWay(was, after.Lookup(name)) {
+		return false
+	}
+	might := append(before.Possible(name), *was)
+	return !slices.ContainsFunc(after.Possible(name), func(e sshconfig.Entry) bool {
+		return !slices.ContainsFunc(might, func(o sshconfig.Entry) bool { return sameWay(&o, &e) })
+	})
+}
+
 func once[T any](l []T) []T {
 	var out []T
 	for _, v := range l {
@@ -297,8 +314,12 @@ func once[T any](l []T) []T {
 }
 
 // maxJumpNames is far above the jump hosts any config leads to; a pattern with
-// "ProxyJump a-%h,b-%h" makes new names at every step.
-const maxJumpNames = 4096
+// "ProxyJump a-%h,b-%h" makes new names at every step. They get longer as well,
+// "%h.%h" twice as long each time, and maxHostName is the longest there is.
+const (
+	maxJumpNames = 4096
+	maxHostName  = 255
+)
 
 // usedNames are the hosts of a config and the jump hosts on their way, also
 // those that only a pattern describes. The hosts come first, then what is
@@ -319,10 +340,10 @@ func usedNames(p *sshconfig.Parsed) (out []string, all bool) {
 	limit := len(out) + maxJumpNames
 	for i := 0; i < len(out); i++ {
 		for _, hop := range p.Lookup(out[i]).ProxyJump {
-			if len(out) >= limit {
+			_, host, _ := sshconfig.Hop(hop)
+			if len(out) >= limit || len(host) > maxHostName {
 				return out, false
 			}
-			_, host, _ := sshconfig.Hop(hop)
 			add(host)
 		}
 	}
