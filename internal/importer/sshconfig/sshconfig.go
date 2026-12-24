@@ -572,6 +572,13 @@ func splitKV(line string) (string, string) {
 	return line, ""
 }
 
+// IdentityKey is a key file and the imported connections that sign in with it.
+type IdentityKey struct {
+	Path          string   `json:"path"`
+	ConnectionIDs []string `json:"connection_ids"`
+	Hosts         []string `json:"hosts"`
+}
+
 // Summary mirrors the RDM import summary shape so the UI can reuse the
 // same rendering pattern.
 type Summary struct {
@@ -583,6 +590,7 @@ type Summary struct {
 	JumpExisting       []string           `json:"jump_existing"`   // linked to a connection from before, by name
 	ForwardsCreated    int                `json:"forwards_created"`
 	IdentityFilesNoted int                `json:"identity_files_noted"`
+	IdentityKeys       []IdentityKey      `json:"identity_keys"` // the first IdentityFile of each host, by file
 	NotCarried         []carry.NotCarried `json:"not_carried"`
 	Warnings           []string           `json:"warnings"`
 }
@@ -596,7 +604,7 @@ type Summary struct {
 // every host behind it. Any other one is written out, and named in
 // Summary.JumpUnresolved.
 func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
-	sum := &Summary{JumpUnresolved: []carry.NotCarried{}, JumpExisting: []string{}, Warnings: []string{}}
+	sum := &Summary{JumpUnresolved: []carry.NotCarried{}, JumpExisting: []string{}, IdentityKeys: []IdentityKey{}, Warnings: []string{}}
 	var left carry.Left
 	for _, l := range cfg.Left {
 		left.Add(l.What, "")
@@ -729,6 +737,13 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		}
 		if len(e.IdentFile) > 0 {
 			sum.IdentityFilesNoted++
+			i := slices.IndexFunc(sum.IdentityKeys, func(k IdentityKey) bool { return k.Path == e.IdentFile[0] })
+			if i < 0 {
+				i = len(sum.IdentityKeys)
+				sum.IdentityKeys = append(sum.IdentityKeys, IdentityKey{Path: e.IdentFile[0]})
+			}
+			k := &sum.IdentityKeys[i]
+			k.ConnectionIDs, k.Hosts = append(k.ConnectionIDs, ids[e.Alias]), append(k.Hosts, e.Alias)
 		}
 		for _, l := range e.OtherLines {
 			if k := firstWord(l); minor[strings.ToLower(k)] {
