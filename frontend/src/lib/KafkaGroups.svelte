@@ -8,7 +8,7 @@
   import { confirmKafkaDestructive } from "./kafkaConfirm";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte.ts";
-  import { errMsg } from "./connectErrors";
+  import { errMsg, tabErr } from "./connectErrors";
   import { IconRefresh, IconTrash } from "./iconMap";
 
   interface Props {
@@ -33,7 +33,7 @@
     try {
       groups = (await api.kafkaGroups(clusterId)) ?? [];
     } catch (e) {
-      loadErr = errMsg(e);
+      loadErr = tabErr(e);
     }
   }
   async function loadDetail(name: string) {

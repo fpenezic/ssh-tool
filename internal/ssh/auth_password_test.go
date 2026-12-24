@@ -92,12 +92,17 @@ func TestTargetAuthTriesConnectionPasswordWithCredentialPassword(t *testing.T) {
 func TestTargetAuthPromptsAfterWrongStoredPassword(t *testing.T) {
 	old := InteractiveAuthHook
 	defer func() { InteractiveAuthHook = old }()
-	InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+	var hop PromptHop
+	InteractiveAuthHook = func(_ context.Context, h PromptHop, _, _ string, _ []InteractiveAuthPrompt) (PromptReply, error) {
+		hop = h
 		return PromptReply{Answers: []string{"right"}}, nil
 	}
 	ok, seen := handshakeWith(t, targetAuthMethods(&AuthMaterial{Password: "wrong"}, nil, true, &hopLogin{}))
 	if !ok || len(seen) != 2 || seen[1] != "right" {
 		t.Errorf("prompt after a wrong stored password: ok=%v seen=%v", ok, seen)
+	}
+	if !hop.PasswordRefused || hop.KeyRefused {
+		t.Errorf("the prompt does not know what was refused: %+v", hop)
 	}
 }
 
@@ -108,5 +113,31 @@ func TestPasswordSequenceDropsEmptyAndRepeats(t *testing.T) {
 	ok, seen := handshakeWith(t, []ssh.AuthMethod{passwordSequence([]string{"x", "x", "", "right"}, nil)})
 	if !ok || len(seen) != 2 {
 		t.Errorf("ok=%v seen=%v", ok, seen)
+	}
+}
+
+func TestPromptKnowsTheRefusedKey(t *testing.T) {
+	old := InteractiveAuthHook
+	defer func() { InteractiveAuthHook = old }()
+	var hop PromptHop
+	InteractiveAuthHook = func(_ context.Context, h PromptHop, _, _ string, _ []InteractiveAuthPrompt) (PromptReply, error) {
+		hop = h
+		return PromptReply{Answers: []string{"x"}}, nil
+	}
+	for name, c := range map[string]struct {
+		tried    []string
+		switched bool
+		want     bool
+	}{
+		"refused": {[]string{"none", "publickey"}, false, true}, "not offered": {[]string{"none"}, false, false}, "another user": {[]string{"publickey"}, true, false},
+	} {
+		l := &hopLogin{hop: PromptHop{Switched: c.switched}}
+		l.offers("cred", &AuthMaterial{Signers: make([]ssh.Signer, 1)})
+		if _, err := l.nextMethod(&ssh.ClientAuthContext{TriedMethods: c.tried}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.ask("", "", nil); err != nil || hop.KeyRefused != c.want || c.want && hop.CredentialID != "cred" {
+			t.Errorf("%s: %+v %v", name, hop, err)
+		}
 	}
 }

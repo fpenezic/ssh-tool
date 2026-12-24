@@ -28,7 +28,7 @@ go-sql-driver, Oracle / SQL Server / Db2 via go-ora, go-mssqldb and
 go-db2 (all pure Go), ClickHouse over its HTTP interface and OpenSearch /
 Elasticsearch over REST with net/http, Redis with its own RESP2 client,
 internal/dbx).
-Local audit log + sealed password / API-token
+Local audit log + sealed password / API-token / key
 history (last 5 rotations).
 
 Author wants 300+ connections, daily-driver UX, full opkssh support
@@ -176,7 +176,7 @@ Tests + checks:
 go build ./...
 go test ./...                      # 35 packages carry tests
 cd frontend && npm run check       # svelte-check, 0 errors expected
-cd frontend && npm run test        # vitest, 62 files / 493 cases
+cd frontend && npm run test        # vitest, 63 files / 498 cases
 ```
 
 The Database tests that need a real server skip unless `DBTEST_PG` /

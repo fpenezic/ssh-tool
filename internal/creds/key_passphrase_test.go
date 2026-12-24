@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -58,6 +59,17 @@ func TestKeyWithPassphraseIsStoredUsable(t *testing.T) {
 		t.Fatal(err)
 	}
 	usable("rotated", rot, enc.PublicOpenSSH)
+	hist, err := s.ListSecretHistory(gen.Credential.ID)
+	if err != nil || len(hist) != 1 {
+		t.Fatalf("the replaced key is not kept: %d, %v", len(hist), err)
+	}
+	old, err := s.RevealSecretHistory(hist[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, err := ParsePrivate(old, nil); err != nil || strings.TrimSpace(k.PublicOpenSSH) != strings.TrimSpace(*gen.PublicKey) {
+		t.Errorf("kept another key: %v", err)
+	}
 
 	if _, err := s.Create(CreateInput{Kind: "key_import_paste", Name: "x", PrivateOpenSSH: enc.PrivateOpenSSH, Passphrase: &wrong}); err == nil {
 		t.Error("a wrong passphrase was accepted")

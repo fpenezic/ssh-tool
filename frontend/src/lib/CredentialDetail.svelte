@@ -9,6 +9,8 @@
   import { expandedCredentials } from "./treeState.svelte";
   import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
+  import CredentialLogins from "./CredentialLogins.svelte";
+  import { sessionsWith, signsInWith as signsIn } from "./credentialLogins";
   import { connectionCheck } from "./connectionCheck.svelte";
   import { IconFolder, IconHost, IconSettings, IconVpn } from "./iconMap";
   import Icon from "./Icon.svelte";
@@ -489,14 +491,22 @@
 
   // ----- rotate key -----
   let rotateOpen = $state(false);
-  let rotateMode = $state<"generate" | "import">("generate");
+  let rotateMode = $state<"generate" | "import">("import");
   let rotatePem = $state("");
   let rotatePassphrase = $state("");
   let rotating = $state(false);
   let rotateErr = $state<string | null>(null);
 
+  // The sessions open when a secret was replaced, for the note under "Used by".
+  let changed = $state<{ credId: string; open: string[] } | null>(null);
+  function noteChange(credId: string, open: string[]) {
+    changed = { credId, open: [...new Set([...(changed?.credId === credId ? changed.open : []), ...open])] };
+  }
+
   async function doRotateKey() {
     if (!cred) return;
+    const id = cred.id;
+    const open = sessionsWith(id).map((t) => t.sessionId);
     rotating = true; rotateErr = null;
     try {
       await api.credentialsRotateKey({
@@ -509,7 +519,9 @@
       rotateOpen = false;
       rotatePem = "";
       rotatePassphrase = "";
-      toast.ok("Key rotated");
+      noteChange(id, open);
+      if (secretHistoryOpen) void loadSecretHistory();
+      toast.ok("Key replaced. The old one is kept under Previous secrets.");
     } catch (e: any) { rotateErr = errMsg(e); }
     finally { rotating = false; }
   }
@@ -522,12 +534,15 @@
 
   async function doRotatePassword() {
     if (!cred) return;
+    const id = cred.id;
+    const open = sessionsWith(id).map((t) => t.sessionId);
     pwRotating = true; pwRotateErr = null;
     try {
       await api.credentialsRotatePassword(cred.id, newPassword);
       await credentials.load();
       pwRotateOpen = false;
       newPassword = "";
+      noteChange(id, open);
       toast.ok("Password saved");
     } catch (e: any) { pwRotateErr = errMsg(e); }
     finally { pwRotating = false; }
@@ -538,11 +553,7 @@
   // servers and the sync target open their Settings section.
   // Its SSH login is this credential and nothing else: a check there says
   // something about it. "Used by" also lists jump hosts and one-time codes.
-  function signsInWith(id: string): boolean {
-    const c = tree.connectionById(id);
-    if (!c || !cred || (c.protocol || "ssh") !== "ssh" || c.password_vault_key) return false;
-    return (c.overrides?.auth_ref ?? tree.inheritedFieldForConnection(id, "auth_ref").value) === cred.id;
-  }
+  const signsInWith = (id: string) => !!cred && signsIn(id, cred.id);
 
   function openUsage(u: UsageRef) {
     if (u.kind === "folder" || u.kind === "connection") view.reveal(u.kind, u.id);
@@ -782,6 +793,9 @@
       </div>
     </header>
 
+    {#if editing && cred.kind === "key" && cred.storage_mode === "managed"}
+      <p class="muted">The key itself is replaced further down, with <strong>Rotate key…</strong>.</p>
+    {/if}
     {#if deleteErr}<div class="err inline-err">{deleteErr}</div>{/if}
     {#if credentials.storeIssues.get(cred.id)}
       <p class="warn-text store-issue">Unavailable on this machine. {credentials.storeIssues.get(cred.id)?.reason}</p>
@@ -871,7 +885,7 @@
       <!-- Password / API token history: sealed previous values, last
            5 rotations. Lazy-loaded; collapsed by default to avoid
            leaking the count on detail-pane open. -->
-      {#if cred.kind === "password" || cred.kind === "api_token"}
+      {#if cred.kind === "password" || cred.kind === "api_token" || cred.kind === "key"}
         <div class="history-section">
           <button class="history-toggle" onclick={toggleSecretHistory}>
             {secretHistoryOpen ? "▾" : "▸"} Previous secrets
@@ -896,11 +910,15 @@
                     </div>
                     <div class="history-actions">
                       {#if revealedHistory[h.id]}
-                        <input
-                          readonly
-                          class="mono history-val"
-                          value={revealedHistory[h.id]}
-                        />
+                        {#if cred.kind === "key"}
+                          <textarea readonly rows="6" class="mono history-val" value={revealedHistory[h.id]}></textarea>
+                        {:else}
+                          <input
+                            readonly
+                            class="mono history-val"
+                            value={revealedHistory[h.id]}
+                          />
+                        {/if}
                         <button onclick={() => copyHistorySecret(h.id)}>Copy</button>
                         <button onclick={() => hideHistorySecret(h.id)}>Hide</button>
                       {:else}
@@ -1026,11 +1044,11 @@
       {#if rotateOpen}
         <div class="form">
           <div class="toggle-btns">
-            <button class:active={rotateMode === "generate"} onclick={() => (rotateMode = "generate")}>
-              Generate new keypair
-            </button>
             <button class:active={rotateMode === "import"} onclick={() => (rotateMode = "import")}>
-              Import PEM
+              Paste a key you have
+            </button>
+            <button class:active={rotateMode === "generate"} onclick={() => (rotateMode = "generate")}>
+              Generate a new one
             </button>
           </div>
           {#if rotateMode === "import"}
@@ -1041,7 +1059,7 @@
               <PasswordInput bind:value={rotatePassphrase} placeholder="Leave empty if not encrypted" />
             </label>
           {:else}
-            <p class="muted">A new keypair will be generated matching the current key type. The old key will be overwritten in the vault.</p>
+            <p class="muted">A new keypair of the same type is made here. No server knows it yet: put its public key on them before you use it. The old key is kept under Previous secrets.</p>
           {/if}
           {#if rotateErr}<div class="err">{rotateErr}</div>{/if}
           <div class="row-btns">
@@ -1050,7 +1068,7 @@
               disabled={rotating || (rotateMode === "import" && !rotatePem)}
               onclick={doRotateKey}
             >
-              {rotating ? "Rotating…" : rotateMode === "generate" ? "Generate & replace" : "Import & replace"}
+              {rotating ? "Rotating…" : rotateMode === "generate" ? "Generate & replace" : "Replace the key"}
             </button>
             <button onclick={() => { rotateOpen = false; rotatePem = ""; rotatePassphrase = ""; rotateErr = null; }}>Cancel</button>
           </div>
@@ -1219,6 +1237,10 @@
         {/each}
       </ul>
     {/if}
+
+    {#key cred.id}
+      <CredentialLogins {cred} changed={changed?.credId === cred.id ? changed.open : null} />
+    {/key}
 
     <!-- History -->
     <h2>History</h2>

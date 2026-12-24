@@ -102,6 +102,10 @@ type PromptHop struct {
 	// Switched: User was typed at an earlier password prompt of this connect
 	// in place of the configured one.
 	Switched bool
+	// What was offered before this prompt and refused: the credential's key,
+	// a stored password.
+	CredentialID                string
+	KeyRefused, PasswordRefused bool
 }
 
 // PromptReply is what the user answered.
@@ -200,6 +204,11 @@ type hopLogin struct {
 	hostKey    []byte // the key accepted in this attempt
 	stop       error  // set once a prompt was cancelled or the account changed
 
+	credentialID string
+	hasKeys      bool // the credential brought keys to offer
+	keyRefused   bool
+	pwRefused    bool // a stored password was
+
 	// What a check reads when the login was not finished (asksMore).
 	unanswered bool // the server asked something nothing is saved for
 	partial    int  // methods the server took and wants more after
@@ -229,6 +238,7 @@ func (l *hopLogin) nextMethod(c *ssh.ClientAuthContext) (ssh.AuthMethod, error) 
 			l.partial, l.triedThen = n, len(c.TriedMethods)
 		}
 		l.rejected = len(c.TriedMethods) - l.triedThen
+		l.keyRefused = l.hasKeys && slices.Contains(c.TriedMethods, "publickey")
 	}
 	return nil, l.stop
 }
@@ -256,6 +266,11 @@ func (l *hopLogin) ask(name, instruction string, prompts []InteractiveAuthPrompt
 	if l.user != nil {
 		hop.User = l.user()
 	}
+	if !hop.Switched {
+		l.mu.Lock()
+		hop.CredentialID, hop.KeyRefused, hop.PasswordRefused = l.credentialID, l.keyRefused, l.pwRefused
+		l.mu.Unlock()
+	}
 	ctx := l.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -276,6 +291,19 @@ func (l *hopLogin) ask(name, instruction string, prompts []InteractiveAuthPrompt
 		l.commit = r.Commit
 	}
 	return r.Answers, nil
+}
+
+// offers notes what the hop's credential brings, for hop.KeyRefused.
+func (l *hopLogin) offers(credentialID string, m *AuthMaterial) {
+	l.mu.Lock()
+	l.credentialID, l.hasKeys = credentialID, len(m.Signers) > 0 || m.Agent != nil
+	l.mu.Unlock()
+}
+
+func (l *hopLogin) refusePassword() {
+	l.mu.Lock()
+	l.pwRefused = true
+	l.mu.Unlock()
 }
 
 // typedUser keeps the commit of the hop's username prompt; a later password
@@ -433,7 +461,14 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 		ki = interactiveKI(l, fill)
 	}
 	if passwordSequence(stored, nil) != nil { // any stored password
-		methods = append(methods, passwordSequence(stored, prompt))
+		after := prompt
+		if prompt != nil {
+			after = func() (string, error) { // reached once every stored one failed
+				l.refusePassword()
+				return prompt()
+			}
+		}
+		methods = append(methods, passwordSequence(stored, after))
 		if ki != nil {
 			methods = append(methods, ki)
 		}
@@ -470,6 +505,9 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 				l.mu.Unlock()
 			}
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
+		}
+		if fill != nil && fill.pwUsed && slices.ContainsFunc(missing, func(i int) bool { return pwQuestionRe.MatchString(questions[i]) && fill.refused(questions[i]) }) {
+			l.refusePassword()
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
 		for j, i := range missing {

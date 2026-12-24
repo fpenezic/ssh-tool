@@ -12,7 +12,7 @@ import { catalogBindGate } from "./catalogBindGate.svelte";
 import { vncSessions } from "./vncState.svelte.ts";
 import { kafkaTabs, kafkaEnabledFor } from "./kafkaState.svelte";
 import { connectionCheck } from "./connectionCheck.svelte";
-import { offerFolderSettings } from "./folderSettings";
+import { afterMove, beforeMove, type MovedFrom } from "./folderSettings";
 import { serviceCards, toggleCard } from "./serviceCards.svelte.ts";
 import { dbTabs, dbEnabledFor, dbTabTitle, dbTargetsFor, dbTreeRows } from "./dbState.svelte";
 import { askLogin } from "./loginModal.svelte.ts";
@@ -294,7 +294,8 @@ class ConnectionActionsStore {
     this.movePending = null;
     if (!m) return;
     const leaving = new Set(m.connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== targetFolderId));
-    const moved: string[] = [];
+    const was = beforeMove([...leaving]);
+    const moved: MovedFrom[] = [];
     // Run sequentially: parallel updates against the same SQLite file
     // produce "database is locked" failures which the IPC layer swallows
     // - we'd then see ~50% of the rows actually move and no error.
@@ -305,7 +306,7 @@ class ConnectionActionsStore {
           folderId: targetFolderId ?? undefined,
           clearFolder: targetFolderId === null,
         });
-        if (leaving.has(id)) moved.push(id);
+        moved.push(...was.filter((x) => x.id === id));
       } catch (e) { console.error("move conn failed", id, e); }
     }
     for (const id of m.folderIds) {
@@ -317,7 +318,7 @@ class ConnectionActionsStore {
         });
       } catch (e) { console.error("move folder failed", id, e); }
     }
-    if (await tree.load()) offerFolderSettings(moved);
+    if (await tree.load()) afterMove(moved);
   }
 
   cancelMove() { this.movePending = null; }

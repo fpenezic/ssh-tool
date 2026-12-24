@@ -1399,7 +1399,7 @@
       // The inherited chain runs through this connection itself: it is the
       // bastion of that folder and is dialled directly.
       if (!hops.length && v.chain) return { hops, note: `Direct: ${inh.from.name} sends its connections through this one.` };
-      return { hops, note: `From ${inh.from.name}.` };
+      return { hops, note: `Jump host${hops.length === 1 ? "" : "s"} from ${inh.from.name}.` };
     }
     if (inh.from && v?.kind === "none") return { hops: [], note: `Direct: ${inh.from.name} clears the chain.` };
     return { hops: [], note: "Direct, no jump host." };
@@ -1569,9 +1569,13 @@
   const folderTab = $derived<EdTab>(folderTabs.some((t) => t.id === edTabPref) ? edTabPref : "general");
   const folderSub = $derived.by(() => {
     if (!folder) return "";
+    // An inventory's hosts are no saved connections, but they are what is in it.
+    const hosts = tree.isDynamic(folder.id) ? (tree.dynamicEntries[folder.id]?.length ?? null) : 0;
     const n = tree.connectionsIn(folder.id).length;
     const path = folderPathOf(folder.parent_id);
-    const count = `${n} connection${n === 1 ? "" : "s"}`;
+    const parts = hosts !== 0 ? [hosts === null ? "inventory" : `${hosts} host${hosts === 1 ? "" : "s"}`] : [];
+    if (n > 0 || !parts.length) parts.push(`${n} connection${n === 1 ? "" : "s"}`);
+    const count = parts.join(", ");
     return path ? `${count} - in ${path}` : count;
   });
   const folderInhOpenAs = $derived(inheritedOpenAs(folder?.parent_id));
@@ -2878,6 +2882,7 @@
     <div class="form">
       <p class="section-label span-2">Inherited by the connections and subfolders in this folder unless they set their own value.</p>
       <div class="span-2"><JumpChainEditor
+        topLevel={!folder.parent_id}
         value={editingFolder.jumpHost}
         onChange={(v) => { if (editingFolder) editingFolder = { ...editingFolder, jumpHost: v }; }}
       /></div>

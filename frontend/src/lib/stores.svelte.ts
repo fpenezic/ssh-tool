@@ -2835,7 +2835,8 @@ class SessionStore {
   // Wired from the disconnected handler when terminalPrefs.closeOnCleanExit
   // is on and the backend reported a clean shell exit. Drops the leaf
   // (or whole tab if it was alone) and removes the session entry.
-  autoCloseSession(sessionId: string) {
+  // stay: closed from another page, which keeps the view and the focus.
+  autoCloseSession(sessionId: string, stay = false) {
     // Find every pane that pointed at this session and close them.
     // countLeavesForSession returns 0 once all leaves are gone, at
     // which point the tab is already removed by closePane.
@@ -2855,6 +2856,7 @@ class SessionStore {
     else if (kind === "db") api.dbClose(sessionId).catch(() => {});
     else api.sshDisconnect(sessionId).catch(() => {});
     this.remove(sessionId);
+    if (stay) return;
     if (paneTabs.tabs.length === 0) {
       // Match closeTab() behaviour: bounce to Connections if nothing
       // left to look at.
@@ -3007,6 +3009,8 @@ export interface AuthPrompt {
   saveLocked?: boolean;
   // username prompt: the Remember box starts unticked.
   rememberOff?: boolean;
+  // What was offered before this prompt and refused, one sentence.
+  refused?: string;
   // password prompt: the account can be changed next to the password.
   canSwitchUser?: boolean;
   // A jump host's place in the chain; step 0 = the connection's own host.

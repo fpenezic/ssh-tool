@@ -10,8 +10,10 @@
     // The connection being edited, left out of the bastion picker (a
     // connection cannot jump through itself).
     selfId?: string;
+    // A folder with none above it has nothing to inherit.
+    topLevel?: boolean;
   }
-  let { value, onChange, selfId }: Props = $props();
+  let { value, onChange, selfId, topLevel = false }: Props = $props();
 
   // A hop is either typed in (hostname, port, user, credential) or a saved
   // connection used as the bastion. A reference keeps one source of truth:
@@ -141,7 +143,7 @@
     <strong>Jump chain</strong>
     <div class="actions">
       {#if value === undefined}
-        <span class="muted">inherited from folder</span>
+        <span class="muted">{topLevel ? "none" : "inherited from folder"}</span>
         <button onclick={addHop} title="Override with a jump chain">+ Add hop</button>
         <button onclick={explicitNoJump} title="Block inherited jumps for this connection">No jump</button>
       {:else if value.kind === "none"}

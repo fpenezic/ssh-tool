@@ -886,6 +886,7 @@ func connect(
 				// The agent connection is only needed for the handshakes.
 				defer auth.Close()
 				material = auth
+				login.offers(cred.ID, auth)
 				methods = auth.ToAuthMethods()
 				var algos []string
 				for _, signer := range auth.Signers {

@@ -5,7 +5,7 @@ interface PromptState {
   // An empty answer comes back as "" instead of null (Cancel stays null).
   allowEmpty: boolean;
   // A folder to choose next to the text (askNewFolder).
-  folder?: { items: { value: string; path: string }[]; value: string };
+  folder?: { items: { value: string; path: string }[]; value: string; near: string };
   resolve: (value: string | null) => void;
 }
 
@@ -49,7 +49,7 @@ export const promptModal = new PromptModalStore();
 
 /** Name and place of a new folder; "" is the top level. Null on Cancel. */
 export async function askNewFolder(items: { value: string; path: string }[], value: string): Promise<{ name: string; parentId: string } | null> {
-  const folder = $state({ items, value });
+  const folder = $state({ items, value, near: value });
   const name = await promptModal.show("Folder name?", { folder });
   return name ? { name, parentId: folder.value } : null;
 }

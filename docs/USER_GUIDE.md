@@ -764,7 +764,7 @@ When a credential is selected:
   seconds, then auto-hides. Password / passphrase / token-secret
   input fields throughout the credential editor carry an inline eye
   toggle to unmask what you're typing before saving.
-- **Rotate** - generates a new key or imports a pasted private key in PEM/OpenSSH format (with its passphrase, if it has one). For password credentials, rotate writes a new password into the vault.
+- **Rotate** - replaces the key with one you paste in PEM/OpenSSH format (with its passphrase, if it has one), or generates a new one, whose public key you then put on the servers. The old key is kept under **Previous secrets**. After the change the page says which open sessions still run on the old key or password and offers to close them. When a folder on your ssh config uses the credential, it also names the key files `ssh` in a terminal still reads. For password credentials, rotate writes a new password into the vault.
 - **PuTTY .ppk keys** - the key importer accepts a PuTTY `.ppk` (v2 or
   v3) as well as OpenSSH/PEM: paste it into the private-key box, or use
   **Browse .ppk** on the file-reference kind. It is converted to OpenSSH
@@ -779,11 +779,12 @@ When a credential is selected:
   target, each with what it uses the credential for. Click a folder or
   connection to reveal it in the Connections view; a network profile
   opens on its Settings tab, the others open their Settings section.
+- **Check all logins** - signs in on every SSH connection that uses the credential, directly or through a folder, one after another, opens no shell and lists the result for each.
 - **Delete** - refused while anything in **Used by** still points at
   the credential, so nothing is left referencing a deleted one.
 - **History** - list of past rotations (timestamp / note /
   rotated_by). Metadata-only audit trail.
-- **Previous secrets** (passwords + API tokens) - collapsible
+- **Previous secrets** (passwords, API tokens and keys) - collapsible
   panel listing up to the last 5 rotations, newest first. Every
   successful rotation seals the previous value into the vault
   automatically; click **Reveal** for a 30-second view, **Copy**

@@ -18,7 +18,7 @@
   import DbErTab from "./DbErTab.svelte";
   import { sessions } from "./stores.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
-  import { errMsg } from "./connectErrors";
+  import { errMsg, tabErr } from "./connectErrors";
   import { formatBytes } from "./kafkaFormat";
   import { IconActivity, IconRefresh, IconPlus, IconDb, IconX, IconTable, IconView, IconSql, IconChevronRight, IconChevronDown, IconGraph, IconCopy, IconDownload, IconFile, IconHash } from "./iconMap";
   import { contextMenu, type MenuItem } from "./contextMenu.svelte.ts";
@@ -375,7 +375,7 @@
       const cur = srv.database || st.database;
       if (cur && expanded[cur] === undefined) toggle(cur, true);
     } catch (e) {
-      loadErr = errMsg(e);
+      loadErr = tabErr(e);
       sessions.setStatus(sessionId, "error", loadErr);
       try {
         info = await api.dbStatus(sessionId);
@@ -396,7 +396,7 @@
     try {
       objects[db] = (await api.dbObjects(sessionId, db, showSystem)) ?? [];
     } catch (e) {
-      objects[db] = { error: errMsg(e) };
+      objects[db] = { error: tabErr(e) };
     }
   }
   function toggle(db: string, open?: boolean) {

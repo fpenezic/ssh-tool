@@ -1,7 +1,7 @@
 // Pure helpers for tree drag & drop. Stateless; the actual drag state
 // lives in `drag` in stores.svelte.ts (shared with split-view DnD).
 
-import { offerFolderSettings } from "./folderSettings";
+import { afterMove, beforeMove, type MovedFrom } from "./folderSettings";
 import { api, type Folder, type Connection } from "./api";
 import { tree } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
@@ -217,6 +217,7 @@ export async function applyDrop(
 
   const { parentId, sortOrder } = resolveDropTarget(targetKind, target, intent);
   const siblingUpdates = renumber(parentId, sourceKind, sourceId, sortOrder);
+  const was = sourceKind === "connection" && (tree.connectionById(sourceId)?.folder_id ?? null) !== parentId ? beforeMove([sourceId]) : [];
 
   if (sourceKind === "folder") {
     await api.foldersUpdate({
@@ -231,8 +232,6 @@ export async function applyDrop(
       clearFolder: parentId === null,
     });
   }
-  const changedFolder = sourceKind === "connection" && (tree.connectionById(sourceId)?.folder_id ?? null) !== parentId;
-
   for (const s of siblingUpdates) {
     try {
       if (s.kind === "folder") {
@@ -243,7 +242,7 @@ export async function applyDrop(
     } catch (e) { console.error("renumber failed", s, e); }
   }
 
-  if ((await tree.load()) && changedFolder) offerFolderSettings([sourceId]);
+  if ((await tree.load()) && was.length) afterMove(was);
 }
 
 /**
@@ -322,7 +321,8 @@ async function applyMultiToParent(
   // silently stayed put. Sequential is plenty fast at any realistic
   // multi-select size.
   const leaving = new Set(connIds.filter((id) => (tree.connectionById(id)?.folder_id ?? null) !== destParentId));
-  const moved: string[] = [];
+  const was = beforeMove([...leaving]);
+  const moved: MovedFrom[] = [];
   for (const id of connIds) {
     try {
       await api.connectionsUpdate({
@@ -330,7 +330,7 @@ async function applyMultiToParent(
         folderId: destParentId ?? undefined,
         clearFolder: destParentId === null,
       });
-      if (leaving.has(id)) moved.push(id);
+      moved.push(...was.filter((m) => m.id === id));
     } catch (e) { console.error("multi-drop conn failed", id, e); }
   }
   for (const id of safeFolders) {
@@ -342,7 +342,7 @@ async function applyMultiToParent(
       });
     } catch (e) { console.error("multi-drop folder failed", id, e); }
   }
-  if (await tree.load()) offerFolderSettings(moved);
+  if (await tree.load()) afterMove(moved);
 }
 
 /**

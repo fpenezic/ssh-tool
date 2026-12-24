@@ -403,6 +403,7 @@ func dialChainFrom(
 				// The agent connection is only needed for the handshakes.
 				defer auth.Close()
 				material = auth
+				login.offers(cred.ID, auth)
 				methods = auth.ToAuthMethods()
 			}
 		}

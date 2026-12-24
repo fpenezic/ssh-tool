@@ -91,6 +91,13 @@ type AuthPromptEvent struct {
 	// CanSwitchUser: the username can be edited next to the password
 	// (answers[2]); another one signs in as that user instead.
 	CanSwitchUser bool `json:"can_switch_user,omitempty"`
+	// What was tried before asking and refused: a credential's key (its id
+	// and name), a saved password. ConnectionID is the saved connection it is
+	// about, "" for others; the window reads there where the values are set.
+	RefusedKeyID    string `json:"refused_key_id,omitempty"`
+	RefusedKey      string `json:"refused_key,omitempty"`
+	RefusedPassword bool   `json:"refused_password,omitempty"`
+	ConnectionID    string `json:"connection_id,omitempty"`
 	PromptJump
 }
 
@@ -207,6 +214,15 @@ func (a *App) promptInteractiveAuth(ctx context.Context, hop sshlayer.PromptHop,
 	} else if t = promptTargetFor(hop.Host); t != nil && t.offerSave && isPasswordChallenge(prompts) {
 		offer = true
 		ev.SaveFor = t.name
+	}
+	ev.RefusedPassword, ev.ConnectionID = hop.PasswordRefused, hop.ConnectionID
+	if !jump && t != nil {
+		ev.ConnectionID = t.connID
+	}
+	if hop.KeyRefused {
+		if c, err := a.db.GetCredential(hop.CredentialID); err == nil && c != nil {
+			ev.RefusedKeyID, ev.RefusedKey = c.ID, c.Name
+		}
 	}
 	if !offer {
 		ev.SaveFor = ""

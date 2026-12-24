@@ -82,6 +82,7 @@
   import { appPrefs } from "./lib/appPrefs.svelte";
   import { updateCheck } from "./lib/updateCheck.svelte";
   import { desktopAlerts } from "./lib/desktopAlerts.svelte";
+  import { refusedText } from "./lib/refusedLogin";
   import { sshHostModal } from "./lib/sshHostModal.svelte.ts";
   import SshConfigHostModal from "./lib/SshConfigHostModal.svelte";
   import { dynEditor } from "./lib/dynEditor.svelte";
@@ -927,6 +928,7 @@
       saveFor: data.save_for || undefined,
       saveLocked: !!data.save_locked,
       canSwitchUser: !!data.can_switch_user,
+      refused: refusedText(data) || undefined,
       ...jumpOf(data),
     });
   });
@@ -1824,6 +1826,7 @@
       saveLocked={authPromptStore.pending.saveLocked}
       rememberOff={authPromptStore.pending.rememberOff}
       canSwitchUser={authPromptStore.pending.canSwitchUser}
+      refused={authPromptStore.pending.refused}
       jumpName={authPromptStore.pending.jumpName}
       jumpStep={authPromptStore.pending.jumpStep}
       jumpSteps={authPromptStore.pending.jumpSteps}

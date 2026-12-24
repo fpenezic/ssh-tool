@@ -12,7 +12,7 @@
   import { confirmKafkaDestructive } from "./kafkaConfirm";
   import { showPrompt } from "./promptModal.svelte.ts";
   import { toast } from "./toast.svelte.ts";
-  import { errMsg } from "./connectErrors";
+  import { errMsg, tabErr } from "./connectErrors";
   import { IconRefresh, IconTrash, IconPlus } from "./iconMap";
 
   interface Props {
@@ -44,7 +44,7 @@
     try {
       detail = await api.kafkaTopicDetail(clusterId, topic);
     } catch (e) {
-      loadErr = errMsg(e);
+      loadErr = tabErr(e);
     }
   }
   $effect(() => {

@@ -14,7 +14,7 @@
   import { formatCount, parseConfigLines } from "./kafkaFormat";
   import { isMobile } from "./platform";
   import { toast } from "./toast.svelte.ts";
-  import { errMsg } from "./connectErrors";
+  import { errMsg, tabErr } from "./connectErrors";
   import { IconRefresh, IconPlus, IconKafka, IconX } from "./iconMap";
 
   interface Props {
@@ -130,7 +130,7 @@
       info = await api.kafkaStatus(sessionId);
       kafkaTabs.set(info);
     } catch (e) {
-      loadErr = errMsg(e);
+      loadErr = tabErr(e);
     }
   }
 
@@ -158,7 +158,7 @@
         if (!listed.some((t) => t.name === tabTopic(key)) && !listening(key)) closeTopic(key);
       }
     } catch (e) {
-      loadErr = errMsg(e);
+      loadErr = tabErr(e);
       setTabStatus("error", loadErr);
     } finally {
       loading = false;
