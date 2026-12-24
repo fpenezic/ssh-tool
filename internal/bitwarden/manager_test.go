@@ -2,6 +2,7 @@ package bitwarden
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -236,5 +237,103 @@ func TestManagerSyncRefused(t *testing.T) {
 	syncer.offline = false
 	if fresh, err := m.Sync(srv.ID); err != nil || fresh == FreshStale {
 		t.Fatalf("back again: %v, %v", fresh, err)
+	}
+}
+
+// An answer that cannot be read does not replace the copy that can.
+func TestManagerUnreadableAnswerKeepsCache(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &fakeSyncer{payload: fx.sync}
+	m, db, srv := newTestManager(t, fx, syncer)
+	ref := store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	before, err := db.GetBitwardenServer(srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncer.payload = []byte(`{"profile":{"key":"9.unknown"}}`)
+	if _, err := m.Sync(srv.ID); err == nil {
+		t.Fatal("an unreadable answer was taken")
+	}
+	if after, err := db.GetBitwardenServer(srv.ID); err != nil || after.LastHash != before.LastHash {
+		t.Fatalf("it was recorded as the last sync: %v", err)
+	}
+	m.Forget() // as after a restart
+	syncer.offline = true
+	if sec, fresh, err := m.Resolve(ref); err != nil || sec != "personal-pass" || fresh != FreshStale {
+		t.Fatalf("offline: %q, %v, %v", sec, fresh, err)
+	}
+}
+
+// hookSyncer runs during while the request is out.
+type hookSyncer struct {
+	payload []byte
+	during  func()
+	urls    []string
+}
+
+func (h *hookSyncer) Sync(srv store.BitwardenServer, _ Credentials) ([]byte, error) {
+	h.urls = append(h.urls, srv.ServerURL)
+	if h.during != nil {
+		h.during()
+	}
+	return h.payload, nil
+}
+
+// An answer of the server a registration named before is not kept for the one
+// it names now.
+func TestManagerLateAnswerAfterChange(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &hookSyncer{payload: fx.sync}
+	m, db, srv := newTestManager(t, fx, syncer)
+	changed := srv
+	changed.ServerURL = "https://other.example.com"
+	syncer.during = func() {
+		if _, err := db.UpdateBitwardenServer(changed); err != nil {
+			t.Error(err)
+		}
+		m.DeleteCache(srv.ID)
+	}
+	if _, err := m.Sync(srv.ID); err == nil {
+		t.Fatal("the late answer was taken")
+	}
+	if _, err := m.readCache(srv.ID); err == nil {
+		t.Fatal("the late answer is on disk")
+	}
+	// A caller that read the registration before the change asks the new server.
+	syncer.during = nil
+	if _, err := m.ensureOpen(srv, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := syncer.urls[len(syncer.urls)-1]; got != changed.ServerURL {
+		t.Fatalf("asked %s", got)
+	}
+}
+
+// A copy that cannot be stored does not stop the login it was fetched for.
+func TestManagerCacheWriteFails(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &fakeSyncer{payload: fx.sync}
+	m, db, srv := newTestManager(t, fx, syncer)
+	good := m.cacheDir
+	m.cacheDir = filepath.Join(good, "file")
+	if err := os.WriteFile(m.cacheDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref := store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword}
+	if sec, fresh, err := m.Resolve(ref); err != nil || sec != "personal-pass" || fresh != FreshFetched {
+		t.Fatalf("%q, %v, %v", sec, fresh, err)
+	}
+	if got, err := db.GetBitwardenServer(srv.ID); err != nil || got.LastHash != "" {
+		t.Fatalf("recorded as stored: %v", err)
+	}
+	m.cacheDir = good
+	if _, err := m.Sync(srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.readCache(srv.ID); err != nil {
+		t.Fatalf("the next sync did not store it: %v", err)
 	}
 }

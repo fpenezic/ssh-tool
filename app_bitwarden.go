@@ -246,6 +246,7 @@ func (a *App) BitwardenSync(id string) (string, error) {
 	fresh, err := a.bitwarden.Sync(id)
 	if err != nil {
 		if kept := (*bitwarden.KeptCopyError)(nil); errors.As(err, &kept) {
+			a.recordAudit("bitwarden.sync", id, map[string]string{"freshness": string(bitwarden.FreshStale), "result": "refused"})
 			go a.catalogBitwardenChanged() // that copy can be read all the same
 		}
 		return "", err
