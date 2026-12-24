@@ -29,7 +29,10 @@ const badChars = "'`\"$\\;&<>|(){}"
 // value, in the app or in ssh.
 func (h HostLines) Clean() (HostLines, error) {
 	h.Name, h.User = strings.TrimSpace(h.Name), strings.TrimSpace(h.User)
-	h.Address = strings.Trim(strings.TrimSpace(h.Address), "[]")
+	h.Address = strings.TrimSpace(h.Address)
+	if a := h.Address; strings.HasPrefix(a, "[") && strings.HasSuffix(a, "]") {
+		h.Address = a[1 : len(a)-1]
+	}
 	switch {
 	case h.Name == "":
 		return h, errors.New("the host needs a name")
@@ -64,8 +67,8 @@ func (h HostLines) Clean() (HostLines, error) {
 				return h, fmt.Errorf("jump host %q: %q is not a port", hop, port)
 			}
 			host = name
-		} else if in, ok := strings.CutPrefix(host, "["); ok {
-			host = strings.TrimSuffix(in, "]")
+		} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+			host = host[1 : len(host)-1]
 		} else if strings.Contains(host, ":") {
 			return h, fmt.Errorf("jump host %q: write an IPv6 address in [brackets]", hop)
 		}
@@ -167,6 +170,19 @@ func splitLines(text string) (lines []string, eol string) {
 		eol = "\r\n"
 	}
 	return strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), eol
+}
+
+// OwnHosts are the names with a section of their own in text, those ReadHost
+// finds.
+func OwnHosts(text string) map[string]bool {
+	lines, _ := splitLines(text)
+	out := map[string]bool{}
+	for _, s := range sections(lines) {
+		if len(s.names) == 1 {
+			out[s.names[0]] = true
+		}
+	}
+	return out
 }
 
 // ReadHost is what text says under "Host name", and whether it has such a

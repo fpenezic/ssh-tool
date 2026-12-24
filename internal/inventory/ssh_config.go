@@ -97,6 +97,8 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 			if t, err = readSSHConfig(path, &budget); err != nil {
 				return "", err
 			}
+		} else if budget -= len(t); budget < 0 {
+			return "", fmt.Errorf("%s: too large for an ssh config", path)
 		}
 		t = strings.TrimPrefix(t, "\ufeff")
 		if path == f.own {
@@ -313,6 +315,7 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, e
 		return hops
 	}
 
+	owned := sshconfig.OwnHosts(own)
 	out := make([]Entry, 0, len(parsed.Entries))
 	for i := range parsed.Entries {
 		e := &parsed.Entries[i]
@@ -325,7 +328,7 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, e
 			Jumps: route(e), Direct: e.Direct(),
 			IdentityFiles: e.KeyPaths(), NotApplied: append(e.NotApplied(), undecided[e.Alias]...),
 		}
-		_, h.Own = sshconfig.ReadHost(own, e.Alias)
+		h.Own = owned[e.Alias]
 		if n := len(e.Forwards); n > 0 {
 			h.NotApplied = append(h.NotApplied, fmt.Sprintf("port forwards: %d", n))
 		}
