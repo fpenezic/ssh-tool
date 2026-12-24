@@ -14,7 +14,7 @@
   import { api } from "./api";
   import { errMsg } from "./connectErrors";
   import { withTakeover } from "./connectionActions.svelte";
-  import { tree, selection, credentials } from "./stores.svelte";
+  import { tree, selection, credentials, view } from "./stores.svelte";
   import PasswordInput from "./PasswordInput.svelte";
   import { clickOutside } from "./clickOutside";
   import { IconX } from "./iconMap";
@@ -28,9 +28,10 @@
   type Props = {
     parentId: string | null;
     existingFolderId: string | null;
+    initialProvider?: string;
     onClose: () => void;
   };
-  let { parentId, existingFolderId, onClose }: Props = $props();
+  let { parentId, existingFolderId, initialProvider = "", onClose }: Props = $props();
 
   const isEdit = $derived(!!existingFolderId);
 
@@ -48,7 +49,7 @@
     | "netbird";
 
   let name = $state("");
-  let provider = $state<ProviderId>("proxmox");
+  let provider = $state<ProviderId>(untrack(() => initialProvider as ProviderId) || "proxmox");
   let refreshSeconds = $state<number>(300);
 
   // Per-provider hostname-source vocabulary. Keys must match the
@@ -435,8 +436,9 @@
     saving = true;
     try {
       const cfg = buildConfig();
+      let created: string | null = null;
       if (!isEdit) {
-        await api.dynamicFolderCreate({
+        const f = await api.dynamicFolderCreate({
           parent_id: parentId,
           name: name.trim(),
           settings: {},
@@ -444,6 +446,7 @@
           config: cfg,
           refresh_seconds: refreshSeconds,
         });
+        created = f?.id ?? null;
       } else {
         // Token is a credential reference now; nothing to re-confirm
         // on edit. Secret rotation goes through the Credentials view.
@@ -455,7 +458,9 @@
         });
       }
       await tree.load();
-      if (existingFolderId) selection.select({ kind: "folder", id: existingFolderId });
+      if (created) view.setTab("connections"); // it may have been opened from Settings
+      const id = existingFolderId ?? created;
+      if (id) selection.select({ kind: "folder", id });
       onClose();
     } catch (e: any) {
       err = errMsg(e);

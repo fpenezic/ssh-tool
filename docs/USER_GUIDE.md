@@ -3931,7 +3931,7 @@ never auto-import for security).
 
 ### ssh_config import
 
-To follow the file instead of copying it once, make a [dynamic folder](#dynamic-inventory) with the provider **SSH config file**.
+To follow the file instead of copying it once, make a [dynamic folder](#dynamic-inventory) with the provider **SSH config file**; **Follow this file instead...** opens it.
 
 Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes a connection with everything that applies to it, worked out as ssh does: from the top, every block that matches, the first value wins. `Host *` and `Host web-*` are not connections, but what they set reaches the hosts they match.
 

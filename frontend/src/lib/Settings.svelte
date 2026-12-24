@@ -14,6 +14,7 @@
   import BitwardenSettings from "./BitwardenSettings.svelte";
   import CatalogSettings from "./CatalogSettings.svelte";
   import InfisicalSettings from "./InfisicalSettings.svelte";
+  import { dynEditor } from "./dynEditor.svelte";
   import { windowChrome } from "./windowChrome.svelte";
   import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type IdentityKey, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
@@ -7305,7 +7306,8 @@
         {/each}
       </select>
     </label>
-    <p class="hint">This copies the hosts once. To follow <code>~/.ssh/config</code> as it changes, make a dynamic folder with the provider <strong>SSH config file</strong>.</p>
+    <p class="hint">This copies the hosts once. To follow <code>~/.ssh/config</code> as it changes, make a folder that reads it instead.
+      <button type="button" class="link-btn" onclick={() => dynEditor.showNew(sshConfigTargetFolderID || null, "ssh_config")}>Follow this file instead...</button></p>
     <label>ssh_config text
       <textarea bind:value={sshConfigText} rows="10" placeholder="Host bastion\n  HostName bastion.example.com\n  User ops\n..."></textarea>
     </label>

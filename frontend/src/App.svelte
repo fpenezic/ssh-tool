@@ -1924,6 +1924,7 @@
     <DynamicFolderEditor
       parentId={dynEditor.parentId}
       existingFolderId={dynEditor.existingFolderId}
+      initialProvider={dynEditor.provider}
       onClose={() => dynEditor.close()}
     />
   {/if}
