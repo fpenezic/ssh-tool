@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { refusedText } from "./refusedLogin";
+import { changedLogin } from "./folderSettings";
+import { tabErr } from "./connectErrors";
+import { tree } from "./stores.svelte";
+
+const folder = (id: string, parent_id: string | null, name: string, settings: object) => ({ id, parent_id, name, settings, sort_order: 0 }) as any;
+const conn = (id: string, folder_id: string, overrides: object) => ({ id, folder_id, name: id, hostname: id, overrides, sort_order: 0, tags: [] }) as any;
+
+describe("refusedText", () => {
+  beforeEach(() => {
+    (tree as any).allFolders = [folder("a", null, "Alder", { username: "ihorvat", auth_ref: "k" }), folder("g", "a", "Group 1", {})];
+    (tree as any).allConnections = [conn("web3", "g", { username: "root" }), conn("web1", "g", {})];
+  });
+  it("says where the key and the user come from", () => {
+    expect(refusedText({ connection_id: "web3", user: "root", refused_key: "Alder key", refused_key_id: "k" }))
+      .toBe("Alder key (from Alder) was refused for user root (set on web3).");
+    expect(refusedText({ connection_id: "web1", user: "ihorvat", refused_key: "Alder key", refused_key_id: "k", refused_password: true }))
+      .toBe("Alder key (from Alder) and the saved password were refused for user ihorvat (from Alder).");
+  });
+  it("claims no origin for a value chosen for this connect", () => {
+    expect(refusedText({ connection_id: "web3", user: "me", refused_key: "Other", refused_key_id: "o" })).toBe("Other was refused for user me.");
+    expect(refusedText({ user: "me", refused_password: true })).toBe("The saved password was refused for user me.");
+  });
+  it("is empty when nothing was tried", () => expect(refusedText({ user: "me", connection_id: "web1" })).toBe(""));
+});
+
+it("changedLogin names what a move changes", () => {
+  expect(changedLogin({ username: "a", auth_ref: "k" }, { username: "b", auth_ref: "k" })).toEqual(["username"]);
+  expect(changedLogin({ username: "a" }, { username: "a", network_profile_id: "v" })).toEqual(["network_profile_id"]);
+});
+
+it("tabErr translates a silent VPN and nothing else", () => {
+  const t = tabErr('target b: dial: VPN "office" did not answer (last answer 20:23): dial tcp: lookup b on 10.0.0.1: i/o timeout');
+  expect(t).toContain("VPN office did not answer (last answer 20:23)");
+  expect(t).not.toContain("dial tcp");
+  expect(tabErr("permission denied for table orders")).toBe("permission denied for table orders");
+});

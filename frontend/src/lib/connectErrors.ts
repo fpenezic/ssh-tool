@@ -241,6 +241,16 @@ function unwrap(raw: string): string {
   return s;
 }
 
+// tabErr is errMsg for a database or Kafka tab: when the way there is what
+// failed, in the words of the connection page. Other errors are the server's
+// own and stay as they are.
+export function tabErr(e: unknown): string {
+  const raw = errMsg(e);
+  if (!SILENT_VPN.test(raw)) return raw;
+  const f = explain(raw);
+  return f.hint ? `${f.summary}. ${f.hint}` : f.summary;
+}
+
 export function explain(raw: string): FriendlyError {
   const r = unwrap((raw ?? "").toString());
   const lower = r.toLowerCase();

@@ -195,6 +195,7 @@
     void tree.version;
     return tree.dynamicFolders[folderId] ?? null;
   });
+  const sshConfigPath = $derived(String(tree.dynamicFolders[folderId]?.config?.path ?? "").trim() || "~/.ssh/config");
   const entry = $derived.by(() => {
     void tree.version;
     const list = tree.dynamicEntries[folderId] ?? [];
@@ -765,7 +766,9 @@
       <span class="muted">from <code class="mono">{folder.name}</code></span>
     {/if}
     <span class="muted">·</span>
-    <span class="muted small">{ownSshHost(entry) ? "added in this app, in your ssh config" : "read-only - backed by the provider, not the local DB."}</span>
+    <span class="muted small">{ownSshHost(entry) ? "added in this app, in your ssh config" : provider === "ssh_config"
+      ? `written in ${sshConfigPath} or a file it includes - change it there, the folder follows`
+      : "read-only - comes from the provider"}</span>
   </p>
 
   <section class="facts-grid">

@@ -19,6 +19,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A jump host that cannot reach the server behind it** says so in words instead of a raw channel error.
 - **Show steps** names a bastion's own stored password instead of "signs in with none".
 - **A saved bastion signs in as its own user** when that user comes from its credential. Used as a jump host it took the username of the host behind it.
+- **The password prompt says what was refused**: which key or saved password, for which user, and where the two are set ("Alder key (from Alder) was refused for user root (set on web3)").
+- **Moving a connection to another folder says when its login changes** ("db2 now has another user: deploy (was ops)"), and a click undoes the move.
 - **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
 - Cancelling at the host key or login prompt says so instead of "SSH handshake failed", and an old connect error goes away once you save a login or a setting.
 
@@ -31,6 +33,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A way that died is found out in seconds.** When a VPN or a jump host dies while you work, the next connect says which one instead of waiting on the old session, and gets through by itself when the way is back. A database or Kafka tab says that the SSH connection under it was lost, after about twenty seconds instead of a minute and a half or a bare "unexpected EOF".
 - **A lost terminal says so**: "the connection was lost" instead of a protocol error.
 - **Disk usage, system status** is in the terminal's Tools menu too.
+- **Check all logins** on a credential signs in on every connection that uses it, through folders too, and lists where it fails.
 
 ### Production
 
@@ -78,6 +81,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Editor and display
 
 - **New folder** shows where it will be created and lets you choose another place.
+- **New folder** has **Top level** one click away when a folder is selected.
 - **Delete in the tree** no longer offers to delete the connection when the arrow keys have moved to a database or bookmark row under it.
 - **One Save for a connection.** A typed password (SSH or VNC) is stored by **Save** together with the other changes; the separate **Set** button is gone. Leaving the connection with an unsaved password asks first, as for any other field.
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
@@ -92,6 +96,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A new vault passphrase arrives with sync.** When the vault passphrase was changed on another machine, a pull asks for the new one and applies the passwords and keys right away, instead of asking for a restart. It is this machine's vault passphrase from then on.
 - **A pull leaves this machine's own logins alone.** The SFTP password or key typed into the sync settings and the Dropbox, OneDrive or Google Drive sign-in were replaced by, or deleted for, those of the machine that pushed. With different vault passphrases the sync passphrase, catalog sign-ins and the KeePass and Bitwarden master passwords went the same way.
 - **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
+- **Replacing a key** starts with pasting the one you were given, not with generating a new one, and the old key is kept under **Previous secrets** like a password. Afterwards the page says which open sessions still run on the old key and closes them if you like, and names the key file `ssh` in a terminal still uses.
 - **Pausing a network profile while it connects** keeps the tunnel down; before, a tunnel that was still starting came up anyway.
 - **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
 - **A refused VNC console says why**, in the server's own words.

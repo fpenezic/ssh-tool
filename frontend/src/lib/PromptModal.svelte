@@ -41,7 +41,14 @@
     {#if promptModal.pending.folder}
       {@const f = promptModal.pending.folder}
       <div class="where">
-        <span class="msg">Inside</span>
+        <span class="msg">Where</span>
+        {#if f.near}
+          <!-- The selected folder is only a guess: the other likely place is one click away. -->
+          <div class="places" role="group" aria-label="Where">
+            <button type="button" aria-pressed={f.value === ""} class:on={f.value === ""} onclick={() => (f.value = "")}>Top level</button>
+            <button type="button" aria-pressed={f.value === f.near} class:on={f.value === f.near} onclick={() => (f.value = f.near)}>Inside {f.items.find((i) => i.value === f.near)?.path ?? "the selected folder"}</button>
+          </div>
+        {/if}
         <FolderTreePicker items={f.items} value={f.value} extra={{ value: "", path: "Top level" }} onChange={(v) => (f.value = v)} />
       </div>
     {/if}
@@ -71,6 +78,9 @@
     display: flex; flex-direction: column; gap: 0.7rem;
   }
   .msg { margin: 0; font-size: var(--fs-md); color: var(--subtext0); }
+  .places { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .places button { border: 1px solid var(--surface1); }
+  .places .on { border-color: var(--blue); background: color-mix(in oklab, var(--blue) 18%, transparent); }
   .where { display: flex; flex-direction: column; gap: 0.3rem; }
   .inp {
     width: 100%; box-sizing: border-box;

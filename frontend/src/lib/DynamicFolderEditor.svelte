@@ -1,3 +1,7 @@
+<script module lang="ts">
+  let lastProvider: any = "proxmox";
+</script>
+
 <script lang="ts">
   import { profileKindTitle } from "./networkKind";
   // Editor for a dynamic-inventory folder. Creates a new dynamic
@@ -49,7 +53,7 @@
     | "netbird";
 
   let name = $state("");
-  let provider = $state<ProviderId>(untrack(() => initialProvider as ProviderId) || "proxmox");
+  let provider = $state<ProviderId>(untrack(() => initialProvider as ProviderId) || lastProvider);
   let refreshSeconds = $state<number>(300);
 
   // Per-provider hostname-source vocabulary. Keys must match the
@@ -447,6 +451,7 @@
           refresh_seconds: refreshSeconds,
         });
         created = f?.id ?? null;
+        lastProvider = provider; // the next one is often of the same kind
       } else {
         // Token is a credential reference now; nothing to re-confirm
         // on edit. Secret rotation goes through the Credentials view.

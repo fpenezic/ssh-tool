@@ -25,6 +25,8 @@
     rememberOff?: boolean;
     // auth kind, one password question: the user can be edited too.
     canSwitchUser?: boolean;
+    // What was offered before and refused.
+    refused?: string;
     // A jump host's place in the chain; step 0 = the connection's own host.
     jumpName?: string;
     jumpStep?: number;
@@ -33,7 +35,7 @@
     onRespond: (answers: string[] | null) => void;
     queueLength?: number;
   }
-  let { kind, label, host, port, user, name, instruction, questions, rememberFor, saveFor, saveLocked = false, rememberOff = false, canSwitchUser = false, jumpName = "", jumpStep = 0, jumpSteps = 0, onRespond, queueLength = 0 }: Props = $props();
+  let { kind, label, host, port, user, name, instruction, questions, rememberFor, saveFor, saveLocked = false, rememberOff = false, canSwitchUser = false, refused = "", jumpName = "", jumpStep = 0, jumpSteps = 0, onRespond, queueLength = 0 }: Props = $props();
 
   // On by default: a dynamic host asks again on every connect otherwise.
   // svelte-ignore state_referenced_locally
@@ -126,6 +128,7 @@
         <strong>{target}</strong>{jump ? " is on the way to the host you are opening and" : ` (${label})`} is asking for authentication.
         {#if name}<span class="srv">{name}</span>{/if}
       </p>
+      {#if refused}<p class="refused">{refused}</p>{/if}
       {#if instruction}<p class="instr">{instruction}</p>{/if}
     {/if}
 
@@ -179,6 +182,7 @@
 </div>
 
 <style>
+  .refused { color: var(--yellow-text); }
   .overlay {
     position: fixed; inset: 0;
     background: rgba(0,0,0,0.6);

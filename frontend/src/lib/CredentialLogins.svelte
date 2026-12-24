@@ -1,0 +1,114 @@
+<script lang="ts">
+  // Under a credential's "Used by": checks every connection that signs in with
+  // it, and after a change of the secret says what still runs on the old one.
+  import { api, type CredentialRef } from "./api";
+  import { sessions, tree, view } from "./stores.svelte";
+  import { connectionsWith, keyFilesBeside, sessionsWith } from "./credentialLogins";
+  import { checkSummary } from "./connectionCheck.svelte";
+  import { askOpen } from "./askOpen";
+  import { errMsg } from "./connectErrors";
+
+  // changed: ids of the sessions open when the secret was replaced, null
+  // when it was not.
+  let { cred, changed }: { cred: CredentialRef; changed: string[] | null } = $props();
+
+  const hosts = $derived(connectionsWith(cred.id).filter((c) => !tree.isConnectionDisabled(c.id)));
+  const old = $derived((changed ?? []).filter((id) => sessions.tabs.some((t) => t.sessionId === id && t.status === "connected")));
+  const files = $derived(changed && cred.kind === "key" ? keyFilesBeside(cred.id) : []);
+
+  type Result = { id: string; name: string; tone: "ok" | "warn" | "err"; text: string };
+  let results = $state<Result[]>([]);
+  let total = $state(0);
+  let running = $state(false);
+  let run = ""; // the check under way, for its cancel
+  let stopped = false;
+
+  async function checkAll() {
+    const list = hosts.map((c) => ({ id: c.id, name: c.name }));
+    if (running || !list.length || !(await askOpen(list.map((c) => c.id)))) return;
+    running = true;
+    stopped = false;
+    results = [];
+    total = list.length;
+    for (const c of list) {
+      if (stopped) break;
+      run = crypto.randomUUID();
+      let r: Result;
+      try {
+        const s = checkSummary(await api.connectionCheck(c.id, run));
+        r = { ...c, tone: s?.tone ?? "warn", text: s?.text ?? "No answer to go by." };
+      } catch (e) {
+        r = { ...c, tone: "err", text: errMsg(e) };
+      }
+      if (!stopped) results = [...results, r];
+    }
+    running = false;
+  }
+  function stop() {
+    stopped = true;
+    if (running) void api.connectionCheckCancel(run);
+  }
+  $effect(() => stop); // leaving the credential ends it
+
+  function closeOld() {
+    for (const id of old) sessions.autoCloseSession(id, true);
+  }
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+</script>
+
+{#if changed && (old.length || files.length)}
+  <div class="note">
+    {#if old.length}
+      <p>{n(old.length, "open session")} signed in before the change and {old.length === 1 ? "stays" : "stay"} on the old {cred.kind === "key" ? "key" : "password"}, with the jump hosts on the way.
+        <button type="button" onclick={closeOld}>Close {old.length === 1 ? "it" : "them"}</button></p>
+    {/if}
+    {#if files.length}
+      <p>Your ssh config names {files.length === 1 ? "a key file" : "key files"} for these hosts: <code>{files.join(", ")}</code>. <code>ssh</code> in a terminal still uses {files.length === 1 ? "it" : "them"} until you replace {files.length === 1 ? "that file" : "those files"} too.</p>
+    {/if}
+  </div>
+{/if}
+
+{#if hosts.length > 0}
+  <div class="all">
+    <button type="button" onclick={checkAll} disabled={running} title="Sign in on each with what is saved, one after another, without opening a shell">
+      {running ? `Checking ${Math.min(results.length + 1, total)} of ${total}...` : hosts.length === 1 ? "Check the login" : `Check all ${hosts.length} logins`}
+    </button>
+    {#if running}<button type="button" onclick={stop}>Stop</button>{/if}
+    <span class="muted">Every connection that signs in with it, through folders too.</span>
+  </div>
+  {#if results.length}
+    <ul>
+      {#each results as r (r.id)}
+        <li>
+          <span class="mark {r.tone}" aria-hidden="true">{r.tone === "ok" ? "✓" : r.tone === "warn" ? "!" : "✕"}</span>
+          <button type="button" class="link" onclick={() => view.reveal("connection", r.id)}>{r.name}</button>
+          <span class="muted">{r.text}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{/if}
+
+<style>
+  .note {
+    border-left: 3px solid var(--yellow); background: color-mix(in oklab, var(--yellow) 10%, transparent);
+    padding: 0.5rem 0.7rem; margin: 0.5rem 0; font-size: var(--fs-sm); border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  }
+  .note p { margin: 0.2rem 0; overflow-wrap: anywhere; }
+  .all { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; flex-wrap: wrap; }
+  .muted { color: var(--overlay0); font-size: var(--fs-xs); }
+  button {
+    background: var(--surface0); color: var(--text); border: 0; border-radius: var(--r-sm);
+    padding: 0.3rem 0.7rem; font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: var(--surface1); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .link { background: none; padding: 0; font-weight: 600; }
+  .link:hover:not(:disabled) { background: none; text-decoration: underline; }
+  ul { list-style: none; margin: 0.4rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+  li { display: flex; gap: 0.5rem; align-items: baseline; font-size: var(--fs-sm); }
+  .mark { width: 1rem; text-align: center; }
+  .ok { color: var(--green-text, var(--green)); }
+  .warn { color: var(--yellow-text); }
+  .err { color: var(--red-text); }
+</style>

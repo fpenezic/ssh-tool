@@ -799,6 +799,10 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		note = "key rotated (imported)"
 	}
 	_, _ = s.DB.AppendHistory(id, note, "user", false)
+	// A key replaced by mistake would be gone for good otherwise.
+	if hadPrev && prev != "" && prev != newPrivate {
+		s.keepPreviousSecret(id, prev, note)
+	}
 
 	if now, err := s.DB.GetCredential(id); err == nil {
 		return now, nil
@@ -827,6 +831,11 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 		// Nothing to snapshot (first-time set, locked vault, etc.).
 		return
 	}
+	s.keepPreviousSecret(credID, prev, note)
+}
+
+// keepPreviousSecret is snapshotPreviousSecret for a value already replaced.
+func (s *Service) keepPreviousSecret(credID, prev, note string) {
 	histAccount := HistoryVaultAccountKey()
 	if err := s.Vault.Put(histAccount, prev); err != nil {
 		return
