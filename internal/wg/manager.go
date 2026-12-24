@@ -91,6 +91,7 @@ type asking struct {
 	mu    sync.Mutex
 	since time.Time
 	asked map[string]Status // as they were when asked
+	mute  map[string]bool   // could not even be sent to: this machine is offline
 	over  bool              // the dial ended, a timer that fires now does nothing
 }
 
@@ -111,7 +112,7 @@ func (a *asking) ask() {
 	if a.over {
 		return
 	}
-	a.asked = map[string]Status{}
+	a.asked, a.mute = map[string]Status{}, map[string]bool{}
 	for _, r := range a.t.routes {
 		if _, done := a.asked[r.peer]; done {
 			continue
@@ -126,8 +127,7 @@ func (a *asking) ask() {
 			continue
 		}
 		if p := a.t.dev.LookupPeer(key); p != nil {
-			// Not sent at all (this machine is offline) is no answer either.
-			_ = p.SendHandshakeInitiation(false)
+			a.mute[r.peer] = p.SendHandshakeInitiation(false) != nil
 			a.asked[r.peer] = st
 		}
 	}
@@ -142,10 +142,11 @@ func (a *asking) stop() map[string]Status {
 	defer a.mu.Unlock()
 	a.over = true
 	quiet := map[string]Status{}
-	if a.since.IsZero() || time.Since(a.since) < askLeast {
-		return quiet
-	}
+	waited := time.Since(a.since) >= askLeast
 	for peer, before := range a.asked {
+		if !waited && !a.mute[peer] {
+			continue
+		}
 		if now := a.t.statusOf(peer); !now.heardSince(before) {
 			quiet[peer] = now
 		}

@@ -424,6 +424,9 @@
 
   // ---------- transfers ----------
 
+  // At the end: a file's name can stand before it.
+  const wasCancelled = (p: SftpTransferProgress) => !!p.err?.endsWith("transfer cancelled");
+
   function watchTransfer(transferId: string, direction: "up" | "down" | "copy", name: string) {
     const t: ActiveTransfer = {
       id: transferId, direction, name, bytes: 0, total: 0,
@@ -444,13 +447,13 @@
                 ? { samples: [{ t: at, bytes: p.bytes }], startBytes: p.bytes, startedAt: at }
                 : { samples: pushSample(x.samples, { t: at, bytes: p.bytes }) }),
               finishedAt: p.done ? at : x.finishedAt,
-              // An error can come without the count: what arrived stays.
-              bytes: p.err && !p.bytes ? x.bytes : p.bytes,
+              // The last event can come without the counts.
+              bytes: p.done && !p.bytes ? x.bytes : p.bytes,
               total: p.total || x.total,
               // The end of a cancelled one is no error; one that got through
               // before the cancel did, or failed otherwise, is not cancelled.
-              err: x.cancelled && p.err?.includes("transfer cancelled") ? undefined : p.err,
-              cancelled: x.cancelled && (!p.done || !!p.err?.includes("transfer cancelled")),
+              err: x.cancelled && wasCancelled(p) ? undefined : p.err,
+              cancelled: x.cancelled && (!p.done || wasCancelled(p)),
               filesDone: p.files_done,
               filesTotal: p.files_total,
               currentPath: p.current_path,
@@ -874,8 +877,12 @@
           <span class="pct">
             {#if t.err}
               <span class="bad">{t.err}</span>
+            {:else if t.cancelled && !t.finishedAt}
+              cancelling…
             {:else if t.cancelled}
-              cancelled{#if t.direction !== "down" && t.bytes > 0}, what arrived stays there as a .part and is continued when you do it again{/if}
+              cancelled{#if t.direction !== "down" && t.bytes > 0}{isDir
+                ? ", finished files stay there, an unfinished one is continued when you do it again"
+                : ", what arrived stays there as a .part and is continued when you do it again"}{/if}
             {:else if isDir}
               {t.filesDone}/{t.filesTotal} files · {fmtSize(t.bytes)}/{fmtSize(t.total)}{speedText(t)}
             {:else}

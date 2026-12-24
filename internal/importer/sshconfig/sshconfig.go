@@ -578,9 +578,9 @@ type Summary struct {
 	ConnectionsCreated int                `json:"connections_created"`
 	ConnectionsSkipped int                `json:"connections_skipped"`
 	AliasesMerged      int                `json:"aliases_merged"`
-	JumpLinked         int                `json:"jump_linked"` // connections whose jump hosts are links
+	JumpLinked         int                `json:"jump_linked"`     // connections whose jump hosts are links
 	JumpUnresolved     []carry.NotCarried `json:"jump_unresolved"` // with the connections that go through each
-	JumpExisting       []string           `json:"jump_existing"` // linked to a connection from before, by name
+	JumpExisting       []string           `json:"jump_existing"`   // linked to a connection from before, by name
 	ForwardsCreated    int                `json:"forwards_created"`
 	IdentityFilesNoted int                `json:"identity_files_noted"`
 	NotCarried         []carry.NotCarried `json:"not_carried"`

@@ -16,6 +16,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Jump hosts ask for their login.** A bastion without a username, a credential or a working password used to end the connect with an error ("no username", "no credential assigned"). Now Connect asks, hop by hop, and says which one it is ("Jump host 1 of 2: edge-1"). A bastion can have a different login than the host behind it. **Save** keeps it on the bastion's own connection, for every host behind it. Batch runs and fleet checks still never ask.
 - **Change the username at the password prompt.** The prompt shows who is signing in and you can type another user, for example when a shared connection names a colleague. Tick Save and the username is kept with the password.
 - **Remember a typed username** on a saved connection, as inventory hosts already offered (off by default).
+- **A jump host that cannot reach the server behind it** says so in words instead of a raw channel error.
 - **Show steps** names a bastion's own stored password instead of "signs in with none".
 - **A saved bastion signs in as its own user** when that user comes from its credential. Used as a jump host it took the username of the host behind it.
 - **SSH keys with a passphrase work.** A pasted or generated key with a passphrase was saved but could never sign in. It is now stored without the passphrase, inside the encrypted vault, so a revealed copy has none either. For a key saved earlier, use **Rotate key** in Credentials and paste it again.
@@ -36,7 +37,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag. `Match` blocks on a host name or user are followed too, and a comment at the end of a line is not taken for a part of the value.
 - **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it. That goes for a bastion you already had, when a second config names it the same.
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
-- **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes.
+- **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes. A jump host that matches none of your connections is listed with the connections that use it, a `ProxyCommand` with its whole line.
 
 ### Log tail
 
@@ -62,6 +63,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Files (SFTP)
 
 - **Copy to another server.** Select files and folders in the file browser and use **Copy to server...**, or drag them into another server's file browser. The data goes through your computer without being stored there, so the servers need no connection to each other. Files keep their permissions, and you are asked before anything is replaced. Before, such a drag did nothing and did not say so.
+- **A cancelled transfer** says what stays on the server and that doing it again continues.
 - **Follow shell** is written on its button, which had only arrows that looked like a transfer.
 - **An upload that broke off** no longer risks a gap in the file when it is resumed.
 

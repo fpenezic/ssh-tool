@@ -211,10 +211,16 @@ type Left struct {
 	at   map[string]int
 }
 
+// leftKey: the setting's name in any case is one, its value is not.
+func leftKey(what string) string {
+	name, value, _ := strings.Cut(what, " ")
+	return strings.ToLower(name) + " " + value
+}
+
 // AddMinor is Add for a setting nobody will miss.
 func (l *Left) AddMinor(what, host string) {
 	l.Add(what, host)
-	l.list[l.at[strings.ToLower(what)]].Minor = true
+	l.list[l.at[leftKey(what)]].Minor = true
 }
 
 // Add notes that host had what.
@@ -222,10 +228,10 @@ func (l *Left) Add(what, host string) {
 	if l.at == nil {
 		l.at = map[string]int{}
 	}
-	i, ok := l.at[strings.ToLower(what)]
+	i, ok := l.at[leftKey(what)]
 	if !ok {
 		i = len(l.list)
-		l.at[strings.ToLower(what)] = i
+		l.at[leftKey(what)] = i
 		l.list = append(l.list, NotCarried{What: what, Hosts: []string{}})
 	}
 	for _, h := range l.list[i].Hosts {

@@ -502,3 +502,16 @@ func unresolved(s *Summary) string {
 	}
 	return strings.Join(out, " ")
 }
+
+func TestCommandsThatDifferInCaseAreTwo(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, _ := Parse("Host a\n ProxyCommand /opt/Proxy %h %p\n ForwardAgent yes\nHost b\n proxycommand /opt/proxy %h %p\n forwardagent yes\n")
+	sum, err := Apply(db, cfg, "")
+	if err != nil || len(sum.NotCarried) != 3 {
+		t.Errorf("%+v %v", sum.NotCarried, err)
+	}
+}
