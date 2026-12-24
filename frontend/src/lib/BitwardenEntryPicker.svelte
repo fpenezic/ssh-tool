@@ -87,7 +87,14 @@
       // Refused, with a copy to go on with: list that copy, it may be newer
       // than what is shown here.
       const msg = errMsg(e);
-      if (id === serverId && msg.startsWith("Not synced, the copy from the last sync stays in use")) await loadTree();
+      if (id !== serverId) return;
+      if (msg.startsWith("Not synced, the copy from the last sync stays in use")) await loadTree();
+      else {
+        // Nothing says that the items shown can still be read.
+        tree = [];
+        selCipher = null;
+        selField = "";
+      }
       if (id === serverId) err = err ? `${msg} - ${err}` : msg;
     } finally {
       syncing = false;

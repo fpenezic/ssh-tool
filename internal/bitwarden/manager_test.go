@@ -329,11 +329,33 @@ func TestManagerCacheWriteFails(t *testing.T) {
 	if got, err := db.GetBitwardenServer(srv.ID); err != nil || got.LastHash != "" {
 		t.Fatalf("recorded as stored: %v", err)
 	}
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshUnsaved {
+		t.Fatalf("the one who asked is not told: %v, %v", fresh, err)
+	}
 	m.cacheDir = good
-	if _, err := m.Sync(srv.ID); err != nil {
-		t.Fatal(err)
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshFetched {
+		t.Fatalf("%v, %v", fresh, err)
 	}
 	if _, err := m.readCache(srv.ID); err != nil {
 		t.Fatalf("the next sync did not store it: %v", err)
+	}
+}
+
+// A file on disk that is not the answer its hash names is not taken for it.
+func TestManagerCacheAndHashDisagree(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &fakeSyncer{payload: fx.sync}
+	m, _, srv := newTestManager(t, fx, syncer)
+	if _, err := m.Sync(srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.writeCache(srv.ID, []byte(`{"other":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshFetched {
+		t.Fatalf("%v, %v", fresh, err)
+	}
+	if got, err := m.readCache(srv.ID); err != nil || string(got) != string(fx.sync) {
+		t.Fatalf("the file was not put right: %v", err)
 	}
 }
