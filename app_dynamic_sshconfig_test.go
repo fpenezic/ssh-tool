@@ -204,13 +204,18 @@ func TestSSHConfigHopUser(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	path := filepath.Join(dir, "c")
-	if err := os.WriteFile(path, []byte("Host edge\nHost db\n  User postgres\n  ProxyJump edge,mid.example.com\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("Host edge\nHost db2\nHost db\n  User postgres\n  ProxyJump edge,mid.example.com\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a := &App{db: db, inventory: inventory.NewManager(db, nil, nil)}
 	was := resolver.DynamicHostLookup
 	resolver.DynamicHostLookup = a.dynamicHostForRef
 	t.Cleanup(func() { resolver.DynamicHostLookup = was })
+	ops := "ops"
+	cred, err := db.CreateCredential(store.NewCredential{Kind: "agent", Name: "ops", DefaultUsername: &ops})
+	if err != nil {
+		t.Fatal(err)
+	}
 	hops := func(when string, rs store.ResolvedSettings, want string) {
 		t.Helper()
 		n := 0
@@ -257,6 +262,19 @@ func TestSSHConfigHopUser(t *testing.T) {
 				t.Fatal(err)
 			}
 			hops("dynamic", rs, want)
+		}
+		// Pinned with a credential that has a user: that one counts.
+		for _, e := range es {
+			if e.Name != "db2" {
+				continue
+			}
+			c, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: f.ID, EntryID: e.ID, OverrideCredentialID: cred.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Overrides.Username != nil {
+				t.Errorf("the credential's user is hidden by %s", *c.Overrides.Username)
+			}
 		}
 		if _, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil {
 			t.Fatal(err)
