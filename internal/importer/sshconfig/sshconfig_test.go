@@ -530,6 +530,9 @@ Host a b
   User ops
   IdentityFile ~/.ssh/%h-%r-%p
   IdentityFile ~/.ssh/shared
+Host c d
+  HostName one.example.com
+  IdentityFile ~/.ssh/%n
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -542,7 +545,7 @@ Host a b
 	for _, k := range sum.IdentityKeys {
 		got[k.Path] = strings.Join(k.Hosts, " ")
 	}
-	want := map[string]string{"~/.ssh/a.example.com-ops-22": "a", "~/.ssh/b.example.com-ops-22": "b", "~/.ssh/shared": "a b"}
+	want := map[string]string{"~/.ssh/a.example.com-ops-22": "a", "~/.ssh/b.example.com-ops-22": "b", "~/.ssh/shared": "a b", "~/.ssh/c": "c", "~/.ssh/d": "c"}
 	if !maps.Equal(got, want) {
 		t.Errorf("%v", got)
 	}

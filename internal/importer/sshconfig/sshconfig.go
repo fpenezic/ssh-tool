@@ -579,15 +579,16 @@ type IdentityKey struct {
 	Hosts         []string `json:"hosts"`
 }
 
-// keyPath fills in what an IdentityFile says about the host (%h, %n, %p, %r).
+// keyPath fills in what an IdentityFile says about the host (%h, %n, %p, %r),
+// name being the one it is called by.
 // %% and the home folder are left to whoever opens the file; so is a user the
 // config does not name.
-func (e *Entry) keyPath(path string) string {
+func (e *Entry) keyPath(path, name string) string {
 	port := e.Port
 	if port == 0 {
 		port = 22
 	}
-	with := []string{"%%", "%%", "%h", e.host(), "%n", e.Alias, "%p", strconv.Itoa(port)}
+	with := []string{"%%", "%%", "%h", e.host(), "%n", name, "%p", strconv.Itoa(port)}
 	if e.User != "" {
 		with = append(with, "%r", e.User)
 	}
@@ -753,10 +754,15 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		if len(e.IdentFile) > 0 {
 			sum.IdentityFilesNoted++
 		}
-		for _, path := range e.IdentFile {
-			if path = e.keyPath(path); strings.EqualFold(path, "none") {
-				continue
+		var paths []string
+		for _, name := range append([]string{e.Alias}, e.AlsoKnownAs...) {
+			for _, f := range e.IdentFile {
+				if f = e.keyPath(f, name); !strings.EqualFold(f, "none") && !slices.Contains(paths, f) {
+					paths = append(paths, f)
+				}
 			}
+		}
+		for _, path := range paths {
 			i := slices.IndexFunc(sum.IdentityKeys, func(k IdentityKey) bool { return k.Path == path })
 			if i < 0 {
 				i = len(sum.IdentityKeys)

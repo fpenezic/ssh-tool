@@ -66,8 +66,8 @@ type tunnelEntry struct {
 	// these forwards, started one by one (ForwardStartAlone). It ends with the
 	// last of them, and a terminal on the connection does not mind it.
 	only map[string]bool
-	// starting counts the forwards coming up on such a session right now.
-	starting int
+	// starting holds the forwards coming up on such a session right now.
+	starting map[*startingForward]bool
 	// gen numbers this start (App.tunnelGen), so the frontend can tell the
 	// outcome of the start it asked for from a list that predates it.
 	gen uint64
@@ -429,7 +429,7 @@ func (a *App) TunnelStop(connectionID string) error {
 }
 
 // tunnelHoldsNone: a one-by-one session holds no forward and none is starting.
-func tunnelHoldsNone(e *tunnelEntry) bool { return len(e.only) == 0 && e.starting == 0 }
+func tunnelHoldsNone(e *tunnelEntry) bool { return len(e.only) == 0 && len(e.starting) == 0 }
 
 // tunnelEnd takes the tunnel down, only while it is still the entry the caller
 // decided about (nil: any) and still fits (nil: always): another request can
@@ -635,7 +635,23 @@ func (a *App) tunnelConnectLoop(connectionID string, e *tunnelEntry, oldSessionI
 			for id, ferr := range failed {
 				e.fwdErr[id] = ferr.Error()
 			}
+			// Stopped while they came up: there was nothing to stop yet then.
+			var stopped []string
+			for id := range e.handStopped {
+				if !skip[id] {
+					stopped = append(stopped, id)
+				}
+			}
+			for id := range only {
+				if !e.only[id] {
+					stopped = append(stopped, id)
+					delete(e.fwdErr, id)
+				}
+			}
 			a.tunnelsMu.Unlock()
+			for _, id := range stopped {
+				a.stopForwardOf(res.SessionID, id)
+			}
 			a.emitTunnelsChanged()
 			return
 		}
@@ -713,6 +729,9 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 	if ok && e.only != nil {
 		delete(e.only, forwardID)
 		delete(e.fwdErr, forwardID)
+		for f := range e.starting {
+			f.stopped = f.stopped || f.id == forwardID
+		}
 		if tunnelHoldsNone(e) {
 			a.tunnelsMu.Unlock()
 			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
@@ -730,28 +749,63 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 	}
 }
 
+// startingForward is a forward on its way up; stopped when the user stopped or
+// deleted it before it listened.
+type startingForward struct {
+	id      string
+	stopped bool
+}
+
+var errStoppedWhileStarting = errors.New("stopped while starting")
+
 // tunnelForwardStarting announces a forward started by hand on a session of
-// the connection; the caller tells the returned func how it went. Until then a
-// session that holds forwards one by one is not ended for want of one.
-func (a *App) tunnelForwardStarting(connectionID, sessionID string) func(forwardID string, err error) {
+// the connection; the caller tells the returned func how it went and passes
+// its answer on. Until then a session that holds forwards one by one is not
+// ended for want of one.
+func (a *App) tunnelForwardStarting(connectionID, forwardID, sessionID string) func(err error) error {
+	f := &startingForward{id: forwardID}
 	a.tunnelsMu.Lock()
 	e := a.tunnels[connectionID]
 	held := e != nil && e.only != nil && e.sessionID == sessionID
 	if held {
-		e.starting++
+		if e.starting == nil {
+			e.starting = map[*startingForward]bool{}
+		}
+		e.starting[f] = true
 	}
 	a.tunnelsMu.Unlock()
-	return func(forwardID string, err error) {
-		a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
+	return func(err error) error {
 		if !held {
-			return
+			a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
+			return err
 		}
 		a.tunnelsMu.Lock()
-		e.starting--
+		stopped := f.stopped
+		if err == nil && !stopped && e.sessionID == sessionID {
+			e.only[forwardID] = true
+			delete(e.fwdErr, forwardID)
+		}
+		delete(e.starting, f)
 		none := tunnelHoldsNone(e)
 		a.tunnelsMu.Unlock()
-		if none { // the start failed, and the others were stopped meanwhile
+		if err == nil && stopped {
+			a.stopForwardOf(sessionID, forwardID)
+			err = errStoppedWhileStarting
+		}
+		if none { // nothing came of it, and the others were stopped meanwhile
 			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
+		}
+		a.emitTunnelsChanged()
+		return err
+	}
+}
+
+// stopForwardOf stops a forward only where it runs on that session: the same
+// one may have been started in a terminal since.
+func (a *App) stopForwardOf(sessionID, forwardID string) {
+	for _, st := range a.forwards.List(sessionID) {
+		if st.ID == forwardID {
+			_ = a.forwards.Stop(forwardID)
 		}
 	}
 }
