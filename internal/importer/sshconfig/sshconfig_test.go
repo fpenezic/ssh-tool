@@ -478,3 +478,19 @@ func TestCaseInPatterns(t *testing.T) {
 		t.Errorf("%+v %v", cfg, err)
 	}
 }
+
+func TestDomainUserReachesTheJumpHost(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, _ := Parse("Host a\n ProxyCommand ssh -l 'CORP\\bob' -W %h:%p gw.example.com\n")
+	if _, err := Apply(db, cfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	conns, _ := db.ListConnections(nil)
+	if j := conns[0].Overrides.JumpHost.Chain; j.Hostname != "gw.example.com" || j.Username == nil || *j.Username != `CORP\bob` {
+		t.Errorf("%+v", j)
+	}
+}
