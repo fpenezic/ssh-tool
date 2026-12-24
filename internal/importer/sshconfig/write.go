@@ -48,7 +48,7 @@ func (h HostLines) Clean() (HostLines, error) {
 		return h, err
 	}
 	h.Key = strings.TrimSpace(h.Key)
-	if strings.ContainsAny(h.Key, "\"'") || strings.Contains(h.Key, `\\`) || strings.HasSuffix(h.Key, `\`) ||
+	if strings.Contains(h.Key, `"`) || strings.Contains(h.Key, `\\`) || strings.HasSuffix(h.Key, `\`) ||
 		strings.ContainsFunc(h.Key, func(r rune) bool { return r != ' ' && unprintable(r) }) {
 		return h, fmt.Errorf("key file %q has characters that an ssh config cannot carry", h.Key)
 	}
@@ -126,7 +126,7 @@ func (h HostLines) lines() []string {
 		add("Port", strconv.Itoa(h.Port))
 	}
 	add("ProxyJump", h.Jump)
-	if strings.ContainsAny(h.Key, " #") {
+	if strings.ContainsAny(h.Key, " #'") {
 		add("IdentityFile", `"`+h.Key+`"`)
 	} else {
 		add("IdentityFile", h.Key)
