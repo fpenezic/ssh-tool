@@ -44,6 +44,7 @@
     | "scaleway"
     | "aws_ec2"
     | "ansible"
+    | "ssh_config"
     | "netbird";
 
   let name = $state("");
@@ -183,6 +184,10 @@
   // layer learns who to log in as on the jump host.
   let ansibleJumpCredentialId = $state<string>("");
 
+  // ssh config: "" is ~/.ssh/config of whichever machine reads it.
+  let sshConfigPath = $state("");
+  let sshConfigPattern = $state("");
+
   // SSH-capable credentials (password / key / agent / opkssh).
   // Used for the jump-host picker; api_token / vault refs aren't
   // valid SSH auth on their own.
@@ -255,6 +260,10 @@
         hideStopped = !!cfg.hide_stopped;
         tagWhitelist = Array.isArray(cfg.tag_whitelist) ? cfg.tag_whitelist.join(", ") : "";
         tagBlacklist = Array.isArray(cfg.tag_blacklist) ? cfg.tag_blacklist.join(", ") : "";
+        if (provider === "ssh_config") {
+          sshConfigPath = String(cfg.path ?? "");
+          sshConfigPattern = String(cfg.host_pattern ?? "");
+        }
         ansiblePath = String(cfg.path ?? "");
         ansibleHostPattern = String(cfg.host_pattern ?? "");
         ansibleGroupPattern = String(cfg.group_pattern ?? "");
@@ -309,6 +318,9 @@
         tag_whitelist: parseTagList(tagWhitelist),
         tag_blacklist: parseTagList(tagBlacklist),
       };
+    }
+    if (provider === "ssh_config") {
+      return { path: sshConfigPath.trim(), host_pattern: sshConfigPattern.trim() };
     }
     if (provider === "ansible") {
       return {
@@ -418,8 +430,8 @@
     if (provider === "netbird" && !netbirdProfiles.some((np) => np.id === networkProfileId)) {
       err = "Pick the NetBird network profile whose peers to list"; return;
     }
-    // Ansible uses a local file and NetBird its own tunnel: no API token.
-    if (provider !== "ansible" && provider !== "netbird" && !tokenCredentialId) { err = "Pick (or create) an API token credential"; return; }
+    // Ansible and ssh config are local files, NetBird has its own tunnel: no API token.
+    if (provider !== "ansible" && provider !== "ssh_config" && provider !== "netbird" && !tokenCredentialId) { err = "Pick (or create) an API token credential"; return; }
     saving = true;
     try {
       const cfg = buildConfig();
@@ -510,6 +522,7 @@
       case "scaleway": return "Scaleway";
       case "aws_ec2": return "AWS EC2";
       case "ansible": return "Ansible inventory";
+      case "ssh_config": return "SSH config file";
       case "netbird": return "NetBird peers";
     }
   }
@@ -561,7 +574,7 @@
     <div class="form">
       <label>
         <span class="lbl">Name</span>
-        <input bind:value={name} placeholder="prod proxmox" />
+        <input bind:value={name} placeholder={provider === "ssh_config" ? "My ssh hosts" : "prod proxmox"} />
       </label>
 
       <label>
@@ -587,6 +600,7 @@
           <option value="netbird">NetBird peers</option>
           <option value="proxmox">Proxmox VE</option>
           <option value="scaleway">Scaleway</option>
+          <option value="ssh_config">SSH config file</option>
           <option value="vultr">Vultr</option>
         </select>
       </label>
@@ -805,6 +819,31 @@
             <input bind:value={tagBlacklist} placeholder="deprecated" />
             <span class="hint">Always excludes hosts whose group tags include any of these.</span>
           </label>
+        </fieldset>
+      {:else if provider === "ssh_config"}
+        <fieldset>
+          <legend>SSH config file</legend>
+          <label>
+            <span class="lbl">File</span>
+            <div class="path-pick">
+              <input bind:value={sshConfigPath} placeholder="~/.ssh/config" />
+              <button type="button" class="path-browse" onclick={async () => {
+                try {
+                  const p = await api.pickSSHConfigFile();
+                  if (p) sshConfigPath = p;
+                } catch (e) { console.warn("file picker failed", e); }
+              }}>Browse…</button>
+            </div>
+            <span class="hint">Empty = <code>~/.ssh/config</code>. The file is only read, on this machine; <code>Include</code> files are followed.</span>
+          </label>
+          <label>
+            <span class="lbl">Hosts (optional)</span>
+            <input bind:value={sshConfigPattern} placeholder="web*, !web9" />
+            <span class="hint">Patterns as on a <code>Host</code> line. <code>!github.com</code> alone = all but that one. A jump host left out here still works for the others.</span>
+          </label>
+          <span class="hint">
+            Every host becomes an entry with its <code>HostName</code>, <code>User</code>, <code>Port</code>, <code>ServerAliveInterval</code> and jump hosts. No key is read from disk: set the login on this folder, or per host with <strong>Use different credential...</strong>
+          </span>
         </fieldset>
       {:else if provider === "netbird"}
         <fieldset>

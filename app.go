@@ -1143,6 +1143,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	}
 
 	created := 0
+	made := map[string]string{} // external id -> connection
 	for i, e := range entries {
 		if _, isPinned := pinned[e.ExternalID]; isPinned {
 			continue
@@ -1153,7 +1154,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 			tags = []string{}
 		}
 		folderRef := folderID
-		if _, err := a.db.CreateConnection(store.NewConnection{
+		conn, err := a.db.CreateConnection(store.NewConnection{
 			FolderID:  &folderRef,
 			Name:      e.Name,
 			Hostname:  ghost.Hostname,
@@ -1161,10 +1162,27 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 			Overrides: ghost.Overrides,
 			Tags:      tags,
 			Notes:     "Converted from dynamic inventory (" + e.ExternalID + ")",
-		}); err != nil {
+		})
+		if err != nil {
 			return created, err
 		}
+		made[e.ExternalID] = conn.ID
 		created++
+	}
+	if err := a.relinkConverted(folderID, func(ext string) string {
+		if id := made[ext]; id != "" {
+			return id
+		}
+		if _, ok := linked[ext]; ok || resolver.DynamicLinkedConn == nil {
+			return "" // a link stays, and with it the way to its connection
+		}
+		id, err := resolver.DynamicLinkedConn(resolver.DynRef(folderID, ext))
+		if err != nil {
+			log.Printf("convert %s: jump host %s: %v", folderID, ext, err)
+		}
+		return id
+	}); err != nil {
+		return created, err
 	}
 	// Drop the dynamic side-table row + cached entries. The pin table
 	// would normally outlive the dynamic folder, but at this point the
@@ -7015,6 +7033,14 @@ func (a *App) SftpPickUploadSource() (string, error) {
 func (a *App) PickAnsibleInventoryFile() (string, error) {
 	return OpenFileDialog(OpenFileDialogOptions{
 		Title: "Choose an Ansible inventory file",
+	})
+}
+
+// PickSSHConfigFile opens a native Open File dialog for the ssh config a
+// dynamic folder reads.
+func (a *App) PickSSHConfigFile() (string, error) {
+	return OpenFileDialog(OpenFileDialogOptions{
+		Title: "Choose an ssh config file",
 	})
 }
 

@@ -4516,6 +4516,15 @@ export function PickPuttyKeyFile() {
 }
 
 /**
+ * PickSSHConfigFile opens a native Open File dialog for the ssh config a
+ * dynamic folder reads.
+ * @returns {$CancellablePromise<string>}
+ */
+export function PickSSHConfigFile() {
+    return $Call.ByID(670823402);
+}
+
+/**
  * PinDynamicEntry promotes a single dynamic entry into a real connection.
  * Reads the dynamic_entry, lifts provider-specific vars (Ansible) into
  * the new connection's overrides, records the pin so the next refresh

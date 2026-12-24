@@ -111,6 +111,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Dynamic inventory
 
+- **Your `~/.ssh/config` as a folder.** A dynamic folder with the new provider **SSH config file** shows the hosts of the config and follows its changes, `Include` files too. Address, user, port, keepalive and jump hosts come from the file, which is only read. You can leave hosts out by pattern, remember a login per host and use sessions and forwards as on any inventory host.
+- **Converting a folder to static keeps the way through it.** A pinned host, a connection or another folder that used one of its hosts as a jump host now points at the connection made from it; before, it failed with "the inventory folder of the jump host was deleted" or "not in the inventory".
 - **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.
 
 ## [1.7.1] - Vaultwarden 1.38 works again

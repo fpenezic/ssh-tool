@@ -134,7 +134,7 @@ export class Summary {
         }
         if (!("identity_keys" in $$source)) {
             /**
-             * the first IdentityFile of each host, by file
+             * every IdentityFile, with its hosts
              * @member
              * @type {IdentityKey[]}
              */

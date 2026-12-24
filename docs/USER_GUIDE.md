@@ -3200,6 +3200,17 @@ filter in the sidebar narrows to hosts carrying it, and Ctrl+K
 matches tags too. Folder structure stays **flat** (every host as
 a single entry); we don't mirror Ansible's DAG.
 
+**SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. The app only reads it.
+
+- **File** - empty means `~/.ssh/config` on the machine the app runs on; a synced folder therefore shows each machine its own. `Include` files are followed.
+- **Hosts** - optional patterns as on a `Host` line (`web*, !web9`). Exclusions alone (`!github.com`) mean all the others.
+
+Settings are worked out as ssh does, `Host *` and the `Match` blocks on a name or user included. A host gets its `HostName`, `User`, `Port`, `ServerAliveInterval` and `ProxyJump` (or `ProxyCommand ssh -W`); further names of the same host become tags. A jump host that is in the folder signs in as it does when you open it, with the login remembered for it. `ProxyJump none` goes direct even when the folder has a jump host. What the app cannot apply (another `ProxyCommand`, `Match exec`, port forwards) is listed as **Not applied** in the host's pane.
+
+No key is read from disk. Set a credential on the folder, or per host with **Use different credential...** and **Save for this host**; the pane shows which key file the config names. When the file or one of its includes cannot be read, the hosts stay as they were and the folder shows the error.
+
+To take the hosts over as connections of your own instead, once, use the [ssh_config import](#ssh_config-import).
+
 Per-connect overrides via the entry's detail pane (**Use different credential...**): credential, username, password, **jump host** (`[user@]host[:port]` - replaces the entire parsed chain) and **jump credential** (one-off override of the folder-level picker). All fields reset after Connect.
 
 **Remembered per host** (every provider): hosts in one dynamic folder can use different accounts without being pinned. In **Use different credential...** the credential and username fields open with what is remembered; **Save for this host** stores them right away (an emptied field goes back to normal resolution: Ansible host variables, then the folder), or tick **Remember the credential and username after the connect works**, or **Remember for <host>** in the username prompt (on by default there), and the host keeps them once a connect works: they win over the folder's credential and username (Ansible host vars included) and lose only to a one-off override. The detail pane shows what is remembered, with **Forget**. They are stored per host by the provider's own id, so a refresh keeps them; a host the provider no longer lists loses them (hiding stopped hosts does not count). They sync with the profile like the rest of the tree.
@@ -3919,6 +3930,8 @@ referenced external credentials or private-key files (which we
 never auto-import for security).
 
 ### ssh_config import
+
+To follow the file instead of copying it once, make a [dynamic folder](#dynamic-inventory) with the provider **SSH config file**.
 
 Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes a connection with everything that applies to it, worked out as ssh does: from the top, every block that matches, the first value wins. `Host *` and `Host web-*` are not connections, but what they set reaches the hosts they match.
 

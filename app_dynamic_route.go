@@ -44,6 +44,7 @@ func (a *App) dynamicConnection(entry *store.DynamicEntry, df *store.DynamicFold
 		jumpCred, _ = df.Config["jump_credential_id"].(string)
 	}
 	applyAnsibleVarsToConnection(&c, entry.Raw, jumpCred)
+	applySSHConfigHost(&c, entry)
 	if df != nil {
 		a.applyBastion(&c, entry, df)
 		applyNetbirdRoute(&c, df)

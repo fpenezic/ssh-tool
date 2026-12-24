@@ -7305,6 +7305,7 @@
         {/each}
       </select>
     </label>
+    <p class="hint">This copies the hosts once. To follow <code>~/.ssh/config</code> as it changes, make a dynamic folder with the provider <strong>SSH config file</strong>.</p>
     <label>ssh_config text
       <textarea bind:value={sshConfigText} rows="10" placeholder="Host bastion\n  HostName bastion.example.com\n  User ops\n..."></textarea>
     </label>

@@ -289,7 +289,7 @@ plugin).
 - **More providers** - still open: **Hetzner Robot**
   (dedicated servers - a different API from the shipped Hetzner Cloud in
   `hetzner.go`) and **libvirt**. Already shipped: Proxmox, Hetzner Cloud,
-  DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible
+  DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible, ssh config
   (`internal/inventory/`). Pattern is established (`proxmox.go` /
   `hetzner.go`); each new one is ~150 lines.
 

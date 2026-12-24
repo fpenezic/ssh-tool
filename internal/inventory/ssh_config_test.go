@@ -1,0 +1,192 @@
+package inventory
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// sshHome writes files under a home folder of its own and returns it.
+func sshHome(t *testing.T, files map[string]string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for name, text := range files {
+		p := filepath.Join(home, ".ssh", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home
+}
+
+func fetchSSH(t *testing.T, cfg map[string]any) map[string]*SSHConfigHost {
+	t.Helper()
+	entries, err := SSHConfig{}.Fetch(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]*SSHConfigHost{}
+	for _, e := range entries {
+		h := SSHConfigHostOf(e.Raw)
+		if h == nil || e.ExternalID != h.Alias || e.Kind != KindServer {
+			t.Fatalf("entry %+v", e)
+		}
+		h.Alias = e.Hostname // compared below
+		out[e.Name] = h
+	}
+	return out
+}
+
+func TestSSHConfigHosts(t *testing.T) {
+	sshHome(t, map[string]string{
+		"config": "\ufeffInclude config.d/*\n" + `
+Host edge
+  HostName edge.example.com
+  User gate
+  Port 2222
+
+Host web1 web2
+  HostName %h.example.com
+  ProxyJump edge
+  IdentityFile ~/.ssh/%n
+
+Host db
+  ProxyJump root@edge,mid.example.com:24
+  LocalForward 5432 localhost:5432
+  ProxyCommand nope
+
+Host odd
+  ProxyCommand /usr/bin/nc -X 5 %h %p
+
+Host plain
+  ProxyJump none
+
+Host *
+  User me
+  ServerAliveInterval 30
+  ControlMaster auto
+`,
+		"config.d/a":     "Host inc\n  HostName inc.example.com\n  User other\n",
+		"config.d/empty": "",
+	})
+	alive := uint32(30)
+	toEdge := []SSHConfigJump{{Alias: "edge"}}
+	got := fetchSSH(t, map[string]any{})
+	want := map[string]*SSHConfigHost{
+		"edge":  {Alias: "edge.example.com", User: "gate", Port: 2222, Keepalive: &alive},
+		"web1":  {Alias: "web1.example.com", User: "me", Keepalive: &alive, Jumps: toEdge},
+		"web2":  {Alias: "web2.example.com", User: "me", Keepalive: &alive, Jumps: toEdge},
+		"db":    {Alias: "db", User: "me", Keepalive: &alive, Jumps: []SSHConfigJump{{Host: "edge.example.com", User: "root", Port: 2222}, {Host: "mid.example.com", Port: 24}}, NotApplied: []string{"port forwards: 1"}},
+		"odd":   {Alias: "odd", User: "me", Keepalive: &alive, NotApplied: []string{"ProxyCommand /usr/bin/nc -X 5 %h %p"}},
+		"plain": {Alias: "plain", User: "me", Keepalive: &alive, Direct: true},
+		"inc":   {Alias: "inc.example.com", User: "other", Keepalive: &alive},
+	}
+	for _, n := range []string{"web1", "web2"} {
+		want[n].IdentityFiles = []string{"~/.ssh/" + n}
+	}
+	for n, w := range want {
+		if !reflect.DeepEqual(got[n], w) {
+			t.Errorf("%s:\n got %+v\nwant %+v", n, got[n], w)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("%d hosts", len(got))
+	}
+
+	// A jump host the filter leaves out is written into the hosts behind it.
+	got = fetchSSH(t, map[string]any{"path": "~/.ssh/config", "host_pattern": "web*, !web2"})
+	if len(got) != 1 || !reflect.DeepEqual(got["web1"].Jumps, []SSHConfigJump{{Host: "edge.example.com", User: "gate", Port: 2222}}) {
+		t.Errorf("filtered: %+v", got["web1"])
+	}
+	if got = fetchSSH(t, map[string]any{"host_pattern": "!edge"}); len(got) != len(want)-1 || got["edge"] != nil {
+		t.Errorf("exclusion only: %d", len(got))
+	}
+}
+
+func TestSSHConfigFails(t *testing.T) {
+	home := sshHome(t, map[string]string{"dir/x": ""})
+	for _, p := range []string{"", "~/.ssh/dir", "config", filepath.Join(home, "missing")} {
+		if e, err := (SSHConfig{}).Fetch(context.Background(), map[string]any{"path": p}); err == nil {
+			t.Errorf("%q: %v", p, e)
+		}
+	}
+	// A file that includes itself ends.
+	sshHome(t, map[string]string{"config": "Host a\nInclude config\nHost b\n"})
+	if got := fetchSSH(t, nil); len(got) != 2 && len(got) != 1 {
+		t.Errorf("%v", got)
+	}
+}
+
+// What ssh itself makes of a config with includes in all places, compared with
+// "ssh -G". Skipped where there is no ssh.
+func TestSSHConfigAgreesWithSSH(t *testing.T) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh")
+	}
+	home := sshHome(t, map[string]string{
+		"top":    "User from-top\nHost t1\n  Port 1001\nHost *.lab\n  User lab\n",
+		"inside": "User from-inside\nHost n1\n  Port 1002\nHost *\n  HostName inside.example.com\n",
+		"late":   "Host t1 n1 x.lab z\n  HostName late.example.com\n  User late\nMatch originalhost z\n  Port 1003\n",
+	})
+	config := strings.ReplaceAll(`
+ServerAliveInterval 5
+Include @/top
+Host n1 z
+  ProxyJump j1
+  Include @/inside
+  User after-inside
+Host x.lab
+  HostName x.example.com
+Include @/late @/missing
+User global-end
+Host j1
+  User jumper
+Host *
+  User last
+  ProxyJump j1
+`, "@", filepath.ToSlash(filepath.Join(home, ".ssh")))
+	path := filepath.Join(home, ".ssh", "config")
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := SSHConfig{}.Fetch(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 5 {
+		t.Errorf("%d hosts", len(entries))
+	}
+	for _, e := range entries {
+		out, err := exec.Command(ssh, "-G", "-F", path, e.ExternalID).CombinedOutput()
+		if err != nil {
+			t.Skipf("ssh -G: %v %s", err, out)
+		}
+		said := map[string]string{}
+		for _, l := range strings.Split(string(out), "\n") {
+			k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
+			said[k] = v
+		}
+		h := SSHConfigHostOf(e.Raw)
+		var jumps []string
+		for _, j := range h.Jumps {
+			jumps = append(jumps, j.Alias+j.Host)
+		}
+		if e.ExternalID == "j1" { // ssh would jump through itself
+			jumps = []string{"j1"}
+		}
+		if e.Hostname != said["hostname"] || h.User != said["user"] || strconv.Itoa(int(h.Port)) != said["port"] || strings.Join(jumps, ",") != said["proxyjump"] {
+			t.Errorf("%s: %s@%s:%d via %v, ssh says %s@%s:%s via %s", e.ExternalID, h.User, e.Hostname, h.Port, jumps, said["user"], said["hostname"], said["port"], said["proxyjump"])
+		}
+	}
+}
