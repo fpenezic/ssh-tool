@@ -51,19 +51,24 @@
     }
   });
 
+  // Only the last load may write: a slow answer of a server picked before
+  // would put its items under the one picked now.
+  let loadSeq = 0;
   async function loadTree() {
+    const seq = ++loadSeq;
     selCipher = null;
     selField = "";
     tree = [];
-    if (!serverId) return;
-    loading = true;
     err = null;
+    loading = !!serverId;
+    if (!serverId) return;
     try {
-      tree = await api.bitwardenBrowse(serverId);
+      const t = await api.bitwardenBrowse(serverId);
+      if (seq === loadSeq) tree = t;
     } catch (e) {
-      err = errMsg(e);
+      if (seq === loadSeq) err = errMsg(e);
     } finally {
-      loading = false;
+      if (seq === loadSeq) loading = false;
     }
   }
 
