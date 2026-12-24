@@ -871,7 +871,7 @@
             {#if t.err}
               <span class="bad">{t.err}</span>
             {:else if t.cancelled}
-              cancelled
+              cancelled{#if t.direction !== "down" && t.bytes > 0}, what arrived stays there as a .part and is continued when you do it again{/if}
             {:else if isDir}
               {t.filesDone}/{t.filesTotal} files · {fmtSize(t.bytes)}/{fmtSize(t.total)}{speedText(t)}
             {:else}

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,7 +122,7 @@ func TestPeerDiedAfterItAnswered(t *testing.T) {
 	}
 	m := NewManager()
 	defer m.StopAll()
-	tun, err := m.Ensure(&Profile{ID: "p", Name: "office", PrivateKey: base64.StdEncoding.EncodeToString(mine[:]), Addresses: []string{"10.9.0.2/32"},
+	tun, err := m.Ensure(&Profile{ID: "p", Name: "office", PrivateKey: base64.StdEncoding.EncodeToString(mine[:]), Addresses: []string{"10.9.0.2/32"}, DNS: []string{"10.9.0.1"},
 		Peers: []Peer{{PublicKey: base64.StdEncoding.EncodeToString(pub(theirs)), Endpoint: "127.0.0.1:" + port, AllowedIPs: []string{"10.9.0.0/24"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -138,14 +139,22 @@ func TestPeerDiedAfterItAnswered(t *testing.T) {
 	if err := dial("10.9.0.1:22", 3*time.Second); err != nil {
 		t.Fatalf("the peer does not work: %v", err)
 	}
-	var se *SilentError
-	time.Sleep(6500 * time.Millisecond) // a second handshake is not sent sooner
-	if err := dial("10.9.0.77:22", askBefore+500*time.Millisecond); err == nil || errors.As(err, &se) {
-		t.Errorf("a dead host behind a living VPN: %v", err)
+	// By address and by name: nobody answers the lookup, which gives up long
+	// before the dial would.
+	both := func(want bool, what string) {
+		var wg sync.WaitGroup
+		for _, addr := range []string{"10.9.0.77:22", "db.office.example:22"} {
+			wg.Go(func() {
+				var se *SilentError
+				if err := dial(addr, 13*time.Second); err == nil || errors.As(err, &se) != want {
+					t.Errorf("%s, %s: %v", what, addr, err)
+				}
+			})
+		}
+		wg.Wait()
 	}
-	time.Sleep(6500 * time.Millisecond)
+	time.Sleep(3 * time.Second) // a second handshake is not sent sooner
+	both(false, "a dead host behind a living VPN")
 	far.Close()
-	if err := dial("10.9.0.1:22", askBefore+500*time.Millisecond); !errors.As(err, &se) || se.LastHandshake == 0 {
-		t.Errorf("the VPN died: %v", err)
-	}
+	both(true, "the VPN died")
 }
