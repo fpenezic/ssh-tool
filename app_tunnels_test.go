@@ -153,7 +153,19 @@ func TestTunnelSingleForward(t *testing.T) {
 	if e := a.tunnels[c.ID]; e == nil || len(e.only) != 1 || !e.only[ids[1]] {
 		t.Fatalf("entry %+v", e)
 	}
+	// The last one is stopped while another is coming up: that one keeps it.
+	booked := a.tunnelForwardStarting(c.ID, "s1")
 	a.tunnelForwardHandStopped(c.ID, ids[1])
+	if a.tunnels[c.ID] == nil {
+		t.Fatal("ended under a forward that is starting")
+	}
+	booked(ids[2], nil)
+	if e := a.tunnels[c.ID]; e == nil || !e.only[ids[2]] {
+		t.Fatalf("entry %+v", e)
+	}
+	booked = a.tunnelForwardStarting(c.ID, "s1")
+	a.tunnelForwardHandStopped(c.ID, ids[2])
+	booked(ids[1], errors.New("port in use"))
 	if len(a.tunnels) != 0 {
 		t.Error("nothing left to hold, the session stays")
 	}

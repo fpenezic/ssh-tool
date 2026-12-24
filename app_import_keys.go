@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 
 	"ssh-tool/internal/creds"
-	"ssh-tool/internal/store"
 )
 
 // errKeyPassphrase: the window asks for it and tries again.
@@ -47,29 +47,11 @@ func (a *App) ImportKeyForConnections(path string, passphrase *string, connectio
 		return 0, fmt.Errorf("%s: not a private key this app can use: %w", path, err)
 	}
 
-	// noLogin returns the connection as it is now, nil when it has a login (a
-	// credential or a password of its own) or is gone since the import.
-	noLogin := func(id string) (*store.Connection, error) {
-		c, err := a.db.GetConnection(id)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, nil
-		}
-		if err != nil || c.Overrides.AuthRef != nil || c.PasswordVaultKey != nil || c.CatalogID != nil {
-			return nil, err
-		}
-		return c, nil
+	free, err := a.db.ConnectionsWithoutLogin(connectionIDs)
+	if err != nil {
+		return 0, err
 	}
-	var want []string
-	for _, id := range connectionIDs {
-		c, err := noLogin(id)
-		if err != nil {
-			return 0, err
-		}
-		if c != nil {
-			want = append(want, id)
-		}
-	}
-	if len(want) == 0 {
+	if len(free) == 0 {
 		return 0, errors.New("every one of these connections has a login set already, or is gone")
 	}
 	res, err := a.CredentialsCreate(creds.CreateInput{
@@ -78,23 +60,18 @@ func (a *App) ImportKeyForConnections(path string, passphrase *string, connectio
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, id := range want {
-		c, err := noLogin(id) // again: it may have been saved meanwhile
-		if err != nil {
-			return n, err
+	// All or none, and only where there is still no login: one saved meanwhile
+	// stays. A key nobody got would only be in the way of the next try.
+	n, err := a.db.SetLoginWhereNone(free, res.Credential.ID)
+	if n == 0 {
+		if derr := a.CredentialsDelete(res.Credential.ID); derr != nil {
+			log.Printf("import key: the unused credential stays: %v", derr)
 		}
-		if c == nil {
-			continue
+		if err == nil {
+			err = errors.New("every one of these connections got a login meanwhile")
 		}
-		o := c.Overrides
-		o.AuthRef = &res.Credential.ID
-		if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &o}); err != nil {
-			return n, fmt.Errorf("%s: %w", c.Name, err)
-		}
-		n++
 	}
-	return n, nil
+	return n, err
 }
 
 func readKeyFile(file string) ([]byte, error) {
@@ -126,7 +103,7 @@ func expandKeyPath(path string) (string, error) {
 		return "", err
 	}
 	path = strings.Trim(strings.TrimSpace(path), `"`)
-	path = strings.ReplaceAll(path, "%d", home)
+	path = strings.NewReplacer("%%", "%", "%d", home).Replace(path)
 	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
 		path = home + path[1:]
 	}

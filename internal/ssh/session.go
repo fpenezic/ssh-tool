@@ -590,16 +590,19 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 			})
 		}
 	}
-	user := ""
+	user, authRef := "", s.AuthRef
 	if s.Username != nil {
 		user = *s.Username
+	}
+	if s.TargetNoLogin {
+		user, authRef = "", nil
 	}
 	chain = append(chain, hop{
 		Label:    "target " + s.Hostname,
 		Hostname: s.Hostname,
 		Port:     s.Port,
 		Username: user,
-		AuthRef:  s.AuthRef,
+		AuthRef:  authRef,
 		Target:   true,
 	})
 	return chain

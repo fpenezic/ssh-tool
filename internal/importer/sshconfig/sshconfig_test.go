@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -513,5 +514,36 @@ func TestCommandsThatDifferInCaseAreTwo(t *testing.T) {
 	sum, err := Apply(db, cfg, "")
 	if err != nil || len(sum.NotCarried) != 3 {
 		t.Errorf("%+v %v", sum.NotCarried, err)
+	}
+}
+
+// Every key file of a host is listed, under the path it has for that host.
+func TestIdentityKeysPerHost(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, err := Parse(`
+Host a b
+  HostName %h.example.com
+  User ops
+  IdentityFile ~/.ssh/%h-%r-%p
+  IdentityFile ~/.ssh/shared
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Apply(db, cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, k := range sum.IdentityKeys {
+		got[k.Path] = strings.Join(k.Hosts, " ")
+	}
+	want := map[string]string{"~/.ssh/a.example.com-ops-22": "a", "~/.ssh/b.example.com-ops-22": "b", "~/.ssh/shared": "a b"}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }

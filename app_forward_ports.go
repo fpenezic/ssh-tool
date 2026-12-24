@@ -151,5 +151,5 @@ func (a *App) ForwardsStartFreePort(forwardID, sessionID string) (*sshlayer.Forw
 	}
 	cp := *spec
 	cp.LocalPort = nil
-	return a.startForwardFor(sess, &cp, false)
+	return a.startByHand(sess, &cp)
 }

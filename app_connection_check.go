@@ -64,7 +64,7 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	a.useSavedLogin(conn, settings)
 	if screen {
 		settings.Port = settings.VncPort
-		settings.Username, settings.AuthRef, settings.PasswordOverride = nil, nil, nil
+		settings.TargetNoLogin, settings.PasswordOverride = true, nil // the way there keeps what it takes from them
 	}
 
 	c := newConnCheck(settings, conn.Name, a.networkProfileName(settings.NetworkProfileID), func(steps []CheckStep) {

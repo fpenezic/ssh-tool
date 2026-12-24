@@ -909,7 +909,7 @@
       <label>Description
         <input bind:value={nDesc} disabled={fwLocked} placeholder={nKind === "dynamic" ? "Customer intranet" : nKind === "remote" ? "Package proxy for the server" : "Postgres tunnel"} />
       </label>
-      {#if !tunnel}
+      {#if !tunnel || tunnel.single}
         <!-- A tunnel starts every forward, so the flag means nothing there. -->
         <label class="checkbox">
           <input type="checkbox" bind:checked={nAutoStart} />
@@ -975,7 +975,7 @@
             {/if}
             {#if spec.catalog_state === "removed"}<span class="badge warn" title="Removed from the catalog; kept because you changed it"><IconAlertTriangle size={10} /> removed</span>{/if}
             {#if spec.disabled}<span class="badge off" title="Disabled: it does not start, automatically or by hand">disabled</span>{/if}
-            {#if spec.auto_start && !tunnel}<span class="badge">auto</span>{/if}
+            {#if spec.auto_start && (!tunnel || tunnel.single)}<span class="badge">auto</span>{/if}
             {#if !running && reconnecting}
               <span class="dot" style="background: var(--yellow)"></span>
               <span class="status">reconnecting</span>

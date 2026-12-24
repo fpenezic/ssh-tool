@@ -1590,7 +1590,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	// An inventory host's auto-start forwards, as SshConnect starts a saved
 	// connection's (a quick connect has none).
 	if store.IsDynSessionKey(connectionID) {
-		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil)
+		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil, nil)
 	}
 	audit(sess.ID, &settings)
 	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, &settings)}, nil
@@ -4046,7 +4046,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// A tunnel's own session gets its forwards from the tunnel loop (all of
 	// them on a start, the running set on a reconnect - tunnelConnectLoop).
 	if !tunnel && !a.tunnelHoldsForwards(connectionID) {
-		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil)
+		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil, nil)
 	}
 
 	user := ""
@@ -5900,8 +5900,14 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 			return &st, nil
 		}
 	}
+	return a.startByHand(sess, spec)
+}
+
+// startByHand starts a forward and books it with the tunnel it runs in.
+func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*sshlayer.ForwardStatus, error) {
+	booked := a.tunnelForwardStarting(spec.ConnectionID, sess.ID)
 	st, err := a.startForwardFor(sess, spec, false)
-	a.tunnelForwardStarted(spec.ConnectionID, forwardID, sessionID, err)
+	booked(spec.ID, err)
 	return st, err
 }
 
@@ -5977,9 +5983,10 @@ func giveInternetExportBlock(port uint16) string {
 // registered against the given connection. Called by SshConnect right after
 // the session lands. all=true starts every spec whatever its auto_start
 // flag: a tunnel-only connection exists for its forwards. Specs in skip are
-// left alone (forwards the user stopped in a tunnel, across a reconnect).
+// left alone (forwards the user stopped in a tunnel, across a reconnect), and
+// with only not nil just the ones in it start.
 // Returns the specs that failed to start, by id.
-func (a *App) forwardsAutoStartFor(connectionID, sessionID string, all bool, skip map[string]bool) map[string]error {
+func (a *App) forwardsAutoStartFor(connectionID, sessionID string, all bool, only, skip map[string]bool) map[string]error {
 	specs, err := a.db.ListPortForwards(connectionID)
 	if err != nil {
 		log.Printf("auto-start forwards: list: %v", err)
@@ -5999,7 +6006,7 @@ func (a *App) forwardsAutoStartFor(connectionID, sessionID string, all bool, ski
 		running[st.ID] = true
 	}
 	for _, spec := range specs {
-		if (!all && !spec.AutoStart) || spec.Disabled || running[spec.ID] || skip[spec.ID] {
+		if (!all && !spec.AutoStart) || spec.Disabled || running[spec.ID] || skip[spec.ID] || only != nil && !only[spec.ID] {
 			continue
 		}
 		if _, err := a.startForwardFor(sess, &spec, true); err != nil {

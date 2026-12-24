@@ -66,6 +66,8 @@ type tunnelEntry struct {
 	// these forwards, started one by one (ForwardStartAlone). It ends with the
 	// last of them, and a terminal on the connection does not mind it.
 	only map[string]bool
+	// starting counts the forwards coming up on such a session right now.
+	starting int
 	// gen numbers this start (App.tunnelGen), so the frontend can tell the
 	// outcome of the start it asked for from a list that predates it.
 	gen uint64
@@ -409,9 +411,7 @@ func (a *App) ForwardStartAlone(forwardID string, freePort bool) (*sshlayer.Forw
 	}
 	var st *sshlayer.ForwardStatus
 	if freePort {
-		if st, err = a.ForwardsStartFreePort(forwardID, sessionID); err == nil {
-			a.tunnelForwardStarted(id, forwardID, sessionID, nil)
-		}
+		st, err = a.ForwardsStartFreePort(forwardID, sessionID)
 	} else {
 		st, err = a.ForwardsStart(forwardID, sessionID)
 	}
@@ -428,8 +428,8 @@ func (a *App) TunnelStop(connectionID string) error {
 	return nil
 }
 
-// tunnelHoldsNone: no forward joined a one-by-one session.
-func tunnelHoldsNone(e *tunnelEntry) bool { return len(e.only) == 0 }
+// tunnelHoldsNone: a one-by-one session holds no forward and none is starting.
+func tunnelHoldsNone(e *tunnelEntry) bool { return len(e.only) == 0 && e.starting == 0 }
 
 // tunnelEnd takes the tunnel down, only while it is still the entry the caller
 // decided about (nil: any) and still fits (nil: always): another request can
@@ -609,23 +609,12 @@ func (a *App) tunnelConnectLoop(connectionID string, e *tunnelEntry, oldSessionI
 			}
 			only := maps.Clone(e.only)
 			a.tunnelsMu.Unlock()
-			if only != nil {
-				specs, err := a.db.ListPortForwards(connectionID)
-				if err != nil {
-					log.Printf("tunnels: %s: list forwards: %v", connectionID, err)
-				}
-				for _, f := range specs {
-					if !only[f.ID] {
-						skip[f.ID] = true
-					}
-				}
-			}
 			// Every saved forward comes up (the connection exists for them,
 			// auto-start flag or not), on a start and on a reconnect alike -
 			// a forward that failed last time gets another try (a remote
 			// forward the server still held after the drop). Only forwards
 			// the user stopped in this tunnel stay stopped.
-			failed := a.forwardsAutoStartFor(connectionID, res.SessionID, true, skip)
+			failed := a.forwardsAutoStartFor(connectionID, res.SessionID, true, only, skip)
 			a.tunnelsMu.Lock()
 			// Stopped meanwhile (TunnelStop disconnected the session), or the
 			// session dropped and tunnelSessionClosed took over: not ours to
@@ -724,7 +713,7 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 	if ok && e.only != nil {
 		delete(e.only, forwardID)
 		delete(e.fwdErr, forwardID)
-		if len(e.only) == 0 {
+		if tunnelHoldsNone(e) {
 			a.tunnelsMu.Unlock()
 			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
 			return
@@ -738,6 +727,32 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 	a.tunnelsMu.Unlock()
 	if ok {
 		a.emitTunnelsChanged()
+	}
+}
+
+// tunnelForwardStarting announces a forward started by hand on a session of
+// the connection; the caller tells the returned func how it went. Until then a
+// session that holds forwards one by one is not ended for want of one.
+func (a *App) tunnelForwardStarting(connectionID, sessionID string) func(forwardID string, err error) {
+	a.tunnelsMu.Lock()
+	e := a.tunnels[connectionID]
+	held := e != nil && e.only != nil && e.sessionID == sessionID
+	if held {
+		e.starting++
+	}
+	a.tunnelsMu.Unlock()
+	return func(forwardID string, err error) {
+		a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
+		if !held {
+			return
+		}
+		a.tunnelsMu.Lock()
+		e.starting--
+		none := tunnelHoldsNone(e)
+		a.tunnelsMu.Unlock()
+		if none { // the start failed, and the others were stopped meanwhile
+			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
+		}
 	}
 }
 

@@ -53,6 +53,8 @@ type LazySSH struct {
 
 	heard atomic.Int64 // when a connection over the session last got data
 
+	asking *question // the open one, see ask
+
 	testTimes *guardTimes
 }
 
@@ -190,18 +192,44 @@ func (l *LazySSH) times() guardTimes {
 // there any more.
 var ErrSessionGone = errors.New("the SSH connection this goes through was lost, try again to connect anew")
 
+// question is one request to the far end that still waits for its answer.
+type question struct {
+	c    *ssh.Client
+	done chan struct{}
+	err  error // valid once done is closed
+}
+
+// ask sends the question, or joins the one still open. Requests on one SSH
+// connection wait for each other: with one per call, the second would be given
+// its time while it is not even sent yet.
+func (l *LazySSH) ask(c *ssh.Client) *question {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.asking != nil && l.asking.c == c {
+		return l.asking
+	}
+	q := &question{c: c, done: make(chan struct{})}
+	l.asking = q
+	go func() {
+		_, _, q.err = c.SendRequest("keepalive@ssh-tool", true, nil)
+		l.mu.Lock()
+		if l.asking == q {
+			l.asking = nil
+		}
+		l.mu.Unlock()
+		close(q.done)
+	}()
+	return q
+}
+
 // alive asks the far end of c for any answer. Data that arrives meanwhile is
 // one too: on a slow link a large result is queued ahead of the reply.
 func (l *LazySSH) alive(c *ssh.Client) bool {
 	start := time.Now().UnixNano()
-	asked := make(chan error, 1)
-	go func() {
-		_, _, err := c.SendRequest("keepalive@ssh-tool", true, nil)
-		asked <- err
-	}()
+	q := l.ask(c)
 	select {
-	case err := <-asked:
-		return err == nil
+	case <-q.done:
+		return q.err == nil
 	case <-time.After(l.times().answerIn):
 		return l.heard.Load() > start
 	}
