@@ -430,3 +430,18 @@ func TestSftpCopyNamesThatDifferInCase(t *testing.T) {
 		t.Error("one file is not told from two")
 	}
 }
+
+func TestSftpCopyNoticesAShorterSource(t *testing.T) {
+	a, b := sftpOverLatency(t, 5*time.Millisecond), sftpOverLatency(t, 0)
+	dir, into := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "f")
+	writeRandom(t, src, 16<<20)
+	cut := sync.OnceFunc(func() { _ = os.Truncate(src, 1000) })
+	_, err := SftpCopy(a, []string{src}, b, into, nil, "a", "b", func(DirProgress) { cut() }, nil)
+	if err == nil || !strings.Contains(err.Error(), "shorter") {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(into, "f")); err == nil {
+		t.Error("a part of the file passes for all of it")
+	}
+}
