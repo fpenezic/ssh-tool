@@ -298,11 +298,12 @@ func TestSSHConfigAddHostInclude(t *testing.T) {
 		"included for one host":            {"Host gate\n  Include config.d/*\n", true},
 		"after a block of unknown":         {"Match localuser *\n  User old\nMatch all\nInclude config.d/*\n", true},
 		"unknown, but sets nothing asked":  {"Match localuser *\n  ForwardAgent yes\nMatch all\nInclude config.d/*\n", false},
+		"unknown within unknown":           {"Match exec onvpn\n  Include vpn.conf\nMatch all\nInclude config.d/*\n", true},
 		"a wildcard before one of unknown": {"Include config.d/*\nMatch localuser *\n  User old\n", false},
 		"late, but nothing before":         {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			files := map[string]string{}
+			files := map[string]string{"vpn.conf": "Match localuser *\n  User old\n"}
 			if c.config != "" {
 				files["config"] = c.config
 			}
@@ -471,6 +472,12 @@ func TestSSHConfigEndlessJumpNames(t *testing.T) {
 	if _, err := SaveSSHConfigHost(cfg, sshconfig.HostLines{Name: "app", Jump: "none"}, nil, "", nil); err == nil || !strings.Contains(err.Error(), "come to an end") {
 		t.Errorf("%v", err)
 	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh/team"), []byte(OwnSSHInclude+"\nHost seed\nHost *\n  ProxyJump %h.%h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web2", Jump: "none"}, nil, "", others); err != nil {
+		t.Error(err)
+	}
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %v", d)
 	}
@@ -503,5 +510,66 @@ func TestSSHConfigEditBelowUndecided(t *testing.T) {
 	r, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", User: "ops"}, &sshconfig.HostLines{Name: "web"}, "", nil)
 	if err != nil || !r.NeedsInclude {
 		t.Errorf("%+v %v", r, err)
+	}
+}
+
+// The Include line would put a Match block of the app's file, which nobody can
+// judge, before the user's own hosts.
+func TestSSHConfigIncludeBringsUndecided(t *testing.T) {
+	own := "Match localuser *\n  User old\n"
+	sshHome(t, map[string]string{"config": "Host db\n  User dba\n", "config.d/ssh-tool": own})
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", Address: "web.example.com"}, nil, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "settings for db") {
+		t.Errorf("%v", err)
+	}
+}
+
+// A folder on a link to the app's file reads and changes that file.
+func TestSSHConfigFolderOnALinkToTheOwnFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	home := sshHome(t, map[string]string{"config.d/ssh-tool": "Host web\n    User a\n"})
+	link := filepath.Join(home, "hosts")
+	if err := os.Symlink(filepath.Join(home, ".ssh/config.d/ssh-tool"), link); err != nil {
+		t.Fatal(err)
+	}
+	cfg := map[string]any{"path": link}
+	if h := fetchSSH(t, cfg)["web"]; h == nil || !h.Own {
+		t.Fatalf("%+v", h)
+	}
+	r, err := SaveSSHConfigHost(cfg, sshconfig.HostLines{Name: "web", User: "b"}, &sshconfig.HostLines{Name: "web", User: "a"}, "", nil)
+	if err != nil || r.NeedsInclude || fetchSSH(t, cfg)["web"].User != "b" {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
+func TestSSHConfigKeyFromHost(t *testing.T) {
+	for lines, want := range map[string]bool{
+		"IdentityFile ~/.ssh/id":                                false,
+		"IdentityFile %d/.ssh/id":                               false,
+		"IdentityFile ~/.ssh/100%%h":                            false,
+		"IdentityFile ~/.ssh/id\n  IdentityFile ~/.ssh/%h":      false,
+		"IdentityFile none\n  IdentityFile ~/.ssh/%r\n  User x": true,
+	} {
+		sshHome(t, map[string]string{"config": "Host web\n  " + lines + "\n"})
+		if got := fetchSSH(t, nil)["web"].KeyFromHost; got != want {
+			t.Errorf("%q: %v", lines, got)
+		}
+	}
+}
+
+// A save replaces the app's file, so a hard link keeps the old one: the config
+// that includes the link does not get the new host.
+func TestSSHConfigHardLinkIsAnotherFile(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "Include config.d/alias\n", "config.d/ssh-tool": "Host old\n"})
+	dir := filepath.Join(home, ".ssh/config.d")
+	if err := os.Link(filepath.Join(dir, "ssh-tool"), filepath.Join(dir, "alias")); err != nil {
+		t.Skip(err)
+	}
+	if asked := saveHost(t, sshconfig.HostLines{Name: "web"}, false); !asked {
+		t.Error("the config does not read web")
+	}
+	if fetchSSH(t, nil)["web"] == nil {
+		t.Error("no web")
 	}
 }
