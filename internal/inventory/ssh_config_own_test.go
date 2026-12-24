@@ -328,7 +328,7 @@ func TestSSHConfigAddHostWithSSH(t *testing.T) {
 	}
 	home := sshHome(t, map[string]string{"config": "Host gate\n  ProxyJump none\nHost *\n  User everyone\n  ProxyJump gate\n"})
 	hosts := []sshconfig.HostLines{
-		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none", Key: "/keys/my web"},
+		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none", Key: "/keys/o'my web"},
 		{Name: "six", Address: "2001:db8::1", Jump: "a@gate:2022,[2001:db8::2]:22"},
 		{Name: "zone", Address: "fe80::1%eth0"},
 		{Name: "win", User: `CORP\ana`},

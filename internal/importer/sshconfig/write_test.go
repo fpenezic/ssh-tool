@@ -45,7 +45,7 @@ func TestSetAndRemoveHost(t *testing.T) {
 	if got, want := SetHost("\ufeffHost a\n", HostLines{Name: "a", Port: 1}), "\ufeffHost a\n    Port 1\n"; got != want {
 		t.Errorf("%q", got)
 	}
-	for _, key := range []string{"~/.ssh/a", "~/my keys/#a", `C:\Users\ana\.ssh\id`} {
+	for _, key := range []string{"~/.ssh/a", "~/my keys/#a", "/home/o'brien/key", `C:\Users\ana\.ssh\id`} {
 		got := SetHost("Host a\n    IdentityFile old\n    IdentityFile second\n", HostLines{Name: "a", Key: key})
 		if h, _ := ReadHost(got, "a"); h.Key != key || !strings.HasSuffix(got, "\n    IdentityFile second\n") || strings.Contains(got, "old") {
 			t.Errorf("%+v from %q", h, got)
