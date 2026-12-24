@@ -4857,15 +4857,15 @@ export function SSHConfigHostRemove(folderID, name) {
 /**
  * SSHConfigHostSave adds a host to the ssh config the folder follows, or
  * changes one the app added. When the answer says NeedsInclude nothing was
- * written: ask, then call again with addInclude.
+ * written: ask, then call again with its Config as includeIn.
  * @param {string} folderID
  * @param {sshconfig$0.HostLines} host
  * @param {boolean} edit
- * @param {boolean} addInclude
+ * @param {string} includeIn
  * @returns {$CancellablePromise<inventory$0.SSHConfigWrite | null>}
  */
-export function SSHConfigHostSave(folderID, host, edit, addInclude) {
-    return $Call.ByID(1401701048, folderID, host, edit, addInclude).then(/** @type {($result: any) => any} */(($result) => {
+export function SSHConfigHostSave(folderID, host, edit, includeIn) {
+    return $Call.ByID(1401701048, folderID, host, edit, includeIn).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType280($result);
     }));
 }

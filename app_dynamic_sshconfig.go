@@ -131,13 +131,23 @@ func (a *App) SSHConfigHostGet(folderID, name string) (*sshconfig.HostLines, err
 
 // SSHConfigHostSave adds a host to the ssh config the folder follows, or
 // changes one the app added. When the answer says NeedsInclude nothing was
-// written: ask, then call again with addInclude.
-func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, edit, addInclude bool) (*inventory.SSHConfigWrite, error) {
+// written: ask, then call again with its Config as includeIn.
+func (a *App) SSHConfigHostSave(folderID string, host sshconfig.HostLines, edit bool, includeIn string) (*inventory.SSHConfigWrite, error) {
 	cfg, err := a.sshConfigFolder(folderID)
 	if err != nil {
 		return nil, err
 	}
-	out, err := inventory.SaveSSHConfigHost(cfg, host, edit, addInclude)
+	folders, err := a.db.ListDynamicFolders()
+	if err != nil {
+		return nil, err
+	}
+	var others []map[string]any
+	for _, f := range folders {
+		if f.FolderID != folderID && f.Provider == (inventory.SSHConfig{}).Name() {
+			others = append(others, f.Config)
+		}
+	}
+	out, err := inventory.SaveSSHConfigHost(cfg, host, edit, includeIn, others)
 	if err != nil || out.NeedsInclude {
 		return out, err
 	}

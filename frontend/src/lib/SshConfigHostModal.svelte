@@ -39,14 +39,14 @@
 
   function close() { if (!busy) sshHostModal.close(); }
 
-  async function save(addInclude: boolean) {
+  async function save(includeIn: string) {
     if (busy || !loaded) return;
     err = null;
     const p = port.trim();
     if (p && !(/^\d+$/.test(p) && +p >= 1 && +p <= 65535)) { err = "The port is a number from 1 to 65535"; return; }
     busy = true;
     try {
-      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump }, !!editing, addInclude);
+      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump }, !!editing, includeIn);
       if (r.needs_include) { ask = r; return; }
       const shown = name.trim();
       if (r.entry_id) {
@@ -85,13 +85,13 @@
       {#if !ask.new_config}<p class="msg">Nothing else in the file changes, and a copy of it is saved next to it first. This is asked only once.</p>{/if}
       <div class="row">
         <button type="button" onclick={() => (ask = null)} disabled={busy}>Back</button>
-        <button type="button" class="primary" onclick={() => save(true)} disabled={busy}>
+        <button type="button" class="primary" onclick={() => save(ask!.config)} disabled={busy}>
           {ask.new_config ? "Create and save" : "Add the line and save"}
         </button>
       </div>
     {:else}
       <h3 id="ssh-host-title">{editing ? `Edit ${editing}` : "Add host to the ssh config"}</h3>
-      <form onsubmit={(e) => { e.preventDefault(); void save(false); }}>
+      <form onsubmit={(e) => { e.preventDefault(); void save(""); }}>
         {#if !editing}
           <label>
             <span class="lbl">Name</span>
