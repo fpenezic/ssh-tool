@@ -3,13 +3,16 @@
   // (sshHostModal).
   import { sshHostModal } from "./sshHostModal.svelte.ts";
   import { api } from "./api";
-  import { tree, selection } from "./stores.svelte";
+  import { tree, view } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { modalKeys } from "./modalKeys";
   import { errMsg } from "./connectErrors";
   import { toast } from "./toast.svelte";
 
   const { folderId, name: editing } = sshHostModal.pending!;
+
+  // Another file than ssh's own is read by ssh only with -F.
+  const ownConfig = !String(tree.dynamicFolders[folderId]?.config?.path ?? "").trim();
 
   let name = $state(editing);
   let address = $state("");
@@ -48,8 +51,8 @@
       const shown = name.trim();
       if (r.entry_id) {
         await tree.loadDynamicEntries(folderId);
-        if (!editing) selection.select({ kind: "dynamicEntry", folderId, entryId: r.entry_id });
-        toast.ok(editing ? `${shown} saved` : `${shown} added - ssh ${shown} works in a terminal too`);
+        if (!editing) void view.revealDynamic(r.entry_id);
+        toast.ok(editing ? `${shown} saved` : `${shown} added${ownConfig ? ` - ssh ${shown} works in a terminal too` : ""}`);
       } else {
         toast.info(`${shown} is in the ssh config, but this folder does not list it${r.hidden ? ": its Hosts pattern leaves it out" : ""}`, 10000);
       }
