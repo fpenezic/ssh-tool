@@ -2346,6 +2346,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 232. **A provider that reads a file of this machine does not speak for the profile.** (`ssh_config` in `internal/inventory/manager.go`, `ContentFingerprint`) In a synced profile the same folder lists other hosts on every machine. Its refresh must not prune what is remembered per host (`keep` stays nil), or one machine deletes the other's logins and links, and its rows must stay out of the sync fingerprint, or two machines push at each other for ever. A pull (`MirrorFromWith`) keeps this machine's rows, because an open session is tied to its host's row id, and `ReloadLocalFiles` reads the file again right after for a folder that came with the pull. Related: what a provider keeps in `Raw` for the connect has to be in `connectSettings`, because the timed refresh writes nothing when the compared fields are equal and `Raw` is not one of them.
 
+233. **A host written into an ssh config counts only if ssh gets to it first.** (`internal/inventory/ssh_config_own.go`) The first value read wins, and an `Include` under a `Host` line is about that host only. So the app never decides from the text whether its file "is included": it reads the config with the change in place, before anything is written, and compares the host with what was asked for. Only when that differs does the `Include` line go to the very top. The line is written before the hosts' file: an `Include` of a file that is not there does no harm, the other way round leaves a host nobody reads. Temporary files start with a dot, or an `Include config.d/*` would read them.
+
 
 ---
 

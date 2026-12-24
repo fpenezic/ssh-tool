@@ -33,6 +33,7 @@
   import { exportModal } from "./exportModal.svelte.ts";
   import { connectionActions, withTakeover, syncCatalogWithTakeover } from "./connectionActions.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
+  import { sshHostModal, isSshConfigFolder, ownSshHost } from "./sshHostModal.svelte.ts";
   import { dynEditor } from "./dynEditor.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { showPrompt } from "./promptModal.svelte.ts";
@@ -719,6 +720,7 @@
         { label: "Rename…",              iconComponent: IconPencil, onSelect: () => connectionActions.renameFolder(folder.id) },
       ] : []),
       ...(single && isDyn ? [
+        ...(isSshConfigFolder(folder.id) && !isMobile ? [{ label: "Add host…", iconComponent: IconHost, onSelect: () => sshHostModal.add(folder.id) }] : []),
         { label: "Refresh now",            iconComponent: IconRefresh, onSelect: () => api.dynamicFolderRefreshNow(folder.id).catch(console.warn) },
         { label: "Edit dynamic config…",   iconComponent: IconSettings, onSelect: () => dynEditor.showEdit(folder.id) },
         { label: "Rename…",                iconComponent: IconPencil, onSelect: () => connectionActions.renameFolder(folder.id) },
@@ -871,7 +873,7 @@
   // Right-click on a dynamic (inventory) host: connect and the fleet tools,
   // acting on the dynamic multi-selection like the saved-connection menu
   // does on its own. Fleet tools take dynamic hosts as "dyn:<entryId>".
-  async function openDynMenu(e: MouseEvent, folderId: string, entry: { id: string; name: string; hostname: string; status: string; external_id?: string }) {
+  async function openDynMenu(e: MouseEvent, folderId: string, entry: { id: string; name: string; hostname: string; status: string; external_id?: string; raw?: any }) {
     e.stopPropagation();
     // The menu acts on the selection: wait for it (an unsaved prompt may
     // stand in between), and keep the browser's own menu away meanwhile.
@@ -923,6 +925,10 @@
         iconComponent: IconLink,
         onSelect: () => linkModal.open({ folderId, entryId: entry.id, name: entry.name, hostname: entry.hostname }),
       }] : []),
+      ...(one && !isMobile && ownSshHost(entry) ? [
+        { label: "Edit in the ssh config…", iconComponent: IconPencil, onSelect: () => sshHostModal.edit(folderId, entry.name) },
+        { label: "Remove from the ssh config…", iconComponent: IconTrash, danger: true, onSelect: () => void sshHostModal.remove(folderId, entry) },
+      ] : []),
     ]);
   }
 

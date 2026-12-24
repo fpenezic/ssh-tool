@@ -3200,7 +3200,7 @@ filter in the sidebar narrows to hosts carrying it, and Ctrl+K
 matches tags too. Folder structure stays **flat** (every host as
 a single entry); we don't mirror Ansible's DAG.
 
-**SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. The app only reads it.
+**SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. What you wrote there yourself is only read.
 
 - **File** - empty means `~/.ssh/config` on the machine the app runs on; a synced folder therefore shows each machine its own. What you remember for a host stays in the profile when the host is only in another machine's file, or leaves the file for a while. `Include` files are followed.
 - **Hosts** - optional patterns as on a `Host` line (`web*, !web9`). Exclusions alone (`!git.example.com`) mean all the others. A host with several names is left out when one of them is excluded.
@@ -3208,6 +3208,8 @@ a single entry); we don't mirror Ansible's DAG.
 Settings are worked out as ssh does, `Host *` and the `Match` blocks on a name or user included. A host gets its `HostName`, `User`, `Port`, `ServerAliveInterval` and `ProxyJump` (or `ProxyCommand ssh -W`); further names of the same host become tags. A jump host that is in the folder signs in as it does when you open it, with the login remembered for it. A jump host without a user anywhere signs in as your user on this computer, as with ssh. `ProxyJump none` goes direct even when the folder has a jump host. What the app cannot apply (another `ProxyCommand`, `Match exec`, port forwards) is listed as **Not applied** in the host's pane.
 
 No key is read from disk. Set a credential on the folder, or per host with **Use different credential...** and **Save for this host**; the pane shows which key file the config names. When the file or one of its includes cannot be read, the hosts stay as they were and the folder shows the error.
+
+**Add host...** (right-click the folder, or **+ Host** in its pane) adds a host with address, user, port and jump host, and `ssh name` works for it in a terminal too. These hosts are kept in a file of their own, `~/.ssh/config.d/ssh-tool`. The first time, the app asks before it puts one line, `Include ~/.ssh/config.d/ssh-tool`, at the top of your config, and saves a copy of the config next to it (`config.before-ssh-tool-<date>`). A config that already includes the file is not touched. An empty field takes what your config says for all hosts. Hosts added this way have **Edit...** in their pane, and edit and remove in the right-click menu; all others are changed where you wrote them. The file belongs to this machine and is not synced.
 
 To take the hosts over as connections of your own instead, once, use the [ssh_config import](#ssh_config-import).
 
