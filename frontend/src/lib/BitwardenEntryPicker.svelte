@@ -84,6 +84,9 @@
       await api.bitwardenSync(id);
       if (id === serverId) await loadTree();
     } catch (e) {
+      // Refused, with a copy to go on with: list that copy, it may be newer
+      // than what is shown here.
+      if (id === serverId && errMsg(e).includes("copy from the last sync")) await loadTree();
       if (id === serverId) err = errMsg(e);
     } finally {
       syncing = false;
