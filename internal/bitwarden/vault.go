@@ -46,15 +46,23 @@ func OpenVault(rawSync []byte, master string) (*Vault, error) {
 }
 
 func openVaultFrom(sr *syncResp, master string) (*Vault, error) {
-	mk, err := deriveMasterKey(master, sr.Profile.Email, sr.Profile)
+	salt := sr.Profile.Email
+	if u := sr.UserDecryption.MasterPasswordUnlock; u != nil && u.Salt != "" {
+		salt = u.Salt
+	}
+	mk, err := deriveMasterKey(master, salt, sr.Profile)
 	if err != nil {
 		return nil, err
 	}
 	stretched := stretchMasterKey(mk)
-	userKey, err := decryptToSymKey(sr.Profile.Key, stretched)
+	rawKey, err := decryptSym(sr.Profile.Key, stretched)
 	if err != nil {
 		// A HMAC/padding failure here almost always means a wrong master pass.
 		return nil, ErrWrongMaster
+	}
+	userKey, err := bytesToSymKey(rawKey)
+	if err != nil {
+		return nil, fmt.Errorf("bitwarden: read account key: %w", err)
 	}
 
 	v := &Vault{
@@ -146,13 +154,11 @@ func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	if c == nil {
 		return "", ErrCipherNotFound
 	}
-	key, err := v.keyFor(c)
+	it, err := v.open(c)
 	if err != nil {
 		return "", err
 	}
-	if c.Key != "" {
-		defer key.zero() // an unwrapped item key; the user / org keys are borrowed
-	}
+	defer it.close()
 	if field == "" {
 		field = FieldPassword
 	}
@@ -160,25 +166,25 @@ func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	var enc string
 	switch normalizeField(field) {
 	case FieldPassword:
-		if c.Login != nil {
-			enc = c.Login.Password
+		if it.Login != nil {
+			enc = it.Login.Password
 		}
 	case FieldUsername:
-		if c.Login != nil {
-			enc = c.Login.Username
+		if it.Login != nil {
+			enc = it.Login.Username
 		}
 	case FieldTotp:
-		if c.Login != nil {
-			enc = c.Login.Totp
+		if it.Login != nil {
+			enc = it.Login.Totp
 		}
 	case FieldPrivateKey:
-		if c.SSHKey != nil {
-			enc = c.SSHKey.PrivateKey
+		if it.SSHKey != nil {
+			enc = it.SSHKey.PrivateKey
 		}
 	default:
 		// Custom field by name.
-		for _, f := range c.Fields {
-			name, derr := decStr(f.Name, key)
+		for _, f := range it.Fields {
+			name, derr := it.text(f.Name)
 			if derr != nil {
 				continue
 			}
@@ -191,7 +197,7 @@ func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	if enc == "" {
 		return "", ErrFieldEmpty
 	}
-	out, err := decStr(enc, key)
+	out, err := it.text(enc)
 	if err != nil {
 		return "", err
 	}

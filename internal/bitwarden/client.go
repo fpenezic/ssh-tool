@@ -124,13 +124,12 @@ func (c *Client) LoginAndSync(creds Credentials) ([]byte, error) {
 
 // The Bitwarden client release whose data formats this package reads. Servers
 // require it: Vaultwarden 1.38 and later refuse a login without it, and before
-// that they left SSH-key items out of the sync. It must stay below 2026.10.1
-// for as long as decryptSym has no COSE (V2 account) support: the server then
-// refuses such an account with invalid_client_version, instead of sending a
-// vault nothing here can decrypt.
+// that they left SSH-key items out of the sync. 2026.10.1 is the first one that
+// reads V2 accounts (cose.go); below it the server refuses them. Raise it only
+// for a format this package can read.
 const (
 	clientVersionHeader = "Bitwarden-Client-Version"
-	clientVersion       = "2026.10.0"
+	clientVersion       = "2026.10.1"
 )
 
 // RefusedError is an answer from the server that is not the vault: it was
@@ -160,7 +159,7 @@ func refused(op string, status int, body []byte) error {
 	msg := ""
 	if json.Unmarshal(body, &r) == nil {
 		if r.Error == "invalid_client_version" {
-			msg = "this account uses Bitwarden's newer encryption (V2), which ssh-tool cannot read yet"
+			msg = "the server wants a newer client than this version of ssh-tool; look for an update"
 		}
 		for _, m := range []string{r.ErrorModel.Message, r.Description, r.Message, r.Error} {
 			if msg == "" {
