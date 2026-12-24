@@ -101,8 +101,8 @@ function pick(own: InheritableSettings | null | undefined, ownFrom: string, laye
 type Picked = { value: any; from: string } | undefined;
 
 function credValue(env: PathEnv, ref: string | undefined, from: string): StepValue {
-  if (ref === undefined) return { text: "none", from: "password or asked at connect", tone: "muted" };
-  if (ref === "") return { text: "none", from: from ? `${from}, password or asked at connect` : "password or asked at connect", tone: "muted" };
+  if (ref === undefined) return { text: "no saved credential", from: "password or asked at connect", tone: "muted" };
+  if (ref === "") return { text: "no saved credential", from: from ? `${from}, password or asked at connect` : "password or asked at connect", tone: "muted" };
   const m = parseMarker(ref);
   if (m) return { text: env.markerLabel(ref) ?? (m.unbound ? "placeholder (not bound)" : "not available to you"), from, tone: "warn", marker: ref };
   const c = env.credential(ref);

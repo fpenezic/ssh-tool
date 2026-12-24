@@ -783,6 +783,7 @@
   // A catalog folder's credential may be a slot marker: shown by the
   // slot's name, like on a connection.
   const folderCredOptions = $derived([
+    ...recordSlotOptions(editingFolder?.authRef),
     ...(parseMarker(editingFolder?.authRef) ? [{ value: editingFolder!.authRef, label: catalogs.markerLabel(editingFolder!.authRef) ?? "catalog placeholder" }] : []),
     ...sshCredOptions(editingFolder?.authRef).filter((o) => !parseMarker(o.value)),
   ]);
@@ -1684,18 +1685,19 @@
   // has bound here yet could not be picked at all (only what it is bound to
   // was listed).
   function recordSlotOptions(current: string | undefined) {
-    const cid = conn?.catalog_id;
+    const cid = conn ? conn.catalog_id : folder?.catalog_id;
     if (!recordMode || !cid) return [];
+    // A folder's own placeholders count for the folder itself too.
     const above = new Set<string>();
-    for (let f = tree.folderById(conn?.folder_id ?? null), i = 0; f && i < 1000; f = tree.folderById(f.parent_id ?? null), i++) if (f.remote_uuid) above.add(f.remote_uuid);
+    for (let f = tree.folderById(conn ? (conn.folder_id ?? null) : (folder?.id ?? null)), i = 0; f && i < 1000; f = tree.folderById(f.parent_id ?? null), i++) if (f.remote_uuid) above.add(f.remote_uuid);
     return (catalogs.slots[cid] ?? [])
       .filter((s) => s.type === "cred" && s.state === "unbound" && (!s.folder_uuid || above.has(s.folder_uuid)))
       .map((s) => ({ value: `cat-unbound:${cid}/${s.uuid}`, label: `${s.name} - each person's own (placeholder)` }))
       .filter((o) => o.value !== current);
   }
 
-  // "New credential..." in the connection's credential list.
-  let credCreate = $state<{ connId: string; name: string } | null>(null);
+  // "New credential..." in the credential list of a connection or a folder.
+  let credCreate = $state<{ connId?: string; folderId?: string; name: string } | null>(null);
 
   const credOptions = $derived([
     { value: AUTH_NONE, label: "None - do not inherit, ask at connect" },
@@ -2566,7 +2568,7 @@
     {@const slotInfo = catalogs.slots[m.catalogId]?.find((x) => x.uuid === m.uuid)}
     <div class="slot-inline">
       {#if m.unbound && slotInfo}
-        <span class="inh-hint">The catalog asks for your own credential here: placeholder <strong>"{slotInfo.name}"</strong>, not bound yet. Bind it once and every connection that uses it ({slotInfo.used_by}) works; {onFolder ? "the Credential field above sets this folder's own credential, inherited below it." : "the Credential field above is only for this connection."}</span>
+        <span class="inh-hint">The catalog asks for your own credential here: placeholder <strong>"{slotInfo.name}"</strong>, not bound yet. Bind it once and every connection that uses it ({slotInfo.used_by}) works; {onFolder ? "the Credential field sets this folder's own credential, inherited below it." : "the Credential field above is only for this connection."}</span>
         <div class="cred-picker-row">
           <SearchableSelect value="" options={slotBindOptions} placeholder="Pick a credential..." emptyLabel="(not bound)"
             onChange={(v: string) => bindSlotFromEditor(m.catalogId, m.uuid, v)} />
@@ -2670,7 +2672,7 @@
   {:else if folder && editingFolder}
     <header class="ed-head">
       <div class="ed-title">
-        <h1><IconFolder size={18} /> <input class="title-input" bind:value={editingFolder.name} readonly={!!folder.catalog_id && !recordMode} title={folder.catalog_id && !recordMode ? "The catalog's name" : ""} /></h1>
+        <h1><IconFolder size={18} /> <input class="title-input" aria-label="Folder name" bind:value={editingFolder.name} readonly={!!folder.catalog_id && !recordMode} title={folder.catalog_id && !recordMode ? "The catalog's name" : ""} /></h1>
         {#if folderSub}<span class="ed-sub">{folderSub}</span>{/if}
       </div>
       <div class="head-actions">
@@ -2741,6 +2743,8 @@
             bind:value={editingFolder.authRef}
             options={folderCredOptions}
             placeholder="Search credentials…"
+            onNew={isMobile || !folder ? undefined : () => (credCreate = { folderId: folder!.id, name: folder!.name })}
+            newLabel="New credential..."
           />
         </div>
         <div class="cred-foot">
@@ -4040,7 +4044,7 @@
 {#if credCreate}
   {@const t = credCreate}
   <CredentialCreate stacked loginOnly defaultName={t.name}
-    onCreated={async (id) => { await credentials.load(); if (editing && conn?.id === t.connId) editing.authRef = id; }}
+    onCreated={async (id) => { await credentials.load(); if (t.connId ? conn?.id === t.connId : folder?.id === t.folderId) assignPicked(t.connId ? "connection" : "folder", id); }}
     onClose={() => (credCreate = null)} />
 {/if}
 

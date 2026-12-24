@@ -436,7 +436,8 @@
 <p class="hint">
   A catalog is a connection tree your team shares from a catalog server. Its
   connections show up in your tree and stay in step with it. Secrets are never
-  shared: each placeholder is bound once to something of your own.
+  shared: where one is needed, the catalog has a placeholder. Bind it to a
+  login of your own, or let Connect ask.
 </p>
 
 {#if catalogs.list.length === 0}

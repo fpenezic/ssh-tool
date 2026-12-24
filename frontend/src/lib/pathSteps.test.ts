@@ -48,7 +48,7 @@ describe("pathSteps", () => {
   it("own values win; an own empty credential is none", () => {
     const [t] = pathSteps(env, null, "", target({ username: "me", auth_ref: "" }), null);
     expect(t.address?.text).toBe("me@app.example.com:2222");
-    expect(t.signIn?.text).toBe("none");
+    expect(t.signIn?.text).toBe("no saved credential");
     expect(t.signIn?.tone).toBe("muted");
   });
 
@@ -184,7 +184,7 @@ describe("pathSteps", () => {
   it("a folder's empty credential stops inheritance", () => {
     const e = { ...env, layers: () => [{ name: "Web", settings: { auth_ref: "" } }, { name: "Prod", settings: { auth_ref: "k1" } }] };
     const [t] = pathSteps(e, null, "", target(), null);
-    expect(t.signIn?.text).toBe("none");
+    expect(t.signIn?.text).toBe("no saved credential");
   });
 
   it("a placeholder Become password links to its slot", () => {
