@@ -601,6 +601,8 @@ export interface WgStatus {
   running: boolean;
   started_at: number;
   last_handshake: number;
+  // The VPN server stopped answering: a connection through it found out.
+  silent?: boolean;
   rx_bytes: number;
   tx_bytes: number;
   peers?: number;
@@ -1805,6 +1807,8 @@ export const api = {
   // One-shot server health probe (load / memory / disk / users) for the
   // focused session's host. ok=false means the host answered but nothing
   // parsed (network gear, non-Linux); rejects if the session is gone.
+  importKeyForConnections: (path: string, passphrase: string | null, connectionIds: string[]) =>
+    G.ImportKeyForConnections(path, passphrase, connectionIds) as unknown as Promise<number>,
   sshServerStats: (sessionId: string) =>
     G.SshServerStats(sessionId) as unknown as Promise<ServerStats | null>,
   // The same snapshot for a local shell's own machine (the distro for WSL).
@@ -2663,6 +2667,9 @@ export const api = {
   // changes arrive as the "tunnels_changed" event.
   tunnelsList: () => G.TunnelsList() as unknown as Promise<TunnelInfo[]>,
   tunnelStart: (connectionId: string) => G.TunnelStart(connectionId),
+  // One forward of a connection that is not open: no shell, no other forward.
+  forwardStartAlone: (forwardId: string, freePort = false) =>
+    G.ForwardStartAlone(forwardId, freePort) as unknown as Promise<ForwardStatus>,
   tunnelStop: (connectionId: string) => G.TunnelStop(connectionId),
   tunnelsAutostart: () => G.TunnelsAutostart() as unknown as Promise<number>,
   sshGiveInternet: (sessionId: string, remotePort: number, allowInternal = false) =>
@@ -2879,7 +2886,7 @@ export interface CheckStep {
   kind: "network" | "jump" | "target";
   name: string;
   address: string;
-  state: "waiting" | "running" | "ok" | "failed" | "reached" | "more" | "unused";
+  state: "waiting" | "running" | "ok" | "failed" | "reached" | "more" | "unused" | "open";
   error?: string;
   ms: number;
 }
@@ -2934,6 +2941,13 @@ export interface NotCarried {
   minor: boolean;
 }
 
+/** A key file named by an imported ssh config and who signs in with it. */
+export interface IdentityKey {
+  path: string;
+  connection_ids: string[];
+  hosts: string[];
+}
+
 export interface SshConfigImportSummary {
   connections_created: number;
   connections_skipped: number;
@@ -2944,6 +2958,7 @@ export interface SshConfigImportSummary {
   forwards_created: number;
   not_carried: NotCarried[];
   identity_files_noted: number;
+  identity_keys: IdentityKey[];
   warnings: string[];
 }
 
@@ -3853,6 +3868,8 @@ export interface TunnelInfo {
   // that start, so the window that asked reports its outcome.
   gen: number;
   by_hand: boolean;
+  // Not a tunnel connection: some of its forwards run without a terminal.
+  single?: boolean;
   // The connection is disabled: listed, but the tunnel cannot start.
   disabled?: boolean;
 }

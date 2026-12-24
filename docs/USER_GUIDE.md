@@ -550,7 +550,7 @@ The fields come in this order: what the connection is (name, host), how you log 
 **Connection**
 
 - **Path** - the route as it will be dialled: this computer, the network profile the first hop goes through (a dashed card in the VPN colour, with its kind, up / down / paused and "auto" when it is used only if the host is not reachable directly), each jump hop with its connection's icon, then this host. The line under it says where the chain and the network come from: this connection, a folder, or - when the connection sets no network itself - the bastion that supplies the first hop, whose network profile the first hop then uses. Clicking the network card jumps to the **Network** setting. **Show steps** on that line opens a table under the Path, one row per step (the network, each jump hop, this host): the address it dials as `user@host:port`, what it signs in with, and where each value comes from (this connection, a folder, the bastion, the credential's default user). This host's row also shows the TOTP item and **Become user**. A placeholder you have not bound shows in orange and opens Settings -> Catalogs. The table follows unsaved edits, and stays open or closed as you left it. **Edit chain** opens the editor: one row per hop, in connect order. A hop is either **Manual** (hostname, port, user, credential) or a **Saved connection**: any saved connection or any host of an inventory folder. A saved-connection hop reads the bastion's address, user, credential and its own jump chain at connect time, so changing the bastion once changes every chain through it; an inventory host follows its address from the last refresh. A bastion inside the folder it is the jump host for connects directly. If the bastion is deleted, or drops out of its inventory, the connect says so. A hop with no host (added and left blank, or a bastion an import could not link) shows in red as **empty hop** in the Path and in the editor; saving from the editor refuses it, and connecting stops and names the hop instead of dialling this machine.
-- **Check connection** (next to **Show steps**, and in the right-click menu) tries that whole way: the VPN, each jump host, the server, one line each with the time it took. It uses the saved settings and logins, opens no shell and closes again. It says where the way stops and why; a VPN that does not answer is named instead of the bastion behind it. A login that is not saved is not asked for: the check stops there and says that the host answers. The same goes for a server that wants more than is saved, such as a one-time code with no TOTP item. An unknown host key and a browser sign-in (opkssh, a VPN) still ask. After a password change, **Check login** on the credential does this for a connection that signs in with it (not for one that has a password of its own, which would go first).
+- **Check connection** (next to **Show steps**, and in the right-click menu) tries that whole way: the VPN, each jump host, the server, one line each with the time it took. It uses the saved settings and logins, opens no shell and closes again. It says where the way stops and why; a VPN that does not answer is named instead of the bastion behind it. A login that is not saved is not asked for: the check stops there and says that the host answers. The same goes for a server that wants more than is saved, such as a one-time code with no TOTP item. An unknown host key and a browser sign-in (opkssh, a VPN) still ask. After a password change, **Check login** on the credential does this for a connection that signs in with it (not for one that has a password of its own, which would go first). For a connection that opens as a screen it checks the screen's port and tries no password. The same button is in the message of a failed connect and beside **Reconnect** on a lost terminal.
 - **Network** - route the first SSH hop through a network profile
   (VPN), or Direct.
 - **Auto-reconnect** - On / Off / Inherit. When on, sessions that
@@ -1978,7 +1978,7 @@ Below the connection editor: **Port forwards** section. Three kinds:
   the second does not start the forwards the first already runs, and
   the Port forwards section shows each forward's state whichever
   session holds it.
-- Each forward has a Start / Stop toggle on the row.
+- Each forward has a Start / Stop toggle on the row. With no terminal open it reads **Connect & start**: it signs in without a shell and starts only that forward, and **Stop** on the last one ends that session.
 - A local port that is already taken says by what: another tunnel (by
   name and connection), another program, or a Windows reserved port
   range. **Start on a free port** runs it once on a free port and keeps
@@ -3926,7 +3926,7 @@ Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes 
 - `ProxyJump`, and the older `ProxyCommand ssh -W %h:%p <host>`, become the jump host. A bastion from the same config is linked to its connection, so a VPN or a password you set there counts for every host behind it. One that is not in the config is linked to a connection you already have by that name, when there is exactly one and its user and port are not others than the line asks for; the summary names these. Any other name is used as the address.
 - `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards that start with the connection.
 - Two names on one `Host` line that lead to the same `HostName` are one connection; the second name becomes a tag.
-- `IdentityFile` paths go to the connection's notes - **we do not auto-import private keys off disk**. Other settings go to the notes too.
+- `IdentityFile` paths go to the connection's notes - **the import reads no private keys off disk**. The summary lists each key file with the servers that use it; **Add key** copies one into the vault as a credential and sets it on those servers that have no login of their own. A key with a passphrase asks for it. Other settings go to the notes too.
 
 `Match` blocks on `host`, `originalhost`, `user` and `all` are followed. One that asks for more (`exec`, a network, or `user` where the config sets none) is not applied, and the summary names it with its settings and the connections it may be about.
 
@@ -4464,7 +4464,7 @@ Goal: your existing sessions in ssh-tool, organised so that credentials are set 
 5. **Jump hosts and VPNs** the same way: on the folder (first recipe).
 6. **Check.** A connection's **Advanced > Resolved & inherited** shows each value and where it comes from.
 
-Tips: PuTTY `.ppk` keys import directly (converted to OpenSSH). ssh_config `IdentityFile` paths are only noted, never read: import those keys yourself. See [Import / Export](#import-export).
+Tips: PuTTY `.ppk` keys import directly (converted to OpenSSH). ssh_config `IdentityFile` paths are only noted by the import; its summary offers **Add key** for each. See [Import / Export](#import-export).
 
 <a id="howto-secrets"></a>
 ### Passwords and one-time codes from KeePass, Bitwarden or Infisical
@@ -4539,7 +4539,7 @@ Everything lives in the app's data folder: `%APPDATA%\ssh-tool`
 - Bulk credential rotation wizard
 - Hardware key (FIDO2 / YubiKey) auth
 - HashiCorp Vault as a secret backend (the credential kind exists, the integration does not)
-- ssh_config auto-import of IdentityFile content (security gate)
+- ssh_config import of IdentityFile content without a click per key (security gate)
 - Git-as-sync (separate roadmap)
 - Installers: Windows ships a plain `.exe` (no MSI / NSIS), Linux has `.deb` / `.rpm` / the apt and dnf repository but no AppImage
 - Android: Play Store / F-Droid (updates download the APK through the browser)

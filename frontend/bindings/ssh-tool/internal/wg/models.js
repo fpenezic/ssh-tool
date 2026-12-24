@@ -253,6 +253,15 @@ export class Status {
              */
             this["peers"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Silent: the last dial that needed it found the peer dead, and nothing
+             * was heard from it since.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["silent"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

@@ -164,6 +164,13 @@
         .map((t) => t.connectionId)
     )
   );
+  // Connected since, whichever way: the mark of the failed try goes.
+  $effect(() => {
+    if (connectErrId && liveConnIds.has(connectErrId)) {
+      connectErrId = null;
+      connectErr = null;
+    }
+  });
 
   let lastClickId = "";
   let lastClickAt = 0;

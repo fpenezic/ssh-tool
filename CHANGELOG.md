@@ -27,6 +27,10 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Check connection** goes the whole way with what is saved: the VPN, every jump host, the server and the login, one line each, and says where it stops and why. It opens no shell, asks for no login and closes again. In the right-click menu, next to **Show steps**, and as **Check login** beside every connection that uses a credential, for after a password change.
 - **A connection moved into a folder says when it keeps its own** user, port, credential, jump host or network instead of the folder's. Click the message to use the folder's.
 - **Find largest directories** works in a container: its disk is listed, and files like `/etc/hosts` are not taken for one.
+- **Check connection is next to the error**, in the message of a failed connect and beside **Reconnect** on a lost terminal. For a connection that opens as a screen (VNC) it checks the screen's port.
+- **A way that died is found out in seconds.** When a VPN or a jump host dies while you work, the next connect says which one instead of waiting on the old session, and gets through by itself when the way is back. A database or Kafka tab says that the SSH connection under it was lost, after about ten seconds instead of a minute and a half or a bare "unexpected EOF".
+- **A lost terminal says so**: "the connection was lost" instead of a protocol error.
+- **Disk usage, system status** is in the terminal's Tools menu too.
 
 ### Production
 
@@ -37,7 +41,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **`~/.ssh/config` imports the way ssh reads it.** Settings from `Host *` and `Host web-*` now reach the hosts they match; before, they were dropped without a word. `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards, `ServerAliveInterval` the keepalive, and `ProxyCommand ssh -W` a jump host. Two names on one `Host` line with the same `HostName` are one connection, the second name its tag. `Match` blocks on a host name or user are followed too, and a comment at the end of a line is not taken for a part of the value.
 - **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it. That goes for a bastion you already had, when a second config names it the same.
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
-- **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. Keys are still never read; their paths are in the Notes. A jump host that matches none of your connections is listed with the connections that use it, a `ProxyCommand` with its whole line.
+- **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. The import itself reads no keys; their paths are in the Notes. A jump host that matches none of your connections is listed with the connections that use it, a `ProxyCommand` with its whole line.
+- **Add the keys after a `~/.ssh/config` import.** The summary lists each key file with the servers that use it; **Add key** puts it into the vault as one credential and sets it on those servers that have no login yet. It asks for the passphrase when the key has one.
 
 ### Log tail
 
@@ -52,6 +57,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
 - **Bulk edit can set the network profile**, or remove it, for all selected connections. A click on the VPN in the status bar opens that VPN's page.
 - **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
+- **A VPN that stops answering later** turns yellow too and says "not answering", with the time it was last heard.
+- **Connect & start starts that one forward**, without a terminal and without the connection's other forwards. It ends with **Stop**.
 
 ### Databases and Kafka
 
@@ -66,6 +73,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A cancelled transfer** says what stays on the server and that doing it again continues.
 - **Follow shell** is written on its button, which had only arrows that looked like a transfer.
 - **An upload that broke off** no longer risks a gap in the file when it is resumed.
+- **Copy to server** picks no server for you, and says how to get one into the list. A finished copy stays visible longer.
 
 ### Editor and display
 
@@ -88,6 +96,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
 - **Pausing a network profile while it connects** keeps the tunnel down; before, a tunnel that was still starting came up anyway.
 - **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
+- **A refused VNC console says why**, in the server's own words.
+- A search in the terminal no longer replaces what you copied.
 
 ### Shared catalogs
 

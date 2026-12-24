@@ -7,7 +7,7 @@
 // double-click means "open a terminal" or "start the tunnel".
 
 import { askOpen } from "./askOpen";
-import { api, type TunnelInfo } from "./api";
+import { api, type ForwardStatus, type TunnelInfo } from "./api";
 import { EventsOn } from "./wailsRuntime";
 import { errMsg } from "./connectErrors";
 import { toast } from "./toast.svelte.ts";
@@ -107,7 +107,8 @@ class TunnelsStore {
 
   // A connection whose default action is the tunnel, not a terminal.
   isTunnel(connectionId: string): boolean {
-    return !!this.byConnection(connectionId);
+    const t = this.byConnection(connectionId);
+    return !!t && !t.single;
   }
 
   running(t: TunnelInfo): boolean {
@@ -126,6 +127,18 @@ class TunnelsStore {
   async startMany(ids: string[]) {
     if (!(await askOpen(ids))) return;
     for (const id of ids) void this.start(id, true);
+  }
+
+  // One forward, without a terminal and without the connection's others.
+  // null when the user decided against it.
+  async startForward(connectionId: string, forwardId: string, freePort = false): Promise<ForwardStatus | null> {
+    if (!(await askOpen([connectionId]))) return null;
+    if (!(await catalogBindGate([connectionId]))) return null;
+    try {
+      return await api.forwardStartAlone(forwardId, freePort);
+    } finally {
+      void this.refresh();
+    }
   }
 
   // A start by hand: the outcome is announced (see announce). False when the

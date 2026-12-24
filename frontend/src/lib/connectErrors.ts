@@ -66,6 +66,20 @@ const RULES: Rule[] = [
       };
     },
   },
+  {
+    match: "open connection to the jump host does not answer",
+    to: {
+      summary: "The jump host stopped answering",
+      hint: "It answered earlier, and signing in to it again did not help. Check that it is up, and the network or VPN in front of it.",
+    },
+  },
+  {
+    match: "the SSH connection this goes through was lost",
+    to: {
+      summary: "The SSH connection this goes through was lost",
+      hint: "Try again: that connects anew, and says where the way stops when it still does.",
+    },
+  },
   // The user's own answer, wrapped in handshake errors: before those.
   {
     match: "host key rejected by user",

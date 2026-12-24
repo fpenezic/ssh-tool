@@ -15,7 +15,7 @@
   import CatalogSettings from "./CatalogSettings.svelte";
   import InfisicalSettings from "./InfisicalSettings.svelte";
   import { windowChrome } from "./windowChrome.svelte";
-  import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
+  import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type IdentityKey, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
   import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
   import { tree, credentials, paneTabs, view, sessions } from "./stores.svelte";
@@ -1511,7 +1511,33 @@
   let sshConfigErr = $state<string | null>(null);
   let sshConfigSummary = $state<SshConfigImportSummary | null>(null);
 
+  // A key named by the imported config, added on a click. Its passphrase is
+  // asked for when it has one.
+  let keysAdded = $state<Record<string, number>>({});
+  let keyBusy = $state(false);
+  async function addImportedKey(k: IdentityKey) {
+    keyBusy = true;
+    try {
+      let n: number;
+      try {
+        n = await api.importKeyForConnections(k.path, null, k.connection_ids);
+      } catch (e) {
+        if (!errMsg(e).includes("needs its passphrase")) throw e;
+        const pass = await showPrompt(`Passphrase of ${k.path}`, { password: true });
+        if (!pass) return;
+        n = await api.importKeyForConnections(k.path, pass, k.connection_ids);
+      }
+      keysAdded = { ...keysAdded, [k.path]: n };
+      await Promise.all([tree.load(), credentials.load()]);
+    } catch (e) {
+      toast.err(errMsg(e));
+    } finally {
+      keyBusy = false;
+    }
+  }
+
   async function importSshConfig() {
+    keysAdded = {};
     sshConfigBusy = true;
     sshConfigErr = null;
     sshConfigSummary = null;
@@ -3046,6 +3072,12 @@
   const npUpCount = $derived(networkProfiles.list.filter((p) => p.status.running && !p.paused).length);
   let npUsage = $state<Record<string, { connections: number; web: number }>>({});
   let spShowRoutes = $state(false);
+  // What uses a profile changes with the tree.
+  $effect(() => {
+    void tree.connections;
+    void tree.folders;
+    if (Object.keys(untrack(() => npUsage)).length > 0) npLoadUsage();
+  });
   function npLoadUsage() {
     api.networkProfilesUsage().then((u) => (npUsage = u ?? {})).catch(() => {});
   }
@@ -5651,7 +5683,7 @@
             {#if np.paused}
               <span class="np-pill paused">paused</span>
             {:else if vpnSilent(np.kind, np.status)}
-              <span class="np-pill paused" title={vpnState(np).title}>started, no reply yet</span>
+              <span class="np-pill paused" title={vpnState(np).title}>{np.status.last_handshake ? vpnState(np).text : "started, no reply yet"}</span>
             {:else if np.status.running}
               <span class="np-pill running">up</span>
             {:else}
@@ -7261,9 +7293,9 @@
       everything that applies to it, <code>Host *</code> and
       <code>Host web-*</code> included. ProxyJump becomes a jump host linked
       to its connection, LocalForward and the like become port forwards.
-      Keys are not read: IdentityFile paths go to the connection's Notes, so
-      you can attach the right key from Credentials. After the import you
-      see what was not taken over.
+      Keys are not read by the import: IdentityFile paths go to the
+      connection's Notes, and afterwards you can add each key with one click.
+      You also see what was not taken over.
     </p>
     <label>Target folder
       <select bind:value={sshConfigTargetFolderID}>
@@ -7306,6 +7338,22 @@
               They still work when the name is a real address. If it is not, open the connection and set its jump host.</li>
           {/if}
           <li>IdentityFile paths recorded in notes: {sshConfigSummary.identity_files_noted}</li>
+          {#if !isMobile && sshConfigSummary.identity_keys?.length}
+            <li>Keys these connections sign in with. Add copies the file into the vault as one credential and sets it on all of them:
+              <ul>
+                {#each sshConfigSummary.identity_keys as k (k.path)}
+                  <li>
+                    <code>{k.path}</code> - {k.hosts.length > 4 ? `${k.hosts.slice(0, 3).join(", ")} and ${k.hosts.length - 3} more` : k.hosts.join(", ")}
+                    {#if keysAdded[k.path]}
+                      <strong>added for {keysAdded[k.path]} {keysAdded[k.path] === 1 ? "connection" : "connections"}</strong>
+                    {:else}
+                      <button disabled={keyBusy} onclick={() => addImportedKey(k)}>Add key</button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            </li>
+          {/if}
           {#if sshConfigSummary.warnings.length}
             <li class="warn">Warnings: {sshConfigSummary.warnings.length}</li>
           {/if}

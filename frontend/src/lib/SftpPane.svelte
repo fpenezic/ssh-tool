@@ -618,7 +618,7 @@
   }
 
   // Successful rows leave together, 4s after the LAST running transfer
-  // ends. Removing each one 4s after its own finish took its bytes out of
+  // ends (15s with a copy between servers: nothing else says it arrived). Removing each one 4s after its own finish took its bytes out of
   // the batch summary mid-batch and moved the percentage backwards.
   // Failed rows stay until the pane closes so the error can be read;
   // cancelled ones go with the rest (the user already knows why).
@@ -631,7 +631,7 @@
       sweepTimer = null;
       if (transfers.some(isRunning)) return;
       transfers = transfers.filter((x) => x.err && !x.cancelled);
-    }, 4000);
+    }, transfers.some((x) => x.direction === "copy") ? 15_000 : 4000);
   }
   onDestroy(() => { if (sweepTimer) clearTimeout(sweepTimer); });
 
