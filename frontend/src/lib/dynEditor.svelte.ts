@@ -4,9 +4,12 @@ class DynEditorStore {
   open = $state(false);
   parentId = $state<string | null>(null);
   existingFolderId = $state<string | null>(null);
+  // Preselected in a new folder, "" for the usual first one.
+  provider = $state("");
 
-  showNew(parentId: string | null) {
+  showNew(parentId: string | null, provider = "") {
     this.parentId = parentId;
+    this.provider = provider;
     this.existingFolderId = null;
     this.open = true;
   }
