@@ -343,34 +343,41 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 			}
 		}
 		prefix := "dyn:" + folderID + "/"
-		for _, t := range [][2]string{{"connections", "overrides_json"}, {"folders", "settings_json"}} {
-			chains, err := txPairs(tx, `SELECT id, json_extract(`+t[1]+`, '$.jump_host') FROM `+t[0]+` WHERE instr(`+t[1]+`, ?) > 0 AND json_extract(`+t[1]+`, '$.jump_host') IS NOT NULL`, prefix)
+		to := func(ref string) string {
+			ext, ok := strings.CutPrefix(ref, prefix)
+			if !ok {
+				return ""
+			}
+			return ids[ext]
+		}
+		// A catalog's rows are not ours to write: the user's choice for them is
+		// in catalog_overrides and catalog_bindings, and they are made from
+		// that again.
+		for _, t := range [][3]string{{"connections", "overrides_json", "catalog_id IS NULL AND "}, {"folders", "settings_json", "catalog_id IS NULL AND "}, {"catalog_overrides", "json", ""}} {
+			texts, err := txPairs(tx, `SELECT rowid, `+t[1]+` FROM `+t[0]+` WHERE `+t[2]+`instr(`+t[1]+`, ?) > 0`, prefix)
 			if err != nil {
 				return err
 			}
-			for id, raw := range chains {
-				var j JumpHostOverride
-				if err := json.Unmarshal([]byte(raw), &j); err != nil {
-					return fmt.Errorf("jump host of %s: %w", id, err)
-				}
-				changed := false
-				for h := j.Chain; h != nil; h = h.Via {
-					if h.ConnectionID == nil {
-						continue
-					}
-					ext, ok := strings.CutPrefix(*h.ConnectionID, prefix)
-					if to := ids[ext]; ok && to != "" {
-						h.ConnectionID, changed = &to, true
-					}
+			for row, text := range texts {
+				text, changed, err := relinkHops(text, to)
+				if err != nil {
+					return fmt.Errorf("%s: %w", t[0], err)
 				}
 				if !changed {
 					continue
 				}
-				b, err := json.Marshal(j)
-				if err != nil {
+				if _, err := tx.Exec(`UPDATE `+t[0]+` SET `+t[1]+` = ?, updated_at = ? WHERE rowid = ?`, text, now(), row); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(`UPDATE `+t[0]+` SET `+t[1]+` = json_set(`+t[1]+`, '$.jump_host', json(?)), updated_at = ? WHERE id = ?`, string(b), now(), id); err != nil {
+			}
+		}
+		binds, err := txPairs(tx, `SELECT rowid, target_id FROM catalog_bindings WHERE kind = 'jump' AND instr(target_id, ?) = 1`, prefix)
+		if err != nil {
+			return err
+		}
+		for row, ref := range binds {
+			if id := to(ref); id != "" {
+				if _, err := tx.Exec(`UPDATE catalog_bindings SET target_id = ?, updated_at = ? WHERE rowid = ?`, id, now(), row); err != nil {
 					return err
 				}
 			}
@@ -382,6 +389,43 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 		}
 		return nil
 	})
+}
+
+// relinkHops replaces the connection references of the jump hosts in a settings
+// text for which to has a new one. Whatever else is in it stays, also what this
+// version does not know.
+func relinkHops(text string, to func(ref string) string) (string, bool, error) {
+	d := json.NewDecoder(strings.NewReader(text))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		return "", false, err
+	}
+	changed := false
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, x := range v {
+				if ref, ok := x.(string); ok && k == "connection_id" {
+					if id := to(ref); id != "" {
+						v[k], changed = id, true
+					}
+				}
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	walk(v)
+	if !changed {
+		return text, false, nil
+	}
+	b, err := json.Marshal(v)
+	return string(b), true, err
 }
 
 // txPairs reads two text columns, the first one unique.

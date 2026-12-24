@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 )
@@ -138,6 +140,36 @@ Host *
 	}
 }
 
+// "ops@bastion" for every host, the bastion included, is one hop.
+func TestSSHConfigBastionForAll(t *testing.T) {
+	sshHome(t, map[string]string{"config": "Host web\nHost bastion\n  HostName b.example.com\nHost *\n  ProxyJump ops@bastion\n"})
+	got := fetchSSH(t, nil)
+	if j := got["web"].Jumps; !reflect.DeepEqual(j, []SSHConfigJump{{Host: "b.example.com", User: "ops"}}) {
+		t.Errorf("web: %+v", j)
+	}
+	if j := got["bastion"].Jumps; len(j) != 0 {
+		t.Errorf("bastion: %+v", j)
+	}
+	sshHome(t, map[string]string{"config": "Host web\nHost *\n  ProxyJump ops@b.example.com\n"})
+	if j := fetchSSH(t, nil)["web"].Jumps; !reflect.DeepEqual(j, []SSHConfigJump{{Host: "b.example.com", User: "ops"}}) {
+		t.Errorf("unnamed bastion: %+v", j)
+	}
+}
+
+func TestSSHConfigFilterSeesEveryName(t *testing.T) {
+	sshHome(t, map[string]string{"config": "Host git git.example.com\n  HostName git.example.com\nHost web9 web9-old\n  HostName web9.example.com\nHost web1\n"})
+	for filter, want := range map[string]string{"": "git web1 web9", "!git.example.com": "web1 web9", "web*, !web9-old": "web1", "git.example.com": "git"} {
+		var names []string
+		for n := range fetchSSH(t, map[string]any{"host_pattern": filter}) {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("%q: %s", filter, got)
+		}
+	}
+}
+
 func TestSSHConfigFails(t *testing.T) {
 	home := sshHome(t, map[string]string{"dir/x": ""})
 	for _, p := range []string{"", "~/.ssh/dir", "config", filepath.Join(home, "missing")} {
@@ -172,14 +204,17 @@ func TestSSHConfigAgreesWithSSH(t *testing.T) {
 		t.Skip("no ssh")
 	}
 	home := sshHome(t, map[string]string{
-		"top":    "User from-top\nHost t1\n  Port 1001\nHost *.lab\n  User lab\n",
-		"inside": "User from-inside\nHost n1\n  Port 1002\nHost *\n  HostName inside.example.com\n",
-		"hidden": "Host nobody\n  HostName nobody.example.com\nHost t1\n  ServerAliveInterval 7\n",
-		"late":   "Host t1 n1 x.lab z\n  HostName late.example.com\n  User late\nMatch originalhost z\n  Port 1003\n",
+		"top":            "User from-top\nHost t1\n  Port 1001\nHost *.lab\n  User lab\n",
+		"inside":         "User from-inside\nHost n1\n  Port 1002\nHost *\n  HostName inside.example.com\n",
+		"many/work":      "Host w1\n  Port 1004\n",
+		"many/.work.bak": "Host w1\n  Port 1\nHost gone\n  Port 1\n",
+		"many/old/x":     "Host w1\n  Port 2\n",
+		"hidden":         "Host nobody\n  HostName nobody.example.com\nHost t1\n  ServerAliveInterval 7\n",
+		"late":           "Host t1 n1 x.lab z\n  HostName late.example.com\n  User late\nMatch originalhost z\n  Port 1003\n",
 	})
 	config := strings.ReplaceAll(`
 ServerAliveInterval 5
-Include @/top
+Include @/top @/many/*
 Host n1 z
   ProxyJump j1
   Include @/inside
@@ -204,7 +239,7 @@ Host * !j1
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 5 {
+	if len(entries) != 6 {
 		t.Errorf("%d hosts", len(entries))
 	}
 	if out, err := exec.Command(ssh, "-G", "-F", os.DevNull, "probe").CombinedOutput(); err != nil {
@@ -299,5 +334,32 @@ func TestSSHConfigIncludeThatCannotBeRead(t *testing.T) {
 		if _, err := (SSHConfig{}).Fetch(context.Background(), nil); err == nil {
 			t.Errorf("Include %s is passed over", inc)
 		}
+	}
+}
+
+// Read again after a pull also without a timer.
+func TestReloadLocalFilesWithoutTimer(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "Host mine\n"})
+	db, err := store.Open(filepath.Join(home, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	f, err := db.CreateFolder(store.NewFolder{Name: "ssh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "ssh_config", Config: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	NewManager(db, nil, func(id string) { done <- id }).ReloadLocalFiles()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("not read")
+	}
+	if es, err := db.ListDynamicEntries(f.ID); err != nil || len(es) != 1 || es[0].Name != "mine" {
+		t.Errorf("%+v, %v", es, err)
 	}
 }

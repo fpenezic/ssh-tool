@@ -178,6 +178,14 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	}
 
+	// The hosts of a folder on this machine's own ssh config are this
+	// machine's: the pusher's are other ones, and a session that is open
+	// here is tied to its host's row.
+	const ownFile = `folder_id IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')`
+	if _, err := tx.Exec(`CREATE TEMP TABLE keep_file_entries AS SELECT * FROM dynamic_entries WHERE ` + ownFile); err != nil {
+		return info, fmt.Errorf("mirror: keep ssh config hosts: %w", err)
+	}
+
 	// Delete children first.
 	for i := len(order) - 1; i >= 0; i-- {
 		t := order[i]
@@ -236,6 +244,15 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		}
 	} else if err := unshadowFrom(tx, src, keepSessions); err != nil {
 		return info, fmt.Errorf("mirror: %w", err)
+	}
+	for _, q := range []string{
+		`DELETE FROM dynamic_entries WHERE ` + ownFile,
+		`INSERT INTO dynamic_entries SELECT * FROM keep_file_entries WHERE ` + ownFile,
+		`DROP TABLE keep_file_entries`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return info, fmt.Errorf("mirror: restore ssh config hosts: %w", err)
+		}
 	}
 	if keepDynSessions {
 		var kept int

@@ -1184,6 +1184,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	if err := a.db.RetireDynamicFolder(folderID, made); err != nil {
 		return 0, errors.Join(err, undo())
 	}
+	go a.rematerialiseCatalogs() // a catalog's jump host may have been one of them
 	// Stop the refresh timer.
 	if a.inventory != nil {
 		a.inventory.Stop(folderID)
