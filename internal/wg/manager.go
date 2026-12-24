@@ -75,7 +75,8 @@ func (e *SilentError) Error() string {
 func (e *SilentError) Unwrap() error { return e.Err }
 
 const (
-	askBefore = 3 * time.Second         // how long before a dial's deadline the peers are asked
+	askAfter  = 4 * time.Second         // when a dial is slow: a lookup in the tunnel gives up after ten
+	askBefore = 3 * time.Second         // at the latest this long before the dial's deadline
 	askLeast  = 1500 * time.Millisecond // what an answer gets at least, or the silence says nothing
 )
 
@@ -89,13 +90,14 @@ type asking struct {
 	mu    sync.Mutex
 	since time.Time
 	asked map[string]Status // as they were when asked
+	over  bool              // the dial ended, a timer that fires now does nothing
 }
 
 func (t *Tunnel) askWhenSlow(ctx context.Context) *asking {
 	a := &asking{t: t}
-	wait := 2 * askBefore
+	wait := askAfter
 	if dl, ok := ctx.Deadline(); ok {
-		wait = time.Until(dl) - askBefore
+		wait = min(wait, time.Until(dl)-askBefore)
 	}
 	a.timer = time.AfterFunc(max(wait, 0), a.ask)
 	return a
@@ -104,6 +106,9 @@ func (t *Tunnel) askWhenSlow(ctx context.Context) *asking {
 func (a *asking) ask() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.over {
+		return
+	}
 	a.asked = map[string]Status{}
 	for _, r := range a.t.routes {
 		if _, done := a.asked[r.peer]; done {
@@ -125,18 +130,20 @@ func (a *asking) ask() {
 	a.since = time.Now()
 }
 
-// stop ends the watch and returns the peers that were asked and stayed silent.
-func (a *asking) stop() map[string]bool {
+// stop ends the watch and returns the peers that were asked and stayed silent,
+// as they were then.
+func (a *asking) stop() map[string]Status {
 	a.timer.Stop()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	quiet := map[string]bool{}
+	a.over = true
+	quiet := map[string]Status{}
 	if a.since.IsZero() || time.Since(a.since) < askLeast {
 		return quiet
 	}
 	for peer, before := range a.asked {
-		if now := a.t.statusOf(peer); now.RxBytes == before.RxBytes && now.LastHandshake == before.LastHandshake {
-			quiet[peer] = true
+		if now := a.t.statusOf(peer); !now.heardSince(before) {
+			quiet[peer] = now
 		}
 	}
 	return quiet
@@ -230,6 +237,10 @@ type Status struct {
 	// Peers is only reported by helper-backed tunnels (NetBird):
 	// connected remote peer count. Always 0 for plain WireGuard.
 	Peers int `json:"peers,omitempty"`
+}
+
+func (s Status) heardSince(before Status) bool {
+	return s.RxBytes != before.RxBytes || s.LastHandshake != before.LastHandshake
 }
 
 // Manager owns the running tunnels, keyed by profile id. Tunnels
@@ -337,7 +348,7 @@ func (m *Manager) Status(profileID string) Status {
 // resolver's when the name was not resolved.
 // quiet are the peers that did not answer a handshake during the dial: how
 // lately they answered before says nothing then.
-func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]bool) (Status, bool) {
+func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]Status) (Status, bool) {
 	if len(ips) == 0 {
 		ips = t.dns
 	}
@@ -349,7 +360,7 @@ func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]bool) (Status, bo
 			continue
 		}
 		st := t.statusOf(key)
-		if !quiet[key] && st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
+		if was, asked := quiet[key]; (!asked || st.heardSince(was)) && st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
 			return Status{}, false
 		}
 		last, found = st, true

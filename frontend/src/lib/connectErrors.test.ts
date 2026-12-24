@@ -94,7 +94,7 @@ it("does not call a login that hangs an unreachable host", () => {
 });
 
 it("says that a jump host did not get to the server behind it", () => {
-  const e = explain("target app1.prod.lab: dial through jump: ssh: rejected: connect failed (Name or service not known)");
+  const e = explain("target app1.example.com: dial through jump: ssh: rejected: connect failed (Name or service not known)");
   expect(e.summary).toContain("The jump host could not reach the server");
   expect(explain("target a: dial through jump: ssh: rejected: connect failed (Connection refused)").summary).toContain("Connection refused");
 });

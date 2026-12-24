@@ -7300,7 +7300,7 @@
             <li class="warn">Jump hosts that match no single connection of yours (by name, user and port):
               <ul>
                 {#each sshConfigSummary.jump_unresolved as j (j.what)}
-                  <li><code>{j.what}</code> - used by {(j.hosts ?? []).slice(0, 6).join(", ")}{(j.hosts?.length ?? 0) > 6 ? ` and ${j.hosts!.length - 6} more` : ""}</li>
+                  <li><code>{j.what}</code> - used by {(j.hosts ?? []).join(", ")}</li>
                 {/each}
               </ul>
               They still work when the name is a real address. If it is not, open the connection and set its jump host.</li>
