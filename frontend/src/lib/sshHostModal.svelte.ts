@@ -33,13 +33,17 @@ class SshHostModal {
     } catch (e) {
       console.warn("ssh config: jump hosts:", e);
     }
-    // Other folders may read the host from the same file.
+    // Other folders may read the host from the same file, also closed ones. A
+    // host linked to a connection is not among a folder's entries.
     const inApp = new Set<string>();
-    for (const [fid, entries] of Object.entries(tree.dynamicEntries)) {
-      if (!isSshConfigFolder(fid) || !entries.some((e) => e.name === entry.name && ownSshHost(e))) continue;
-      for (const u of tree.bastionMap.get(dynRef(fid, entry.name)) ?? []) {
-        if (!behind.includes(u.label)) inApp.add(u.label);
-      }
+    const fids = Object.keys(tree.dynamicFolders).filter(isSshConfigFolder);
+    await Promise.all(fids.filter((f) => !tree.dynamicEntries[f]).map((f) => tree.loadDynamicEntries(f)));
+    for (const fid of fids) {
+      const ref = dynRef(fid, entry.name);
+      const e = tree.dynamicEntries[fid]?.find((x) => x.name === entry.name);
+      if (e ? !ownSshHost(e) : !tree.dynLinks[ref]) continue;
+      for (const n of tree.jumpReferrers(ref)) inApp.add(n); // hidden catalogs included
+      for (const u of tree.bastionMap.get(ref) ?? []) inApp.add(u.label);
     }
     const ok = await showConfirm({
       title: `Remove ${entry.name} from the ssh config?`,

@@ -573,3 +573,15 @@ func TestSSHConfigHardLinkIsAnotherFile(t *testing.T) {
 		t.Error("no web")
 	}
 }
+
+// The keys of the user's own hosts keep their order: a server lets in only so
+// many tries.
+func TestSSHConfigIncludeKeepsKeyOrder(t *testing.T) {
+	sshHome(t, map[string]string{
+		"config":            "Host db\n  IdentityFile ~/.ssh/one\nHost *\n  User admin\nInclude config.d/*\n",
+		"config.d/ssh-tool": "Host d*\n  IdentityFile ~/.ssh/two\n",
+	})
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "web", User: "root"}, nil, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "settings for db") {
+		t.Errorf("%v", err)
+	}
+}
