@@ -289,7 +289,9 @@ func (m *Manager) DeleteCache(serverID string) {
 }
 
 // ensureOpen returns a decrypted vault, syncing per the freshness policy.
-// force=true always re-syncs (manual sync).
+// force=true always re-syncs (manual sync). The state is the caller's own copy:
+// another caller's look at the same vault must not change how fresh this one
+// was, nor hide why its sync failed.
 func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState, error) {
 	// The sync (HTTP, maybe through a tunnel) and the KDF run under this
 	// server's lock only; m.mu is taken for the map.
@@ -302,8 +304,9 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	gen, sgen := m.gen, m.srvGen[srv.ID]
 	if have && !force && time.Since(cur.openedAt) < staleAfter {
 		cur.fresh = FreshCached
+		st := *cur
 		m.mu.Unlock()
-		return cur, nil
+		return &st, nil
 	}
 	m.mu.Unlock()
 
@@ -316,7 +319,8 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 			defer m.mu.Unlock()
 			if m.current(srv.ID, gen, sgen) {
 				cur.fresh, cur.syncErr = FreshStale, err
-				return cur, nil
+				st := *cur
+				return &st, nil
 			}
 			return nil, ErrVaultLocked
 		}
@@ -355,7 +359,8 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	}
 	st := &openState{vault: v, openedAt: time.Now(), fresh: fresh, syncErr: syncErr}
 	m.open[srv.ID] = st
-	return st, nil
+	out := *st
+	return &out, nil
 }
 
 // loadSync returns the sync JSON and its freshness. It syncs from the server

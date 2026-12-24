@@ -241,6 +241,11 @@
       For a server that cannot reach the internet: it borrows this
       computer's connection for downloads and updates (HTTP and HTTPS),
       until you stop it or disconnect.
+      <span class="gi-how">How: a reverse tunnel opens a port on the server,
+      reachable only from the server itself, and leads to a proxy in this
+      app. You then paste the <code>http_proxy</code> and
+      <code>https_proxy</code> lines shown here into the server's shell; they
+      hold for that shell only.</span>
     </div>
     {#if reverseProxies.length === 0}
       <div class="gi-row">
@@ -482,6 +487,7 @@
     margin: 0.2rem 0 0.4rem;
     line-height: 1.3;
   }
+  .gi-how { display: block; margin-top: 0.25rem; }
   .gi-row {
     display: flex;
     align-items: center;

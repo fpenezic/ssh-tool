@@ -201,6 +201,17 @@ func TestManagerSyncRefused(t *testing.T) {
 		}
 	}
 	refused("open copy")
+	// A connect right after the refused sync does not change its result.
+	st, err := m.ensureOpen(srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	if st.fresh != FreshStale || st.syncErr == nil {
+		t.Fatalf("a connect changed the sync's result: %v, %v", st.fresh, st.syncErr)
+	}
 	m.Forget() // only the cache on disk is left
 	refused("cache on disk")
 	syncer.err, syncer.offline = nil, true
