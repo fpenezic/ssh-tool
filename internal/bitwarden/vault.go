@@ -47,7 +47,7 @@ func OpenVault(rawSync []byte, master string) (*Vault, error) {
 
 func openVaultFrom(sr *syncResp, master string) (*Vault, error) {
 	salt := sr.Profile.Email
-	if u := sr.UserDecryption.MasterPasswordUnlock; u != nil && u.Salt != "" {
+	if u := sr.UserDecryption.KeySalt; u != nil && u.Salt != "" {
 		salt = u.Salt
 	}
 	mk, err := deriveMasterKey(master, salt, sr.Profile)
