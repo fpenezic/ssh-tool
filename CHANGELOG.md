@@ -7,6 +7,17 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [1.7.1] - Vaultwarden 1.38 works again
+
+A fix for everyone who reads credentials from Vaultwarden or Bitwarden: Vaultwarden 1.38 and later refused the app's sign-in, and accounts created there use a newer encryption the app could not read. If you use Vaultwarden, install this before or right after you update the server.
+
+### Vaultwarden / Bitwarden
+
+- **Signing in to Vaultwarden 1.38 and later.** The server refuses a client that does not say which version it is, and the app did not. Connections went on with the copy from the last sync, so new items and changed passwords did not arrive; without such a copy, credentials from the server did not work at all.
+- **SSH-key items stored in Vaultwarden are offered**. Vaultwarden left them out of the sync for the same reason.
+- **A sync the server refuses says why.** **Sync** used to say that the server was unreachable and that the cached copy was in use.
+- **Accounts with Bitwarden's newer encryption (V2) can be read**, organizations included. Vaultwarden 1.38 gives it to every account created there, and an older account gets it when it is upgraded.
+
 ## [1.7.0] - Inventory hosts work like connections, link to an existing connection, steps under the Path
 
 Hosts in a dynamic inventory folder now take persistent sessions, launchers, port forwards and bookmarks like saved connections, and one can be linked to a connection you already have so it shows once. Sessions and launchers can wear their own icon or image, **Show steps** explains every hop of a chain, and a saved bastion signs in with its own stored password.
