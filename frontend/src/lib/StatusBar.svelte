@@ -410,11 +410,11 @@
       ? failedIgnore.effective(ignoreKey, serverStats.failed_unit_names)
       : [],
   );
-  let statsInFlight = ""; // the session being asked; a slow one must not hold up the next
+  const statsInFlight = new Set<string>(); // the sessions being asked; a slow one must not hold up the next
 
   async function probeServerStats(sid: string) {
-    if (!sid || statsInFlight === sid) return;
-    statsInFlight = sid;
+    if (!sid || statsInFlight.has(sid)) return;
+    statsInFlight.add(sid);
     try {
       const local = sessions.tabs.find((t) => t.sessionId === sid)?.kind === "local";
       const s = await (local ? api.localHostStats(sid) : api.sshServerStats(sid));
@@ -423,7 +423,7 @@
     } catch {
       if (sid === focusedSessionId) serverStats = null;
     } finally {
-      if (statsInFlight === sid) statsInFlight = "";
+      statsInFlight.delete(sid);
     }
   }
 
