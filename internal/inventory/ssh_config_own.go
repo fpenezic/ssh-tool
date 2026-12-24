@@ -200,8 +200,9 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, was *sshconfig
 		if !all {
 			return nil, fmt.Errorf("the jump hosts in %s do not come to an end", f.config)
 		}
+		added := sshconfig.OwnHosts(own)
 		for _, name := range names {
-			if name != h.Name && !sameFor(now, then, name) {
+			if name != h.Name && !sameFor(now, then, name, added[name]) {
 				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, name, f.config)
 			}
 		}
@@ -281,37 +282,48 @@ func checkWay(p *sshconfig.Parsed, name string) error {
 }
 
 // sameWay: ssh would do the same for both. A file that is read twice lists its
-// keys and forwards twice, and one that is read earlier lists them earlier.
-func sameWay(a, b *sshconfig.Entry) bool {
-	if !sameSet(a.IdentFile, b.IdentFile) || !sameSet(a.Forwards, b.Forwards) || !sameSet(a.OtherLines, b.OtherLines) {
-		return false
-	}
+// keys and forwards twice. moved: one that is read earlier may list them
+// earlier, too.
+func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	x, y := *a, *b
 	for _, e := range []*sshconfig.Entry{&x, &y} {
-		e.IdentFile, e.Forwards, e.OtherLines = nil, nil, nil
+		e.IdentFile, e.Forwards, e.OtherLines = once(e.IdentFile), once(e.Forwards), once(e.OtherLines)
+	}
+	if moved && sameSet(x.IdentFile, y.IdentFile) && sameSet(x.Forwards, y.Forwards) && sameSet(x.OtherLines, y.OtherLines) {
+		y.IdentFile, y.Forwards, y.OtherLines = x.IdentFile, x.Forwards, x.OtherLines
 	}
 	return reflect.DeepEqual(x, y)
 }
 
-func sameSet[T any](a, b []T) bool {
-	in := func(l, all []T) bool {
-		return !slices.ContainsFunc(l, func(v T) bool {
-			return !slices.ContainsFunc(all, func(o T) bool { return reflect.DeepEqual(o, v) })
-		})
+func once[T any](l []T) []T {
+	var out []T
+	for _, v := range l {
+		if !has(out, v) {
+			out = append(out, v)
+		}
 	}
-	return in(a, b) && in(b, a)
+	return out
+}
+
+func has[T any](l []T, v T) bool {
+	return slices.ContainsFunc(l, func(o T) bool { return reflect.DeepEqual(o, v) })
+}
+
+// sameSet is about lists without repeats.
+func sameSet[T any](a, b []T) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(v T) bool { return !has(b, v) })
 }
 
 // sameFor: name is reached as before, also when a Match block nobody can judge
-// does apply.
-func sameFor(before, after *sshconfig.Parsed, name string) bool {
+// does apply. A host of the app's own may get its key tried before the others.
+func sameFor(before, after *sshconfig.Parsed, name string, own bool) bool {
 	was := before.Lookup(name)
-	if !sameWay(was, after.Lookup(name)) {
+	if !sameWay(was, after.Lookup(name), own) {
 		return false
 	}
 	might := append(before.Possible(name), *was)
 	return !slices.ContainsFunc(after.Possible(name), func(e sshconfig.Entry) bool {
-		return !slices.ContainsFunc(might, func(o sshconfig.Entry) bool { return sameWay(&o, &e) })
+		return !slices.ContainsFunc(might, func(o sshconfig.Entry) bool { return sameWay(&o, &e, own) })
 	})
 }
 
