@@ -27,6 +27,49 @@ type Tunnel struct {
 	routes    []peerRoute
 	search    []string // the profile's search domains, for short names
 	startedAt time.Time
+
+	mu        sync.Mutex
+	silent    *silentMark // a peer that a dial found dead, until it is heard again
+	onSilence func()
+}
+
+// silentMark is a peer that did not answer and what was heard of it till then.
+type silentMark struct {
+	peer string
+	was  Status
+}
+
+// markSilent remembers a dead peer for the status, and tells it once.
+func (t *Tunnel) markSilent(peer string, st Status) {
+	if t.isSilent() {
+		return
+	}
+	t.mu.Lock()
+	t.silent = &silentMark{peer: peer, was: st}
+	tell := t.onSilence
+	t.mu.Unlock()
+	if tell != nil {
+		go tell()
+	}
+}
+
+// isSilent reports whether the peer a dial found dead is still quiet.
+func (t *Tunnel) isSilent() bool {
+	t.mu.Lock()
+	m := t.silent
+	t.mu.Unlock()
+	if m == nil {
+		return false
+	}
+	if !t.statusOf(m.peer).heardSince(m.was) {
+		return true
+	}
+	t.mu.Lock()
+	if t.silent == m {
+		t.silent = nil
+	}
+	t.mu.Unlock()
+	return false
 }
 
 // DialContext dials host:port through the tunnel. Hostnames resolve
@@ -44,7 +87,8 @@ func (t *Tunnel) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil && timedOut(err) {
 		// Only the peer the packets went to counts: another one may answer,
 		// and an address no peer carries never leaves this machine.
-		if st, silent := t.silentPeer(went, quiet); silent {
+		if peer, st, silent := t.silentPeer(went, quiet); silent {
+			t.markSilent(peer, st)
 			return nil, &SilentError{Name: t.Name, RxBytes: st.RxBytes, LastHandshake: st.LastHandshake, Err: err}
 		}
 	}
@@ -242,6 +286,9 @@ type Status struct {
 	// Peers is only reported by helper-backed tunnels (NetBird):
 	// connected remote peer count. Always 0 for plain WireGuard.
 	Peers int `json:"peers,omitempty"`
+	// Silent: the last dial that needed it found the peer dead, and nothing
+	// was heard from it since.
+	Silent bool `json:"silent,omitempty"`
 }
 
 func (s Status) heardSince(before Status) bool {
@@ -259,6 +306,8 @@ type Manager struct {
 	// handshake survives another VPN hijacking the default route. Applied to
 	// tunnels started AFTER it is set (reconnect a profile to pick up a change).
 	bindPhysical bool
+	// OnSilence, when set, hears that a tunnel's peer was found dead.
+	OnSilence func(profileID string)
 }
 
 func NewManager() *Manager {
@@ -285,6 +334,9 @@ func (m *Manager) Ensure(p *Profile) (*Tunnel, error) {
 	t, err := startTunnel(p, m.bindPhysical)
 	if err != nil {
 		return nil, err
+	}
+	if tell := m.OnSilence; tell != nil {
+		t.onSilence = func() { tell(p.ID) }
 	}
 	m.tunnels[p.ID] = t
 	log.Printf("wg: tunnel up for profile %s (%s)", p.Name, p.ID)
@@ -353,12 +405,12 @@ func (m *Manager) Status(profileID string) Status {
 // resolver's when the name was not resolved.
 // quiet are the peers that did not answer a handshake during the dial: how
 // lately they answered before says nothing then.
-func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]Status) (Status, bool) {
+func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]Status) (string, Status, bool) {
 	if len(ips) == 0 {
 		ips = t.dns
 	}
 	var last Status
-	found := false
+	peer := ""
 	for _, ip := range ips {
 		key, ok := t.routeFor(ip)
 		if !ok {
@@ -366,11 +418,11 @@ func (t *Tunnel) silentPeer(ips []netip.Addr, quiet map[string]Status) (Status, 
 		}
 		st := t.statusOf(key)
 		if was, asked := quiet[key]; (!asked || st.heardSince(was)) && st.LastHandshake >= time.Now().Add(-handshakeFresh).Unix() {
-			return Status{}, false
+			return "", Status{}, false
 		}
-		last, found = st, true
+		last, peer = st, key
 	}
-	return last, found
+	return peer, last, peer != ""
 }
 
 // routeFor is the peer whose allowed IPs carry ip. The longest prefix wins, and
@@ -390,7 +442,11 @@ type peerRoute struct {
 	peer string // public key, hex
 }
 
-func (t *Tunnel) status() Status { return t.statusOf("") }
+func (t *Tunnel) status() Status {
+	st := t.statusOf("")
+	st.Silent = t.isSilent()
+	return st
+}
 
 // statusOf adds up the peers, or reads the one with the given key.
 func (t *Tunnel) statusOf(peer string) Status {

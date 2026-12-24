@@ -43,7 +43,7 @@ func (a *App) dbWatch(id string, dh *dbHandle) {
 			continue // still on the way there, maybe asking the user
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), dbAliveTimeout)
-		err := dh.h.Ping(ctx)
+		err := dh.lazy.Explain(dh.h.Ping(ctx))
 		cancel()
 		select {
 		case <-dh.stop:

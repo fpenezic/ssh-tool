@@ -434,3 +434,43 @@ func TestJumpPoolQuietWaitIsBounded(t *testing.T) {
 	close(gate)
 	<-done
 }
+
+// A bastion that does not answer leaves the pool at once; its riders keep it,
+// and it closes with the last of them.
+func TestJumpPoolDrop(t *testing.T) {
+	p, built, cleaned := newTestPool()
+	s := jumpSettings("bastion", "10.0.0.1")
+	key := sshlayer.JumpPrefixKey(s)
+	get := func() (*ssh.Client, func()) {
+		c, release, _, err := p.acquire(context.Background(), s, sshlayer.JumpPrefixDeps{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, release
+	}
+	old, r1 := get()
+	_, r2 := get()
+	p.drop(key, old)
+	p.drop(key, old) // the second one to notice
+	fresh, r3 := get()
+	if fresh == old || atomic.LoadInt32(built) != 2 {
+		t.Fatalf("the dropped bastion was handed out again (built %d)", atomic.LoadInt32(built))
+	}
+	p.drop(key, old) // late: must not touch the new one
+	if p.peek(key) != fresh {
+		t.Fatal("a late drop took the new bastion")
+	}
+	r1()
+	time.Sleep(20 * time.Millisecond)
+	if n := atomic.LoadInt32(cleaned); n != 0 {
+		t.Fatalf("closed under a rider (%d)", n)
+	}
+	r2()
+	for i := 0; i < 100 && atomic.LoadInt32(cleaned) == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := atomic.LoadInt32(cleaned); n != 1 {
+		t.Fatalf("cleaned %d after its last rider, want 1", n)
+	}
+	r3()
+}

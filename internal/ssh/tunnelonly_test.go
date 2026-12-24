@@ -109,6 +109,9 @@ func startTunnelTestServer(t *testing.T) *tunnelTestServer {
 					hl := binary.BigEndian.Uint32(extra)
 					host := string(extra[4 : 4+hl])
 					port := binary.BigEndian.Uint32(extra[4+hl:])
+					if host == "hang" { // a server that never answers the bastion
+						continue
+					}
 					up, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
 					if err != nil {
 						_ = nc.Reject(ssh.ConnectionFailed, err.Error())

@@ -989,6 +989,17 @@ func (a *App) ensureWgTunnel(profileID string) (*wg.Tunnel, error) {
 	return t, nil
 }
 
+// wgWentSilent shows a running tunnel whose peer stopped answering, until the
+// peer is heard again or the tunnel ends.
+func (a *App) wgWentSilent(profileID string) {
+	EventsEmit("network_tunnel_changed", profileID)
+	t := a.wgman.Get(profileID)
+	for t != nil && a.wgman.Get(profileID) == t && a.wgman.Status(profileID).Silent {
+		time.Sleep(2 * time.Second)
+	}
+	EventsEmit("network_tunnel_changed", profileID)
+}
+
 // awaitHandshake waits until the tunnel's peer has answered, for at most
 // limit (0 = as long as the tunnel lives).
 func (a *App) awaitHandshake(profileID string, t *wg.Tunnel, limit time.Duration) bool {

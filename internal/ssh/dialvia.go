@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -42,19 +43,36 @@ func DialVia(
 		}
 		return conn, func() { _ = conn.Close() }, nil
 	}
+	c, done, err := dialViaJump(ctx, db, vault, settings, addr, hostKeyCB, algoLookup, timeout)
+	if dropSilentPrefix(ctx, settings, err) {
+		c, done, err = dialViaJump(ctx, db, vault, settings, addr, hostKeyCB, algoLookup, timeout)
+	}
+	return c, done, err
+}
 
+func dialViaJump(
+	ctx context.Context,
+	db *store.DB,
+	vault *creds.Vault,
+	settings *store.ResolvedSettings,
+	addr string,
+	hostKeyCB ssh.HostKeyCallback,
+	algoLookup HostKeyAlgoLookup,
+	timeout time.Duration,
+) (net.Conn, func(), error) {
 	var (
 		client  *ssh.Client
 		release func()
+		shared  bool
 	)
 	if JumpPrefixHook != nil {
-		shared, rel, _, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
+		c, rel, _, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
 			DB: db, Vault: vault, HostKeyCB: hostKeyCB, AlgoLookup: algoLookup, ConnectTimeout: timeout,
 		})
 		if err != nil {
 			return nil, func() {}, fmt.Errorf("jump host: %w", err)
 		}
-		client, release = shared, rel
+		client, release, shared = c, rel, c != nil
 	}
 	if client == nil {
 		c, cleanup, _, err := BuildJumpChainVia(ctx, db, vault, settings, hostKeyCB, algoLookup, timeout)
@@ -71,6 +89,10 @@ func DialVia(
 	c, err := dialThroughCtx(ctx, client, addr, timeout)
 	if err != nil {
 		release()
+		markShared(err, shared)
+		if silent := (*JumpSilentError)(nil); errors.As(err, &silent) {
+			return nil, func() {}, fmt.Errorf("jump host: %w", err)
+		}
 		return nil, func() {}, fmt.Errorf("dial %s from the jump host: %w", addr, err)
 	}
 	return c, func() { _ = c.Close(); release() }, nil
@@ -85,7 +107,53 @@ func dialThrough(client *ssh.Client, addr string, timeout time.Duration) (net.Co
 	return dialThroughCtx(context.Background(), client, addr, timeout)
 }
 
-// dialThroughCtx is dialThrough that also gives up when ctx is cancelled.
+const (
+	jumpAskAfter = 3 * time.Second // when a dial through a jump host is slow
+	jumpAnswerIn = 8 * time.Second // what a live one gets to answer
+)
+
+// JumpSilentError is a dial through a jump host that itself no longer answers,
+// because it or the way to it (a VPN) is gone: the server behind it was never
+// tried, and is not to blame.
+type JumpSilentError struct {
+	client *ssh.Client
+	after  time.Duration
+	shared bool // client came from the shared bastions
+}
+
+func (e *JumpSilentError) Error() string {
+	return fmt.Sprintf("the open connection to the jump host does not answer (waited %s)", e.after.Round(time.Second))
+}
+
+// JumpPrefixDropHook, when set, takes a shared bastion that does not answer out
+// of use, so that the next connect signs in anew.
+var JumpPrefixDropHook func(settings *store.ResolvedSettings, client *ssh.Client)
+
+// dropSilentPrefix reports whether err is a silent shared bastion, now out of
+// use. Trying once more then goes the whole way again: it gets there when the
+// way is back, and otherwise fails at the step that is really down.
+func dropSilentPrefix(ctx context.Context, settings *store.ResolvedSettings, err error) bool {
+	var silent *JumpSilentError
+	if !errors.As(err, &silent) || !silent.shared || JumpPrefixDropHook == nil {
+		return false
+	}
+	JumpPrefixDropHook(settings, silent.client)
+	return ctx.Err() == nil
+}
+
+// askJump asks the far end of client for any answer. The channel closes when
+// one came, or the connection ended (what waits on it fails by itself then).
+func askJump(client *ssh.Client) <-chan struct{} {
+	ch := make(chan struct{})
+	go func() {
+		defer close(ch)
+		_, _, _ = client.SendRequest("keepalive@ssh-tool", true, nil)
+	}()
+	return ch
+}
+
+// dialThroughCtx is dialThrough that also gives up when ctx is cancelled, and
+// with a *JumpSilentError when client itself does not answer.
 func dialThroughCtx(ctx context.Context, client *ssh.Client, addr string, timeout time.Duration) (net.Conn, error) {
 	if timeout <= 0 && ctx.Done() == nil {
 		return client.Dial("tcp", addr)
@@ -113,14 +181,52 @@ func dialThroughCtx(ctx context.Context, client *ssh.Client, addr string, timeou
 			}
 		}()
 	}
-	select {
-	case r := <-ch:
-		return r.c, r.err
-	case <-ctx.Done():
-		drop()
-		return nil, ctx.Err()
-	case <-expire:
-		drop()
-		return nil, fmt.Errorf("no answer within %s", timeout)
+	askAfter, answerIn := jumpAskAfter, jumpAnswerIn
+	if timeout > 0 { // a short timeout still leaves time for an answer
+		askAfter = min(askAfter, timeout/3)
+		answerIn = min(answerIn, timeout/2)
+	}
+	ask := time.NewTimer(askAfter)
+	defer ask.Stop()
+	var answered <-chan struct{}
+	var silent <-chan time.Time
+	for {
+		select {
+		case r := <-ch:
+			return r.c, r.err
+		case <-ctx.Done():
+			drop()
+			return nil, ctx.Err()
+		case <-expire:
+			drop()
+			return nil, fmt.Errorf("no answer within %s", timeout)
+		case <-ask.C:
+			answered = askJump(client)
+			t := time.NewTimer(answerIn)
+			defer t.Stop()
+			silent = t.C
+		case <-answered:
+			answered, silent = nil, nil
+		case <-silent:
+			drop()
+			return nil, &JumpSilentError{client: client, after: askAfter + answerIn}
+		}
+	}
+}
+
+// jumpDialErr names the hop a dial through hop i-1 failed at: hop i, or the
+// jump host itself when that is the one that does not answer.
+func jumpDialErr(chain []hop, i int, err error) error {
+	var silent *JumpSilentError
+	if errors.As(err, &silent) {
+		return fmt.Errorf("%s: %w", chain[i-1].Label, err)
+	}
+	return fmt.Errorf("%s: dial through jump: %w", chain[i].Label, err)
+}
+
+func markShared(err error, shared bool) {
+	var silent *JumpSilentError
+	if errors.As(err, &silent) {
+		silent.shared = shared
 	}
 }

@@ -189,3 +189,16 @@ func (g *transportGate) wait(ctx context.Context) error {
 
 // waiting is true while a call is held back.
 func (g *transportGate) waiting() bool { return g != nil && g.busy.Load() > 0 }
+
+// overSSH passes a call's result on, with a failure that comes from the SSH
+// session under it named as that: overSSH(call(ctx))(ctx, lazy), ctx from
+// lazy.Guard. What a call made of a session that went away is no answer.
+func overSSH[T any](v T, err error) func(context.Context, *sshchan.LazySSH) (T, error) {
+	return func(ctx context.Context, l *sshchan.LazySSH) (T, error) {
+		if context.Cause(ctx) == sshchan.ErrSessionGone {
+			var none T
+			return none, sshchan.ErrSessionGone
+		}
+		return v, l.Explain(err)
+	}
+}
