@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -139,28 +141,39 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 
 	// Read the outcome before it is written: the host has to be there, with
 	// the values asked for.
-	check := func(config string) (string, error) {
+	check := func(config string) (*sshconfig.Parsed, string, error) {
 		texts := map[string]string{f.config: config}
 		texts[f.own] = own // last: the folder may be on this very file
 		p, _, err := f.parse(texts)
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
-		return differs(entryOf(p, h.Name), h), nil
+		wrong := differs(entryOf(p, h.Name), h)
+		if way := loop(p, h.Name); wrong == "" && way != "" {
+			return nil, "", fmt.Errorf("the jump hosts go in a circle: %s. Jump host \"none\" makes one of them direct", way)
+		}
+		return p, wrong, nil
 	}
 	out := &SSHConfigWrite{Include: OwnSSHInclude, Config: f.config, NewConfig: !exists}
 	pattern, _ := cfg["host_pattern"].(string)
 	out.Hidden = !hostFilter(pattern)([]string{h.Name})
-	wrong, err := check(config)
+	now, wrong, err := check(config)
 	if err != nil {
 		return nil, err
 	}
 	if wrong != "" {
 		with := withInclude(config)
-		if again, err := check(with); err != nil {
+		then, again, err := check(with)
+		if err != nil {
 			return nil, err
 		} else if again != "" {
 			return nil, fmt.Errorf("%s sets another %s for %s; change it there", f.own, again, h.Name)
+		}
+		// The file may hold hosts added for another config.
+		for _, e := range now.Entries {
+			if e.Alias != h.Name && !reflect.DeepEqual(now.Lookup(e.Alias), then.Lookup(e.Alias)) {
+				return nil, fmt.Errorf("%s has settings for %s too, and they would replace those in %s. Remove or rename one of the two first", f.own, e.Alias, f.config)
+			}
 		}
 		if !addInclude {
 			out.NeedsInclude = true
@@ -209,6 +222,28 @@ func entryOf(p *sshconfig.Parsed, name string) *sshconfig.Entry {
 	return nil
 }
 
+// loop is the way from name through first jump hosts back to it, "" when it
+// ends. ssh starts itself again for every hop, so that would never stop; only
+// the first hop still follows its own ProxyJump.
+func loop(p *sshconfig.Parsed, name string) string {
+	way := []string{name}
+	for at := name; ; {
+		hops := p.Lookup(at).ProxyJump
+		if len(hops) == 0 {
+			return ""
+		}
+		_, next, _ := sshconfig.Hop(hops[0])
+		if next == name {
+			return strings.Join(append(way, name), " -> ")
+		}
+		if slices.Contains(way, next) { // not through this host
+			return ""
+		}
+		way = append(way, next)
+		at = next
+	}
+}
+
 // differs names the first setting that ssh would take from elsewhere. One
 // left empty may come from anywhere.
 func differs(e *sshconfig.Entry, h sshconfig.HostLines) string {
@@ -248,7 +283,8 @@ func withInclude(text string) string {
 // changeConfig writes the user's config, with a copy of the old one next to it.
 func changeConfig(path, old, text string, exists bool) (backup string, err error) {
 	if exists {
-		backup = path + ".before-ssh-tool-" + time.Now().Format("20060102-150405")
+		// The dot: the config may lie in a folder that is included whole.
+		backup = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".before-ssh-tool-") + time.Now().Format("20060102-150405")
 		b, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return "", fmt.Errorf("backup: %w", err)

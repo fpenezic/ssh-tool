@@ -57,7 +57,7 @@ func TestSSHConfigAddHost(t *testing.T) {
 	if got := readFile(t, path); got != "# Hosts added in ssh-tool\n"+OwnSSHInclude+"\n\n"+config {
 		t.Errorf("config:\n%s", got)
 	}
-	backups, _ := filepath.Glob(path + ".before-ssh-tool-*")
+	backups, _ := filepath.Glob(filepath.Join(home, ".ssh/.config.before-ssh-tool-*"))
 	if len(backups) != 1 || readFile(t, backups[0]) != config {
 		t.Errorf("backups %v", backups)
 	}
@@ -125,6 +125,35 @@ func TestSSHConfigAddHostKnownElsewhere(t *testing.T) {
 	if h := fetchSSH(t, nil)["web"]; h == nil || h.Alias != "one.example.com" {
 		t.Errorf("%+v", h)
 	}
+}
+
+// A second config must not get other values for its own hosts by the way.
+func TestSSHConfigIncludeKeepsOtherHosts(t *testing.T) {
+	const team = "Host db\n  HostName db.work.example.com\n"
+	home := sshHome(t, map[string]string{"config": "", "team": team})
+	saveHost(t, sshconfig.HostLines{Name: "db", Address: "db.home.example.com"}, false)
+	path := filepath.Join(home, ".ssh/team")
+	if _, err := SaveSSHConfigHost(map[string]any{"path": path}, sshconfig.HostLines{Name: "web"}, false, true); err == nil || !strings.Contains(err.Error(), "db") {
+		t.Errorf("%v", err)
+	}
+	if readFile(t, path) != team {
+		t.Error("changed")
+	}
+}
+
+func TestSSHConfigJumpLoop(t *testing.T) {
+	sshHome(t, map[string]string{"config": "Host *\n  ProxyJump gate\n"})
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate"}, false, true); err == nil || !strings.Contains(err.Error(), "gate -> gate") {
+		t.Errorf("%v", err)
+	}
+	saveHost(t, sshconfig.HostLines{Name: "gate", Jump: "none"}, false)
+	saveHost(t, sshconfig.HostLines{Name: "db"}, false)
+	saveHost(t, sshconfig.HostLines{Name: "web", Jump: "db"}, false)
+	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "db", Jump: "me@web:22"}, true, true); err == nil || !strings.Contains(err.Error(), "db -> web -> db") {
+		t.Errorf("%v", err)
+	}
+	// A later hop does not follow its own way.
+	saveHost(t, sshconfig.HostLines{Name: "db", Jump: "gate,web"}, true)
 }
 
 // The config is found where it is, and left alone when it reads the file.

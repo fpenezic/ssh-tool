@@ -50,7 +50,13 @@
       if (r.needs_include) { ask = r; return; }
       const shown = name.trim();
       if (r.entry_id) {
-        await tree.loadDynamicEntries(folderId);
+        // The save reloads the folder by events too, and a load that a later
+        // one overtakes leaves the old list in place.
+        for (let i = 0; i < 10; i++) {
+          await tree.loadDynamicEntries(folderId);
+          if (tree.dynamicEntries[folderId]?.some((e) => e.id === r.entry_id)) break;
+          await new Promise((f) => setTimeout(f, 100));
+        }
         if (!editing) void view.revealDynamic(r.entry_id);
         toast.ok(editing ? `${shown} saved` : `${shown} added${ownConfig ? ` - ssh ${shown} works in a terminal too` : ""}`);
       } else {
