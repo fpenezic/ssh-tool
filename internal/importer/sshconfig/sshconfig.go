@@ -330,8 +330,9 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 }
 
 // settle works out what applies to one name: the entry, the blocks that did,
-// and the Match lines that could not be decided.
-func settle(blocks []block, a string) (e Entry, applied []bool, undecided []int) {
+// and the Match lines that could not be decided. Those in assume are taken to
+// apply.
+func settle(blocks []block, a string, assume ...int) (e Entry, applied []bool, undecided []int) {
 	e = Entry{Alias: a}
 	applied = make([]bool, len(blocks))
 	for i, b := range blocks {
@@ -342,6 +343,9 @@ func settle(blocks []block, a string) (e Entry, applied []bool, undecided []int)
 		case slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] }):
 		default:
 			yes, known = b.applies(&e)
+		}
+		if !known && slices.Contains(assume, i) {
+			yes, known = true, true
 		}
 		applied[i] = yes
 		if !known {
@@ -377,20 +381,17 @@ func (p *Parsed) Lookup(name string) *Entry {
 	return &e
 }
 
-// UndecidedBefore reports a Match block that may or may not apply to name and
-// that ssh reads before the name's own "Host name" section: it may set
-// something first.
-func (p *Parsed) UndecidedBefore(name string) bool {
-	_, applied, undecided := settle(p.blocks, name)
-	own := slices.IndexFunc(p.blocks, func(b block) bool { return b.again == 0 && slices.Equal(b.patterns, []string{name}) })
-	for own >= 0 && !applied[own] { // in a file that is included for others
-		next := slices.IndexFunc(p.blocks[own+1:], func(b block) bool { return b.again == 0 && slices.Equal(b.patterns, []string{name}) })
-		if next < 0 {
-			break
-		}
-		own += 1 + next
+// Possible is what ssh would use for name if a Match block that cannot be judged
+// did apply, one outcome for each such block. When all of them have a value
+// right, none of the blocks comes in before it.
+func (p *Parsed) Possible(name string) []Entry {
+	var out []Entry
+	_, _, undecided := settle(p.blocks, name)
+	for _, i := range undecided {
+		e, _, _ := settle(p.blocks, name, i)
+		out = append(out, e)
 	}
-	return len(undecided) > 0 && undecided[0] < own
+	return out
 }
 
 // summary is a Match line with the settings under it.
@@ -921,6 +922,12 @@ func (e *Entry) KeyPaths() []string {
 		}
 	}
 	return out
+}
+
+// KeyFromHost: the key's path is made from the host's own values (%h, %r), so
+// it is no path for another host.
+func (e *Entry) KeyFromHost() bool {
+	return slices.ContainsFunc(e.IdentFile, func(f string) bool { return strings.Contains(f, "%") })
 }
 
 // NotApplied are the host's settings the app has no counterpart for, without

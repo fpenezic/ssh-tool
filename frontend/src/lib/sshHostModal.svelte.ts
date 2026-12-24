@@ -24,12 +24,20 @@ class SshHostModal {
   close() { this.pending = null; }
 
   async remove(folderId: string, entry: { id: string; name: string }) {
-    const behind = (await api.sshConfigHostUsers(entry.name).catch(() => null)) ?? [];
+    let behind: string[] = [], unread = "the ssh config";
+    try {
+      const u = await api.sshConfigHostUsers(entry.name);
+      behind = u.hosts ?? [];
+      unread = (u.unread ?? []).join(", ");
+    } catch (e) {
+      console.warn("ssh config: jump hosts:", e);
+    }
     const ok = await showConfirm({
       title: `Remove ${entry.name} from the ssh config?`,
       message:
         `It goes from the file, so ssh in a terminal no longer knows ${entry.name} either.` +
-        (behind.length ? `\n\nJump host for: ${behind.join(", ")}. They will look for a machine of that name instead.` : ""),
+        (behind.length ? `\n\nJump host for: ${behind.join(", ")}. They will look for a machine of that name instead.` : "") +
+        (unread ? `\n\nCould not check ${unread} for hosts that use it as a jump host.` : ""),
       okLabel: "Remove",
       danger: true,
     });

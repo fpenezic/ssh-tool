@@ -47,6 +47,7 @@ type SSHConfigHost struct {
 	Direct    bool            `json:"direct,omitempty"` // ProxyJump none
 	// Shown only: no key is read from disk by itself.
 	IdentityFiles []string `json:"identity_files,omitempty"`
+	KeyFromHost   bool     `json:"key_from_host,omitempty"` // no path for other hosts
 	NotApplied    []string `json:"not_applied,omitempty"`
 	// Own: written by the app into its own file, so it can be changed here.
 	Own bool `json:"own,omitempty"`
@@ -91,6 +92,7 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed, own string, err error) {
 	budget := maxSSHConfig
 	read := func(path string) (string, error) {
+		path = f.known(path, texts)
 		t, ok := texts[path]
 		if !ok {
 			var err error
@@ -148,6 +150,28 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 		return nil, "", fmt.Errorf("ssh config: %w", err)
 	}
 	return parsed, own, nil
+}
+
+// known is the name we have for a file that was reached by another one, through
+// a link: a text that stands in for it, or the app's own file.
+func (f sshConfigFiles) known(path string, texts map[string]string) string {
+	if _, ok := texts[path]; ok || path == f.own {
+		return path
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return path
+	}
+	same := func(p string) bool { o, err := os.Stat(p); return err == nil && os.SameFile(st, o) }
+	if same(f.own) {
+		return f.own
+	}
+	for p := range texts {
+		if same(p) {
+			return p
+		}
+	}
+	return path
 }
 
 // includeFiles are the files of an Include path, wildcards resolved. What does
@@ -326,7 +350,7 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, e
 		h := SSHConfigHost{
 			Alias: e.Alias, User: e.User, Port: uint16(e.Port), Keepalive: o.KeepaliveInterval,
 			Jumps: route(e), Direct: e.Direct(),
-			IdentityFiles: e.KeyPaths(), NotApplied: append(e.NotApplied(), undecided[e.Alias]...),
+			IdentityFiles: e.KeyPaths(), KeyFromHost: e.KeyFromHost(), NotApplied: append(e.NotApplied(), undecided[e.Alias]...),
 		}
 		h.Own = owned[e.Alias]
 		if n := len(e.Forwards); n > 0 {
