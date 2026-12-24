@@ -75,9 +75,10 @@ func (e *SilentError) Error() string {
 func (e *SilentError) Unwrap() error { return e.Err }
 
 const (
-	askAfter  = 4 * time.Second         // when a dial is slow: a lookup in the tunnel gives up after ten
-	askBefore = 3 * time.Second         // at the latest this long before the dial's deadline
-	askLeast  = 1500 * time.Millisecond // what an answer gets at least, or the silence says nothing
+	askAfter = 4 * time.Second // when a dial is slow: a lookup in the tunnel gives up after ten
+	// What an answer gets, or the silence says nothing: the device repeats a
+	// lost request after RekeyTimeout and a bit.
+	askLeast = device.RekeyTimeout + 500*time.Millisecond
 )
 
 // asking is the question to the peers of a slow dial: a new handshake. A peer
@@ -97,8 +98,9 @@ func (t *Tunnel) askWhenSlow(ctx context.Context) *asking {
 	a := &asking{t: t}
 	wait := askAfter
 	if dl, ok := ctx.Deadline(); ok {
-		wait = min(wait, time.Until(dl)-askBefore)
+		wait = min(wait, time.Until(dl)-askLeast-500*time.Millisecond)
 	}
+	a.over = wait < 0 // no time to judge an answer
 	a.timer = time.AfterFunc(max(wait, 0), a.ask)
 	return a
 }
@@ -123,7 +125,9 @@ func (a *asking) ask() {
 		if key.FromHex(r.peer) != nil {
 			continue
 		}
-		if p := a.t.dev.LookupPeer(key); p != nil && p.SendHandshakeInitiation(false) == nil {
+		if p := a.t.dev.LookupPeer(key); p != nil {
+			// Not sent at all (this machine is offline) is no answer either.
+			_ = p.SendHandshakeInitiation(false)
 			a.asked[r.peer] = st
 		}
 	}

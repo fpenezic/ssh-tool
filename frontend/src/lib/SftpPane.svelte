@@ -444,9 +444,13 @@
                 ? { samples: [{ t: at, bytes: p.bytes }], startBytes: p.bytes, startedAt: at }
                 : { samples: pushSample(x.samples, { t: at, bytes: p.bytes }) }),
               finishedAt: p.done ? at : x.finishedAt,
-              bytes: p.bytes,
-              total: p.total,
-              err: p.err,
+              // An error can come without the count: what arrived stays.
+              bytes: p.err && !p.bytes ? x.bytes : p.bytes,
+              total: p.total || x.total,
+              // The end of a cancelled one is no error; one that got through
+              // before the cancel did, or failed otherwise, is not cancelled.
+              err: x.cancelled && p.err?.includes("transfer cancelled") ? undefined : p.err,
+              cancelled: x.cancelled && (!p.done || !!p.err?.includes("transfer cancelled")),
               filesDone: p.files_done,
               filesTotal: p.files_total,
               currentPath: p.current_path,
