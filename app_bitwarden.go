@@ -241,8 +241,8 @@ func (a *App) BitwardenSync(id string) (string, error) {
 	}
 	fresh, err := a.bitwarden.Sync(id)
 	if err != nil {
-		if ref := (*bitwarden.RefusedError)(nil); errors.As(err, &ref) {
-			go a.catalogBitwardenChanged() // the copy from the last sync can be read all the same
+		if kept := (*bitwarden.KeptCopyError)(nil); errors.As(err, &kept) {
+			go a.catalogBitwardenChanged() // that copy can be read all the same
 		}
 		return "", err
 	}

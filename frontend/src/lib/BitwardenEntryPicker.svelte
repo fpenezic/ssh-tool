@@ -86,8 +86,9 @@
     } catch (e) {
       // Refused, with a copy to go on with: list that copy, it may be newer
       // than what is shown here.
-      if (id === serverId && errMsg(e).includes("copy from the last sync")) await loadTree();
-      if (id === serverId) err = errMsg(e);
+      const msg = errMsg(e);
+      if (id === serverId && msg.startsWith("Not synced, the copy from the last sync stays in use")) await loadTree();
+      if (id === serverId) err = err ? `${msg} - ${err}` : msg;
     } finally {
       syncing = false;
     }
