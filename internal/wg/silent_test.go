@@ -143,7 +143,7 @@ func TestPeerDiedAfterItAnswered(t *testing.T) {
 	// before the dial would.
 	both := func(want bool, what string) {
 		var wg sync.WaitGroup
-		for _, addr := range []string{"10.9.0.77:22", "db.office.example:22"} {
+		for _, addr := range []string{"10.9.0.77:22", "db.office.example.com:22"} {
 			wg.Go(func() {
 				var se *SilentError
 				if err := dial(addr, 13*time.Second); err == nil || errors.As(err, &se) != want {
