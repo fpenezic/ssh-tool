@@ -370,6 +370,9 @@ func changeConfig(path, old, text string, exists bool) (backup string, err error
 // written: what the app's file held before would count from now on.
 func undoConfig(path, old, text, backup string) error {
 	if backup == "" { // there was no config
+		if now, _, err := readRaw(path); err != nil || now != text {
+			return errors.Join(err, fmt.Errorf("%s was changed by another program and stays as it is", path))
+		}
 		return os.Remove(path)
 	}
 	if err := writeConfigFile(path, text, old); err != nil {

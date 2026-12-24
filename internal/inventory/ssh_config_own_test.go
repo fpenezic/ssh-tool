@@ -209,6 +209,9 @@ func TestSSHConfigWriteStale(t *testing.T) {
 	if err := writeConfigFile(path, "old\n", "mine\n"); err == nil || readFile(t, path) != "new\n" {
 		t.Errorf("%v", err)
 	}
+	if err := undoConfig(path, "", "mine\n", ""); err == nil || readFile(t, path) != "new\n" {
+		t.Errorf("undo: %v", err)
+	}
 	if runtime.GOOS == "windows" {
 		return
 	}
