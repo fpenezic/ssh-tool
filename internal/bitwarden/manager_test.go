@@ -359,3 +359,25 @@ func TestManagerCacheAndHashDisagree(t *testing.T) {
 		t.Fatalf("the file was not put right: %v", err)
 	}
 }
+
+// The open vault is kept over an older file when the next sync fails.
+func TestManagerUnsavedVaultOutlivesOldFile(t *testing.T) {
+	fx := buildFixture(t)
+	syncer := &fakeSyncer{payload: fx.sync}
+	m, _, srv := newTestManager(t, fx, syncer)
+	if _, err := m.Sync(srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	newer := m.open[srv.ID].vault
+	syncer.offline = true
+	if fresh, err := m.Sync(srv.ID); err != nil || fresh != FreshStale {
+		t.Fatalf("%v, %v", fresh, err)
+	}
+	if m.open[srv.ID].vault != newer {
+		t.Fatal("the file on disk replaced the open vault")
+	}
+	ref := store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword}
+	if sec, _, err := m.Resolve(ref); err != nil || sec != "personal-pass" {
+		t.Fatalf("%q, %v", sec, err)
+	}
+}

@@ -337,6 +337,18 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	srv = *now
 
 	got, err := m.loadSync(srv)
+	if err == nil && have && got.fresh == FreshStale {
+		// The open vault is never older than the file, and newer when its
+		// copy could not be stored. The next look waits as after any open.
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if !m.current(srv.ID, gen, sgen) {
+			return nil, ErrVaultLocked
+		}
+		cur.openedAt, cur.fresh, cur.syncErr = time.Now(), FreshStale, got.syncErr
+		st := *cur
+		return &st, nil
+	}
 	if err != nil {
 		// Re-sync failed but we still hold a decrypted copy: keep serving it
 		// marked stale rather than breaking an in-flight connect.

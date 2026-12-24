@@ -331,12 +331,16 @@
   let showHttp = $state(false);
   // The same window the status bar opens from its CPU and disk readout.
   let statusStats = $state<ServerStats | null>(null);
+  let statusLoading = false; // a second answer would reopen a closed window
   async function openStatus() {
-    if (node.kind !== "pane") return;
+    if (node.kind !== "pane" || statusLoading) return;
+    statusLoading = true;
     try {
       statusStats = await api.sshServerStats(node.sessionId);
     } catch (e) {
       toast.err(`System status: ${errMsg(e)}`);
+    } finally {
+      statusLoading = false;
     }
   }
   // Header menus: Copy (host / user / password / ssh command) and Tools

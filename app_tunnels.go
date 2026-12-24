@@ -715,35 +715,25 @@ func (a *App) tunnelSessionClosed(connectionID, sessionID string, userInitiated 
 	go a.tunnelConnectLoop(connectionID, e, sessionID, true, true)
 }
 
-// tunnelForwardHandStopped records a forward started or stopped by the user
+// tunnelForwardHandStopped records a forward stopped by the user
 // while the connection's tunnel runs (see tunnelEntry.handStopped). A no-op
 // when the connection has no tunnel.
-func (a *App) tunnelForwardHandStopped(connectionID, forwardID string, stopped bool) {
+func (a *App) tunnelForwardHandStopped(connectionID, forwardID string) {
 	a.tunnelsMu.Lock()
 	e, ok := a.tunnels[connectionID]
 	if ok && e.only != nil {
-		if stopped {
-			delete(e.only, forwardID)
-			delete(e.fwdErr, forwardID)
-			if len(e.only) == 0 {
-				a.tunnelsMu.Unlock()
-				a.tunnelEnd(connectionID, e, tunnelHoldsNone)
-				return
-			}
-		} else {
-			e.only[forwardID] = true
-			delete(e.fwdErr, forwardID)
+		delete(e.only, forwardID)
+		delete(e.fwdErr, forwardID)
+		if len(e.only) == 0 {
+			a.tunnelsMu.Unlock()
+			a.tunnelEnd(connectionID, e, tunnelHoldsNone)
+			return
 		}
 	} else if ok {
-		if stopped {
-			if e.handStopped == nil {
-				e.handStopped = map[string]bool{}
-			}
-			e.handStopped[forwardID] = true
-		} else {
-			delete(e.handStopped, forwardID)
-			delete(e.fwdErr, forwardID)
+		if e.handStopped == nil {
+			e.handStopped = map[string]bool{}
 		}
+		e.handStopped[forwardID] = true
 	}
 	a.tunnelsMu.Unlock()
 	if ok {
@@ -759,30 +749,23 @@ func (a *App) tunnelForwardHandStopped(connectionID, forwardID string, stopped b
 func (a *App) tunnelForwardStarted(connectionID, forwardID, sessionID string, err error) {
 	a.tunnelsMu.Lock()
 	e := a.tunnels[connectionID]
-	other := e != nil && e.only != nil && (err != nil || e.sessionID != sessionID)
-	a.tunnelsMu.Unlock()
-	if other {
+	if e == nil || e.only != nil && (err != nil || e.sessionID != sessionID) {
+		a.tunnelsMu.Unlock()
 		return
 	}
-	a.tunnelForwardHandStopped(connectionID, forwardID, false)
-	if err != nil {
-		a.tunnelForwardFailed(connectionID, forwardID, err)
-	}
-}
-
-// tunnelForwardFailed records why a forward started by hand in a running
-// tunnel did not come up, for the panel.
-func (a *App) tunnelForwardFailed(connectionID, forwardID string, err error) {
-	a.tunnelsMu.Lock()
-	e, ok := a.tunnels[connectionID]
-	if ok {
-		if e.fwdErr == nil {
-			e.fwdErr = map[string]string{}
+	// Under the one lock: the entry looked at is the entry written to.
+	delete(e.fwdErr, forwardID)
+	if e.only != nil {
+		e.only[forwardID] = true
+	} else {
+		delete(e.handStopped, forwardID)
+		if err != nil {
+			if e.fwdErr == nil {
+				e.fwdErr = map[string]string{}
+			}
+			e.fwdErr[forwardID] = err.Error()
 		}
-		e.fwdErr[forwardID] = err.Error()
 	}
 	a.tunnelsMu.Unlock()
-	if ok {
-		a.emitTunnelsChanged()
-	}
+	a.emitTunnelsChanged()
 }

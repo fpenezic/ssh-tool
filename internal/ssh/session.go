@@ -279,9 +279,9 @@ type Session struct {
 	closed chan struct{}
 
 	// writeMu serialises Write. It is deliberately separate from mu: mu
-	// guards onClose/stack/userInitiatedClose and is held across I/O in
-	// Disconnect, so sharing it with the write path would couple a hot path
-	// to a cold one and invite a deadlock. See Write.
+	// guards onClose/stack/userInitiatedClose, so sharing it with the write
+	// path would couple a hot path to a cold one and invite a deadlock. See
+	// Write.
 	writeMu sync.Mutex
 
 	mu         sync.Mutex

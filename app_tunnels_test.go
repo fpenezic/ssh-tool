@@ -83,11 +83,11 @@ func TestTunnelsListDegradedAndHandStopped(t *testing.T) {
 	if got := list(); !got.Degraded {
 		t.Fatal("connected tunnel with no forward listening should be degraded")
 	}
-	a.tunnelForwardHandStopped(c.ID, ids[0], true)
+	a.tunnelForwardHandStopped(c.ID, ids[0])
 	if got := list(); !got.Degraded {
 		t.Fatal("one forward still down: should stay degraded")
 	}
-	a.tunnelForwardHandStopped(c.ID, ids[1], true)
+	a.tunnelForwardHandStopped(c.ID, ids[1])
 	got := list()
 	if got.Degraded {
 		t.Fatal("every forward stopped by hand: not degraded")
@@ -99,8 +99,7 @@ func TestTunnelsListDegradedAndHandStopped(t *testing.T) {
 	}
 	// Starting one again by hand clears the mark; when that start fails,
 	// the forward is a fault again and says why.
-	a.tunnelForwardHandStopped(c.ID, ids[1], false)
-	a.tunnelForwardFailed(c.ID, ids[1], errors.New("local port 19002 is in use"))
+	a.tunnelForwardStarted(c.ID, ids[1], "", errors.New("local port 19002 is in use"))
 	got = list()
 	if !got.Degraded {
 		t.Fatal("a forward started again but not listening: degraded")
@@ -150,11 +149,11 @@ func TestTunnelSingleForward(t *testing.T) {
 		t.Fatalf("counted a forward that is not on the session: %v", e.only)
 	}
 	a.tunnelForwardStarted(c.ID, ids[1], "s1", nil) // a second one, started there
-	a.tunnelForwardHandStopped(c.ID, ids[0], true)
+	a.tunnelForwardHandStopped(c.ID, ids[0])
 	if e := a.tunnels[c.ID]; e == nil || len(e.only) != 1 || !e.only[ids[1]] {
 		t.Fatalf("entry %+v", e)
 	}
-	a.tunnelForwardHandStopped(c.ID, ids[1], true)
+	a.tunnelForwardHandStopped(c.ID, ids[1])
 	if len(a.tunnels) != 0 {
 		t.Error("nothing left to hold, the session stays")
 	}
