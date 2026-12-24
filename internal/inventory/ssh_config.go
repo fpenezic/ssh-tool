@@ -17,8 +17,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -85,6 +87,11 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 	}
 	var failed error
 	parsed, err := sshconfig.ParseFiles(text, func(arg string) []string {
+		arg, err := expandEnv(arg)
+		if err != nil { // ssh warns and reads on: an include for another machine
+			log.Printf("ssh config: %v", err)
+			return nil
+		}
 		arg = expandHome(arg, home)
 		if !filepath.IsAbs(arg) { // as in ssh, whatever file it stands in
 			arg = filepath.Join(home, ".ssh", arg)
@@ -133,6 +140,21 @@ func readSSHConfig(path string, budget *int) (string, error) {
 	}
 	return strings.TrimPrefix(string(b), "\ufeff"), nil
 }
+
+// expandEnv fills in ${NAME}, the one form ssh knows.
+func expandEnv(s string) (string, error) {
+	var missing error
+	out := envRef.ReplaceAllStringFunc(s, func(ref string) string {
+		v, ok := os.LookupEnv(ref[2 : len(ref)-1])
+		if !ok {
+			missing = fmt.Errorf("Include %s: %s is not set", s, ref)
+		}
+		return v
+	})
+	return out, missing
+}
+
+var envRef = regexp.MustCompile(`\$\{[^{}]+\}`)
 
 func expandHome(path, home string) string {
 	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {

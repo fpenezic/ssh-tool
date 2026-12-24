@@ -143,6 +143,18 @@ func TestSSHConfigFails(t *testing.T) {
 			t.Errorf("%q: %v", p, e)
 		}
 	}
+	t.Setenv("LAB_HOSTS", filepath.ToSlash(filepath.Join(home, ".ssh", "dir")))
+	sshHome(t, map[string]string{"config": "Include ${LAB_HOSTS}/x\nHost a\n"})
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "dir", "x"), []byte("Host from-env\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetchSSH(t, nil); got["from-env"] == nil {
+		t.Errorf("a path with a variable: %v", got)
+	}
+	sshHome(t, map[string]string{"config": "Include ${LAB_NOT_SET}/x\nHost a\n"})
+	if got := fetchSSH(t, nil); len(got) != 1 || got["a"] == nil {
+		t.Errorf("a variable that is not set takes the rest along: %v", got)
+	}
 	// A file that includes itself ends.
 	sshHome(t, map[string]string{"config": "Host a\nInclude config\nHost b\n"})
 	if got := fetchSSH(t, nil); len(got) != 2 && len(got) != 1 {
