@@ -3,7 +3,7 @@
   // it, and after a change of the secret says what still runs on the old one.
   import { api, type CredentialRef } from "./api";
   import { sessions, tree, view } from "./stores.svelte";
-  import { connectionsWith, keyFilesBeside, sessionsWith } from "./credentialLogins";
+  import { connectionsWith, keyFilesBeside } from "./credentialLogins";
   import { checkSummary } from "./connectionCheck.svelte";
   import { askOpen } from "./askOpen";
   import { errMsg } from "./connectErrors";
@@ -14,7 +14,10 @@
 
   const hosts = $derived(connectionsWith(cred.id).filter((c) => !tree.isConnectionDisabled(c.id)));
   const old = $derived((changed ?? []).filter((id) => sessions.tabs.some((t) => t.sessionId === id && t.status === "connected")));
-  const files = $derived(changed && cred.kind === "key" ? keyFilesBeside(cred.id) : []);
+  let files = $state<string[]>([]);
+  $effect(() => {
+    if (changed && cred.kind === "key") void keyFilesBeside(cred.id).then((f) => { files = f; });
+  });
 
   type Result = { id: string; name: string; tone: "ok" | "warn" | "err"; text: string };
   let results = $state<Result[]>([]);

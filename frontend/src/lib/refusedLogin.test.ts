@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusedText } from "./refusedLogin";
-import { changedLogin } from "./folderSettings";
+import { changedLogin, dialled } from "./folderSettings";
 import { tabErr } from "./connectErrors";
 import { tree } from "./stores.svelte";
 
@@ -32,6 +32,14 @@ describe("refusedText", () => {
 it("changedLogin names what a move changes", () => {
   expect(changedLogin({ username: "a", auth_ref: "k" }, { username: "b", auth_ref: "k" })).toEqual(["username"]);
   expect(changedLogin({ username: "a" }, { username: "a", network_profile_id: "v" })).toEqual(["network_profile_id"]);
+});
+
+it("dialled ends a chain at the connection itself, and none is none", () => {
+  const chain = { kind: "chain", chain: { hostname: "a", via: { connection_id: "gate", hostname: "g", via: { hostname: "b" } } } };
+  expect(dialled(chain, "gate")).toEqual([{ hostname: "a" }]);
+  expect(dialled(chain, "web")).toHaveLength(3);
+  expect(dialled({ kind: "none" }, "web")).toBeUndefined();
+  expect(dialled({ kind: "chain", chain: { connection_id: "gate" } }, "gate")).toBeUndefined();
 });
 
 it("tabErr translates a silent VPN and nothing else", () => {

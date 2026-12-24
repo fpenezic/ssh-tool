@@ -2018,6 +2018,18 @@ type CredentialsRotateKeyInput struct {
 	Passphrase     *string `json:"passphrase"`
 }
 
+// CredentialSessions lists the open sessions whose host, or a jump host on the
+// way, was signed in to with the credential.
+func (a *App) CredentialSessions(id string) []string {
+	out := []string{}
+	for _, sid := range a.pool.IDs() {
+		if s, ok := a.pool.Get(sid); ok && slices.Contains(s.Credentials, id) {
+			out = append(out, sid)
+		}
+	}
+	return out
+}
+
 func (a *App) CredentialsRotateKey(in CredentialsRotateKeyInput) (*store.CredentialRef, error) {
 	return a.credSvc.RotateKey(in.ID, in.GenerateNew, in.PrivateOpenSSH, in.Passphrase)
 }

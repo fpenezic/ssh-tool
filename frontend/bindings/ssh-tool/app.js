@@ -1616,6 +1616,18 @@ export function CredentialFoldersUpdate(id, name, parentID, clearParent) {
 }
 
 /**
+ * CredentialSessions lists the open sessions whose host, or a jump host on the
+ * way, was signed in to with the credential.
+ * @param {string} id
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function CredentialSessions(id) {
+    return $Call.ByID(2223691613, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
+}
+
+/**
  * CredentialStoreIssues lists the credentials whose external store is
  * not registered on this machine.
  * @returns {$CancellablePromise<$models.CredentialStoreIssue[]>}

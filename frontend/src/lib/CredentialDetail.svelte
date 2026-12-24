@@ -10,7 +10,7 @@
   import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
   import CredentialLogins from "./CredentialLogins.svelte";
-  import { sessionsWith, signsInWith as signsIn } from "./credentialLogins";
+  import { signsInWith as signsIn } from "./credentialLogins";
   import { connectionCheck } from "./connectionCheck.svelte";
   import { IconFolder, IconHost, IconSettings, IconVpn } from "./iconMap";
   import Icon from "./Icon.svelte";
@@ -506,7 +506,7 @@
   async function doRotateKey() {
     if (!cred) return;
     const id = cred.id;
-    const open = sessionsWith(id).map((t) => t.sessionId);
+    const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
     rotating = true; rotateErr = null;
     try {
       await api.credentialsRotateKey({
@@ -535,7 +535,7 @@
   async function doRotatePassword() {
     if (!cred) return;
     const id = cred.id;
-    const open = sessionsWith(id).map((t) => t.sessionId);
+    const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
     pwRotating = true; pwRotateErr = null;
     try {
       await api.credentialsRotatePassword(cred.id, newPassword);
