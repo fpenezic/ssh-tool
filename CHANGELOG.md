@@ -90,7 +90,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Shared catalogs
 
 - **A folder takes a catalog placeholder** in its credential list, also one nobody has bound yet, so one placeholder can serve everything below it. **New credential...** is in a folder's list too, as it is on a connection.
-- **Your own username is pointed out before you publish.** The publish dialog lists every username that would go, marks the one that looks like yours and lets you leave out just that one.
+- **Your own username is pointed out before you publish.** The publish dialog lists every username that would go, and the one that looks like yours is left out unless you tick it.
 - **Adding a catalog without a vault** opens the vault dialog instead of failing with "unlock the vault first"; Home says when there is no vault yet.
 - **New connection in the catalog** takes `user@host:port` and opens on the catalog record, so what you fill in next reaches everyone rather than only you.
 - **A new placeholder can be picked right away** in a catalog record's Credential list; before, you had to bind it yourself first.

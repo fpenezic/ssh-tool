@@ -238,8 +238,9 @@
       <span class="gi-title">Give internet</span>
     </div>
     <div class="gi-sub">
-      Lets a server with no outbound net use this machine's connection via a
-      reverse HTTP proxy.
+      For a server that cannot reach the internet: it borrows this
+      computer's connection for downloads and updates (HTTP and HTTPS),
+      until you stop it.
     </div>
     {#if reverseProxies.length === 0}
       <div class="gi-row">

@@ -560,7 +560,7 @@
   title={snap ? `Facts: ${scope.label}` : "Gather facts"}
   sub={snap
     ? `${snap.results.length} hosts · ${okRows.length} answered${badRows.length ? ` · ${badRows.length} failed` : ""} · collected ${new Date(snap.at).toLocaleString()}`
-    : `${scope.label} · ${hostIds.length} host${hostIds.length === 1 ? "" : "s"} · read-only commands, nothing is changed on the hosts`}
+    : `${scope.label} · ${hostIds.length} host${hostIds.length === 1 ? "" : "s"} · reads the details you tick from each host into one table; nothing is changed on the hosts`}
   wide={!!snap}
   onClose={() => fleet.close()}
 >

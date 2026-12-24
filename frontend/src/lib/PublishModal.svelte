@@ -66,6 +66,9 @@
   const unsent = $derived(sendCategories.filter((c) => !credChoice.has(c.id) && !send[c.id]).map((c) => c.id));
   // Credentials (local ids) the user chose not to send.
   let skipCreds = $state<Record<string, boolean>>({});
+  // Usernames: true stays here, false goes, no entry = not decided yet. The
+  // preview decides for one that looks like the publisher's own (left out),
+  // the checkbox for the rest.
   let skipUsers = $state<Record<string, boolean>>({});
   let plan = $state<PublishPlan | null>(null);
   let planErr = $state("");
@@ -135,6 +138,13 @@
     const t = setTimeout(() => {
       api.catalogPublishPreview(inp).then((p) => {
         if (mine !== seq) return;
+        // Your own login is left out unless you tick it. The changed choice
+        // asks for a new preview; this one, which would send it, is dropped.
+        const own = (p.users ?? []).filter((u) => u.own && skipUsers[u.name] === undefined);
+        if (own.length > 0) {
+          skipUsers = { ...skipUsers, ...Object.fromEntries(own.map((u) => [u.name, true])) };
+          return;
+        }
         // New text to review: a review of the old plan does not cover it.
         if (plan && p.review_hash !== plan.review_hash) reviewed = false;
         plan = p;
@@ -355,7 +365,8 @@
                         <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}
                           onchange={(e) => { skipUsers = { ...skipUsers, [u.name]: !(e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />
                         <span><code>{u.name}</code> <span class="dim">on {u.records} {u.records === 1 ? "record" : "records"}</span>
-                          {#if u.own && skipUsers[u.name] !== true}<span class="warn-text own-user"><IconAlertTriangle size={12} /> Looks like your own login: colleagues would be asked for the password of {u.name}. Untick it and they sign in as themselves (or as the user of a folder above, if one is sent).</span>{/if}</span>
+                          {#if u.own && skipUsers[u.name] !== true}<span class="warn-text own-user"><IconAlertTriangle size={12} /> Looks like your own login: colleagues would be asked for the password of {u.name}. Untick it and they sign in as themselves (or as the user of a folder above, if one is sent).</span>
+                          {:else if u.own}<span class="dim own-user">Looks like your own login, so it is not sent: colleagues sign in as themselves (or as the user of a folder above, if one is sent). Tick it to send it.</span>{/if}</span>
                       </label>
                     {/each}
                   </div>

@@ -19,7 +19,8 @@
 
 <div class="fleet-bar" role="toolbar" aria-label="Fleet tools">
   <span class="tag">Fleet</span>
-  <button disabled={ids.length === 0} onclick={() => open("facts")}><IconTable size={13} />Gather facts…</button>
+  <span class="what">Tools that work on {ids.length > 1 ? `all ${ids.length} hosts` : "every host"} here at once</span>
+  <button disabled={ids.length === 0} title="Reads system, hardware, disk and update details from each host into one table. Read-only." onclick={() => open("facts")}><IconTable size={13} />Gather facts…</button>
   <button disabled={ids.length === 0} onclick={() => open("tls")}><IconShieldCheck size={13} />Check TLS certificates…</button>
   <button disabled={ids.length < 2} title={ids.length < 2 ? "Needs two or more hosts" : ""} onclick={() => open("compare")}><IconCompare size={13} />Compare file…</button>
   <span class="sep"></span>
@@ -37,6 +38,7 @@
     background: var(--mantle); border: 1px solid var(--surface0); border-radius: var(--r-md);
   }
   .tag { font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--subtext0); margin-right: 0.3rem; }
+  .what { color: var(--subtext0); font-size: var(--fs-sm); }
   button {
     display: inline-flex; align-items: center; gap: 0.35rem;
     background: var(--surface0); color: var(--text); border: 1px solid var(--surface1);
