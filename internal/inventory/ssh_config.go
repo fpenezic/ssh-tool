@@ -161,39 +161,42 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern string) ([]Entry, error)
 		}
 	}
 
+	port := func(e *sshconfig.Entry) int {
+		if e.Port == 0 {
+			return 22
+		}
+		return e.Port
+	}
 	var route func(e *sshconfig.Entry, depth int) []SSHConfigJump
 	route = func(e *sshconfig.Entry, depth int) []SSHConfigJump {
 		var hops []SSHConfigJump
 		for i, h := range e.ProxyJump {
-			user, host, port := sshconfig.Hop(h)
+			user, host, at := sshconfig.Hop(h)
 			j := byName[host]
-			if j == e {
-				// "Host * / ProxyJump bastion" reaches the bastion too; ssh
-				// does not jump through a host to itself.
-				return nil
+			if j == nil {
+				j = parsed.Lookup(host)
 			}
-			hop := SSHConfigJump{Host: host, User: user, Port: port}
-			if j != nil {
-				own := j.Port
-				if own == 0 {
-					own = 22
-				}
-				if shown[j.Alias] && (user == "" || user == j.User) && (port == 0 || int(port) == own) {
-					hops = append(hops, SSHConfigJump{Alias: j.Alias})
-					continue
-				}
-				hop.Host = j.Host()
-				if hop.User == "" {
-					hop.User = j.User
-				}
-				if hop.Port == 0 {
-					hop.Port = uint16(j.Port)
-				}
-				// Written out, the first hop keeps its own way in; ssh sets
-				// that of the later ones itself.
-				if i == 0 && depth < 8 {
-					hops = append(hops, route(j, depth+1)...)
-				}
+			same := (user == "" || user == j.User) && (at == 0 || int(at) == port(j))
+			if same && j.Alias == e.Alias {
+				// "Host * / ProxyJump bastion" reaches the bastion too. It
+				// needs what comes before itself, no more.
+				return hops
+			}
+			if same && shown[j.Alias] {
+				hops = append(hops, SSHConfigJump{Alias: j.Alias})
+				continue
+			}
+			hop := SSHConfigJump{Host: j.Host(), User: user, Port: at}
+			if hop.User == "" {
+				hop.User = j.User
+			}
+			if hop.Port == 0 {
+				hop.Port = uint16(j.Port)
+			}
+			// Written out, the first hop keeps its own way in; ssh sets that
+			// of the later ones itself.
+			if i == 0 && depth < 8 {
+				hops = append(hops, route(j, depth+1)...)
 			}
 			hops = append(hops, hop)
 		}

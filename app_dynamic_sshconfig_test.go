@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,6 +111,73 @@ func TestSSHConfigFolder(t *testing.T) {
 	for n, o := range map[string]store.InheritableSettings{"connection": c.Overrides, "folder": fo.Settings} {
 		if *o.Username != user || o.JumpHost.Chain.Hostname != "first.example.com" || *o.JumpHost.Chain.Via.ConnectionID != edge {
 			t.Errorf("%s elsewhere: %+v", n, o.JumpHost.Chain.Via)
+		}
+	}
+}
+
+// A pinned host is a jump host too: its connection takes its place, looked up
+// before the store is held for the change.
+func TestConvertWithPinnedJumpHost(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	path := filepath.Join(dir, "team")
+	if err := os.WriteFile(path, []byte("Host edge\n  HostName edge.example.com\nHost web\n  ProxyJump edge\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: db, inventory: inventory.NewManager(db, nil, nil)}
+	was := resolver.DynamicLinkedConn
+	t.Cleanup(func() { resolver.DynamicLinkedConn = was })
+	broken := errors.New("store is busy")
+	var pinned string
+	fail := true
+	resolver.DynamicLinkedConn = func(ref string) (string, error) {
+		if fail {
+			return "", broken
+		}
+		_, err := db.ListFolders() // as the real one, asks the store
+		return pinned, err
+	}
+	f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh", Provider: "ssh_config", Config: map[string]any{"path": path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DynamicFolderRefreshNow(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := db.ListDynamicEntries(f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name == "edge" {
+			c, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: f.ID, EntryID: e.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pinned = c.ID
+		}
+	}
+	if _, err := a.ConvertDynamicFolderToStatic(f.ID); !errors.Is(err, broken) {
+		t.Fatalf("a jump host that could not be looked up: %v", err)
+	}
+	if cs, err := db.ListConnections(&f.ID); err != nil || len(cs) != 1 {
+		t.Fatalf("left behind by the failed try: %d, %v", len(cs), err)
+	}
+	fail = false
+	if n, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil || n != 1 {
+		t.Fatalf("%d, %v", n, err)
+	}
+	cs, err := db.ListConnections(&f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		if c.Name == "web" && *c.Overrides.JumpHost.Chain.ConnectionID != pinned {
+			t.Errorf("jumps through %s", *c.Overrides.JumpHost.Chain.ConnectionID)
 		}
 	}
 }

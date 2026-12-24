@@ -550,3 +550,26 @@ Host c d
 		t.Errorf("%v", got)
 	}
 }
+
+// A jump host that only patterns describe is dialled as ssh would.
+func TestJumpHostFromPatterns(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg, err := Parse("Host app\n  ProxyJump jump1\nHost jump*\n  HostName %h.example.com\n  User gate\n  Port 2222\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(db, cfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := db.ListConnections(nil)
+	if err != nil || len(cs) != 1 {
+		t.Fatalf("%d, %v", len(cs), err)
+	}
+	if j := cs[0].Overrides.JumpHost.Chain; j.Hostname != "jump1.example.com" || *j.Username != "gate" || *j.Port != 2222 {
+		t.Errorf("%+v", j)
+	}
+}

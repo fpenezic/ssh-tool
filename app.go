@@ -1144,6 +1144,15 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 
 	created := 0
 	made := map[string]string{} // external id -> connection
+	// What was made goes again when the rest fails, or the next try would make
+	// every host a second time.
+	undo := func() error {
+		var errs error
+		for _, id := range made {
+			errs = errors.Join(errs, a.db.DeleteConnection(id))
+		}
+		return errs
+	}
 	for i, e := range entries {
 		if _, isPinned := pinned[e.ExternalID]; isPinned {
 			continue
@@ -1164,25 +1173,21 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 			Notes:     "Converted from dynamic inventory (" + e.ExternalID + ")",
 		})
 		if err != nil {
-			return created, err
+			return 0, errors.Join(err, undo())
 		}
 		made[e.ExternalID] = conn.ID
 		created++
 	}
-	if err := a.relinkConverted(folderID, func(ext string) string {
+	if err := a.relinkConverted(folderID, func(ext string) (string, error) {
 		if id := made[ext]; id != "" {
-			return id
+			return id, nil
 		}
 		if _, ok := linked[ext]; ok || resolver.DynamicLinkedConn == nil {
-			return "" // a link stays, and with it the way to its connection
+			return "", nil // a link stays, and with it the way to its connection
 		}
-		id, err := resolver.DynamicLinkedConn(resolver.DynRef(folderID, ext))
-		if err != nil {
-			log.Printf("convert %s: jump host %s: %v", folderID, ext, err)
-		}
-		return id
+		return resolver.DynamicLinkedConn(resolver.DynRef(folderID, ext))
 	}); err != nil {
-		return created, err
+		return 0, errors.Join(err, undo())
 	}
 	// Drop the dynamic side-table row + cached entries. The pin table
 	// would normally outlive the dynamic folder, but at this point the
