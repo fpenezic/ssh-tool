@@ -142,6 +142,24 @@ func TestCBORLimits(t *testing.T) {
 	}
 }
 
+// The claimed length of an array is not reserved up front: nested ones would
+// add up before the depth limit stops them.
+func TestCBORNestedClaims(t *testing.T) {
+	b := append(bytes.Repeat([]byte{0x9a, 0, 1, 0, 0}, 17), make([]byte, 65536)...)
+	if _, err := decodeCBOR(b); err == nil {
+		t.Fatal("read")
+	}
+	res := testing.Benchmark(func(tb *testing.B) {
+		tb.ReportAllocs()
+		for range tb.N {
+			_, _ = decodeCBOR(b)
+		}
+	})
+	if got := res.AllocedBytesPerOp(); got > 1<<20 {
+		t.Errorf("%d bytes reserved for %d of input", got, len(b))
+	}
+}
+
 func cborHead(major byte, n int) []byte {
 	if n < 24 {
 		return []byte{major<<5 | byte(n)}

@@ -6,6 +6,7 @@ package main
 // internal/bitwarden; this file is the app-level glue (mirrors app_keepass.go).
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -244,6 +245,9 @@ func (a *App) BitwardenSync(id string) (string, error) {
 	}
 	fresh, err := a.bitwarden.Sync(id)
 	if err != nil {
+		if ref := (*bitwarden.RefusedError)(nil); errors.As(err, &ref) {
+			go a.catalogBitwardenChanged() // the copy from the last sync can be read all the same
+		}
 		return "", err
 	}
 	a.recordAudit("bitwarden.sync", id, map[string]string{"freshness": string(fresh)})
