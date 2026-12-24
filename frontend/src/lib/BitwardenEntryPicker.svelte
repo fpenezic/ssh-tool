@@ -68,16 +68,18 @@
   }
 
   // Force a fresh sync, then re-list - so an item just added on the server (or
-  // by a teammate in a shared org) shows up.
+  // by a teammate in a shared org) shows up. When the server refuses, the list
+  // from the last sync stays usable beside the error.
   async function syncServer() {
     if (!serverId) return;
+    const id = serverId;
     syncing = true;
     err = null;
     try {
-      await api.bitwardenSync(serverId);
-      await loadTree();
+      await api.bitwardenSync(id);
+      if (id === serverId) await loadTree();
     } catch (e) {
-      err = errMsg(e);
+      if (id === serverId) err = errMsg(e);
     } finally {
       syncing = false;
     }
@@ -189,7 +191,8 @@
           <p class="hint">Opening vault…</p>
         {:else if err}
           <p class="hint err">{err}</p>
-        {:else if serverId}
+        {/if}
+        {#if !loading && serverId && (!err || tree.length > 0)}
           <div class="tree">
             {#if searchHits !== null}
               {#if searchHits.length === 0}
