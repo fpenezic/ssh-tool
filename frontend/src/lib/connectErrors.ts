@@ -156,6 +156,13 @@ const RULES: Rule[] = [
     },
   },
   {
+    match: "ssh: rejected: connect failed",
+    to: {
+      summary: "The jump host could not reach the server",
+      hint: "The way up to the jump host works. The server behind it is down, or its name or address is not known there.",
+    },
+  },
+  {
     match: "ssh: rejected: administratively prohibited",
     to: {
       summary: "Channel rejected by server",

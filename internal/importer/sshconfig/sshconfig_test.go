@@ -149,7 +149,7 @@ func TestApplyLinksJumpHosts(t *testing.T) {
 	for _, l := range sum.NotCarried {
 		left[l.What] = len(l.Hosts)
 	}
-	if left["ForwardAgent"] != len(cfg.Entries) || left["ProxyCommand"] != 1 || left["LocalForward /tmp/s.sock db:5432"] != 1 {
+	if left["ForwardAgent"] != len(cfg.Entries) || left["ProxyCommand nc -x proxy:1080 %h %p"] != 1 || left["LocalForward /tmp/s.sock db:5432"] != 1 {
 		t.Errorf("not carried: %v", left)
 	}
 
@@ -451,7 +451,7 @@ func TestJumpHostFromBefore(t *testing.T) {
 			t.Errorf("%s linked: %v", c.Name, linked)
 		}
 	}
-	if strings.Join(sum.JumpExisting, " ") != "gw ops@gw:2200" || strings.Join(sum.JumpUnresolved, " ") != "other@gw twice gw:22" {
+	if strings.Join(sum.JumpExisting, " ") != "gw ops@gw:2200" || unresolved(sum) != "other@gw(c) twice(d) gw:22(e)" {
 		t.Errorf("%+v", sum)
 	}
 }
@@ -466,8 +466,8 @@ func TestWebEntryIsNoJumpHost(t *testing.T) {
 	if _, err := db.CreateConnection(store.NewConnection{Name: "gitlab", Hostname: "https://gitlab.example.com", Protocol: "web"}); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := Parse("Host a\n ProxyJump gitlab\n")
-	if sum, err := Apply(db, cfg, ""); err != nil || len(sum.JumpExisting) != 0 || strings.Join(sum.JumpUnresolved, " ") != "gitlab" {
+	cfg, _ := Parse("Host a b\n ProxyJump gitlab\n")
+	if sum, err := Apply(db, cfg, ""); err != nil || len(sum.JumpExisting) != 0 || unresolved(sum) != "gitlab(a b)" {
 		t.Errorf("%+v %v", sum, err)
 	}
 }
@@ -493,4 +493,12 @@ func TestDomainUserReachesTheJumpHost(t *testing.T) {
 	if j := conns[0].Overrides.JumpHost.Chain; j.Hostname != "gw.example.com" || j.Username == nil || *j.Username != `CORP\bob` {
 		t.Errorf("%+v", j)
 	}
+}
+
+func unresolved(s *Summary) string {
+	var out []string
+	for _, u := range s.JumpUnresolved {
+		out = append(out, u.What+"("+strings.Join(u.Hosts, " ")+")")
+	}
+	return strings.Join(out, " ")
 }

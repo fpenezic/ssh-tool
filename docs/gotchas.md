@@ -2334,6 +2334,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 226. **A check of a login must not go over what is already signed in.** (`WithCheck` in `internal/ssh/check.go`) The shared bastion pool holds a connection made with the old password, so Connect skips it there. A hop with nothing saved is dialled and left alone: a try with an empty login can get the address banned.
 
+227. **Whether a WireGuard peer lives is only told by asking it.** (`asking` in `internal/wg/manager.go`) A handshake is good for three minutes, so its age says nothing about a peer that died a minute ago. No data coming back says nothing either: a living peer in front of a dead host is just as quiet, its keepalive takes ten seconds. A slow dial therefore asks for a new handshake before its deadline. wireguard-go drops such a request within `RekeyTimeout` of the last one without a word, so a peer that answered in the last seconds is not asked and counts as living.
+
 
 ---
 

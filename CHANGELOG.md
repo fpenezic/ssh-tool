@@ -46,7 +46,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### VPN and tunnels
 
-- **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host.
+- **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host. That holds for a VPN that worked a moment ago and died, too.
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
 - **Bulk edit can set the network profile**, or remove it, for all selected connections. A click on the VPN in the status bar opens that VPN's page.

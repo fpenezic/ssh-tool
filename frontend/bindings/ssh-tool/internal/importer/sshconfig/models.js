@@ -51,8 +51,9 @@ export class Summary {
         }
         if (!("jump_unresolved" in $$source)) {
             /**
+             * with the connections that go through each
              * @member
-             * @type {string[]}
+             * @type {carry$0.NotCarried[]}
              */
             this["jump_unresolved"] = [];
         }
@@ -102,10 +103,10 @@ export class Summary {
      * @returns {Summary}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType0;
-        const $$createField5_0 = $$createType0;
-        const $$createField8_0 = $$createType2;
-        const $$createField9_0 = $$createType0;
+        const $$createField4_0 = $$createType1;
+        const $$createField5_0 = $$createType2;
+        const $$createField8_0 = $$createType1;
+        const $$createField9_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_unresolved" in $$parsedSource) {
             $$parsedSource["jump_unresolved"] = $$createField4_0($$parsedSource["jump_unresolved"]);
@@ -124,6 +125,6 @@ export class Summary {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = carry$0.NotCarried.createFrom;
-const $$createType2 = $Create.Array($$createType1);
+const $$createType0 = carry$0.NotCarried.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = $Create.Array($Create.Any);

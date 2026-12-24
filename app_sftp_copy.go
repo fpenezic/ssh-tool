@@ -59,6 +59,9 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 				last.BytesDone, last.BytesTotal = st.Size, st.Size
 			}
 		}
+		if err != nil {
+			res.Skipped = 0 // said of a copy that went through
+		}
 		p := payload()
 		p.Done, p.Notes = true, res.Notes()
 		if err != nil {

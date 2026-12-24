@@ -2940,7 +2940,7 @@ export interface SshConfigImportSummary {
   aliases_merged: number;
   jump_linked: number;
   jump_existing: string[];
-  jump_unresolved: string[];
+  jump_unresolved: NotCarried[];
   forwards_created: number;
   not_carried: NotCarried[];
   identity_files_noted: number;
