@@ -839,7 +839,7 @@
           <label>
             <span class="lbl">Hosts (optional)</span>
             <input bind:value={sshConfigPattern} placeholder="web*, !web9" />
-            <span class="hint">Patterns as on a <code>Host</code> line. <code>!github.com</code> alone = all but that one. A jump host left out here still works for the others.</span>
+            <span class="hint">Patterns as on a <code>Host</code> line. <code>!git.example.com</code> alone = all but that one. A jump host left out here still works for the others.</span>
           </label>
           <span class="hint">
             Every host becomes an entry with its <code>HostName</code>, <code>User</code>, <code>Port</code>, <code>ServerAliveInterval</code> and jump hosts. No key is read from disk: set the login on this folder, or per host with <strong>Use different credential...</strong>

@@ -830,18 +830,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		if len(e.IdentFile) > 0 {
 			sum.IdentityFilesNoted++
 		}
-		var paths []string
-		for _, name := range append([]string{e.Alias}, e.AlsoKnownAs...) {
-			for _, f := range e.IdentFile {
-				if strings.EqualFold(f, "none") {
-					continue
-				}
-				if f = e.keyPath(f, name); !slices.Contains(paths, f) {
-					paths = append(paths, f)
-				}
-			}
-		}
-		for _, path := range paths {
+		for _, path := range e.KeyPaths() {
 			i := slices.IndexFunc(sum.IdentityKeys, func(k IdentityKey) bool { return k.Path == path })
 			if i < 0 {
 				i = len(sum.IdentityKeys)
@@ -901,12 +890,18 @@ func (e Entry) Direct() bool {
 // Overrides is what the host sets for itself, jump hosts left out.
 func (e Entry) Overrides() store.InheritableSettings { return e.overrides() }
 
-// KeyPaths are the host's key files with the host's own values filled in.
+// KeyPaths are the host's key files with its own values filled in, for every
+// name it has.
 func (e *Entry) KeyPaths() []string {
 	var out []string
-	for _, f := range e.IdentFile {
-		if !strings.EqualFold(f, "none") {
-			out = append(out, e.keyPath(f, e.Alias))
+	for _, name := range append([]string{e.Alias}, e.AlsoKnownAs...) {
+		for _, f := range e.IdentFile {
+			if strings.EqualFold(f, "none") {
+				continue
+			}
+			if f = e.keyPath(f, name); !slices.Contains(out, f) {
+				out = append(out, f)
+			}
 		}
 	}
 	return out

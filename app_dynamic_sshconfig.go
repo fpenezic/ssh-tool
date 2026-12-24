@@ -105,12 +105,12 @@ func (a *App) relinkConverted(folderID string, connFor func(externalID string) (
 	}
 	return a.db.WithTx(func(tx *sql.Tx) error {
 		for _, c := range cs {
-			if err := a.db.PatchConnectionOverridesTx(tx, c.ID, store.InheritableSettings{JumpHost: c.Overrides.JumpHost}, nil); err != nil {
+			if err := a.db.SetConnectionJumpHostTx(tx, c.ID, c.Overrides.JumpHost); err != nil {
 				return err
 			}
 		}
 		for _, f := range fs {
-			if err := a.db.UpdateFolderSettingsTx(tx, f.ID, f.Settings); err != nil {
+			if err := a.db.SetFolderJumpHostTx(tx, f.ID, f.Settings.JumpHost); err != nil {
 				return err
 			}
 		}
