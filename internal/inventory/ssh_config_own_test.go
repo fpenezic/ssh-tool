@@ -114,6 +114,19 @@ func TestSSHConfigAddHost(t *testing.T) {
 	}
 }
 
+// A host that only another config reads is not written over.
+func TestSSHConfigAddHostKnownElsewhere(t *testing.T) {
+	home := sshHome(t, map[string]string{"config": "", "team": "Host x\n"})
+	saveHost(t, sshconfig.HostLines{Name: "web", Address: "one.example.com"}, false)
+	_, err := SaveSSHConfigHost(map[string]any{"path": filepath.Join(home, ".ssh/team")}, sshconfig.HostLines{Name: "web", Address: "two.example.com"}, false, true)
+	if err == nil || !strings.Contains(err.Error(), OwnSSHInclude) {
+		t.Errorf("%v", err)
+	}
+	if h := fetchSSH(t, nil)["web"]; h == nil || h.Alias != "one.example.com" {
+		t.Errorf("%+v", h)
+	}
+}
+
 // The config is found where it is, and left alone when it reads the file.
 func TestSSHConfigAddHostInclude(t *testing.T) {
 	host := sshconfig.HostLines{Name: "web", Address: "web.example.com", User: "ops"}

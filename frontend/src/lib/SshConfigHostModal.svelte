@@ -90,27 +90,27 @@
           <label>
             <span class="lbl">Name</span>
             <!-- svelte-ignore a11y_autofocus -->
-            <input bind:value={name} placeholder="web1" autocomplete="off" spellcheck="false" data-autofocus autofocus />
+            <input bind:value={name} placeholder="web1" autocomplete="off" spellcheck="false" data-autofocus autofocus disabled={busy} />
             <span class="hint">What you type after <code>ssh</code>. It cannot be changed later.</span>
           </label>
         {/if}
         <div class="pair">
           <label class="grow">
             <span class="lbl">Address</span>
-            <input bind:value={address} placeholder={name.trim() || "web1.example.com"} autocomplete="off" spellcheck="false" disabled={!loaded} />
+            <input bind:value={address} placeholder={name.trim() || "web1.example.com"} autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
           </label>
           <label class="port">
             <span class="lbl">Port</span>
-            <input bind:value={port} placeholder="22" inputmode="numeric" autocomplete="off" disabled={!loaded} />
+            <input bind:value={port} placeholder="22" inputmode="numeric" autocomplete="off" disabled={!loaded || busy} />
           </label>
         </div>
         <label>
           <span class="lbl">User</span>
-          <input bind:value={user} autocomplete="off" spellcheck="false" disabled={!loaded} />
+          <input bind:value={user} autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
         </label>
         <label>
           <span class="lbl">Jump host</span>
-          <input bind:value={jump} list="ssh-host-jumps" placeholder="another host's name, or user@host:port" autocomplete="off" spellcheck="false" disabled={!loaded} />
+          <input bind:value={jump} list="ssh-host-jumps" placeholder="another host's name, or user@host:port" autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
           <datalist id="ssh-host-jumps">{#each others as o (o)}<option value={o}></option>{/each}</datalist>
           <span class="hint">Several with commas, the first one is dialled first. <code>none</code> = always direct.</span>
         </label>

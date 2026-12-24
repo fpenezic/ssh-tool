@@ -127,6 +127,10 @@ func SaveSSHConfigHost(cfg map[string]any, h sshconfig.HostLines, edit, addInclu
 		if entryOf(p, h.Name) != nil {
 			return nil, fmt.Errorf("%s is already in %s or in a file it includes", h.Name, f.config)
 		}
+		if sshconfig.OwnHosts(own)[h.Name] {
+			// Another config may read it from there.
+			return nil, fmt.Errorf("%s is already in %s, which %s does not read. To read it, put this line at its top: %s", h.Name, f.own, f.config, OwnSSHInclude)
+		}
 	}
 	if own == "" {
 		own = ownSSHHeader + "\n"
