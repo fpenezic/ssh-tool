@@ -9,8 +9,11 @@
 //
 // The package has no app-internal imports so it stays unit-testable. The crypto
 // implements the Bitwarden EncString scheme: AES-256-CBC with an HMAC-SHA256
-// tag, HKDF key stretching, RSA-OAEP org-key unwrap, and PBKDF2 / Argon2id KDFs.
+// tag, HKDF key stretching, RSA-OAEP org-key unwrap, and PBKDF2 / Argon2id KDFs,
+// plus the COSE keys and messages of accounts with the newer (V2) encryption.
 package bitwarden
+
+import "encoding/json"
 
 // KDF types (the server's Profile.Kdf field).
 const (
@@ -27,6 +30,7 @@ const (
 	encRsa2048_OaepSha1_B64       = 4 // org-key unwrap in practice
 	encRsa2048_OaepSha256_HmacB64 = 5
 	encRsa2048_OaepSha1_HmacB64   = 6
+	encCoseEncrypt0_B64           = 7 // COSE_Encrypt0, V2 accounts (cose.go)
 )
 
 // Bitwarden cipher item types.
@@ -51,6 +55,17 @@ type syncResp struct {
 	Profile     profile      `json:"Profile"`
 	Ciphers     []cipherItem `json:"Ciphers"`
 	Collections []collection `json:"Collections"`
+	// UserDecryption is what newer servers say about unlocking with the
+	// master password. Absent on older ones.
+	UserDecryption struct {
+		MasterPasswordUnlock *masterPasswordUnlock `json:"MasterPasswordUnlock"`
+	} `json:"UserDecryption"`
+}
+
+// masterPasswordUnlock names the salt of the master key. It starts out as the
+// email address and stays when the address changes.
+type masterPasswordUnlock struct {
+	Salt string `json:"Salt"`
 }
 
 type profile struct {
@@ -86,8 +101,9 @@ type cipherItem struct {
 	Fields         []fieldData     `json:"Fields"`
 	Attachments    []attachmentRef `json:"Attachments"`
 	CollectionIDs  []string        `json:"CollectionIds"`
-	Key            string          `json:"Key"`         // item key wrapped by the org / user key (newer clients); empty = none
-	DeletedDate    any             `json:"DeletedDate"` // non-null for an item in the trash
+	Key            string          `json:"Key"`            // item key wrapped by the org / user key (newer clients); empty = none
+	Data           json.RawMessage `json:"Data,omitempty"` // the whole item sealed as one blob (blob.go), or something older
+	DeletedDate    any             `json:"DeletedDate"`    // non-null for an item in the trash
 }
 
 type loginData struct {
