@@ -1548,7 +1548,7 @@ export interface DynamicEntryLink {
   pinned?: boolean;
 }
 
-export interface SshConfigHost { name: string; address: string; user: string; port: number; jump: string }
+export interface SshConfigHost { name: string; address: string; user: string; port: number; jump: string; key: string }
 
 export const api = {
   ping: (name: string) => G.Ping(name),

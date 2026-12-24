@@ -11,14 +11,16 @@
 
   const { folderId, name: editing } = sshHostModal.pending!;
 
-  // Another file than ssh's own is read by ssh only with -F.
-  const ownConfig = !String(tree.dynamicFolders[folderId]?.config?.path ?? "").trim();
-
   let name = $state(editing);
   let address = $state("");
   let user = $state("");
   let port = $state("");
   let jump = $state("");
+  // Key files the other hosts here use. When it is the same one everywhere, a
+  // new host starts with it: without it ssh in a terminal could not sign in.
+  const keys = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.identity_files?.[0] as string | undefined).filter((k) => !!k))] as string[];
+  const users = [...new Set((tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config?.user as string | undefined).filter((u) => !!u))] as string[];
+  let key = $state(!editing && keys.length === 1 ? keys[0] : "");
   let err = $state<string | null>(null);
   let busy = $state(false);
   let loaded = $state(!editing);
@@ -33,6 +35,7 @@
       user = h.user;
       port = h.port ? String(h.port) : "";
       jump = h.jump;
+      key = h.key;
       loaded = true;
     }).catch((e) => { err = errMsg(e); });
   }
@@ -46,7 +49,7 @@
     if (p && !(/^\d+$/.test(p) && +p >= 1 && +p <= 65535)) { err = "The port is a number from 1 to 65535"; return; }
     busy = true;
     try {
-      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump }, !!editing, includeIn);
+      const r = await api.sshConfigHostSave(folderId, { name, address, user, port: p ? +p : 0, jump, key }, !!editing, includeIn);
       if (r.needs_include) { ask = r; return; }
       const shown = name.trim();
       if (r.entry_id) {
@@ -58,7 +61,7 @@
           await new Promise((f) => setTimeout(f, 100));
         }
         if (!editing) void view.revealDynamic(r.entry_id);
-        toast.ok(editing ? `${shown} saved` : `${shown} added${ownConfig ? ` - ssh ${shown} works in a terminal too` : ""}`);
+        toast.ok(editing ? `${shown} saved` : `${shown} added to the ssh config`);
       } else {
         toast.info(`${shown} is in the ssh config, but this folder does not list it${r.hidden ? ": its Hosts pattern leaves it out" : ""}`, 10000);
       }
@@ -112,7 +115,7 @@
         </div>
         <label>
           <span class="lbl">User</span>
-          <input bind:value={user} autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
+          <input bind:value={user} list="ssh-host-users" autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
         </label>
         <label>
           <span class="lbl">Jump host</span>
@@ -120,7 +123,14 @@
           <datalist id="ssh-host-jumps">{#each others as o (o)}<option value={o}></option>{/each}</datalist>
           <span class="hint">Several with commas, the first one is dialled first. <code>none</code> = always direct.</span>
         </label>
-        <span class="hint">An empty field takes what your config says for all hosts. The login is set on the folder or on the host, not in this file.</span>
+        <datalist id="ssh-host-users">{#each users as u (u)}<option value={u}></option>{/each}</datalist>
+        <label>
+          <span class="lbl">Key file</span>
+          <input bind:value={key} list="ssh-host-keys" placeholder="~/.ssh/id_ed25519" autocomplete="off" spellcheck="false" disabled={!loaded || busy} />
+          <datalist id="ssh-host-keys">{#each keys as k (k)}<option value={k}></option>{/each}</datalist>
+          <span class="hint">For <code>ssh</code> in a terminal. This app does not read it: here the login is set on the folder or on the host.</span>
+        </label>
+        <span class="hint">An empty field takes what your config says for all hosts.</span>
         {#if err}<div class="err" role="alert">{err}</div>{/if}
         <div class="row">
           <button type="button" onclick={close} disabled={busy}>Cancel</button>

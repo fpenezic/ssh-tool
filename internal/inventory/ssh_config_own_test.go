@@ -96,12 +96,12 @@ func TestSSHConfigAddHost(t *testing.T) {
 	if err := os.WriteFile(own, []byte(strings.Replace(readFile(t, own), "    User ops\n", "    user ops\n    IdentityFile ~/.ssh/web\n", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	saveHost(t, sshconfig.HostLines{Name: "web", Address: "web2.example.com"}, true)
+	saveHost(t, sshconfig.HostLines{Name: "web", Address: "web2.example.com", Key: "~/.ssh/web"}, true)
 	if h := fetchSSH(t, nil)["web"]; h.User != "everyone" || h.Alias != "web2.example.com" || len(h.IdentityFiles) != 1 {
 		t.Errorf("edited %+v", h)
 	}
 	h, err := ReadSSHConfigHost(nil, "web")
-	if err != nil || *h != (sshconfig.HostLines{Name: "web", Address: "web2.example.com"}) {
+	if err != nil || *h != (sshconfig.HostLines{Name: "web", Address: "web2.example.com", Key: "~/.ssh/web"}) {
 		t.Errorf("read %+v %v", h, err)
 	}
 
@@ -328,7 +328,7 @@ func TestSSHConfigAddHostWithSSH(t *testing.T) {
 	}
 	home := sshHome(t, map[string]string{"config": "Host gate\n  ProxyJump none\nHost *\n  User everyone\n  ProxyJump gate\n"})
 	hosts := []sshconfig.HostLines{
-		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none"},
+		{Name: "web", Address: "web.example.com", User: "ops", Port: 2222, Jump: "none", Key: "/keys/my web"},
 		{Name: "six", Address: "2001:db8::1", Jump: "a@gate:2022,[2001:db8::2]:22"},
 		{Name: "zone", Address: "fe80::1%eth0"},
 		{Name: "win", User: `CORP\ana`},
@@ -355,7 +355,10 @@ func TestSSHConfigAddHostWithSSH(t *testing.T) {
 				got[k] = v
 			}
 		}
-		want := map[string]string{"hostname": h.Address, "user": h.User, "port": "22", "proxyjump": h.Jump}
+		want := map[string]string{"hostname": h.Address, "user": h.User, "port": "22", "proxyjump": h.Jump, "identityfile": h.Key}
+		if h.Key == "" {
+			delete(want, "identityfile")
+		}
 		if h.Address == "" {
 			want["hostname"] = h.Name
 		}
