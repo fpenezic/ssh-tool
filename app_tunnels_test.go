@@ -111,3 +111,46 @@ func TestTunnelsListDegradedAndHandStopped(t *testing.T) {
 		}
 	}
 }
+
+// An ordinary connection with one forward started on its own: listed with just
+// that forward, no reason for a terminal to leave its own out, and gone with
+// the last one.
+func TestTunnelSingleForward(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	a := &App{db: db, pool: sshlayer.NewPool(), forwards: sshlayer.NewForwardPool(), tunnels: map[string]*tunnelEntry{}}
+	c, err := db.CreateConnection(store.NewConnection{Name: "app", Hostname: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, port, rhost := "127.0.0.1", uint16(19011), "db.example.com"
+	var ids []string
+	for range 3 {
+		fw, err := db.CreatePortForward(store.NewPortForward{ConnectionID: c.ID, Kind: "local", LocalAddr: &addr, LocalPort: &port, RemoteHost: &rhost, RemotePort: &port, AutoStart: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, fw.ID)
+		port++
+	}
+	a.tunnels[c.ID] = &tunnelEntry{state: tunnelConnected, sessionID: "s1", stop: make(chan struct{}), only: map[string]bool{ids[0]: true}}
+	l, err := a.TunnelsList()
+	if err != nil || len(l) != 1 || !l[0].Single || len(l[0].Forwards) != 1 || l[0].Forwards[0].ID != ids[0] {
+		t.Fatalf("TunnelsList = %+v, %v", l, err)
+	}
+	if a.tunnelHoldsForwards(c.ID) {
+		t.Error("a terminal would leave its auto-start forwards out")
+	}
+	a.tunnelForwardHandStopped(c.ID, ids[1], false) // a second one, started there
+	a.tunnelForwardHandStopped(c.ID, ids[0], true)
+	if e := a.tunnels[c.ID]; e == nil || len(e.only) != 1 || !e.only[ids[1]] {
+		t.Fatalf("entry %+v", e)
+	}
+	a.tunnelForwardHandStopped(c.ID, ids[1], true)
+	if len(a.tunnels) != 0 {
+		t.Error("nothing left to hold, the session stays")
+	}
+}
