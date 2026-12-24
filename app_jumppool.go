@@ -233,8 +233,12 @@ func (p *jumpPool) acquire(
 		}
 		released = true
 		e.refs--
-		if e.refs > 0 || p.entries[key] != e {
-			return // riders left, or the bastion already ended
+		if e.refs > 0 {
+			return // riders left
+		}
+		if p.entries[key] != e {
+			go e.close() // it ended, or was dropped with riders still on it
+			return
 		}
 		defer p.changed()
 		// Last rider gone: arm the idle linger. If nobody re-acquires the
@@ -280,6 +284,27 @@ func (p *jumpPool) watch(key string, e *jumpEntry) {
 	}
 	p.mu.Unlock()
 	e.close()
+	p.changed()
+}
+
+// drop takes a shared bastion that does not answer out of the pool. Its riders
+// keep it until they end: their own keepalive decides, the link may come back.
+func (p *jumpPool) drop(key string, client *ssh.Client) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.entries[key]
+	if e == nil || e.client != client {
+		return // somebody else was first
+	}
+	delete(p.entries, key)
+	if e.stopTimer != nil {
+		e.stopTimer.Stop()
+		e.stopTimer = nil
+	}
+	if e.refs == 0 {
+		go e.close()
+	}
+	log.Printf("jump pool: shared bastion for key %q does not answer, dropped", key)
 	p.changed()
 }
 

@@ -339,6 +339,14 @@ type Session struct {
 	// before onClose runs.
 	noReconnect bool
 	endReason   string
+	// lost: the keepalive gave up on the link, and says so (under mu).
+	lost string
+}
+
+func (s *Session) lostReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lost
 }
 
 // NoReconnect reports whether the session ended in a way auto-reconnect
@@ -368,7 +376,9 @@ func (s *Session) TunnelOnly() bool { return s.tunnelOnly }
 func waitTunnel(s *Session, target *ssh.Client, sink EventSink) {
 	err := target.Wait()
 	reason := "remote closed"
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+	if lost := s.lostReason(); lost != "" {
+		reason = lost
+	} else if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
 		reason = fmt.Sprintf("session ended: %v", err)
 	}
 	s.closedOnce.Do(func() {
@@ -620,6 +630,25 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 type HostKeyAlgoLookup func(host string, port int) []string
 
 func Connect(
+	ctx context.Context,
+	db *store.DB,
+	vault *creds.Vault,
+	settings *store.ResolvedSettings,
+	sink EventSink,
+	hostKeyCB ssh.HostKeyCallback,
+	algoLookup HostKeyAlgoLookup,
+	connectTimeout time.Duration,
+	progress func(stage string),
+) (*Session, error) {
+	s, err := connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
+	if dropSilentPrefix(ctx, settings, err) {
+		log.Printf("ssh: %v; signing in to it again", err)
+		return connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
+	}
+	return s, err
+}
+
+func connect(
 	ctx context.Context,
 	db *store.DB,
 	vault *creds.Vault,
@@ -901,6 +930,10 @@ func Connect(
 		if check != nil && (h.Username == "" || len(methods) == 0) {
 			err := checkReach(ctx, settings, prev, i, fmt.Sprintf("%s:%d", h.Hostname, h.Port), connectTimeout, report)
 			cleanup(clients)
+			var silent *JumpSilentError
+			if errors.As(err, &silent) {
+				return nil, jumpDialErr(chain, i, setupErr(silent))
+			}
 			return nil, fmt.Errorf("%s: %w", h.Label, setupErr(err))
 		}
 		if h.Username == "" {
@@ -1030,7 +1063,8 @@ func Connect(
 				debug("%s: jump dial failed after %s: %v", h.Label, time.Since(t0).Round(time.Millisecond), err)
 				cleanup(clients)
 				log.Printf("ssh: %s dial through jump failed: %v", h.Label, err)
-				return nil, fmt.Errorf("%s: dial through jump: %w", h.Label, setupErr(err))
+				markShared(err, startHop > 0 && i == startHop)
+				return nil, jumpDialErr(chain, i, setupErr(err))
 			}
 			report(CheckEvent{Hop: i, Phase: "reached"})
 			ac := newAbortConn(netConn)
@@ -1260,6 +1294,11 @@ func Connect(
 			reason = fmt.Sprintf("remote closed (exit %d)", code)
 			sink.EmitExitStatus(sessionID, uint32(code))
 			clean = cleanExit(code, time.Since(shellStart))
+		} else if lost := s.lostReason(); lost != "" {
+			reason = lost
+		} else if noExit := (*ssh.ExitMissingError)(nil); errors.As(err, &noExit) {
+			// The shell never said that it ended.
+			reason = "the connection was lost"
 		} else {
 			reason = fmt.Sprintf("session ended: %v", err)
 		}
@@ -1622,6 +1661,9 @@ func runKeepalive(s *Session, every time.Duration) {
 				}
 			case <-time.After(timeout):
 				log.Printf("session %s: keepalive unanswered for %s - link is dead, closing transport", s.ID, timeout)
+				s.mu.Lock()
+				s.lost = fmt.Sprintf("the connection was lost, no answer for %s", timeout)
+				s.mu.Unlock()
 				_ = s.conn.Close()
 				return
 			case <-s.closed:

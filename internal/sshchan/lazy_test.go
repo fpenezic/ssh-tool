@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -173,4 +174,35 @@ func TestLazySSHDialContextAndClose(t *testing.T) {
 		t.Fatalf("after Close: %v", err)
 	}
 	close(release)
+}
+
+// An error of a call over the session is the server's own while the session
+// lives, and the session's once it is gone.
+func TestLazySSHExplain(t *testing.T) {
+	srv := sshchantest.Start(t, nil)
+	var connects atomic.Int32
+	lazy := srv.Lazy(&connects)
+	defer lazy.Close()
+	if _, err := lazy.Client(ctx10(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := lazy.Explain(io.EOF); err != io.EOF {
+		t.Errorf("living session: %v", err)
+	}
+	refused := errors.New("relation does not exist")
+	srv.DropAll()
+	if err := lazy.Explain(refused); err != refused {
+		t.Errorf("the server's own answer: %v", err)
+	}
+	err := lazy.Explain(io.EOF)
+	if !errors.Is(err, io.EOF) || !strings.Contains(err.Error(), "SSH connection this goes through was lost") {
+		t.Errorf("dead session: %v", err)
+	}
+	if state, _ := lazy.State(); state != sshchan.TransportIdle {
+		t.Errorf("the dead session is kept: %s", state)
+	}
+	var none *sshchan.LazySSH
+	if err := none.Explain(io.EOF); err != io.EOF {
+		t.Errorf("no session: %v", err)
+	}
 }

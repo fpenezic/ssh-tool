@@ -294,9 +294,9 @@ func (a *App) KafkaOverview(clusterID string) (*kafka.Overview, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.Overview(ctx)
+	return overSSH(kc.cluster.Overview(ctx))(ctx, kc.lazy)
 }
 
 // KafkaTopics lists the topics with partition, replica and message counts.
@@ -305,9 +305,9 @@ func (a *App) KafkaTopics(clusterID string, includeInternal bool) ([]kafka.Topic
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.Topics(ctx, includeInternal)
+	return overSSH(kc.cluster.Topics(ctx, includeInternal))(ctx, kc.lazy)
 }
 
 // KafkaTopicDetail reads one topic's partitions, offsets and configs.
@@ -316,9 +316,9 @@ func (a *App) KafkaTopicDetail(clusterID, topic string) (*kafka.TopicDetail, err
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.TopicDetail(ctx, topic)
+	return overSSH(kc.cluster.TopicDetail(ctx, topic))(ctx, kc.lazy)
 }
 
 // KafkaConsumeStart starts a consumer and returns its id. It never joins a
@@ -509,9 +509,9 @@ func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, e
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.TopicMetrics(ctx, topic)
+	return overSSH(kc.cluster.TopicMetrics(ctx, topic))(ctx, kc.lazy)
 }
 
 // KafkaGroups lists the consumer groups with their lag.
@@ -520,9 +520,9 @@ func (a *App) KafkaGroups(clusterID string) ([]kafka.GroupSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.Groups(ctx)
+	return overSSH(kc.cluster.Groups(ctx))(ctx, kc.lazy)
 }
 
 // KafkaGroup describes one consumer group: members and per-partition lag.
@@ -531,9 +531,9 @@ func (a *App) KafkaGroup(clusterID, group string) (*kafka.GroupDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return kc.cluster.Group(ctx, group)
+	return overSSH(kc.cluster.Group(ctx, group))(ctx, kc.lazy)
 }
 
 // kafkaWrite runs one write on a writable handle and records it in the audit

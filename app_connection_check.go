@@ -59,6 +59,13 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	}
 	settings.TunnelOnly = true // no shell
 	a.useSavedLogin(conn, settings)
+	// A machine opened as a screen, dialled on its own port: there may be no
+	// SSH on it at all. Without a login the check ends once the port answers.
+	screen := settings.VncEnabled && settings.VncDefault && !settings.VncUseTunnel
+	if screen {
+		settings.Port = settings.VncPort
+		settings.Username, settings.AuthRef, settings.PasswordOverride = nil, nil, nil
+	}
 
 	c := newConnCheck(settings, conn.Name, a.networkProfileName(settings.NetworkProfileID), func(steps []CheckStep) {
 		EventsEmit("connection_check:"+runID, steps)
@@ -76,7 +83,11 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 		sess.Disconnect()
 	}
 	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(err == nil)})
-	return c.finish(err), nil
+	steps := c.finish(err)
+	if last := &steps[len(steps)-1]; screen && last.State == "reached" {
+		last.State, last.Error = "open", ""
+	}
+	return steps, nil
 }
 
 // hopPasswordSaved reports a jump host with a password of its own in the vault.
@@ -214,6 +225,11 @@ func (c *connCheck) finish(err error) []CheckStep {
 	defer c.mu.Unlock()
 	if err != nil {
 		at := &c.steps[c.net+c.hop]
+		// The hop before stopped answering, this one was never reached.
+		if dead := (*sshlayer.JumpSilentError)(nil); c.hop > 0 && errors.As(err, &dead) {
+			at.State = "waiting"
+			at = &c.steps[c.net+c.hop-1]
+		}
 		var silent *wg.SilentError
 		var start *vpnStartError
 		// A VPN that did not come up, or whose own peer does not answer: the

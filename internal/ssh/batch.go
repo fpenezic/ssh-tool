@@ -478,7 +478,7 @@ func dialChainFrom(
 			netConn, err := dialThrough(prev, addr, connectTimeout)
 			if err != nil {
 				closeAll()
-				return nil, func() {}, "", fmt.Errorf("%s: dial through jump: %w", h.Label, err)
+				return nil, func() {}, "", jumpDialErr(chain, i, err)
 			}
 			sshConn, chans, reqs, err := boundedHandshake(ctx, netConn, addr, cfg, connectTimeout, budget)
 			if user, typed, ok := login.switched(); err != nil && ok && ctx.Err() == nil {

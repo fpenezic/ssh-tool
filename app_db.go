@@ -395,9 +395,9 @@ func (a *App) DbInfo(id string) (*dbx.ServerInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.Info(ctx)
+	return overSSH(dh.h.Info(ctx))(ctx, dh.lazy)
 }
 
 // DbDatabases lists the server's databases.
@@ -406,9 +406,9 @@ func (a *App) DbDatabases(id string) ([]dbx.Database, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.Databases(ctx)
+	return overSSH(dh.h.Databases(ctx))(ctx, dh.lazy)
 }
 
 // DbObjects lists a database's tables and views.
@@ -417,9 +417,9 @@ func (a *App) DbObjects(id, database string, system bool) ([]dbx.Object, error) 
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.Objects(ctx, database, system)
+	return overSSH(dh.h.Objects(ctx, database, system))(ctx, dh.lazy)
 }
 
 // DbDescribe returns a table's structure and DDL.
@@ -428,9 +428,9 @@ func (a *App) DbDescribe(id, database, schema, name string) (*dbx.TableDetail, e
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.Describe(ctx, database, schema, name)
+	return overSSH(dh.h.Describe(ctx, database, schema, name))(ctx, dh.lazy)
 }
 
 // DbBrowse reads a page of a table's rows; where (may be empty) keeps the
@@ -441,9 +441,9 @@ func (a *App) DbBrowse(id, database, schema, name string, where []dbx.Cond, orde
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.BrowseQuery(ctx, database, schema, name, where, order, offset, limit)
+	return overSSH(dh.h.BrowseQuery(ctx, database, schema, name, where, order, offset, limit))(ctx, dh.lazy)
 }
 
 // DbReferencedBy lists the foreign keys of other tables that point at a
@@ -453,9 +453,9 @@ func (a *App) DbReferencedBy(id, database, schema, name string) ([]dbx.ForeignKe
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.ReferencedBy(ctx, database, schema, name)
+	return overSSH(dh.h.ReferencedBy(ctx, database, schema, name))(ctx, dh.lazy)
 }
 
 // DbSchemaGraph reads a schema's tables, columns and foreign keys for its
@@ -465,9 +465,9 @@ func (a *App) DbSchemaGraph(id, database, schema string) (*dbx.SchemaGraph, erro
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.SchemaGraph(ctx, database, schema)
+	return overSSH(dh.h.SchemaGraph(ctx, database, schema))(ctx, dh.lazy)
 }
 
 // DbActivity lists the server's sessions (who runs what, waits on what,
@@ -477,9 +477,9 @@ func (a *App) DbActivity(id string) (*dbx.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := dbCtx()
+	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return dh.h.Activity(ctx)
+	return overSSH(dh.h.Activity(ctx))(ctx, dh.lazy)
 }
 
 // DbKill stops what a server session runs, or ends the session (session
@@ -544,7 +544,7 @@ func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, op
 	}
 	sess, opened, err := a.dbSession(dh, tabKey, database)
 	if err != nil {
-		return nil, err
+		return nil, dh.lazy.Explain(err)
 	}
 	if waitCtx.Err() != nil && ctx.Err() == nil {
 		if opened { // for this run: the tab may be gone
@@ -554,6 +554,9 @@ func (a *App) dbRun(ctx context.Context, id, tabKey, database, script string, op
 	}
 	results := sess.Run(ctx, script, opts)
 	for _, r := range results {
+		if r.Error != "" && dh.lazy != nil && ctx.Err() == nil {
+			r.Error = dh.lazy.Explain(errors.New(r.Error)).Error()
+		}
 		if !r.Write {
 			continue
 		}

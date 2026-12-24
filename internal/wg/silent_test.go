@@ -122,6 +122,8 @@ func TestPeerDiedAfterItAnswered(t *testing.T) {
 	}
 	m := NewManager()
 	defer m.StopAll()
+	told := make(chan string, 8)
+	m.OnSilence = func(id string) { told <- id }
 	tun, err := m.Ensure(&Profile{ID: "p", Name: "office", PrivateKey: base64.StdEncoding.EncodeToString(mine[:]), Addresses: []string{"10.9.0.2/32"}, DNS: []string{"10.9.0.1"},
 		Peers: []Peer{{PublicKey: base64.StdEncoding.EncodeToString(pub(theirs)), Endpoint: "127.0.0.1:" + port, AllowedIPs: []string{"10.9.0.0/24"}}}})
 	if err != nil {
@@ -155,6 +157,27 @@ func TestPeerDiedAfterItAnswered(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second) // a second handshake is not sent sooner
 	both(false, "a dead host behind a living VPN")
+	if m.Status("p").Silent || len(told) != 0 {
+		t.Error("a living VPN shown as silent")
+	}
 	far.Close()
 	both(true, "the VPN died")
+	if !m.Status("p").Silent {
+		t.Error("a dead VPN not shown as silent")
+	}
+	select {
+	case id := <-told:
+		if id != "p" {
+			t.Errorf("told about %q", id)
+		}
+	case <-time.After(time.Second):
+		t.Error("nobody was told")
+	}
+	// Heard again: what was counted when it fell silent is old news.
+	tun.mu.Lock()
+	tun.silent.was.RxBytes--
+	tun.mu.Unlock()
+	if m.Status("p").Silent {
+		t.Error("still silent after the peer was heard")
+	}
 }

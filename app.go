@@ -625,6 +625,7 @@ func (a *App) initialise() {
 	a.termSizes = map[string][2]uint16{}
 	a.forwards = sshlayer.NewForwardPool()
 	a.wgman = wg.NewManager()
+	a.wgman.OnSilence = a.wgWentSilent
 	// Physical-NIC source binding for userspace WireGuard: off by default, opt
 	// in via the wg_bind_physical setting. Fixes the case where another VPN
 	// (e.g. UniFi Identity TUN Mode) installs a 0.0.0.0/0 default route that
@@ -661,6 +662,9 @@ func (a *App) initialise() {
 	// leaving Connect to build the whole chain itself.
 	sshlayer.JumpPrefixHook = func(ctx context.Context, s *store.ResolvedSettings, deps sshlayer.JumpPrefixDeps) (*gossh.Client, func(), string, error) {
 		return a.jumpPool.acquire(ctx, s, deps)
+	}
+	sshlayer.JumpPrefixDropHook = func(s *store.ResolvedSettings, client *gossh.Client) {
+		a.jumpPool.drop(sshlayer.JumpPrefixKey(s), client)
 	}
 	// Jump hops that reference an inventory host resolve through the same
 	// synthetic connection a direct connect to that host builds.
@@ -5398,7 +5402,7 @@ func (a *App) ForwardsDelete(id string) error {
 	// Stop any active instances of this spec first.
 	for _, s := range a.forwards.List("") {
 		if s.ID == id {
-			_ = a.forwards.Stop(id)
+			_ = a.ForwardsStop(id)
 		}
 	}
 	return a.db.DeletePortForward(id)
