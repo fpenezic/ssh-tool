@@ -33,15 +33,14 @@ class SshHostModal {
     } catch (e) {
       console.warn("ssh config: jump hosts:", e);
     }
-    // Other folders may read the host from the same file, also closed ones. A
-    // host linked to a connection is not among a folder's entries.
+    // Other folders may read the host from the same file, also closed ones. One
+    // that stands for a connection there is not listed, and stays reachable.
     const inApp = new Set<string>();
     const fids = Object.keys(tree.dynamicFolders).filter(isSshConfigFolder);
     await Promise.all(fids.filter((f) => !tree.dynamicEntries[f]).map((f) => tree.loadDynamicEntries(f)));
     for (const fid of fids) {
+      if (!tree.dynamicEntries[fid]?.some((e) => e.name === entry.name && ownSshHost(e))) continue;
       const ref = dynRef(fid, entry.name);
-      const e = tree.dynamicEntries[fid]?.find((x) => x.name === entry.name);
-      if (e ? !ownSshHost(e) : !tree.dynLinks[ref]) continue;
       for (const n of tree.jumpReferrers(ref)) inApp.add(n); // hidden catalogs included
       for (const u of tree.bastionMap.get(ref) ?? []) inApp.add(u.label);
     }
