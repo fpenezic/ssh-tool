@@ -1570,10 +1570,10 @@
   const folderSub = $derived.by(() => {
     if (!folder) return "";
     // An inventory's hosts are no saved connections, but they are what is in it.
-    const hosts = tree.isDynamic(folder.id) ? (tree.dynamicEntries[folder.id]?.length ?? null) : 0;
+    const hosts = tree.isDynamic(folder.id) ? (tree.dynamicEntries[folder.id]?.length ?? null) : undefined;
     const n = tree.connectionsIn(folder.id).length;
     const path = folderPathOf(folder.parent_id);
-    const parts = hosts !== 0 ? [hosts === null ? "inventory" : `${hosts} host${hosts === 1 ? "" : "s"}`] : [];
+    const parts = hosts !== undefined ? [hosts === null ? "inventory" : `${hosts} host${hosts === 1 ? "" : "s"}`] : [];
     if (n > 0 || !parts.length) parts.push(`${n} connection${n === 1 ? "" : "s"}`);
     const count = parts.join(", ");
     return path ? `${count} - in ${path}` : count;

@@ -506,7 +506,7 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 			}
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
 		}
-		if fill != nil && fill.pwUsed && slices.ContainsFunc(missing, func(i int) bool { return pwQuestionRe.MatchString(questions[i]) && fill.refused(questions[i]) }) {
+		if fill != nil && fill.pwUsed && slices.ContainsFunc(missing, func(i int) bool { return !otpQuestionRe.MatchString(questions[i]) && fill.refused(questions[i]) }) {
 			l.refusePassword()
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
