@@ -310,7 +310,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 	for _, a := range aliases {
 		e, applied, undecided := settle(blocks, a)
 		for _, l := range undecided {
-			left.Add(l, a)
+			left.Add(blocks[l].summary(), a)
 		}
 		// Named only in files that are included for others: ssh would find
 		// nothing for it either.
@@ -331,7 +331,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 
 // settle works out what applies to one name: the entry, the blocks that did,
 // and the Match lines that could not be decided.
-func settle(blocks []block, a string) (e Entry, applied []bool, undecided []string) {
+func settle(blocks []block, a string) (e Entry, applied []bool, undecided []int) {
 	e = Entry{Alias: a}
 	applied = make([]bool, len(blocks))
 	for i, b := range blocks {
@@ -345,7 +345,7 @@ func settle(blocks []block, a string) (e Entry, applied []bool, undecided []stri
 		}
 		applied[i] = yes
 		if !known {
-			undecided = append(undecided, b.summary())
+			undecided = append(undecided, i)
 		}
 		if !yes {
 			continue
@@ -375,6 +375,22 @@ func settle(blocks []block, a string) (e Entry, applied []bool, undecided []stri
 func (p *Parsed) Lookup(name string) *Entry {
 	e, _, _ := settle(p.blocks, name)
 	return &e
+}
+
+// UndecidedBefore reports a Match block that may or may not apply to name and
+// that ssh reads before the name's own "Host name" section: it may set
+// something first.
+func (p *Parsed) UndecidedBefore(name string) bool {
+	_, applied, undecided := settle(p.blocks, name)
+	own := slices.IndexFunc(p.blocks, func(b block) bool { return b.again == 0 && slices.Equal(b.patterns, []string{name}) })
+	for own >= 0 && !applied[own] { // in a file that is included for others
+		next := slices.IndexFunc(p.blocks[own+1:], func(b block) bool { return b.again == 0 && slices.Equal(b.patterns, []string{name}) })
+		if next < 0 {
+			break
+		}
+		own += 1 + next
+	}
+	return len(undecided) > 0 && undecided[0] < own
 }
 
 // summary is a Match line with the settings under it.

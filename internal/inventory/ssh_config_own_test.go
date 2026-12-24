@@ -151,6 +151,16 @@ func TestSSHConfigIncludeKeepsOtherHosts(t *testing.T) {
 	}
 }
 
+// The file read twice, by the new line and by one further down, is no change
+// for the hosts in it.
+func TestSSHConfigIncludeTwice(t *testing.T) {
+	sshHome(t, map[string]string{"config": "Host *\n  User admin\nInclude config.d/*\n"})
+	saveHost(t, sshconfig.HostLines{Name: "a", Key: "~/.ssh/a"}, false)
+	if !saveHost(t, sshconfig.HostLines{Name: "b", User: "root"}, false) {
+		t.Error("not asked about the line at the top")
+	}
+}
+
 func TestSSHConfigJumpLoop(t *testing.T) {
 	sshHome(t, map[string]string{"config": "Host *\n  ProxyJump gate\n"})
 	if _, err := SaveSSHConfigHost(nil, sshconfig.HostLines{Name: "gate"}, false, agreed(t), nil); err == nil || !strings.Contains(err.Error(), "gate -> gate") {
@@ -237,12 +247,13 @@ func TestSSHConfigAddHostInclude(t *testing.T) {
 		config string
 		asks   bool
 	}{
-		"no config":                {"", true},
-		"a wildcard include":       {"Include config.d/*\nHost *\n  User other\n", false},
-		"too late for the user":    {"Host *\n  User other\nInclude config.d/*\n", true},
-		"included for one host":    {"Host gate\n  Include config.d/*\n", true},
-		"after a block of unknown": {"Match localuser *\n  User old\nMatch all\nInclude config.d/*\n", true},
-		"late, but nothing before": {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
+		"no config":                        {"", true},
+		"a wildcard include":               {"Include config.d/*\nHost *\n  User other\n", false},
+		"too late for the user":            {"Host *\n  User other\nInclude config.d/*\n", true},
+		"included for one host":            {"Host gate\n  Include config.d/*\n", true},
+		"after a block of unknown":         {"Match localuser *\n  User old\nMatch all\nInclude config.d/*\n", true},
+		"a wildcard before one of unknown": {"Include config.d/*\nMatch localuser *\n  User old\n", false},
+		"late, but nothing before":         {"Host gate\n  User g\nHost *\nInclude config.d/ssh-tool\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{}
