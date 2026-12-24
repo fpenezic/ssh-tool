@@ -35,7 +35,7 @@ func TestClientNamesItsVersion(t *testing.T) {
 func TestClientRefused(t *testing.T) {
 	for _, c := range []struct{ name, body, want string }{
 		{"message for people", `{"ErrorModel":{"Message":"No client version header found"},"error":"version_header_missing"}`, "No client version header found"},
-		{"V2 account", `{"ErrorModel":{"Message":"Please update your app"},"error":"invalid_client_version"}`, "newer encryption (V2)"},
+		{"newer client wanted", `{"ErrorModel":{"Message":"Please update your app"},"error":"invalid_client_version"}`, "look for an update"},
 		{"oauth only", `{"error":"invalid_client","error_description":"Incorrect client_secret"}`, "Incorrect client_secret"},
 		{"not json", `<html>bad gateway`, "bad gateway"},
 	} {
