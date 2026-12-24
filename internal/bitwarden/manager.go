@@ -87,6 +87,7 @@ type openState struct {
 	vault    *Vault
 	openedAt time.Time
 	fresh    Freshness
+	syncErr  error // why fresh is FreshStale
 }
 
 // Manager is concurrency-safe.
@@ -246,6 +247,12 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 	if err != nil {
 		return "", err
 	}
+	// Reached and refused is not "unreachable": the copy in use stays old
+	// until something is changed, so the one who asked for a sync is told.
+	var ref *RefusedError
+	if st.fresh == FreshStale && errors.As(st.syncErr, &ref) {
+		return "", fmt.Errorf("%w. The copy from the last sync stays in use", ref)
+	}
 	return st.fresh, nil
 }
 
@@ -282,7 +289,9 @@ func (m *Manager) DeleteCache(serverID string) {
 }
 
 // ensureOpen returns a decrypted vault, syncing per the freshness policy.
-// force=true always re-syncs (manual sync).
+// force=true always re-syncs (manual sync). The state is the caller's own copy:
+// another caller's look at the same vault must not change how fresh this one
+// was, nor hide why its sync failed.
 func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState, error) {
 	// The sync (HTTP, maybe through a tunnel) and the KDF run under this
 	// server's lock only; m.mu is taken for the map.
@@ -295,12 +304,13 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	gen, sgen := m.gen, m.srvGen[srv.ID]
 	if have && !force && time.Since(cur.openedAt) < staleAfter {
 		cur.fresh = FreshCached
+		st := *cur
 		m.mu.Unlock()
-		return cur, nil
+		return &st, nil
 	}
 	m.mu.Unlock()
 
-	raw, fresh, err := m.loadSync(srv)
+	raw, fresh, syncErr, err := m.loadSync(srv)
 	if err != nil {
 		// Re-sync failed but we still hold a decrypted copy: keep serving it
 		// marked stale rather than breaking an in-flight connect.
@@ -308,8 +318,9 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if m.current(srv.ID, gen, sgen) {
-				cur.fresh = FreshStale
-				return cur, nil
+				cur.fresh, cur.syncErr = FreshStale, err
+				st := *cur
+				return &st, nil
 			}
 			return nil, ErrVaultLocked
 		}
@@ -346,29 +357,30 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	if old, ok := m.open[srv.ID]; ok {
 		old.vault.Forget()
 	}
-	st := &openState{vault: v, openedAt: time.Now(), fresh: fresh}
+	st := &openState{vault: v, openedAt: time.Now(), fresh: fresh, syncErr: syncErr}
 	m.open[srv.ID] = st
-	return st, nil
+	out := *st
+	return &out, nil
 }
 
 // loadSync returns the sync JSON and its freshness. It syncs from the server
 // (comparing a content hash to skip re-decrypt when unchanged), falling back to
-// the sealed on-disk cache when the server is unreachable.
-func (m *Manager) loadSync(srv store.BitwardenServer) ([]byte, Freshness, error) {
+// the sealed on-disk cache when that fails; syncErr then says why.
+func (m *Manager) loadSync(srv store.BitwardenServer) (raw []byte, fresh Freshness, syncErr, err error) {
 	creds, err := m.lookup(srv.APIKeyRef)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
-			return cached, FreshStale, nil
+			return cached, FreshStale, err, nil
 		}
-		return nil, "", fmt.Errorf("bitwarden: api key unavailable and no cache: %w", err)
+		return nil, "", nil, fmt.Errorf("bitwarden: api key unavailable and no cache: %w", err)
 	}
 
-	raw, err := m.syncer.Sync(srv, creds)
+	raw, err = m.syncer.Sync(srv, creds)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
-			return cached, FreshStale, nil
+			return cached, FreshStale, err, nil
 		}
-		return nil, "", fmt.Errorf("bitwarden: sync %s and no cache: %w", srv.Name, err)
+		return nil, "", nil, fmt.Errorf("bitwarden: sync %s and no cache: %w", srv.Name, err)
 	}
 
 	hash := hashHex(raw)
@@ -377,14 +389,14 @@ func (m *Manager) loadSync(srv store.BitwardenServer) ([]byte, Freshness, error)
 		// staleness check; here we just touch the timestamp).
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
 			_ = m.store.TouchBitwardenSync(srv.ID, time.Now().Unix(), hash)
-			return cached, FreshCached, nil
+			return cached, FreshCached, nil, nil
 		}
 	}
 	if err := m.writeCache(srv.ID, raw); err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	_ = m.store.TouchBitwardenSync(srv.ID, time.Now().Unix(), hash)
-	return raw, FreshFetched, nil
+	return raw, FreshFetched, nil, nil
 }
 
 func (m *Manager) cachePath(serverID string) string {

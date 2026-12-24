@@ -72,6 +72,7 @@ func (c *Client) Login(creds Credentials) (string, error) {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set(clientVersionHeader, clientVersion)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("bitwarden: login: %w", err)
@@ -79,7 +80,7 @@ func (c *Client) Login(creds Credentials) (string, error) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("bitwarden: login failed (%d): %s", resp.StatusCode, snippet(body))
+		return "", refused("login", resp.StatusCode, body)
 	}
 	var tr tokenResp
 	if err := json.Unmarshal(body, &tr); err != nil {
@@ -99,6 +100,7 @@ func (c *Client) Sync(token string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set(clientVersionHeader, clientVersion)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("bitwarden: sync: %w", err)
@@ -106,7 +108,7 @@ func (c *Client) Sync(token string) ([]byte, error) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("bitwarden: sync failed (%d): %s", resp.StatusCode, snippet(body))
+		return nil, refused("sync", resp.StatusCode, body)
 	}
 	return body, nil
 }
@@ -118,6 +120,58 @@ func (c *Client) LoginAndSync(creds Credentials) ([]byte, error) {
 		return nil, err
 	}
 	return c.Sync(token)
+}
+
+// The Bitwarden client release whose data formats this package reads. Servers
+// require it: Vaultwarden 1.38 and later refuse a login without it, and before
+// that they left SSH-key items out of the sync. It must stay below 2026.10.1
+// for as long as decryptSym has no COSE (V2 account) support: the server then
+// refuses such an account with invalid_client_version, instead of sending a
+// vault nothing here can decrypt.
+const (
+	clientVersionHeader = "Bitwarden-Client-Version"
+	clientVersion       = "2026.10.0"
+)
+
+// RefusedError is an answer from the server that is not the vault: it was
+// reached, so waiting for the network does not help.
+type RefusedError struct {
+	Op     string // "login" or "sync"
+	Status int
+	Msg    string
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("bitwarden: %s refused by the server (%d): %s", e.Op, e.Status, e.Msg)
+}
+
+// refused reads the server's own words out of an error answer. The token
+// endpoint uses error / error_description, with the message for people in
+// ErrorModel; the API uses message.
+func refused(op string, status int, body []byte) error {
+	var r struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+		Message     string `json:"message"`
+		ErrorModel  struct {
+			Message string `json:"Message"`
+		} `json:"ErrorModel"`
+	}
+	msg := ""
+	if json.Unmarshal(body, &r) == nil {
+		if r.Error == "invalid_client_version" {
+			msg = "this account uses Bitwarden's newer encryption (V2), which ssh-tool cannot read yet"
+		}
+		for _, m := range []string{r.ErrorModel.Message, r.Description, r.Message, r.Error} {
+			if msg == "" {
+				msg = m
+			}
+		}
+	}
+	if msg == "" {
+		msg = snippet(body)
+	}
+	return &RefusedError{Op: op, Status: status, Msg: msg}
 }
 
 const deviceIdentifier = "ssh-tool-0000-0000-0000-000000000000"
