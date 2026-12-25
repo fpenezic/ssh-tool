@@ -18,14 +18,15 @@
   let old = $state<CredentialSession[]>([]);
   $effect(() => {
     const id = cred.id, n = changed;
-    let t: ReturnType<typeof setTimeout>, over = false;
+    let t: ReturnType<typeof setTimeout>, over = false, known = 0;
     look = async () => {
       clearTimeout(t);
       const now = await api.credentialSessions(id).catch(() => null);
       if (over) return;
-      if (now) old = now;
+      if (now) { old = now; known = now.length; } // no answer: ask again
       // A login under way may still end on the old one.
-      if (n || now?.length) t = setTimeout(look, 3000);
+      clearTimeout(t);
+      if (n || known) t = setTimeout(look, 3000);
     };
     void look();
     return () => { over = true; clearTimeout(t); };

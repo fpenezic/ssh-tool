@@ -214,7 +214,7 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 func TestRefusedKnowsAnotherTry(t *testing.T) {
 	f := &kiAutofill{pwUsed: true}
 	for q, want := range map[string]bool{"Password: ": true, "Access denied, try again. Password: ": true, "Sorry, wrong password. Password for harold: ": true,
-		"New password: ": false, "Retype new password: ": false, "Current password: ": false, "Verification code: ": false} {
+		"Password incorrect, please re-enter your password: ": true, "Re-enter new password: ": false, "New password: ": false, "Retype new password: ": false, "Current password: ": false, "Verification code: ": false} {
 		if f.refused(q) != want {
 			t.Errorf("%q: %v", q, !want)
 		}

@@ -622,7 +622,7 @@ var (
 	pwQuestionRe  = regexp.MustCompile(`(?i)password`)
 	// newPwRe: about a password to come. Narrower than pwChangeRe, which also
 	// matches "try again".
-	newPwRe    = regexp.MustCompile(`(?i)\bnew\b|retype|re-enter|\bconfirm`)
+	newPwRe    = regexp.MustCompile(`(?i)\bnew\b|retype|\bconfirm`)
 	retryRe    = regexp.MustCompile(`(?i)try again|denied|incorrect|wrong|sorry`)
 	pwChangeRe = regexp.MustCompile(`(?i)\bnew\b|retype|again|confirm|current|old`)
 )

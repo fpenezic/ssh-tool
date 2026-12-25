@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusedText } from "./refusedLogin";
-import { changedLogin, dialled, loginOf } from "./folderSettings";
+import { beforeMove, changedLogin, dialled, loginOf } from "./folderSettings";
 import { tabErr } from "./connectErrors";
 import { credentials, tree } from "./stores.svelte";
 
@@ -65,4 +65,16 @@ it("loginOf knows the port, and the network a jump host brings along", () => {
   expect(loginOf(conn("x", "n", via))).toMatchObject({ port: 2222, network_profile_id: "v" });
   expect(changedLogin(loginOf(conn("x", "n", via)), loginOf(conn("x", "m", via)))).toEqual(["port"]);
   expect(changedLogin(loginOf(conn("x", "n", { port: 22 })), loginOf(conn("x", "m", {})))).toEqual(["network_profile_id"]);
+});
+
+it("hosts of an inventory folder take what no ssh config sets on all of them", () => {
+  (tree as any).allFolders = [folder("p", null, "P", { username: "ops", port: 2222 }), folder("i", "p", "inv", {})];
+  (tree as any).allConnections = [];
+  (tree as any).dynamicFolders = { i: { provider: "ssh_config" } };
+  const was = (...hosts: object[]) => {
+    (tree as any).dynamicEntries = { i: hosts.map((ssh_config, n) => ({ id: String(n), name: String(n), raw: { ssh_config } })) };
+    return beforeMove([], ["i"]).logins.get("hosts:i");
+  };
+  expect(was({ user: "a", port: 22 }, { user: "b" })).toEqual({ username: "their own", port: 2222 });
+  expect(was({ user: "a" }, {})).toEqual({ username: "ops", port: 2222 });
 });
