@@ -76,13 +76,15 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 // more.
 var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Za-z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
 
+var busyBoxUsageRe = regexp.MustCompile(`(?m)^\s*PID\s.*%CPU\s+COMMAND`)
+
 // The part of a row up to the size, with nothing or a CPU number after it.
 var busyBoxNoUsageRe = regexp.MustCompile(`^(\s*\d+\s+\d+\s+\S+\s+[A-Za-z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)[\d.]+%?)\s+(?:\d+\s+)?(.+)$`)
 
 func parseBusyBoxTop(out, by string, limit int) []ProcInfo {
 	var res []ProcInfo
 	// Built without it, top has no usage, only the number of the CPU.
-	usage := strings.Contains(out, "%CPU")
+	usage := busyBoxUsageRe.MatchString(out)
 	for _, line := range strings.Split(out, "\n") {
 		if !usage {
 			line = busyBoxNoUsageRe.ReplaceAllString(line, "$1 0 0 $2")

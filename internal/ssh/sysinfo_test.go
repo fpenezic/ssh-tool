@@ -106,8 +106,8 @@ Load average: 1.12 0.36 0.12 1/1049 8
 	if p, _ = TopProcessesVia(run(wide), "mem", 10); len(p) != 1 || p[0].Mem != 123.4 || p[0].CPU != 2.5 {
 		t.Errorf("%+v", p)
 	}
-	const noUsage = "  PID  PPID USER     STAT   VSZ %VSZ CPU COMMAND\n   20     1 root     t     4096   2%   3 nginx: master\n"
-	if p, _ = TopProcessesVia(run(noUsage), "mem", 10); len(p) != 1 || p[0].Mem != 2 || p[0].CPU != 0 || p[0].Command != "nginx: master" {
+	const noUsage = "  PID  PPID USER     STAT   VSZ %VSZ CPU COMMAND\n   20     1 root     t     4096   2%   3 nginx: master %CPU\n"
+	if p, _ = TopProcessesVia(run(noUsage), "mem", 10); len(p) != 1 || p[0].Mem != 2 || p[0].CPU != 0 || p[0].Command != "nginx: master %CPU" {
 		t.Errorf("%+v", p)
 	}
 	if p, err = TopProcessesVia(run(older), "cpu", 10); err != nil || len(p) != 1 || p[0].CPU != 5 || p[0].Mem != 2 || p[0].Command != "nginx: worker" {

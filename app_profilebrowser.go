@@ -113,11 +113,12 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	if url != "" && !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return nil, fmt.Errorf("only http and https addresses can be opened")
 	}
+	browserWindow(id, 1) // first: another one ending now leaves the port open
 	port, err := a.ensureBrowserProxy(row)
 	if err != nil {
+		browserWindow(id, -1)
 		return nil, err
 	}
-	browserWindow(id, 1)
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
 	pid, err := sshlayer.LaunchIsolatedBrowser("127.0.0.1", uint16(port), url, sshlayer.LaunchOptions{
 		PreferredPath:  preferred,
