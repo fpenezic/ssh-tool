@@ -200,6 +200,13 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	browserEnded(row.ID, 0)
 	browserEnded(row.ID, 0)
 	open(0, "neither started")
+	for range 3 {
+		_, _ = a.ensureBrowserProxy(row)
+	}
+	browserEnded(row.ID, time.Second) // its page went to the one that ends next
+	browserEnded(row.ID, time.Hour)
+	browserEnded(row.ID, 0)
+	open(0, "the window's browser ended, the last start failed")
 }
 
 // What a server says before it hangs up still reaches the client; a client
