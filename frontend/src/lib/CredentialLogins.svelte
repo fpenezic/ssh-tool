@@ -17,16 +17,17 @@
   // other windows are not in this window's list.
   let old = $state<CredentialSession[]>([]);
   $effect(() => {
-    const id = cred.id, n = changed;
-    let t: ReturnType<typeof setTimeout>, over = false, known = 0, seq = 0;
+    const id = cred.id;
+    void changed; // look at once
+    let t: ReturnType<typeof setTimeout>, over = false, seq = 0;
     look = async () => {
       clearTimeout(t);
       const mine = ++seq;
       const now = await api.credentialSessions(id).catch(() => null);
       if (over || mine !== seq) return; // a later look has the say
-      if (now) { old = now; known = now.length; } // no answer: ask again
-      // A login under way may still end on the old one.
-      if (n || known) t = setTimeout(look, 3000);
+      if (now) old = now;
+      // Always again: a login under way may still end on the old one.
+      t = setTimeout(look, 3000);
     };
     void look();
     return () => { over = true; clearTimeout(t); };
@@ -34,7 +35,9 @@
   let look: () => Promise<void> = async () => {};
   const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
   const shells = $derived(old.filter((s) => s.kind === "ssh"));
-  const dataTabs = $derived(old.filter((s) => s.kind === "db" || s.kind === "kafka").length);
+  const data = $derived(old.filter((s) => s.kind === "db" || s.kind === "kafka"));
+  const dataTabs = $derived(data.length);
+  const dataNames = $derived([...new Set(data.flatMap((s) => sessions.tabs.find((t) => t.sessionId === s.id)?.name ?? []))].join(", "));
   const bastions = $derived(old.filter((s) => s.kind === "bastion").map((s) => s.id));
   const away = $derived(shells.filter((s) => !here.has(s.id)).length);
   let files = $state<string[]>([]);
@@ -100,7 +103,7 @@
         <button type="button" onclick={closeOld}>Close {shells.length === 1 ? "it" : "them"}</button></p>
     {/if}
     {#if dataTabs}
-      <p>{n(dataTabs, "database or Kafka tab")} {dataTabs === 1 ? "runs" : "run"} over the old {secret} too. Close {dataTabs === 1 ? "it" : "them"} yourself: an open transaction would be lost.</p>
+      <p>{n(dataTabs, "database or Kafka tab")}{dataNames ? ` (${dataNames})` : ""} {dataTabs === 1 ? "runs" : "run"} over the old {secret} too. Close {dataTabs === 1 ? "it" : "them"} yourself: an open transaction would be lost.</p>
     {/if}
     {#if bastions.length}
       <p>The shared connection to {bastions.join(", ")} stays on the old {secret} until everything that goes through it is closed. New connections sign in with the new one.</p>

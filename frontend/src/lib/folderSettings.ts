@@ -195,7 +195,7 @@ function tellChanged(from: MovedFrom) {
   if (!hit.length || !moved.length) return;
   const one = hit[0];
   const text = hit.length === 1
-    ? `${one.c.name} now ${one.c.id.startsWith("hosts:") ? "have" : "has"} another ${one.keys.map((k) => `${LABEL[k]}: ${said(k, one.now[k])} (was ${said(k, one.was[k])})`).join(", ")}.`
+    ? `${one.c.name} now ${one.c.id.startsWith("hosts:") ? "get" : "has"} another ${one.keys.map((k) => `${LABEL[k]}: ${said(k, one.now[k])} (was ${said(k, one.was[k])})`).join(", ")}${one.c.id.startsWith("hosts:") ? ", unless they have their own" : ""}.`
     : `${hit.length} ${hit.some((h) => h.c.id.startsWith("hosts:")) ? "connections and inventory folders" : "connections"} now have another ${list([...new Set(hit.flatMap((h) => h.keys))])}.`;
   toast.info(`${text} Click to undo the move.`, 15000, () => void undoMove(moved));
 }

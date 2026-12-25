@@ -33,6 +33,9 @@ func randomHex(n int) string {
 type Service struct {
 	DB    *store.DB
 	Vault *Vault
+	// Replaced, if set, is told as soon as a credential's password or key is
+	// another one in the vault, whatever becomes of the rest of the rotation.
+	Replaced func(id string)
 
 	// One key rotation at a time: a failed one puts the previous key back,
 	// which must not be a key another rotation has replaced meanwhile.
@@ -804,6 +807,7 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		return nil, undo(err)
 	}
 	// The new key is in use from here on, so nothing below fails the rotation.
+	s.replaced(id)
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
 		log.Printf("rotate key: rotation time: %v", err)
 	}
@@ -944,6 +948,12 @@ func (s *Service) DeleteSecretHistoryEntry(historyID string) error {
 	return err
 }
 
+func (s *Service) replaced(id string) {
+	if s.Replaced != nil {
+		s.Replaced(id)
+	}
+}
+
 // RotatePassword writes the new value to the vault and bumps last_rotated_at.
 func (s *Service) RotatePassword(id, newPassword string) (*store.CredentialRef, error) {
 	if newPassword == "" {
@@ -966,6 +976,7 @@ func (s *Service) RotatePassword(id, newPassword string) (*store.CredentialRef, 
 	if err := s.Vault.Put(vk, newPassword); err != nil {
 		return nil, err
 	}
+	s.replaced(id)
 	if cred.VaultKey == nil {
 		if err := s.DB.SetCredentialVaultKey(id, vk); err != nil {
 			return nil, err

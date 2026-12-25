@@ -448,7 +448,7 @@ dialog back. The x button stops the transfer (after asking) and closes.
 - **Clone connection** (single only)
 - **Export...** - opens an export modal carrying just this set of
   connections in TOML or JSON. See [Import / Export](#import-export).
-- **Move to folder...** - also by dragging. A connection with a user, port, credential, jump host or network of its own keeps it over the folder's; a message says so, and a click on it lists them and offers the folder's instead.
+- **Move to folder...** - also by dragging. A connection with a user, port, credential, jump host or network of its own keeps it over the folder's; a message says so, and a click on it lists them and offers the folder's instead. When the new place changes the user, port, credential, jump host or network a connection signs in with, a message names the change, and a click on it undoes the move. For an inventory folder that is about the hosts without settings of their own.
 - **Delete connection** (with confirm dialog listing each victim)
 
 ### Right-click on a folder
@@ -1220,7 +1220,7 @@ it always requires an individual decision.
 ssh-tool does not force every connection to have a stored username and credential up front:
 
 - **No username?** If a connection (its target host) has no username configured, ssh-tool asks for one when you connect instead of failing. Useful when one key logs into several accounts on a server - leave the username blank and pick it each time. When a reconnect behind the prompt is cancelled, or the prompt times out, it closes by itself rather than waiting for an answer.
-- **Password or 2FA at the server's request.** If your stored key is rejected, or the server requires a typed password and/or a verification code (keyboard-interactive / PAM 2FA - e.g. a server offering `publickey,password,keyboard-interactive`), a prompt appears and your answers are passed straight through. Your configured auth (key, saved password, opkssh) is always tried first; the prompt only shows when that is not enough or the server insists.
+- **Password or 2FA at the server's request.** If your stored key is rejected, or the server requires a typed password and/or a verification code (keyboard-interactive / PAM 2FA - e.g. a server offering `publickey,password,keyboard-interactive`), a prompt appears and your answers are passed straight through. Your configured auth (key, saved password, opkssh) is always tried first; the prompt only shows when that is not enough or the server insists. It says what was refused before it, the key or the saved password, for which user, and where each of the two is set when that is the connection or a folder.
 
 A connection with no credential at all is fully promptable - you are asked for the username, then for whatever the server challenges you with. **Jump hosts ask the same way**, each for itself and in order: the prompt names the hop ("Jump host 1 of 2: edge-1"), since a bastion's login is often not the target's. A jump host without a login of its own first tries the connection's credential, and asks only when there is none or it is refused. Runs with nobody in front of them (batch commands, fleet checks, a tunnel's or a database tab's own reconnect) never ask for a jump host's login; they fail with what is missing. Like the host-key modal, the prompt flashes the taskbar and raises an OS notification when ssh-tool is in the background.
 

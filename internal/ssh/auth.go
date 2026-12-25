@@ -630,7 +630,10 @@ func (f *kiAutofill) look(questions []string) {
 		}
 	}
 	// In one form with the login question nothing is said about that yet.
-	f.renewing, f.newLast = f.renewing || renews && f.asked && !asked, renews
+	f.renewing = f.renewing || renews && f.asked && !asked
+	if renews || asked { // a round about a code leaves it
+		f.newLast = renews
+	}
 	f.asked = f.asked || asked
 }
 
