@@ -116,6 +116,7 @@ var browserProxies = struct {
 // NetworkProfileOpenBrowser opens url ("" = a blank page) in the
 // profile's isolated browser.
 func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, error) {
+	asked := time.Now()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil || row == nil {
 		return nil, fmt.Errorf("network profile %s not found", id)
@@ -151,7 +152,7 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		browserEnded(id, true) // the port was for this one
 		return nil, err
 	}
-	liftStopped(id) // the user opened it; its pages dial on their own
+	liftStopped(id, asked) // the user opened it; its pages dial on their own
 	a.recordAudit("network.profile.browser", id, map[string]string{"name": row.Name})
 	return &BrowserLaunchResult{PID: pid}, nil
 }
@@ -168,6 +169,11 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 	addr := "127.0.0.1:" + strconv.Itoa(browserProxies.ports[row.ID])
 	ln, err := net.Listen("tcp", addr)
 	if err != nil && browserProxies.ports[row.ID] != 0 {
+		// A window still open would keep sending its pages to the old port,
+		// to whoever has it now. The one being started is counted already.
+		if browserProxies.windows[row.ID] > 1 {
+			return 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: close its windows and try again", browserProxies.ports[row.ID], row.Name)
+		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0") // the old port got taken
 	}
 	if err != nil {

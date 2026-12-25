@@ -102,7 +102,16 @@ func TestDisconnectedVPNStaysDown(t *testing.T) {
 	if !errors.Is(err, errStoppedByUser) || !stoppedByUser(row.ID) {
 		t.Errorf("a start under way: %v, held %v", err, stoppedByUser(row.ID))
 	}
-	liftStopped(row.ID)
+	// Disconnect has set the hold, the tunnel still runs: a start that comes on
+	// its own takes neither.
+	if tunnelStartedSince(row.ID, nobodyAsked) || !stoppedByUser(row.ID) {
+		t.Error("a start of its own lifted the hold")
+	}
+	liftStopped(row.ID, time.Now().Add(-time.Minute))
+	if !stoppedByUser(row.ID) {
+		t.Error("a browser asked for before Disconnect lifted the hold")
+	}
+	liftStopped(row.ID, time.Now())
 	if stoppedByUser(row.ID) {
 		t.Error("not lifted for a browser the user opens")
 	}
@@ -145,6 +154,23 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if l := a.BrowserProxiesList(); len(l) != 0 {
 		t.Errorf("still listed: %+v", l)
 	}
+	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
+		t.Errorf("port %d, then %d (%v)", port, again, err)
+	}
+	// The port is taken meanwhile: not another one while a window still uses it.
+	closeBrowserProxy(row.ID)
+	taken, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browserStarted(row.ID)
+	browserStarted(row.ID)
+	if _, err := a.ensureBrowserProxy(row); err == nil {
+		t.Error("another port under an open window")
+	}
+	browserEnded(row.ID, false)
+	browserEnded(row.ID, false)
+	taken.Close()
 	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}

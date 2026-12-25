@@ -233,7 +233,9 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			info.Single = e.only != nil && !rs.TunnelOnly
 			if e.state == tunnelConnected {
 				a.metaMu.Lock()
-				info.Route = a.sessionMeta[e.sessionID].route
+				if m, ok := a.sessionMeta[e.sessionID]; ok { // the settings may be others by now
+					info.Route, info.Hostname = m.route, m.hostname
+				}
 				a.metaMu.Unlock()
 			}
 		}

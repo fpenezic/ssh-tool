@@ -82,16 +82,22 @@ func isBackgroundStart(ctx context.Context) bool {
 	return on
 }
 
+// nobodyAsked is the time of a start that comes on its own: older than any
+// Disconnect, so it never undoes one.
+var nobodyAsked time.Time
+
 // ensureTunnelCtx is ensureTunnel, held when ctx is a background start.
 func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (tunnelDialer, error) {
-	asked := time.Now()
 	if isBackgroundStart(ctx) {
 		return a.ensureTunnelInBackground(row)
 	}
-	if ctx.Value(afterDropKey{}) != nil && stoppedByUser(row.ID) && !a.tunnelStatus(row.ID).Running {
-		return nil, errStoppedByUser
+	if ctx.Value(afterDropKey{}) != nil {
+		if stoppedByUser(row.ID) { // it may still run: Disconnect is taking it down
+			return nil, errStoppedByUser
+		}
+		return a.ensureTunnelSince(row, nobodyAsked)
 	}
-	return a.ensureTunnelSince(row, asked)
+	return a.ensureTunnelSince(row, time.Now())
 }
 
 // ensureTunnelInBackground starts a profile's tunnel for a background
@@ -99,9 +105,8 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 // login sets is in place before the next try looks (concurrent tries wait
 // here, as they would on the pending start).
 func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer, error) {
-	asked := time.Now()
-	if a.tunnelStatus(row.ID).Running {
-		return a.ensureTunnelSince(row, asked)
+	if a.tunnelStatus(row.ID).Running && !stoppedByUser(row.ID) {
+		return a.ensureTunnelSince(row, nobodyAsked)
 	}
 	loginHolds.Lock()
 	mu := loginHolds.start[row.ID]
@@ -112,14 +117,14 @@ func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer,
 	loginHolds.Unlock()
 	mu.Lock()
 	defer mu.Unlock()
-	if !a.tunnelStatus(row.ID).Running && a.loginHeld(row.ID, row.Name) {
-		if stoppedByUser(row.ID) {
+	if byUser := stoppedByUser(row.ID); (byUser || !a.tunnelStatus(row.ID).Running) && a.loginHeld(row.ID, row.Name) {
+		if byUser {
 			return nil, errStoppedByUser
 		}
 		return nil, errLoginHeld
 	}
 	gen := loginUps(row.ID)
-	t, err := a.ensureTunnelSince(row, asked)
+	t, err := a.ensureTunnelSince(row, nobodyAsked)
 	if err != nil {
 		a.holdAfterLogin(row.ID, row.Name, err, gen)
 	}
@@ -148,11 +153,12 @@ func stoppedByUser(id string) bool {
 }
 
 // liftStopped is for what the user opens on a VPN they disconnected, when the
-// dials that follow are not theirs one by one (a browser's).
-func liftStopped(id string) {
+// dials that follow are not theirs one by one (a browser's). A Disconnect after
+// asked stays.
+func liftStopped(id string, asked time.Time) {
 	loginHolds.Lock()
 	defer loginHolds.Unlock()
-	if h := loginHolds.m[id]; h != nil && h.byUser {
+	if h := loginHolds.m[id]; h != nil && h.byUser && !h.since.After(asked) {
 		delete(loginHolds.m, id)
 	}
 }

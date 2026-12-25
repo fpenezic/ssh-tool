@@ -115,6 +115,11 @@ describe("a dead bastion behind a VPN that works", () => {
     expect(explain(raw("connection was refused")).summary).toBe("Connection refused at jump host (prod-bastion)");
     expect(explain(raw("i/o timeout")).hint).toContain('"office VPN" is up');
   });
+  it("does not read the VPN's name as the error", () => {
+    const f = explain('jump gw: dial: through VPN "no route to host": connect tcp 192.0.2.1:22: connection was refused');
+    expect(f.summary).toBe("Connection refused at jump host (gw)");
+    expect(f.hint).toContain('"no route to host" works');
+  });
   it("asks about a VPN only when none carried it", () => {
     expect(explain("target web: dial: dial tcp 192.0.2.1:22: connect: no route to host").hint).toContain("needs a VPN");
     expect(explain('jump gw: dial: via tunnel "office": connect tcp 192.0.2.1:22: no route to host (direct dial failed too: i/o timeout)').hint).toContain('The VPN "office" works');

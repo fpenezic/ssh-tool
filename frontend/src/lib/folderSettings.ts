@@ -21,12 +21,12 @@ export type OwnKey = keyof typeof LABEL;
 const set = (v: unknown) => v !== undefined && v !== null;
 
 // What the folders give, nearest first. An explicit "" on a reference is a
-// value ("Direct", no credential); an empty user name is none.
+// value ("Direct", no credential, the credential's own user), as in the resolver.
 function folderGives(folderId: string | null, k: OwnKey): unknown {
   let f = tree.folderById(folderId);
   for (let i = 0; f && i < 10000; i++) {
     const v = f.settings?.[k];
-    if (set(v) && !(k === "username" && v === "")) return v;
+    if (set(v)) return v;
     f = tree.folderById(f.parent_id ?? null);
   }
   return undefined;
@@ -51,7 +51,10 @@ function pending(ids: string[]): { conn: Connection; keys: OwnKey[] }[] {
   return ids.flatMap((id) => {
     const conn = tree.connectionById(id);
     if (!conn || conn.catalog_id || !conn.folder_id || (conn.protocol && conn.protocol !== "ssh")) return [];
-    const keys = ownOverFolder(conn.overrides, (k) => folderGives(conn.folder_id ?? null, k));
+    const keys = ownOverFolder(conn.overrides, (k) => {
+      const v = folderGives(conn.folder_id ?? null, k);
+      return k === "username" && v === "" ? undefined : v; // no user is nothing to offer
+    });
     return keys.length ? [{ conn, keys }] : [];
   });
 }
@@ -103,7 +106,7 @@ export function loginOf(c: Row, view?: View): Login {
   const out: Login = {};
   for (const k of FIELDS) {
     const own = c.overrides?.[k];
-    let v: unknown = set(own) && !(k === "username" && own === "") ? own : folderGives(c.folder_id ?? null, k);
+    let v: unknown = set(own) ? own : folderGives(c.folder_id ?? null, k);
     if (k === "jump_host") v = dialled(v, c.id);
     if (k === "network_profile_id") v = networkOf(c, view);
     if (k === "port") v = Number(v ?? 22) || 22;

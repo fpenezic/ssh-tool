@@ -358,10 +358,11 @@
                     onchange={(e) => { send = { ...send, [c.id]: (e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />
                   <span>{c.label}{#if c.hint}<span class="dim send-hint">{c.hint}</span>{/if}</span>
                 </label>
-                {#if c.id === "username" && send.username && (plan.users ?? []).length > 0}
+                {#if c.id === "username"}
+                  {@const users = plan.users ?? []}
                   <div class="users">
-                    <p class="users-sum">{plan.users!.some((u) => u.sent) ? `Colleagues see and sign in as: ${plan.users!.filter((u) => u.sent).map((u) => u.name).join(", ")}.` : "No user name is sent from here: colleagues use the one of the catalog folder, or their own."}{plan.users!.some((u) => !u.sent) ? ` Not sent: ${plan.users!.filter((u) => !u.sent).map((u) => u.name).join(", ")}.` : ""}</p>
-                    {#each plan.users ?? [] as u (u.name)}
+                    <p class="users-sum">{users.some((u) => u.sent) ? `Colleagues see and sign in as: ${users.filter((u) => u.sent).map((u) => u.name).join(", ")}.` : "No user name is sent from here: colleagues use the one of the catalog folder, or their own."}{users.some((u) => !u.sent) ? ` Not sent: ${users.filter((u) => !u.sent).map((u) => u.name).join(", ")}.` : ""}</p>
+                    {#each send.username ? users : [] as u (u.name)}
                       <label class="send-item">
                         <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}
                           onchange={(e) => { skipUsers = { ...skipUsers, [u.name]: !(e.currentTarget as HTMLInputElement).checked }; reviewed = false; }} />

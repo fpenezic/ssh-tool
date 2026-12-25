@@ -143,9 +143,9 @@
     const { patch, clear } = buildPatch();
     if (!clear.length && !Object.keys(patch).length) return null;
     const mine = conns.filter((c) => !c.catalog_id); // Apply leaves catalog records alone
-    // A web bookmark has only its network of these.
+    // A web bookmark has only its network of these, a local shell nothing.
     const rows = loginsAfter(mine, patch, clear)
-      .map(({ c, changes }) => ({ c, changes: changes.filter((ch) => !c.protocol || c.protocol === "ssh" || ch.what === "network") }))
+      .map(({ c, changes }) => ({ c, changes: changes.filter((ch) => !c.protocol || c.protocol === "ssh" || (ch.what === "network" && c.protocol !== "local")) }))
       .filter((r) => r.changes.length > 0);
     return { rows, same: mine.length - rows.length, catalog: conns.length - mine.length };
   });
