@@ -142,10 +142,12 @@ function under(folderId: string): Row[] {
 const moves = new Map<string, number>();
 
 /** Call before a move, with what is about to go. */
-export function beforeMove(connIds: string[], folderIds: string[] = []): MovedFrom {
+export async function beforeMove(connIds: string[], folderIds: string[] = []): Promise<MovedFrom> {
   const conns = connIds.flatMap((id) => tree.connectionById(id) ?? []);
   const folders = folderIds.flatMap((id) => tree.folderById(id) ?? []);
   const ssh: Row[] = [...conns.filter(isSsh), ...folders.flatMap((f) => under(f.id))];
+  // The hosts of a folder that was never opened, for setOnAll.
+  await Promise.all(ssh.flatMap((c) => (c.id.startsWith("hosts:") && !tree.dynamicEntries[c.id.slice(6)] ? [tree.loadDynamicEntries(c.id.slice(6))] : [])));
   return {
     items: [
       ...folders.map((f): Item => ({ kind: "folder", id: f.id, parent: f.parent_id ?? null, sort: f.sort_order })),
@@ -173,16 +175,9 @@ const parentOf = (i: Item) => (i.kind === "folder" ? tree.folderById(i.id)?.pare
 
 // Dropping a server into another folder can change who it signs in as, at
 // once and out of sight.
-async function tellChanged(from: MovedFrom) {
-  let moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
+function tellChanged(from: MovedFrom) {
+  const moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
   for (const m of moved) moves.set(m.id, (m.nth = (moves.get(m.id) ?? 0) + 1));
-  // A folder that was never opened has its hosts to come.
-  const closed = [...from.logins.keys()].flatMap((id) => (id.startsWith("hosts:") && !tree.dynamicEntries[id.slice(6)] ? [id.slice(6)] : []));
-  if (closed.length) {
-    await Promise.all(closed.map((id) => tree.loadDynamicEntries(id)));
-    // Moved on meanwhile: that move has its own message.
-    moved = moved.filter((m) => moves.get(m.id) === m.nth && parentOf(m) === m.to);
-  }
   const hit = [...from.logins].flatMap(([id, before]) => {
     const c = id.startsWith("hosts:") ? hostsOf(id.slice(6)) : tree.connectionById(id);
     if (!c) return [];
@@ -220,7 +215,7 @@ async function undoMove(moved: (Item & { to: string | null; nth: number })[]) {
 
 /** Call after the tree was loaded with the connections in their new folder. */
 export function afterMove(from: MovedFrom) {
-  void tellChanged(from);
+  tellChanged(from);
   offerFolderSettings(from.items.filter((i) => i.kind === "connection" && i.parent !== parentOf(i)).map((i) => i.id));
 }
 

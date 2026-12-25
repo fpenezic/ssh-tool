@@ -209,7 +209,7 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 			t.Errorf("after %q: %v", last, l.byCredential())
 		}
 	}
-	for _, rounds := range [][][]string{{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, {{"Password: "}, {"New password: ", "Re-enter password: "}}, {{"Password: ", "New password: ", "Re-enter password: "}}, {{"Do you confirm the terms? "}, {"Password: "}}} {
+	for _, rounds := range [][][]string{{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, {{"Password: "}, {"New password: ", "Re-enter password: "}}, {{"Password: ", "New password: ", "Re-enter password: "}}, {{"Password: ", "New password: "}, {"Re-enter password: "}}, {{"Do you confirm the terms? "}, {"Password: "}}} {
 		l := &hopLogin{}
 		ask := interactiveKI(l, &kiAutofill{password: "saved", sends: func(pw string) { l.sends(pw == "saved") }}).(ssh.KeyboardInteractiveChallenge)
 		for _, qs := range rounds {
@@ -237,7 +237,9 @@ func TestRefusedKnowsAnotherTry(t *testing.T) {
 		{[][]string{{"Password: "}, {"New password: ", "Re-enter password: "}}, []bool{false, false}},
 		{[][]string{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, []bool{false}},
 		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}}, []bool{false, false, false}},
-		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}, {"Password: ", "New password: ", "Re-enter password: "}}, []bool{true, false, false}},
+		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}, {"Password: ", "New password: ", "Re-enter password: "}}, []bool{false, false, false}},
+		{[][]string{{"Password: ", "New password: "}, {"Wrong password, try again: ", "New password: "}}, []bool{true, false}},
+		{[][]string{{"Password: ", "New password: "}, {"Re-enter password: "}}, []bool{false}},
 		{[][]string{{"Do you confirm the terms? "}, {"Password: "}, {"Password: "}}, []bool{true}},
 		{[][]string{{"Enter the new verification code: "}, {"Password: "}, {"Password: "}}, []bool{true}},
 	} {

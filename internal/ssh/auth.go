@@ -606,7 +606,8 @@ type kiAutofill struct {
 	// asked: a round before had a login question. renewing: one after that asked
 	// for a new password, so the login is through and "Re-enter password" is
 	// about the new one.
-	asked, renewing bool
+	// newLast: the round before did, in one form with the login question.
+	asked, renewing, newLast bool
 }
 
 // look sorts the questions of a round.
@@ -618,15 +619,18 @@ func (f *kiAutofill) look(questions []string) {
 		case otpQuestionRe.MatchString(q):
 			f.repeated[i] = f.totpUsed
 		case !pwQuestionRe.MatchString(q):
-		case newPwRe.MatchString(q):
+		case newPwRe.MatchString(q),
+			f.newLast && reenterRe.MatchString(q) && !retryRe.MatchString(q):
 			renews = true
 		case !renews:
 			f.login[i], asked = true, true
-			f.repeated[i] = f.pwUsed && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
+			// A form with old and new password that comes back may be about
+			// the new one.
+			f.repeated[i] = f.pwUsed && (retryRe.MatchString(q) || !f.newLast && !pwChangeRe.MatchString(q))
 		}
 	}
 	// In one form with the login question nothing is said about that yet.
-	f.renewing = f.renewing || renews && f.asked && !asked
+	f.renewing, f.newLast = f.renewing || renews && f.asked && !asked, renews
 	f.asked = f.asked || asked
 }
 
@@ -647,6 +651,7 @@ var (
 	// newPwRe: about a password to come. Narrower than pwChangeRe, which also
 	// matches "try again".
 	newPwRe    = regexp.MustCompile(`(?i)\bnew\b|retype|\bconfirm`)
+	reenterRe  = regexp.MustCompile(`(?i)re-?enter`)
 	retryRe    = regexp.MustCompile(`(?i)try again|denied|incorrect|wrong|sorry`)
 	pwChangeRe = regexp.MustCompile(`(?i)\bnew\b|retype|again|confirm|current|old`)
 )
