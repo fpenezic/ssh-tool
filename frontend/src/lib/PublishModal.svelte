@@ -360,6 +360,7 @@
                 </label>
                 {#if c.id === "username" && send.username && (plan.users ?? []).length > 0}
                   <div class="users">
+                    <p class="users-sum">{plan.users!.some((u) => skipUsers[u.name] !== true) ? `Colleagues see and sign in as: ${plan.users!.filter((u) => skipUsers[u.name] !== true).map((u) => u.name).join(", ")}.` : "No user name is sent: colleagues sign in as themselves."}{plan.users!.some((u) => skipUsers[u.name] === true) ? ` Not sent: ${plan.users!.filter((u) => skipUsers[u.name] === true).map((u) => u.name).join(", ")}.` : ""}</p>
                     {#each plan.users ?? [] as u (u.name)}
                       <label class="send-item">
                         <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}
@@ -555,4 +556,5 @@
   button.primary { background: var(--primary); color: var(--base); border: 0; }
   button.primary:disabled { opacity: 0.5; }
   .linklike { background: none; border: 0; padding: 0; margin-left: 6px; color: var(--blue-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
+  .users-sum { margin: 0.1rem 0 0.3rem; }
 </style>

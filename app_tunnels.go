@@ -130,6 +130,8 @@ type TunnelInfo struct {
 	Single bool `json:"single,omitempty"`
 	// Disabled: the connection is disabled, so the tunnel cannot start.
 	Disabled bool `json:"disabled,omitempty"`
+	// Route is what a running tunnel passes on its way, as in ActiveForward.
+	Route []string `json:"route,omitempty"`
 }
 
 func (a *App) emitTunnelsChanged() {
@@ -229,6 +231,9 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			info.Gen = e.gen
 			info.ByHand = e.byHand
 			info.Single = e.only != nil && !rs.TunnelOnly
+			if e.state == tunnelConnected {
+				info.Route = a.sessionRoute(c.ID, e.sessionID)
+			}
 		}
 		info.Forwards = []TunnelForwardInfo{}
 		for _, f := range specsByConn[c.ID] {

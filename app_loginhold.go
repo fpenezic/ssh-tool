@@ -39,12 +39,32 @@ var loginHolds = struct {
 }{m: map[string]*loginHold{}, ups: map[string]uint64{}, start: map[string]*sync.Mutex{}}
 
 type loginHold struct {
+	byUser   bool // disconnected by hand, not a login that did not finish
 	since    time.Time
 	refused  int
 	lastNote time.Time
 }
 
 var errLoginHeld = errors.New("VPN login needed: the last login started in the background did not finish; Connect the profile to log in")
+
+// errStoppedByUser: Disconnect means it. A database tab that reconnects every
+// few seconds brought the VPN back before the user had looked away.
+var errStoppedByUser error = stoppedVPN{}
+
+type stoppedVPN struct{}
+
+func (stoppedVPN) Error() string {
+	return "the VPN was disconnected by hand; Connect it again, or open a connection that uses it"
+}
+func (stoppedVPN) Is(target error) bool { return target == errLoginHeld }
+
+// afterDropKey marks a session that comes back on its own after a drop: it may
+// ask for a login, but not bring back a VPN the user disconnected.
+type afterDropKey struct{}
+
+func withAfterDrop(ctx context.Context) context.Context {
+	return context.WithValue(ctx, afterDropKey{}, true)
+}
 
 type backgroundStartKey struct{}
 
@@ -67,6 +87,9 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 	if isBackgroundStart(ctx) {
 		return a.ensureTunnelInBackground(row)
 	}
+	if ctx.Value(afterDropKey{}) != nil && stoppedByUser(row.ID) && !a.tunnelStatus(row.ID).Running {
+		return nil, errStoppedByUser
+	}
 	return a.ensureTunnel(row)
 }
 
@@ -88,6 +111,9 @@ func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer,
 	mu.Lock()
 	defer mu.Unlock()
 	if !a.tunnelStatus(row.ID).Running && a.loginHeld(row.ID, row.Name) {
+		if stoppedByUser(row.ID) {
+			return nil, errStoppedByUser
+		}
 		return nil, errLoginHeld
 	}
 	gen := loginUps(row.ID)
@@ -104,6 +130,21 @@ func loginUps(id string) uint64 {
 	return loginHolds.ups[id]
 }
 
+// holdStopped keeps background starts from bringing back a VPN the user
+// disconnected.
+func holdStopped(id string) {
+	loginHolds.Lock()
+	defer loginHolds.Unlock()
+	loginHolds.m[id] = &loginHold{byUser: true, since: time.Now(), lastNote: time.Now()}
+}
+
+func stoppedByUser(id string) bool {
+	loginHolds.Lock()
+	defer loginHolds.Unlock()
+	h := loginHolds.m[id]
+	return h != nil && h.byUser
+}
+
 // loginHeld reports whether background starts of the profile's tunnel are held,
 // counting the refusal for the log.
 func (a *App) loginHeld(id, name string) bool {
@@ -116,7 +157,11 @@ func (a *App) loginHeld(id, name string) bool {
 	h.refused++
 	if time.Since(h.lastNote) >= time.Minute {
 		h.lastNote = time.Now()
-		log.Printf("network: %q: VPN login needed, %d background connection(s) refused since %s; Connect the profile to log in", name, h.refused, h.since.Format("15:04:05"))
+		what := "VPN login needed"
+		if h.byUser {
+			what = "VPN disconnected by hand"
+		}
+		log.Printf("network: %q: %s, %d background connection(s) refused since %s; Connect the profile to use it", name, what, h.refused, h.since.Format("15:04:05"))
 	}
 	return true
 }

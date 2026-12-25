@@ -2051,6 +2051,9 @@ export const api = {
   networkProfileRenderConf: (id: string) =>
     G.NetworkProfileRenderConf(id) as unknown as Promise<string>,
   networkProfileStop: (id: string) => G.NetworkProfileStop(id),
+  /** Open ports of the browsers started on a VPN profile. */
+  browserProxiesList: () => G.BrowserProxiesList() as unknown as Promise<BrowserProxy[] | null>,
+  browserProxyClose: (profileId: string) => G.BrowserProxyClose(profileId),
   networkProfileSetPolicy: (id: string, mode: string, paused: boolean) =>
     G.NetworkProfileSetPolicy(id, mode, paused) as unknown as Promise<NetworkProfileInfo>,
   networkProfileSetIdleStop: (id: string, minutes: number | null) =>
@@ -2906,6 +2909,8 @@ export interface CheckStep {
   address: string;
   state: "waiting" | "running" | "ok" | "failed" | "reached" | "more" | "unused" | "open";
   error?: string;
+  // The credential a jump host without a login takes from the host behind it.
+  borrowed?: string;
   ms: number;
 }
 
@@ -3867,6 +3872,8 @@ export interface TunnelForwardInfo {
   bytes_out: number;
 }
 
+export interface BrowserProxy { profile_id: string; name: string; port: number; active: number }
+
 export interface TunnelInfo {
   connection_id: string;
   name: string;
@@ -3890,6 +3897,8 @@ export interface TunnelInfo {
   single?: boolean;
   // The connection is disabled: listed, but the tunnel cannot start.
   disabled?: boolean;
+  // What a running tunnel passes on its way: the VPN, the jump hosts.
+  route?: string[];
 }
 
 export interface ForwardCreateInput {

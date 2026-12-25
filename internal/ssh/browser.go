@@ -31,6 +31,10 @@ type LaunchOptions struct {
 	// Empty falls back to the OS temp area (isolated behaviour).
 	ProfileBaseDir string
 
+	// OnExit, if set, is told when the browser process ends, with how long it
+	// ran: one that hands its page to a browser already open ends at once.
+	OnExit func(ran time.Duration)
+
 	// ProfileKey scopes the persistent profile - in practice the forward id.
 	// One profile per SOCKS forward is not cosmetic: Chromium keeps a
 	// singleton per user-data-dir, so launching it a second time with a dir
@@ -181,8 +185,16 @@ func launchChromium(bin, socksAddr string, socksPort uint16, url string, opts La
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("spawn %s: %w", bin, err)
 	}
-	go func() { _ = cmd.Process.Release() }()
+	go opts.watch(cmd)
 	return cmd.Process.Pid, nil
+}
+
+func (o LaunchOptions) watch(cmd *exec.Cmd) {
+	started := time.Now()
+	_ = cmd.Wait()
+	if o.OnExit != nil {
+		o.OnExit(time.Since(started))
+	}
 }
 
 // proxyHostForBrowser picks the right address to give the browser:
@@ -352,7 +364,7 @@ func launchFirefox(bin, socksAddr string, socksPort uint16, url string, opts Lau
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("spawn %s: %w", bin, err)
 	}
-	go func() { _ = cmd.Process.Release() }()
+	go opts.watch(cmd)
 	return cmd.Process.Pid, nil
 }
 

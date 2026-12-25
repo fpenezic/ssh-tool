@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
 	"ssh-tool/internal/tunnelhelper"
+	"ssh-tool/internal/wg"
 )
 
 // A login that did not finish holds background starts of the profile; any other
@@ -64,4 +66,65 @@ func TestTunnelRetryableLoginHeld(t *testing.T) {
 	if !tunnelRetryable(err) {
 		t.Fatal("a held login must stay retryable")
 	}
+}
+
+// Disconnect means it: what comes back on its own does not start the VPN
+// again, what the user opens does.
+func TestDisconnectedVPNStaysDown(t *testing.T) {
+	a := newDbTestApp(t)
+	a.wgman, a.nbman = wg.NewManager(), tunnelhelper.NewManager(nil)
+	row, err := a.db.CreateNetworkProfile("office", `{"mode":"always"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tunnelStarted(row.ID) })
+	a.NetworkProfileStop(row.ID)
+	for name, ctx := range map[string]context.Context{"a tab's reconnect": withBackgroundStart(context.Background()), "a session after a drop": withAfterDrop(context.Background())} {
+		if _, err := a.ensureTunnelCtx(ctx, row); !errors.Is(err, errStoppedByUser) || !errors.Is(err, errLoginHeld) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := a.ensureTunnelCtx(context.Background(), row); errors.Is(err, errStoppedByUser) {
+		t.Error("a connection the user opens is refused")
+	}
+	tunnelStarted(row.ID)
+	if stoppedByUser(row.ID) {
+		t.Error("still held after it came up")
+	}
+}
+
+// The open port of a VPN's browser goes with the VPN and is listed meanwhile.
+func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
+	a := newDbTestApp(t)
+	a.wgman, a.nbman = wg.NewManager(), tunnelhelper.NewManager(nil)
+	row, err := a.db.CreateNetworkProfile("office", `{"mode":"always"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tunnelStarted(row.ID) })
+	port, err := a.ensureBrowserProxy(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	if l := a.BrowserProxiesList(); len(l) != 1 || l[0].Port != port || l[0].Name != "office" {
+		t.Errorf("listed: %+v", l)
+	}
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	a.NetworkProfileStop(row.ID)
+	if c, err := net.Dial("tcp", addr); err == nil {
+		c.Close()
+		t.Error("still listening")
+	}
+	if l := a.BrowserProxiesList(); len(l) != 0 {
+		t.Errorf("still listed: %+v", l)
+	}
+	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
+		t.Errorf("port %d, then %d (%v)", port, again, err)
+	}
+	closeBrowserProxy(row.ID)
 }

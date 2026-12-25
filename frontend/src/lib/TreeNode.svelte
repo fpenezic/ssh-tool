@@ -50,7 +50,8 @@
   import { dbTabs, dbTreeSelectedUnder } from "./dbState.svelte";
   import { treeBookmarks } from "./treeBookmarks.svelte";
   import { catalogs, catalogStateLabel } from "./catalog.svelte";
-  import { IconUsers, IconAlertTriangle, IconLock, IconLink } from "./iconMap";
+  import { IconUsers, IconAlertTriangle, IconLock, IconLink, IconActivity } from "./iconMap";
+  import { connectionCheck } from "./connectionCheck.svelte";
   import { linkModal } from "./linkModal.svelte.ts";
   import { catalogLocal } from "./catalogLocal.svelte";
   import { IconSave } from "./iconMap";
@@ -909,6 +910,11 @@
         label: "New session…",
         iconComponent: IconTerminal,
         onSelect: () => void treeSessions.create("dyn:" + entry.id),
+      }] : []),
+      ...(one && !allOff && entry.hostname ? [{
+        label: "Check connection…",
+        iconComponent: IconActivity,
+        onSelect: () => void connectionCheck.open("dyn:" + entry.id),
       }] : []),
       ...(one && entry.hostname ? [{
         label: "Copy address",

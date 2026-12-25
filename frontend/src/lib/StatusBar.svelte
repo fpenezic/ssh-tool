@@ -717,12 +717,12 @@
   <!-- With tunnels around, the Tunnels segment carries the forward count
        (tooltip + panel header): two cable icons with overlapping counts
        side by side read as one thing said twice. -->
-  {#if tunnelCount > 0 && shows("forwards") && !(tunnels.list.length > 0 && shows("tunnels"))}
+  {#if tunnelCount + tunnels.browsers.length > 0 && shows("forwards") && !(tunnels.list.length > 0 && shows("tunnels"))}
     <div class="tun-wrap">
       <button class="seg tunnels" onclick={() => (showTunnelsPanel = !showTunnelsPanel)}
-        title="{tunnelCount} active port forward{tunnelCount === 1 ? "" : "s"} - click for the list">
+        title="{tunnelCount} active port forward{tunnelCount === 1 ? "" : "s"}{tunnels.browsers.length ? `, ${tunnels.browsers.length} for a browser on a VPN` : ""} - click for the list">
         <IconTunnel size={11} />
-        <span>{tunnelCount}</span>
+        <span>{tunnelCount + tunnels.browsers.length}</span>
       </button>
       {#if showTunnelsPanel}
         <div class="tun-pop"><TunnelsPanel forwardCount={tunnelCount} onClose={() => (showTunnelsPanel = false)} /></div>

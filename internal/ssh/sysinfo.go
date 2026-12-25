@@ -2,9 +2,11 @@ package ssh
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,9 +30,8 @@ const (
 	maxProcLimit = 50
 )
 
-// TopProcesses lists the heaviest processes by "cpu" or "mem". GNU ps only
-// (procps --sort); BusyBox ps has neither -o user:N nor --sort and gets a
-// plain error instead of a wrong list.
+// TopProcesses lists the heaviest processes by "cpu" or "mem": from procps,
+// and where ps is BusyBox (no --sort) from its top.
 func TopProcesses(client *ssh.Client, by string, limit int) ([]ProcInfo, error) {
 	return TopProcessesVia(func(cmd string) (string, error) { return runOutput(client, cmd) }, by, limit)
 }
@@ -58,10 +59,40 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 		return nil, fmt.Errorf("ps: %w", err)
 	}
 	procs := parsePs(out, limit)
+	if len(procs) == 0 && strings.Contains(out, "BusyBox") {
+		if top, terr := run("top -b -n 1 2>&1 | head -n 500"); terr == nil || len(top) > 0 {
+			procs = parseBusyBoxTop(top, by, limit)
+		}
+	}
 	if len(procs) == 0 {
 		return nil, fmt.Errorf("ps gave no usable output: %s", firstLine(out))
 	}
 	return procs, nil
+}
+
+// "PID PPID USER STAT RSS %RSS CPU %CPU COMMAND"; older ones say VSZ, some
+// have no CPU column, and STAT may be two words.
+var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Z][A-Z<\s]*?\s+[\d.]+[a-z]?\s+([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
+
+func parseBusyBoxTop(out, by string, limit int) []ProcInfo {
+	var res []ProcInfo
+	for _, line := range strings.Split(out, "\n") {
+		m := busyBoxTopRe.FindStringSubmatch(line)
+		if m == nil || strings.HasPrefix(m[5], "top -b") || strings.HasPrefix(m[5], "head -n ") {
+			continue
+		}
+		pid, _ := strconv.Atoi(m[1])
+		mem, _ := strconv.ParseFloat(m[3], 64)
+		cpu, _ := strconv.ParseFloat(m[4], 64)
+		res = append(res, ProcInfo{PID: pid, User: m[2], CPU: cpu, Mem: mem, Command: m[5]})
+	}
+	slices.SortStableFunc(res, func(a, b ProcInfo) int {
+		if by == "mem" {
+			return cmp.Compare(b.Mem, a.Mem)
+		}
+		return cmp.Compare(b.CPU, a.CPU)
+	})
+	return res[:min(limit, len(res))]
 }
 
 func parsePs(out string, limit int) []ProcInfo {

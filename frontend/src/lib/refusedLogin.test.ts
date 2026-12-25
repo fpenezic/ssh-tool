@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusedText } from "./refusedLogin";
-import { changedLogin, dialled, loginOf, setOnAll } from "./folderSettings";
+import { changedLogin, dialled, loginAfter, loginOf, setOnAll } from "./folderSettings";
 import { tabErr } from "./connectErrors";
 import { credentials, tree } from "./stores.svelte";
 
@@ -77,4 +77,12 @@ it("setOnAll is what no folder above has a say in", () => {
   expect(own({ user: "a", jumps: [{ host: "g" }] })).toEqual(["jump_host"]);
   expect(own({ user: "a" }, {})).toEqual([]);
   expect(own()).toEqual([]);
+});
+
+it("loginAfter says what a batch edit makes of a login", () => {
+  (tree as any).allFolders = [folder("p", null, "P", { username: "ops" })];
+  const own = conn("app1", "p", { username: "root", port: 2222 });
+  expect(loginAfter(own, {}, ["username"])).toEqual([{ what: "user", was: "root", now: "ops" }]);
+  expect(loginAfter(own, { port: 22 }, [])).toEqual([{ what: "port", was: "2222", now: "22" }]);
+  expect(loginAfter(conn("app2", "p", {}), {}, ["username", "port"])).toEqual([]);
 });

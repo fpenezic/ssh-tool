@@ -5513,6 +5513,25 @@ type ActiveForward struct {
 	Tunnel bool `json:"tunnel"`
 }
 
+// sessionRoute is what a session passes on its way to the connection's host:
+// the network profile, if it took that, and the jump hosts.
+func (a *App) sessionRoute(connectionID, sessionID string) []string {
+	s, err := resolver.ResolveConnection(a.db, connectionID)
+	if err != nil {
+		return nil
+	}
+	var r []string
+	// What the session took, not what is set: an auto profile may have gone
+	// direct.
+	sess, live := a.pool.Get(sessionID)
+	if s.NetworkProfileID != nil && live && sess.NetworkVia == "tunnel" {
+		if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil {
+			r = append(r, np.Name)
+		}
+	}
+	return append(r, sshlayer.JumpNames(s)...)
+}
+
 // ForwardsOverview lists every running forward for the status bar's panel.
 func (a *App) ForwardsOverview() []ActiveForward {
 	list := a.forwards.List("")
@@ -5528,17 +5547,7 @@ func (a *App) ForwardsOverview() []ActiveForward {
 		}
 		r, ok := routes[st.SessionID]
 		if !ok {
-			if s, err := resolver.ResolveConnection(a.db, meta.connectionID); err == nil {
-				// What the session took, not what is set: an auto profile
-				// may have gone direct.
-				sess, live := a.pool.Get(st.SessionID)
-				if s.NetworkProfileID != nil && live && sess.NetworkVia == "tunnel" {
-					if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil {
-						r = append(r, np.Name)
-					}
-				}
-				r = append(r, sshlayer.JumpNames(s)...)
-			}
+			r = a.sessionRoute(meta.connectionID, st.SessionID)
 			routes[st.SessionID] = r
 		}
 		f.Route = append(append([]string{}, r...), meta.name)
@@ -7563,14 +7572,14 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			// attempt's own context: cancelling by connection id could hit
 			// another tab's connect on the same connection.
 			actx, done := reconnectAttemptCtx(cancel, 2*time.Minute)
-			res, err = a.reconnectConnectCtx(actx, connID, launch)
+			res, err = a.reconnectConnectCtx(withAfterDrop(actx), connID, launch)
 			done()
 			mu.RUnlock()
 		} else {
 			// Cancel ends the attempt in flight too, not only the wait
 			// before the next one.
 			actx, done := reconnectAttemptCtx(cancel, 0)
-			res, err = a.reconnectConnectCtx(actx, connID, launchOpts{})
+			res, err = a.reconnectConnectCtx(withAfterDrop(actx), connID, launchOpts{})
 			done()
 		}
 		if err == nil {
@@ -7579,6 +7588,10 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			return
 		}
 		log.Printf("reconnect attempt %d for conn %s failed: %v", attempt, connID, err)
+		if errors.Is(err, errStoppedByUser) {
+			EventsEmit(failedEvent, ReconnectFailed{Reason: errStoppedByUser.Error()})
+			return
+		}
 		select {
 		case <-cancel:
 			// Cancelled during the attempt: say so, also after the last one.

@@ -2,7 +2,7 @@
 // step, and says where it stops (ConnectionCheckModal, App.ConnectionCheck).
 
 import type { CheckStep } from "./api";
-import { askOpen } from "./askOpen";
+import { askOpen, openTarget } from "./askOpen";
 
 class ConnectionCheckStore {
   connId = $state<string | null>(null);
@@ -13,6 +13,9 @@ class ConnectionCheckStore {
   }
 }
 export const connectionCheck = new ConnectionCheckStore();
+
+/** The name behind a checked id, saved or "dyn:<entry>". */
+export const checkedName = (id: string) => openTarget(id)?.name ?? "connection";
 
 /** The one sentence over the steps. */
 export function checkSummary(steps: CheckStep[]): { tone: "ok" | "warn" | "err"; text: string } | null {

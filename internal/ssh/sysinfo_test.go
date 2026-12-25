@@ -75,3 +75,34 @@ func TestParseServerStatsFailedUnits(t *testing.T) {
 		t.Errorf("no systemctl must stay -1, got %d", s.FailedUnits)
 	}
 }
+
+func TestTopProcessesOnBusyBox(t *testing.T) {
+	const top = `Mem: 11483124K used, 4830928K free, 2080576K shrd, 169268K buff, 8273724K cached
+CPU:   0% usr   0% sys   0% nic 100% idle   0% io   0% irq   0% sirq
+Load average: 1.12 0.36 0.12 1/1049 8
+  PID  PPID USER     STAT   RSS %RSS CPU %CPU COMMAND
+    9     1 app      S     1.2g  31%   3   2% java -jar app.jar
+   12     1 root     R <    920   0%   7  40% gzip big file
+    7     1 root     R      920   0%   3   0% top -b -n 1
+    3     2 root     SW       0   0%   1   0% [kthreadd]
+`
+	const older = "  PID  PPID USER     STAT   VSZ %VSZ %CPU COMMAND\n   20     1 www      S     4096   2%   5% nginx: worker\n"
+	run := func(out string) RunFunc {
+		return func(cmd string) (string, error) {
+			if strings.HasPrefix(cmd, "ps ") {
+				return "ps: unrecognized option: sort=-pcpu\nBusyBox v1.38.0 multi-call binary.\n", nil
+			}
+			return out, nil
+		}
+	}
+	p, err := TopProcessesVia(run(top), "cpu", 10)
+	if err != nil || len(p) != 3 || p[0].Command != "gzip big file" || p[0].CPU != 40 || p[0].User != "root" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if p, _ = TopProcessesVia(run(top), "mem", 1); len(p) != 1 || p[0].PID != 9 || p[0].Mem != 31 {
+		t.Errorf("%+v", p)
+	}
+	if p, err = TopProcessesVia(run(older), "cpu", 10); err != nil || len(p) != 1 || p[0].CPU != 5 || p[0].Mem != 2 || p[0].Command != "nginx: worker" {
+		t.Errorf("%+v %v", p, err)
+	}
+}

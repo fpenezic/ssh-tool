@@ -168,6 +168,15 @@ export function changedLogin(was: Login, now: Login): Field[] {
   return FIELDS.filter((k) => JSON.stringify(was[k] ?? null) !== JSON.stringify(now[k] ?? null));
 }
 
+/** What a change of a connection's own settings makes of its login, one text
+ *  for each field that becomes another. */
+export function loginAfter(c: Connection, patch: InheritableSettings, clear: string[]): { what: string; was: string; now: string }[] {
+  const overrides: Record<string, unknown> = { ...c.overrides, ...patch };
+  for (const k of clear) delete overrides[k];
+  const was = loginOf(c), now = loginOf({ id: c.id, name: c.name, folder_id: c.folder_id, overrides: overrides as InheritableSettings });
+  return changedLogin(was, now).map((k) => ({ what: LABEL[k], was: said(k, was[k]), now: said(k, now[k]) }));
+}
+
 function said(k: Field, v: unknown): string {
   if (!set(v)) return "none";
   if (k === "username" || k === "port") return String(v);

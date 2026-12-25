@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { tree, credentials, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { connectionActions, withTakeover } from "./connectionActions.svelte";
+  import { connectionCheck } from "./connectionCheck.svelte";
   import { api } from "./api";
   import {
     IconGlobe, dynamicEntryIcon,
@@ -633,6 +634,10 @@
         <button class="ghost" title="Cancel the connection attempt" onclick={cancelConnect}>
           Cancel
         </button>
+      {/if}
+      {#if entry.hostname && !inFlight}
+        <button disabled={ownOff || folderOff} onclick={() => void connectionCheck.open("dyn:" + entry!.id)}
+          title="Try the VPN, every jump host and the login, step by step, without opening a shell. Uses the saved settings.">Check connection</button>
       {/if}
       {#if provider === "proxmox" && (entry.kind === "guest_vm" || entry.kind === "guest_lxc" || entry.kind === "host")}
         <button

@@ -210,6 +210,20 @@
   {/if}
 
   <div class="list">
+    {#if tunnels.browsers.length > 0}
+      <div class="group">Browsers on a VPN</div>
+      {#each tunnels.browsers as b (b.profile_id)}
+        <div class="active">
+          <div class="fwd">
+            <span class="fdot fst-listening" title="listening"></span>
+            <span class="flabel" title="Anyone signed in on this computer can use it while it is open. It closes with the browser window and with the VPN.">127.0.0.1:{b.port}  SOCKS</span>
+            <span class="fdesc">{b.active > 0 ? `${b.active} open` : "not in use"}</span>
+            <button class="act small" onclick={() => api.browserProxyClose(b.profile_id).then(() => tunnels.refresh()).catch((e) => toast.err(errMsg(e)))} title="Close this port; pages in that browser stop loading until Browser is pressed again"><IconStop size={10} /></button>
+          </div>
+          <div class="route">this computer → {b.name}</div>
+        </div>
+      {/each}
+    {/if}
     {#if inTabs.length > 0}
       <div class="group">In open sessions</div>
       {#each inTabs as f (f.id)}
@@ -229,7 +243,7 @@
       {/each}
       {#if tunnels.list.length > 0}<div class="group">Tunnels</div>{/if}
     {/if}
-    {#if tunnels.list.length === 0 && inTabs.length === 0}
+    {#if tunnels.list.length === 0 && inTabs.length === 0 && tunnels.browsers.length === 0}
       <div class="empty">
         No tunnels yet. Set <b>Tunnel only</b> on a connection (or a whole folder) in its settings: it then runs without a shell or tab, holding just its port forwards, and shows up here.
       </div>
@@ -264,7 +278,7 @@
           {/if}
           {#if open}
             <div class="detail">
-              <div class="host">{t.hostname}</div>
+              <div class="host">{t.route?.length ? `this computer → ${t.route.join(" → ")} → ${t.hostname}` : t.hostname}</div>
               {#if t.forwards.length === 0}
                 <div class="muted">This connection has no port forwards yet. Add them under Port forwards in its settings.</div>
               {/if}

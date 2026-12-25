@@ -5,6 +5,7 @@
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
   import { api, type Connection, type InheritableSettings, type JumpHostOverride } from "./api";
+  import { loginAfter } from "./folderSettings";
   import { networkProfiles } from "./networkProfiles.svelte";
   import { profileKindTitle } from "./networkKind";
   import JumpChainEditor from "./JumpChainEditor.svelte";
@@ -135,6 +136,15 @@
 
     return { patch, clear };
   }
+
+  // What Apply would make of each login: "inherit" alone does not say what it
+  // takes away, nor what the folder puts there.
+  const preview = $derived.by(() => {
+    const { patch, clear } = buildPatch();
+    if (!clear.length && !Object.keys(patch).length) return null;
+    const rows = conns.filter((c) => !c.protocol || c.protocol === "ssh").map((c) => ({ c, changes: loginAfter(c, patch, clear) }));
+    return { rows: rows.filter((r) => r.changes.length > 0), same: conns.length - rows.filter((r) => r.changes.length > 0).length };
+  });
 
   async function applyBatch() {
     if (saving || ids.length === 0) return;
@@ -366,6 +376,27 @@
       </div>
     </div>
 
+    {#if preview}
+      <div class="preview">
+        <p class="section-label">What this changes in the logins</p>
+        {#if preview.rows.length > 0}
+          <table>
+            <thead><tr><th>Connection</th><th></th><th>Now</th><th>After</th></tr></thead>
+            <tbody>
+              {#each preview.rows.slice(0, 100) as r (r.c.id)}
+                {#each r.changes as ch, i (ch.what)}
+                  <tr><td>{i === 0 ? r.c.name : ""}</td><td class="what">{ch.what}</td><td>{ch.was}</td><td class="now">{ch.now}</td></tr>
+                {/each}
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+        <p class="hint">
+          {#if preview.rows.length > 100}and {preview.rows.length - 100} more. {/if}{preview.rows.length === 0 ? "No connection signs in or gets there differently afterwards." : preview.same > 0 ? `${preview.same} ${preview.same === 1 ? "stays" : "stay"} as ${preview.same === 1 ? "it is" : "they are"}.` : ""}
+        </p>
+      </div>
+    {/if}
+
     <div class="actions">
       <button class="primary" disabled={saving} onclick={applyBatch}>
         {saving ? "Applying…" : `Apply to ${ids.length} connection${ids.length === 1 ? "" : "s"}`}
@@ -381,6 +412,13 @@
 {/if}
 
 <style>
+  .preview { max-height: 18rem; overflow: auto; border: 1px solid var(--surface0); border-radius: var(--r-sm); padding: 0.4rem 0.7rem; margin: 0.4rem 0; }
+  .preview table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .preview th { text-align: left; font-weight: 500; color: var(--subtext0); font-size: var(--fs-xs); }
+  .preview td, .preview th { padding: 0.15rem 0.6rem 0.15rem 0; overflow-wrap: anywhere; vertical-align: top; }
+  .preview .what { color: var(--subtext0); }
+  .preview .now { font-weight: 600; }
+
   .batch {
     padding: 1rem 1.25rem;
     overflow: auto;
