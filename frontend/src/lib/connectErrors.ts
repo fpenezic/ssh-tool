@@ -41,8 +41,8 @@ function hopPrefix(raw: string): { hop: string; rest: string } | null {
 }
 
 // A dial that a running VPN carried: the VPN is not what stopped it.
-const VIA_VPN = /(?:through VPN|via tunnel) "(.+?)": /;
-const viaVpn = (raw: string) => { const m = VIA_VPN.exec(raw); return m && `"${m[1]}"`; };
+const VIA_VPN = /(through VPN|via tunnel) "((?:[^"\\]|\\.)+)": /;
+const viaVpn = (raw: string) => { const m = VIA_VPN.exec(raw); return m && `"${m[2]}"`; };
 
 const SILENT_VPN = /VPN "(.+?)" did not answer \(([^)]*)\)/;
 
@@ -289,13 +289,15 @@ export function tabErr(e: unknown): string {
 export function explain(raw: string): FriendlyError {
   // What the VPN met counts, not the direct try after it.
   const r = unwrap((raw ?? "").toString()).replace(/ \(direct dial failed too: .*\)/s, "");
-  const lower = r.toLowerCase();
+  // Its name is the user's own text and says nothing about the error.
+  const text = r.replace(VIA_VPN, '$1 "": ');
+  const lower = text.toLowerCase();
   for (const rule of RULES) {
     let hit = false;
     if (typeof rule.match === "string") {
       hit = lower.includes(rule.match);
     } else {
-      hit = rule.match.test(r);
+      hit = rule.match.test(text);
     }
     if (hit) {
       const f = typeof rule.to === "function" ? rule.to(r) : rule.to;

@@ -3,6 +3,7 @@
   import { dismiss } from "./lib/dismiss";
   import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
   import { treeBookmarks } from "./lib/treeBookmarks.svelte";
+  import { lastChecks } from "./lib/credentialLogins";
   import { tree, credentials, view, sessions, paneTabs, drag, hostKeyStore, authPromptStore, mcpApprovalStore, mcpShared, mcpBridge, shareApprovalStore, shareShared, shareBridge, decodePaneLayoutsMulti, closedTabs, selection, type HostKeyChallenge } from "./lib/stores.svelte";
   import { networkProfiles } from "./lib/networkProfiles.svelte";
   import { workspaces } from "./lib/workspaces.svelte";
@@ -836,6 +837,7 @@
     // Network profiles and workspaces too: their stores load once and
     // otherwise only refresh on their own changes, so what was pulled
     // from another machine stayed hidden until a restart.
+    lastChecks.clear(); // a secret may be another one now
     await Promise.all([tree.load(), credentials.load(), networkProfiles.load(true), workspaces.load()]);
   });
 

@@ -143,9 +143,7 @@ right:
     only `/`; inode use speaks up the same way when it runs out first.
   - **More** under a filesystem shows inode use and *Find largest
     directories* (`du -x`, two levels, only on click, capped at 20 s).
-  - **Processes** tab: the top 5, 10 or 20 by CPU or memory; the row menu copies
-    the PID or command line, or sends SIGTERM / SIGKILL after a
-    confirmation.
+  - **Processes** tab: the top 5, 10 or 20 by CPU or memory; the row menu copies the PID or command line, or sends SIGTERM / SIGKILL after a confirmation. BusyBox systems (Alpine, for example) are read with their own `top`.
   - **Services** tab: failed, running or all units. Open one for its
     last journal lines, restart / stop / start, a log tail on it, or
     `systemctl status` typed into the terminal (you press Enter).
@@ -2146,7 +2144,7 @@ is ever asked for.
   each with its state and uptime, the reconnect countdown, the last
   error, and Start / Stop; **Start all** / **Stop all** and a filter at
   the top. Click a tunnel to see its forwards (state, traffic, Start /
-  Stop each), **Show in tree** and **Open terminal**. A failed tunnel
+  Stop each), **Show in tree** and **Open terminal**. For one that is up, a line shows the way it went when it connected (this computer, the VPN, the jump hosts, the host). **Browsers on a VPN** lists the local `127.0.0.1` port of each open VPN browser, with the connections through it now and a button that closes it. A failed tunnel
   offers **Try again** and **Clear error** (leaves it stopped). The
   item can be hidden from the status bar by right-clicking the bar.
 - **In the tree** a tunnel connection carries a small cable icon,
@@ -3406,7 +3404,7 @@ Right-click one of your own folders -> **Publish to catalog...** moves it into a
 
 A single connection publishes the same way (right-click -> **Publish to catalog...**, or drag it onto a catalog folder), straight into the catalog folder with its port forwards. What it takes from your own folders (user, port, jump host, ...) goes onto it, so it connects the same way. It needs a catalog server that supports it; an older one says so, and a folder still publishes there.
 
-- **What to send**: tick what goes (user names, notes, tags, icons, port forwards, database, Kafka and VNC settings, the initial command, terminal behaviour). What you untick stays yours only. Without user names colleagues log in as themselves: their own under My settings, or asked at connect. Under **User names** each username that would go is listed and can be left out on its own; one that looks like your own login (your catalog account, or your account on this computer) starts unticked, because colleagues would be asked for your password. Tick it if it should go after all.
+- **What to send**: tick what goes (user names, notes, tags, icons, port forwards, database, Kafka and VNC settings, the initial command, terminal behaviour). What you untick stays yours only. Without user names colleagues log in as themselves: their own under My settings, or asked at connect. Under **User names** each username that would go is listed and can be left out on its own; one that looks like your own login (your catalog account, or your account on this computer) starts unticked, because colleagues would be asked for your password. Tick it if it should go after all. A line above the list sums it up: which names colleagues will see and sign in as, and which are not sent. A name typed into a jump chain goes with the chain even without **User names**, and the line says so.
 - **What is never sent**: a credential from your own vault and a network (VPN) profile stay yours, in your own My settings; colleagues get those connections without them and set their own. Without a credential a connection asks for the user name and password at connect. Bitwarden / Vaultwarden items and opkssh credentials go by default, since everyone with access can use them the same way; untick them all, or one credential under Placeholders, to keep a private item yours.
 - **Jump hosts**: a bastion outside the folder goes as a copy inside the folder, independent from then on, and you keep jumping through your own. A bastion from a dynamic inventory (a Proxmox VM, say) goes as a bastion record made from its current address; you keep jumping through your inventory host. Either can be left out ("Do not send it"); colleagues then set their own jump host. A jump host typed into the chain (an address, not a saved connection) goes as it is.
 - **Review**: every free-text value that could carry a secret (initial command, environment variables, SSH options, addresses) is listed for review before you can publish, and so is every reference that stays local. The usernames that go are listed there too, on the folder or connection that sets them; one on a folder is marked folder level, as every record below it that sets none uses it.

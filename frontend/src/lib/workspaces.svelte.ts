@@ -213,6 +213,14 @@ class WorkspaceStore {
     return this.list.find((w) => w.name.toLowerCase() === n) ?? null;
   }
 
+  // One after the other: the newest layout is the one that stays.
+  private lastWrite: Promise<unknown> = Promise.resolve();
+  private write(id: string, name: string, layout: string): Promise<Workspace | null> {
+    const w = this.lastWrite.then(() => api.workspaceUpdate(id, name, layout));
+    this.lastWrite = w.catch(() => {});
+    return w;
+  }
+
   // An open workspace gets its own frame written back. One that is not open
   // takes every open tab, which then becomes its frame - the same as
   // "Save current as" under an existing name.
@@ -221,7 +229,7 @@ class WorkspaceStore {
     const from = open ? this.tabsOf(id) : paneTabs.tabs;
     const layout = this.serializeTabs(from);
     const seen = this.changes.get(id);
-    const updated = await api.workspaceUpdate(id, name, JSON.stringify(layout));
+    const updated = await this.write(id, name, JSON.stringify(layout));
     await this.load();
     if (!open) paneTabs.setWorkspace(from.map((t) => t.tabId), id);
     this.activeId = id;
@@ -241,7 +249,7 @@ class WorkspaceStore {
       // Tabs still framed for the old content of that workspace drop out of
       // the frame: the workspace is now exactly the chosen tabs.
       paneTabs.setWorkspace(this.tabsOf(existingId).filter((t) => !ids.has(t.tabId)).map((t) => t.tabId), undefined);
-      ws = await api.workspaceUpdate(existingId, name, layout);
+      ws = await this.write(existingId, name, layout);
     } else {
       ws = await api.workspaceCreate(name, layout);
     }
