@@ -1548,6 +1548,10 @@ export interface DynamicEntryLink {
   pinned?: boolean;
 }
 
+/** An open session that signed in with a credential; since tells it from the
+ *  one a reconnect puts in its place. */
+export interface CredentialSession { id: string; kind: "ssh" | "db" | "kafka"; since: number }
+
 export interface SshConfigHost { name: string; address: string; user: string; port: number; jump: string; key: string }
 
 export const api = {
@@ -2521,7 +2525,7 @@ export const api = {
       last_error: string;
     }>>,
   // Hosts the app adds to the user's ssh config (in a file of its own).
-  credentialSessions: (id: string) => G.CredentialSessions(id) as unknown as Promise<string[] | null>,
+  credentialSessions: (id: string) => G.CredentialSessions(id) as unknown as Promise<CredentialSession[] | null>,
   sshConfigHostGet: (folderId: string, name: string) =>
     G.SSHConfigHostGet(folderId, name) as unknown as Promise<SshConfigHost>,
   sshConfigHostSave: (folderId: string, host: SshConfigHost, was: SshConfigHost | null, includeIn: string) =>

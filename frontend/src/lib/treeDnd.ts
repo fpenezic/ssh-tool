@@ -353,6 +353,7 @@ export async function applyDropToRoot(
   const siblings = mergedSiblings(null);
   const targetSort = siblings.length; // append at end
   const siblingUpdates = renumber(null, sourceKind, sourceId, targetSort);
+  const was = sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]);
 
   if (sourceKind === "folder") {
     await api.foldersUpdate({
@@ -374,5 +375,5 @@ export async function applyDropToRoot(
       }
     } catch (e) { console.error("renumber failed", s, e); }
   }
-  await tree.load();
+  if (await tree.load()) afterMove(was);
 }

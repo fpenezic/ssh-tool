@@ -52,6 +52,7 @@ func (a *App) sshChanConnect(kind, connectionID string, conn *store.Connection, 
 		// In a goroutine: the close hook runs inside the session's
 		// close-once, and Invalidate's Disconnect enters it again.
 		sess.SetOnClose(func(string) { go lazy.Invalidate(client) })
+		lazy.Session.Store(sess)
 		a.recordAudit(kind+".ssh_connect", connectionID, map[string]string{
 			"host": settings.Hostname,
 		})

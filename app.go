@@ -50,6 +50,7 @@ import (
 	"ssh-tool/internal/resolver"
 	shareserver "ssh-tool/internal/share"
 	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/sshchan"
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/syncer"
 	"ssh-tool/internal/tunnelhelper"
@@ -2018,15 +2019,49 @@ type CredentialsRotateKeyInput struct {
 	Passphrase     *string `json:"passphrase"`
 }
 
+// CredentialSession is an open session that signed in with a credential.
+type CredentialSession struct {
+	ID   string `json:"id"`   // the session, or the handle of a database / Kafka tab
+	Kind string `json:"kind"` // "ssh" | "db" | "kafka"
+	// Since tells a session from the one that a reconnect puts in its place.
+	Since int64 `json:"since"`
+}
+
 // CredentialSessions lists the open sessions whose host, or a jump host on the
-// way, was signed in to with the credential.
-func (a *App) CredentialSessions(id string) []string {
-	out := []string{}
-	for _, sid := range a.pool.IDs() {
-		if s, ok := a.pool.Get(sid); ok && slices.Contains(s.Credentials, id) {
-			out = append(out, sid)
+// way, was signed in to with the credential: terminals and tunnels, and the
+// ones under database and Kafka tabs.
+func (a *App) CredentialSessions(id string) []CredentialSession {
+	out := []CredentialSession{}
+	add := func(kind, key string, s *sshlayer.Session) {
+		if s != nil && slices.Contains(s.Credentials, id) {
+			out = append(out, CredentialSession{ID: key, Kind: kind, Since: s.SignedInAt.UnixMilli()})
 		}
 	}
+	for _, sid := range a.pool.IDs() {
+		if s, ok := a.pool.Get(sid); ok {
+			add("ssh", sid, s)
+		}
+	}
+	under := func(l *sshchan.LazySSH) *sshlayer.Session {
+		if l == nil {
+			return nil
+		}
+		if state, _ := l.State(); state != "connected" {
+			return nil
+		}
+		s, _ := l.Session.Load().(*sshlayer.Session)
+		return s
+	}
+	a.dbMu.Lock()
+	for hid, h := range a.dbHandles {
+		add("db", hid, under(h.lazy))
+	}
+	a.dbMu.Unlock()
+	a.kafkaMu.Lock()
+	for hid, k := range a.kafkaClusters {
+		add("kafka", hid, under(k.lazy))
+	}
+	a.kafkaMu.Unlock()
 	return out
 }
 

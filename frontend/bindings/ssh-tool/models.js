@@ -4291,6 +4291,54 @@ export class CopyKeyResult {
 }
 
 /**
+ * CredentialSession is an open session that signed in with a credential.
+ */
+export class CredentialSession {
+    /**
+     * Creates a new CredentialSession instance.
+     * @param {Partial<CredentialSession>} [$$source = {}] - The source object to create the CredentialSession.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * the session, or the handle of a database / Kafka tab
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * "ssh" | "db" | "kafka"
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (!("since" in $$source)) {
+            /**
+             * Since tells a session from the one that a reconnect puts in its place.
+             * @member
+             * @type {number}
+             */
+            this["since"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSession instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CredentialSession}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialSession(/** @type {Partial<CredentialSession>} */($$parsedSource));
+    }
+}
+
+/**
  * CredentialStoreIssue is a credential whose external store is not
  * usable on this machine.
  */

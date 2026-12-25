@@ -1,7 +1,7 @@
 <script lang="ts">
   // Under a credential's "Used by": checks every connection that signs in with
   // it, and after a change of the secret says what still runs on the old one.
-  import { api, type CredentialRef } from "./api";
+  import { api, type CredentialRef, type CredentialSession } from "./api";
   import { sessions, tree, view } from "./stores.svelte";
   import { connectionsWith, keyFilesBeside } from "./credentialLogins";
   import { checkSummary } from "./connectionCheck.svelte";
@@ -9,12 +9,28 @@
   import { askOpen } from "./askOpen";
   import { errMsg } from "./connectErrors";
 
-  // changed: ids of the sessions open when the secret was replaced, null
-  // when it was not.
-  let { cred, changed }: { cred: CredentialRef; changed: string[] | null } = $props();
+  // changed: the sessions open when the secret was replaced, null when it was
+  // not.
+  let { cred, changed }: { cred: CredentialRef; changed: CredentialSession[] | null } = $props();
 
   const hosts = $derived(connectionsWith(cred.id).filter((c) => !tree.isConnectionDisabled(c.id)));
-  const old = $derived((changed ?? []).filter((id) => sessions.tabs.some((t) => t.sessionId === id && t.status === "connected")));
+  // Those of them that still run. Asked for: tunnels and tabs in other
+  // windows are not in this window's list.
+  let old = $state<CredentialSession[]>([]);
+  let seq = 0;
+  async function lookOld() {
+    const n = ++seq, was = changed ?? [];
+    const now = was.length ? await api.credentialSessions(cred.id).catch(() => null) : [];
+    if (n === seq && now) old = now.filter((s) => was.some((w) => w.id === s.id && w.since === s.since));
+  }
+  $effect(() => {
+    if (!changed?.length) { old = []; return; }
+    void lookOld();
+    const t = setInterval(() => void lookOld(), 3000);
+    return () => { clearInterval(t); seq++; };
+  });
+  const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
+  const away = $derived(old.filter((s) => !here.has(s.id)).length);
   let files = $state<string[]>([]);
   $effect(() => {
     if (changed && cred.kind === "key") void keyFilesBeside(cred.id).then((f) => { files = f; });
@@ -52,10 +68,19 @@
     stopped = true;
     if (running) void api.connectionCheckCancel(run);
   }
-  $effect(() => stop); // leaving the credential ends it
+  // Leaving the credential ends it, and so does a new secret: what was found
+  // is about the old one.
+  $effect(() => {
+    void changed;
+    return () => { stop(); results = []; };
+  });
 
   function closeOld() {
-    for (const id of old) sessions.autoCloseSession(id, true);
+    for (const s of old) {
+      if (here.has(s.id)) sessions.autoCloseSession(s.id, true);
+      else void (s.kind === "db" ? api.dbClose(s.id) : s.kind === "kafka" ? api.kafkaClose(s.id) : api.sshDisconnect(s.id)).catch((e: unknown) => console.warn("close session:", s.id, e));
+    }
+    setTimeout(() => void lookOld(), 500);
   }
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 </script>
@@ -63,7 +88,7 @@
 {#if changed && (old.length || files.length)}
   <div class="note">
     {#if old.length}
-      <p>{n(old.length, "open session")} signed in before the change and {old.length === 1 ? "stays" : "stay"} on the old {cred.kind === "key" ? "key" : "password"}, with the jump hosts on the way.
+      <p>{n(old.length, "open session")} signed in before the change and {old.length === 1 ? "stays" : "stay"} on the old {cred.kind === "key" ? "key" : "password"}, with the jump hosts on the way.{#if away}{" "}{away === old.length ? (away === 1 ? "It is a tunnel or in another window." : "They are tunnels or in other windows.") : `${away} of them ${away === 1 ? "is a tunnel or" : "are tunnels or"} in another window.`}{/if}
         <button type="button" onclick={closeOld}>Close {old.length === 1 ? "it" : "them"}</button></p>
     {/if}
     {#if files.length}

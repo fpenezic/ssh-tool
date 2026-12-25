@@ -271,13 +271,15 @@ type Session struct {
 	// device) or "direct" (profile present but auto/paused policy
 	// dialed outside the tunnel).
 	NetworkVia string
-	// Credentials are the ids of the credentials the hops signed in with as
-	// the connect resolved them, one chosen for this connect only included.
+	// Credentials are the ids of the credentials that let the hops in: not one
+	// that was refused or stood back for a password of the host's own.
 	Credentials []string
-	conn        ssh.Conn      // top-of-chain client connection
-	stack       []*ssh.Client // chain of clients (last one is the target)
-	channel     ssh.Channel
-	requests    <-chan *ssh.Request
+	// SignedInAt is when they did.
+	SignedInAt time.Time
+	conn       ssh.Conn      // top-of-chain client connection
+	stack      []*ssh.Client // chain of clients (last one is the target)
+	channel    ssh.Channel
+	requests   <-chan *ssh.Request
 
 	stdin  io.WriteCloser
 	closed chan struct{}
@@ -839,7 +841,9 @@ func connect(
 	if check != nil { // nothing waits for the user
 		authBudget = quietAuthBudget
 	}
-	unused := map[int]bool{} // hops whose credential gave nothing, a password covered it
+	// Hops the credential did not let in. Of those on a shared bastion
+	// (before startHop) nothing is known, they count as signed in with theirs.
+	unused := map[int]bool{}
 	credentials := func() []string {
 		var out []string
 		for i, h := range chain {
@@ -878,7 +882,6 @@ func connect(
 			}
 			auth, err := ResolveAuth(ctx, cred, vault, progress)
 			if err != nil {
-				unused[i] = true
 				// If we're on the last hop and a per-connection password override
 				// is set, that override will cover auth. Don't hard-fail here -
 				// the inherited credential may be broken (e.g. RDM-imported
@@ -1122,6 +1125,7 @@ func connect(
 		own(client)
 		prev = client
 		login.done()
+		unused[i] = !login.byCredential()
 		report(CheckEvent{Hop: i, Phase: "ok"})
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
 		debug("%s: authenticated", h.Label)
@@ -1141,6 +1145,7 @@ func connect(
 			closed:        make(chan struct{}),
 			NetworkVia:    networkVia,
 			Credentials:   credentials(),
+			SignedInAt:    time.Now(),
 			releasePrefix: releasePrefix,
 			tunnelOnly:    true,
 		}
@@ -1219,6 +1224,7 @@ func connect(
 		closed:        make(chan struct{}),
 		NetworkVia:    networkVia,
 		Credentials:   credentials(),
+		SignedInAt:    time.Now(),
 		releasePrefix: releasePrefix,
 	}
 

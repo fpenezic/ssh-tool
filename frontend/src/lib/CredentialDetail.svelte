@@ -7,7 +7,7 @@
   import { expiryInfo } from "./credExpiry";
   import { issues } from "./issues.svelte";
   import { expandedCredentials } from "./treeState.svelte";
-  import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
+  import { api, type CredentialSession, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
   import CredentialLogins from "./CredentialLogins.svelte";
   import { signsInWith as signsIn } from "./credentialLogins";
@@ -498,9 +498,9 @@
   let rotateErr = $state<string | null>(null);
 
   // The sessions open when a secret was replaced, for the note under "Used by".
-  let changed = $state<Record<string, string[]>>({});
-  function noteChange(credId: string, open: string[]) {
-    changed[credId] = [...new Set([...(changed[credId] ?? []), ...open])];
+  let changed = $state<Record<string, CredentialSession[]>>({});
+  function noteChange(credId: string, open: CredentialSession[]) {
+    changed[credId] = [...(changed[credId] ?? []), ...open];
   }
 
   async function doRotateKey() {

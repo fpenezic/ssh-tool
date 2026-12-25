@@ -208,6 +208,9 @@ type hopLogin struct {
 	hasKeys      bool // the credential brought keys to offer
 	keyRefused   bool
 	pwRefused    bool // a stored password was
+	// Whether the credential is what let the hop in: by the method on its way
+	// to the server, or by one the server took and wanted more after.
+	byCred, tookCred bool
 
 	// What a check reads when the login was not finished (asksMore).
 	unanswered bool // the server asked something nothing is saved for
@@ -236,7 +239,9 @@ func (l *hopLogin) nextMethod(c *ssh.ClientAuthContext) (ssh.AuthMethod, error) 
 	if c != nil {
 		if n := len(c.PartialSuccessMethods); n > l.partial {
 			l.partial, l.triedThen = n, len(c.TriedMethods)
+			l.tookCred = l.tookCred || l.byCred
 		}
+		l.byCred = false // the next method says so itself
 		l.rejected = len(c.TriedMethods) - l.triedThen
 		l.keyRefused = l.hasKeys && slices.Contains(c.TriedMethods, "publickey")
 	}
@@ -298,6 +303,25 @@ func (l *hopLogin) offers(credentialID string, m *AuthMaterial) {
 	l.mu.Lock()
 	l.credentialID, l.hasKeys = credentialID, len(m.Signers) > 0 || m.Agent != nil
 	l.mu.Unlock()
+	m.keysOffered = func() { l.sends(true) }
+}
+
+// sends notes whether what goes to the server now is the credential's.
+func (l *hopLogin) sends(credential bool) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.byCred = credential
+	l.mu.Unlock()
+}
+
+// byCredential reports, once the hop let them in, whether the credential did
+// it: not the host's own password, nor one that was typed.
+func (l *hopLogin) byCredential() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.byCred || l.tookCred
 }
 
 func (l *hopLogin) refusePassword() {
@@ -341,6 +365,8 @@ type AuthMaterial struct {
 	Password string
 	Signers  []ssh.Signer // public-key / cert auth
 	Agent    agent.ExtendedAgent
+	// keysOffered, if set, is told when the keys are tried.
+	keysOffered func()
 	// TOTP is the one-time-code secret (otpauth URI or base32) of the
 	// external item the credential points at, "" when it has none. Used to
 	// answer a keyboard-interactive verification-code question.
@@ -377,12 +403,21 @@ func (m *AuthMaterial) KeyMethods() []ssh.AuthMethod {
 	}
 	var methods []ssh.AuthMethod
 	if len(m.Signers) > 0 {
-		methods = append(methods, ssh.PublicKeys(m.Signers...))
+		methods = append(methods, m.keyMethod(func() ([]ssh.Signer, error) { return m.Signers, nil }))
 	}
 	if m.Agent != nil {
-		methods = append(methods, ssh.PublicKeysCallback(m.Agent.Signers))
+		methods = append(methods, m.keyMethod(m.Agent.Signers))
 	}
 	return methods
+}
+
+func (m *AuthMaterial) keyMethod(signers func() ([]ssh.Signer, error)) ssh.AuthMethod {
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		if m.keysOffered != nil {
+			m.keysOffered()
+		}
+		return signers()
+	})
 }
 
 var errNoMorePasswords = errors.New("no more passwords to try")
@@ -395,8 +430,8 @@ var errNoMorePasswords = errors.New("no more passwords to try")
 // connection's own password behind a folder credential's password never
 // reached the server ("attempted methods [none password]"), and the
 // password prompt fallback was dead whenever a stored password was wrong.
-// Empty and repeated passwords are dropped.
-func passwordSequence(passwords []string, prompt func() (string, error)) ssh.AuthMethod {
+// Empty and repeated passwords are dropped. sends, if not nil, sees each one.
+func passwordSequence(passwords []string, prompt func() (string, error), sends func(string)) ssh.AuthMethod {
 	var list []string
 	for _, p := range passwords {
 		if p != "" && !slices.Contains(list, p) {
@@ -411,8 +446,13 @@ func passwordSequence(passwords []string, prompt func() (string, error)) ssh.Aut
 		return nil
 	}
 	i := 0
-	return ssh.RetryableAuthMethod(ssh.PasswordCallback(func() (string, error) {
-		defer func() { i++ }()
+	return ssh.RetryableAuthMethod(ssh.PasswordCallback(func() (pw string, err error) {
+		defer func() {
+			i++
+			if sends != nil {
+				sends(pw)
+			}
+		}()
 		switch {
 		case i < len(list):
 			return list[i], nil
@@ -438,7 +478,12 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 	if m != nil {
 		stored = append(stored, m.Password)
 	}
-	fill := &kiAutofill{}
+	// The host's own password may be the same as the credential's: a change of
+	// that one leaves it as it is.
+	sends := func(pw string) {
+		l.sends(pw != "" && m != nil && pw == m.Password && (override == nil || pw != *override))
+	}
+	fill := &kiAutofill{sends: sends}
 	if len(stored) > 0 {
 		fill.password = stored[0]
 		if fill.password == "" && len(stored) > 1 {
@@ -460,7 +505,7 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 		fill.noPrompt = true
 		ki = interactiveKI(l, fill)
 	}
-	if passwordSequence(stored, nil) != nil { // any stored password
+	if passwordSequence(stored, nil, nil) != nil { // any stored password
 		after := prompt
 		if prompt != nil {
 			after = func() (string, error) { // reached once every stored one failed
@@ -468,7 +513,7 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 				return prompt()
 			}
 		}
-		methods = append(methods, passwordSequence(stored, after))
+		methods = append(methods, passwordSequence(stored, after, sends))
 		if ki != nil {
 			methods = append(methods, ki)
 		}
@@ -477,7 +522,7 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 	if ki != nil {
 		methods = append(methods, ki)
 	}
-	if pw := passwordSequence(nil, prompt); pw != nil {
+	if pw := passwordSequence(nil, prompt, sends); pw != nil {
 		methods = append(methods, pw)
 	}
 	return methods
@@ -496,6 +541,7 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 		}
 		answers, missing := fill.answer(questions, echos)
 		if len(missing) == 0 {
+			fill.sent(questions, answers)
 			return answers, nil
 		}
 		if InteractiveAuthHook == nil || l == nil || (fill != nil && fill.noPrompt) {
@@ -526,6 +572,7 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 				answers[i] = got[j]
 			}
 		}
+		fill.sent(questions, answers)
 		return answers, nil
 	})
 }
@@ -541,8 +588,23 @@ type kiAutofill struct {
 	// noPrompt: a non-interactive path (a jump hop, batch); an unanswered
 	// question is an error, not a prompt.
 	noPrompt bool
+	sends    func(password string) // nil = nobody asks
 
 	pwUsed, totpUsed bool
+}
+
+// sent passes on the password of a round that asked for one; a round about a
+// code leaves what the one before it said.
+func (f *kiAutofill) sent(questions, answers []string) {
+	if f == nil || f.sends == nil {
+		return
+	}
+	for i, q := range questions {
+		if pwQuestionRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
+			f.sends(answers[i])
+			return
+		}
+	}
 }
 
 var (

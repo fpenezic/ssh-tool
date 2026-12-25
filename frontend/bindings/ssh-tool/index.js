@@ -63,6 +63,7 @@ export {
     ConnectionsUpdateInput,
     ContainerProbeResult,
     CopyKeyResult,
+    CredentialSession,
     CredentialStoreIssue,
     CredentialsReplaceCertificateInput,
     CredentialsRotateAPITokenInput,
