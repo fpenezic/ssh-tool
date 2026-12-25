@@ -520,3 +520,28 @@ func TestJumpPoolRetiresABastionOnAnOldSecret(t *testing.T) {
 	p.retire("k")
 	closed(2)
 }
+
+// The secret is replaced while a bastion signs in: the connect that built it
+// keeps it, the next one signs in anew.
+func TestJumpPoolSecretReplacedDuringTheBuild(t *testing.T) {
+	p, built, _ := newTestPool()
+	p.credentials = func(*ssh.Client) ([]string, time.Time) { return []string{"k"}, time.UnixMilli(1) }
+	build := p.build
+	p.build = func(ctx context.Context, s *store.ResolvedSettings, deps sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error) {
+		if atomic.LoadInt32(built) == 0 {
+			p.retire("k")
+		}
+		return build(ctx, s, deps)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, _, _, err := p.acquire(context.Background(), jumpSettings("bastion", "10.0.0.1"), sshlayer.JumpPrefixDeps{}); err != nil {
+			t.Fatal(err)
+		}
+		if want := int32(min(i, 2)); atomic.LoadInt32(built) != want {
+			t.Fatalf("connect %d: built %d, want %d", i, atomic.LoadInt32(built), want)
+		}
+	}
+	if got := p.sessions(); len(got) != 2 {
+		t.Errorf("open bastions: %+v", got)
+	}
+}

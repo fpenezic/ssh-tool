@@ -56,7 +56,10 @@ type jumpEntry struct {
 	networkVia string      // first hop transport, propagated to riders
 	refs       int         // live target sessions using this prefix
 	stopTimer  *time.Timer // idle linger, armed when refs hits 0
-	closeOnce  sync.Once
+	// replaced are credentials whose secret changed while it was being built:
+	// it may have signed in with the one before.
+	replaced  []string
+	closeOnce sync.Once
 }
 
 // close runs cleanup once, whoever gets there first (linger, the bastion
@@ -109,6 +112,9 @@ func (p *jumpPool) sessions() []BastionSession {
 		}
 		out = append(out, BastionSession{Label: jumpKeyLabel(key), Refs: e.refs, Via: e.networkVia})
 	}
+	for e, key := range p.left {
+		out = append(out, BastionSession{Label: jumpKeyLabel(key), Refs: e.refs, Via: e.networkVia})
+	}
 	return out
 }
 
@@ -151,6 +157,7 @@ func (p *jumpPool) retire(credentialID string) {
 	defer p.mu.Unlock()
 	for key, e := range p.entries {
 		if e.client == nil {
+			e.replaced = append(e.replaced, credentialID)
 			continue
 		}
 		if ids, _ := p.letIn(e.client); slices.Contains(ids, credentialID) {
@@ -292,6 +299,12 @@ func (p *jumpPool) acquire(
 	}
 	e.refs++
 	first := e.refs == 1
+	if len(e.replaced) > 0 { // this one rides it, those waiting build anew
+		if ids, _ := p.letIn(e.client); slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(e.replaced, id) }) {
+			p.takeOut(key, e)
+		}
+		e.replaced = nil
+	}
 	p.mu.Unlock()
 	if first {
 		p.changed()
@@ -311,6 +324,7 @@ func (p *jumpPool) acquire(
 		}
 		if p.entries[key] != e {
 			delete(p.left, e)
+			p.changed()
 			go e.close() // it ended, or was dropped with riders still on it
 			return
 		}
