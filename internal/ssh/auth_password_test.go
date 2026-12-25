@@ -209,7 +209,7 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 			t.Errorf("after %q: %v", last, l.byCredential())
 		}
 	}
-	for _, rounds := range [][][]string{{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, {{"Password: "}, {"New password: ", "Re-enter password: "}}, {{"Password: ", "New password: ", "Re-enter password: "}}} {
+	for _, rounds := range [][][]string{{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, {{"Password: "}, {"New password: ", "Re-enter password: "}}, {{"Password: ", "New password: ", "Re-enter password: "}}, {{"Do you confirm the terms? "}, {"Password: "}}} {
 		l := &hopLogin{}
 		ask := interactiveKI(l, &kiAutofill{password: "saved", sends: func(pw string) { l.sends(pw == "saved") }}).(ssh.KeyboardInteractiveChallenge)
 		for _, qs := range rounds {
@@ -224,11 +224,31 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 }
 
 func TestRefusedKnowsAnotherTry(t *testing.T) {
-	f := &kiAutofill{pwUsed: true}
-	for q, want := range map[string]bool{"Password: ": true, "Access denied, try again. Password: ": true, "Sorry, wrong password. Password for harold: ": true,
-		"Password incorrect, please re-enter your password: ": true, "Re-enter new password: ": false, "New password: ": false, "Retype new password: ": false, "Current password: ": false, "Verification code: ": false} {
-		if f.refused(q) != want {
-			t.Errorf("%q: %v", q, !want)
+	for _, c := range []struct {
+		rounds [][]string
+		want   []bool // of the last round
+	}{
+		{[][]string{{"Password: "}, {"Password: "}}, []bool{true}},
+		{[][]string{{"Password: "}, {"Access denied, try again. Password: "}}, []bool{true}},
+		{[][]string{{"Password: "}, {"Sorry, wrong password. Password for harold: "}}, []bool{true}},
+		{[][]string{{"Password: "}, {"Password incorrect, please re-enter your password: "}}, []bool{true}},
+		{[][]string{{"Password: "}, {"Current password: "}}, []bool{false}},
+		{[][]string{{"Password: "}, {"Verification code: "}}, []bool{false}},
+		{[][]string{{"Password: "}, {"New password: ", "Re-enter password: "}}, []bool{false, false}},
+		{[][]string{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, []bool{false}},
+		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}}, []bool{false, false, false}},
+		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}, {"Password: ", "New password: ", "Re-enter password: "}}, []bool{true, false, false}},
+		{[][]string{{"Do you confirm the terms? "}, {"Password: "}, {"Password: "}}, []bool{true}},
+		{[][]string{{"Enter the new verification code: "}, {"Password: "}, {"Password: "}}, []bool{true}},
+	} {
+		f := &kiAutofill{password: "saved"}
+		for _, qs := range c.rounds {
+			f.answer(qs, make([]bool, len(qs)))
+		}
+		for i, want := range c.want {
+			if f.refused(i) != want {
+				t.Errorf("%q: question %d refused %v", c.rounds, i, !want)
+			}
 		}
 	}
 }

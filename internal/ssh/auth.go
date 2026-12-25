@@ -550,18 +550,18 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 		}
 		answers, missing := fill.answer(questions, echos)
 		if len(missing) == 0 {
-			fill.sent(questions, answers)
+			fill.sent(answers)
 			return answers, nil
 		}
 		if InteractiveAuthHook == nil || l == nil || (fill != nil && fill.noPrompt) {
-			if l != nil && slices.ContainsFunc(missing, func(i int) bool { return !fill.refused(questions[i]) }) {
+			if l != nil && slices.ContainsFunc(missing, func(i int) bool { return !fill.refused(i) }) {
 				l.mu.Lock()
 				l.unanswered = true
 				l.mu.Unlock()
 			}
 			return nil, fmt.Errorf("server asked %q and nobody can answer", questions[missing[0]])
 		}
-		if fill != nil && fill.pwUsed && slices.ContainsFunc(missing, func(i int) bool { return !otpQuestionRe.MatchString(questions[i]) && fill.refused(questions[i]) }) {
+		if fill != nil && fill.pwUsed && slices.ContainsFunc(missing, func(i int) bool { return !otpQuestionRe.MatchString(questions[i]) && fill.refused(i) }) {
 			l.refusePassword()
 		}
 		prompts := make([]InteractiveAuthPrompt, len(missing))
@@ -581,7 +581,7 @@ func interactiveKI(l *hopLogin, fill *kiAutofill) ssh.AuthMethod {
 				answers[i] = got[j]
 			}
 		}
-		fill.sent(questions, answers)
+		fill.sent(answers)
 		return answers, nil
 	})
 }
@@ -600,27 +600,44 @@ type kiAutofill struct {
 	sends    func(password string) // nil = nobody asks
 
 	pwUsed, totpUsed bool
-	// newAsked: a new password was asked for, so the saved one was taken and
-	// "Re-enter password" is about the new one. newSent: in a round before.
-	newAsked, newSent bool
+	// What the questions of the round are: login ones ask for the password the
+	// account has, repeated ones for what was sent in a round before.
+	login, repeated []bool
+	// asked: a round before had a login question. renewing: one after that asked
+	// for a new password, so the login is through and "Re-enter password" is
+	// about the new one.
+	asked, renewing bool
 }
 
-// sent passes on the password of a round that asked for one; a round about a
-// code, or about a new password for an expired one, leaves what the one before
-// it said.
-func (f *kiAutofill) sent(questions, answers []string) {
-	if f == nil || f.sends == nil || f.newSent {
+// look sorts the questions of a round.
+func (f *kiAutofill) look(questions []string) {
+	f.login, f.repeated = make([]bool, len(questions)), make([]bool, len(questions))
+	asked, renews := false, f.renewing
+	for i, q := range questions {
+		switch {
+		case otpQuestionRe.MatchString(q):
+			f.repeated[i] = f.totpUsed
+		case !pwQuestionRe.MatchString(q):
+		case newPwRe.MatchString(q):
+			renews = true
+		case !renews:
+			f.login[i], asked = true, true
+			f.repeated[i] = f.pwUsed && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
+		}
+	}
+	// In one form with the login question nothing is said about that yet.
+	f.renewing = f.renewing || renews && f.asked && !asked
+	f.asked = f.asked || asked
+}
+
+// sent passes on the password of a round that asked for the account's; one
+// about a code or a new password leaves what the one before it said.
+func (f *kiAutofill) sent(answers []string) {
+	if f == nil || f.sends == nil {
 		return
 	}
-	for i, q := range questions {
-		if newPwRe.MatchString(q) {
-			f.newSent = true
-			return
-		}
-		if pwQuestionRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
-			f.sends(answers[i])
-			return
-		}
+	if i := slices.Index(f.login, true); i >= 0 {
+		f.sends(answers[i])
 	}
 }
 
@@ -646,9 +663,9 @@ func (f *kiAutofill) answer(questions []string, echos []bool) ([]string, []int) 
 		}
 		return answers, missing
 	}
+	f.look(questions)
 	usedPw, usedTotp := false, false
 	for i, q := range questions {
-		f.newAsked = f.newAsked || newPwRe.MatchString(q)
 		echo := i < len(echos) && echos[i]
 		switch {
 		case echo:
@@ -678,17 +695,9 @@ func (f *kiAutofill) answer(questions []string, echos []bool) ([]string, []int) 
 	return answers, missing
 }
 
-// refused reports that q asks again for what was answered before: the
-// server did not take the saved password or code.
-func (f *kiAutofill) refused(q string) bool {
-	if f == nil {
-		return false
-	}
-	if otpQuestionRe.MatchString(q) {
-		return f.totpUsed
-	}
-	return f.pwUsed && !f.newAsked && pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
-}
+// refused reports that question i of the round asks again for what was
+// answered before: the server did not take the saved password or code.
+func (f *kiAutofill) refused(i int) bool { return f != nil && f.repeated[i] }
 
 func interactivePasswordPrompt(l *hopLogin) func() (string, error) {
 	return func() (string, error) {
