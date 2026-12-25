@@ -484,6 +484,9 @@ func TestSSHConfigEndlessJumpNames(t *testing.T) {
 	if _, err := SaveSSHConfigHost(cfg, sshconfig.HostLines{Name: "app"}, nil, filepath.Join(home, ".ssh/lone"), nil); err == nil || !strings.Contains(err.Error(), "come to an end") {
 		t.Errorf("%v", err)
 	}
+	if h := fetchSSH(t, map[string]any{"path": filepath.Join(home, ".ssh/lone")})["seed"]; h == nil || len(h.Jumps) == 0 || len(h.Jumps[0].Host) <= maxHostName {
+		t.Errorf("a jump host left out: %+v", h)
+	}
 	if fetchSSH(t, cfg)["seed"] == nil || len(SSHConfigJumpUsers([]map[string]any{cfg}, "gate").Hosts) != 0 {
 		t.Error("the folder on it")
 	}
@@ -594,6 +597,7 @@ func TestSSHConfigIncludeAndOrder(t *testing.T) {
 		"a pattern with a key":     {db, "Host d*\n  IdentityFile ~/.ssh/two\n", true},
 		"the same name with a key": {db, "Host db\n  IdentityFile ~/.ssh/two\n", true},
 		"a forward on that port":   {"Host db\n  LocalForward 4000 two.example.com:80\n", "Host db\n  LocalForward 4000 one.example.com:80\n", true},
+		"forwards on two ports":    {"Host db\n  LocalForward 4000 a.example.com:80\n", "Host *\n  LocalForward 5000 b.example.com:80\n", false},
 		"other settings":           {db, "Host *\n  ServerAliveCountMax 3\n", false},
 		"only in the app's file":   {"Host *\n  IdentityFile ~/.ssh/one\n", "Host a b\n  IdentityFile ~/.ssh/two\n", false},
 	} {

@@ -311,7 +311,9 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, e
 		for i, h := range e.ProxyJump {
 			user, host, at := sshconfig.Hop(h)
 			if len(host) > maxHostName { // "ProxyJump %h.%h" doubles it at every step
-				return hops
+				// Not left out: the host would be dialled without it.
+				hops = append(hops, SSHConfigJump{Host: host, User: user, Port: at})
+				continue
 			}
 			j := byName[host]
 			if j == nil {
