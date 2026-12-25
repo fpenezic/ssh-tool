@@ -4291,7 +4291,7 @@ export class CopyKeyResult {
 }
 
 /**
- * CredentialSession is an open session that signed in with a credential.
+ * CredentialSession is an open session on a secret its credential no longer has.
  */
 export class CredentialSession {
     /**
@@ -4314,14 +4314,6 @@ export class CredentialSession {
              * @type {string}
              */
             this["kind"] = "";
-        }
-        if (!("since" in $$source)) {
-            /**
-             * Since tells a session from the one that a reconnect puts in its place.
-             * @member
-             * @type {number}
-             */
-            this["since"] = 0;
         }
 
         Object.assign(this, $$source);

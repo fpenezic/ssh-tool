@@ -479,7 +479,7 @@ func TestJumpPoolDrop(t *testing.T) {
 // keep it and it is named until the last of them ends.
 func TestJumpPoolRetiresABastionOnAnOldSecret(t *testing.T) {
 	p, built, cleaned := newTestPool()
-	p.credentials = func(*ssh.Client) ([]string, time.Time) { return []string{"k"}, time.UnixMilli(1) }
+	p.credentials = func(*ssh.Client) sshlayer.Logins { return sshlayer.Logins{"k": time.UnixMilli(1)} }
 	get := func(target string) func() {
 		t.Helper()
 		_, release, _, err := p.acquire(context.Background(), jumpSettings("bastion", target), sshlayer.JumpPrefixDeps{})
@@ -508,12 +508,12 @@ func TestJumpPoolRetiresABastionOnAnOldSecret(t *testing.T) {
 	if n := atomic.LoadInt32(built); n != 2 {
 		t.Fatalf("built %d, the new session rides the old bastion", n)
 	}
-	if got := p.signedInWith("k"); len(got) != 2 {
+	if got := p.signedInWith("k", time.Now()); len(got) != 2 {
 		t.Errorf("in use: %+v", got)
 	}
 	first()
 	closed(1)
-	if got := p.signedInWith("k"); len(got) != 1 || len(p.left) != 0 {
+	if got := p.signedInWith("k", time.Now()); len(got) != 1 || len(p.left) != 0 {
 		t.Errorf("after the last rider: %+v, left %d", got, len(p.left))
 	}
 	second() // idle: closed at once
@@ -525,7 +525,7 @@ func TestJumpPoolRetiresABastionOnAnOldSecret(t *testing.T) {
 // keeps it, the next one signs in anew.
 func TestJumpPoolSecretReplacedDuringTheBuild(t *testing.T) {
 	p, built, _ := newTestPool()
-	p.credentials = func(*ssh.Client) ([]string, time.Time) { return []string{"k"}, time.UnixMilli(1) }
+	p.credentials = func(*ssh.Client) sshlayer.Logins { return sshlayer.Logins{"k": time.UnixMilli(1)} }
 	build := p.build
 	p.build = func(ctx context.Context, s *store.ResolvedSettings, deps sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error) {
 		if atomic.LoadInt32(built) == 0 {

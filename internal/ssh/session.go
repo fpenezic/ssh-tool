@@ -272,13 +272,11 @@ type Session struct {
 	NetworkVia string
 	// Credentials are the ids of the credentials that let the hops in: not one
 	// that was refused or stood back for a password of the host's own.
-	Credentials []string
-	// SignedInAt is when they did.
-	SignedInAt time.Time
-	conn       ssh.Conn      // top-of-chain client connection
-	stack      []*ssh.Client // chain of clients (last one is the target)
-	channel    ssh.Channel
-	requests   <-chan *ssh.Request
+	Credentials Logins
+	conn        ssh.Conn      // top-of-chain client connection
+	stack       []*ssh.Client // chain of clients (last one is the target)
+	channel     ssh.Channel
+	requests    <-chan *ssh.Request
 
 	stdin  io.WriteCloser
 	closed chan struct{}
@@ -840,10 +838,11 @@ func connect(
 	if check != nil { // nothing waits for the user
 		authBudget = quietAuthBudget
 	}
-	var letIn []string // credentials that let a hop in
+	letIn := Logins{}
 	if startHop > 0 {
-		ids, _ := ChainCredentials(prev)
-		letIn = append(letIn, ids...)
+		for id, read := range ChainCredentials(prev) {
+			letIn.note(id, read)
+		}
 	}
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]
@@ -861,6 +860,7 @@ func connect(
 		}
 		var methods []ssh.AuthMethod
 		var material *AuthMaterial
+		read := time.Now()
 		if h.AuthRef != nil {
 			cred, err := db.GetCredential(*h.AuthRef)
 			if err != nil {
@@ -1118,7 +1118,7 @@ func connect(
 		prev = client
 		login.done()
 		if login.byCredential() {
-			letIn = append(letIn, *h.AuthRef)
+			letIn.note(*h.AuthRef, read)
 		}
 		report(CheckEvent{Hop: i, Phase: "ok"})
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
@@ -1139,7 +1139,6 @@ func connect(
 			closed:        make(chan struct{}),
 			NetworkVia:    networkVia,
 			Credentials:   letIn,
-			SignedInAt:    time.Now(),
 			releasePrefix: releasePrefix,
 			tunnelOnly:    true,
 		}
@@ -1218,7 +1217,6 @@ func connect(
 		closed:        make(chan struct{}),
 		NetworkVia:    networkVia,
 		Credentials:   letIn,
-		SignedInAt:    time.Now(),
 		releasePrefix: releasePrefix,
 	}
 

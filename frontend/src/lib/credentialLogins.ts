@@ -12,7 +12,7 @@ export function signsInWith(connId: string, credId: string): boolean {
 }
 
 export function connectionsWith(credId: string) {
-  return tree.connections.filter((c) => signsInWith(c.id, credId));
+  return tree.everyConnection().filter((c) => signsInWith(c.id, credId));
 }
 
 /** What the credential of an inventory folder's hosts is. */

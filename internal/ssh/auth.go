@@ -623,6 +623,7 @@ var (
 	// newPwRe: about a password to come. Narrower than pwChangeRe, which also
 	// matches "try again".
 	newPwRe    = regexp.MustCompile(`(?i)\bnew\b|retype|re-enter|\bconfirm`)
+	retryRe    = regexp.MustCompile(`(?i)try again|denied|incorrect|wrong|sorry`)
 	pwChangeRe = regexp.MustCompile(`(?i)\bnew\b|retype|again|confirm|current|old`)
 )
 
@@ -678,7 +679,7 @@ func (f *kiAutofill) refused(q string) bool {
 	if otpQuestionRe.MatchString(q) {
 		return f.totpUsed
 	}
-	return f.pwUsed && pwQuestionRe.MatchString(q) && !pwChangeRe.MatchString(q)
+	return f.pwUsed && pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
 }
 
 func interactivePasswordPrompt(l *hopLogin) func() (string, error) {

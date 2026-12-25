@@ -307,22 +307,26 @@ func BuildJumpChainVia(
 	return dialChain(ctx, db, vault, full[:len(full)-1], settings, hostKeyCB, algoLookup, connectTimeout)
 }
 
-// chainCredentials: a chain's last client -> chainLogin, for the sessions that
+// Logins are the credentials that let hops in, by id, with the time their
+// secret was read: one replaced after that is still the old one there.
+type Logins map[string]time.Time
+
+func (l Logins) note(id string, read time.Time) {
+	if at, ok := l[id]; !ok || read.Before(at) {
+		l[id] = read
+	}
+}
+
+// chainCredentials: a chain's last client -> its Logins, for the sessions that
 // go through it (Session.Credentials).
 var chainCredentials sync.Map
 
-// chainLogin is what let the hops of a chain in, and when.
-type chainLogin struct {
-	credentials []string
-	at          time.Time
-}
-
-// ChainCredentials are the credentials that let the hops up to last in, for a
-// client from BuildJumpChainVia, and when they did.
-func ChainCredentials(last *ssh.Client) ([]string, time.Time) {
+// ChainCredentials are the logins of the hops up to last, for a client from
+// BuildJumpChainVia. Not to be changed.
+func ChainCredentials(last *ssh.Client) Logins {
 	l, _ := chainCredentials.Load(last)
-	c, _ := l.(chainLogin)
-	return c.credentials, c.at
+	c, _ := l.(Logins)
+	return c
 }
 
 func dialChain(
@@ -371,7 +375,7 @@ func dialChainFrom(
 
 	var (
 		clients    []*ssh.Client
-		letIn      []string // the credentials that did
+		letIn      = Logins{}
 		prev       = initialPrev
 		networkVia string // first hop transport, for the caller's indicator
 	)
@@ -398,6 +402,7 @@ func dialChainFrom(
 		}
 		var methods []ssh.AuthMethod
 		var material *AuthMaterial
+		read := time.Now()
 		if h.AuthRef != nil {
 			cred, err := db.GetCredential(*h.AuthRef)
 			if err != nil {
@@ -518,11 +523,11 @@ func dialChainFrom(
 		clients = append(clients, client)
 		login.done()
 		if login.byCredential() {
-			letIn = append(letIn, *h.AuthRef)
+			letIn.note(*h.AuthRef, read)
 		}
 		prev = client
 	}
 	last := clients[len(clients)-1]
-	chainCredentials.Store(last, chainLogin{letIn, time.Now()})
+	chainCredentials.Store(last, letIn)
 	return last, func() { chainCredentials.Delete(last); closeAll() }, networkVia, nil
 }

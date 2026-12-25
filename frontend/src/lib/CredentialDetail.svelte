@@ -7,7 +7,7 @@
   import { expiryInfo } from "./credExpiry";
   import { issues } from "./issues.svelte";
   import { expandedCredentials } from "./treeState.svelte";
-  import { api, type CredentialSession, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
+  import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
   import CredentialLogins from "./CredentialLogins.svelte";
   import { signsInWith as signsIn } from "./credentialLogins";
@@ -497,10 +497,10 @@
   let rotating = $state(false);
   let rotateErr = $state<string | null>(null);
 
-  // The sessions open when a secret was replaced, for the note under "Used by".
-  let changed = $state<Record<string, CredentialSession[]>>({});
-  function noteChange(credId: string, open: CredentialSession[]) {
-    changed[credId] = [...(changed[credId] ?? []), ...open];
+  // How often a secret was replaced here, for the note under "Used by".
+  let changed = $state<Record<string, number>>({});
+  function noteChange(credId: string) {
+    changed[credId] = (changed[credId] ?? 0) + 1;
   }
 
   async function doRotateKey() {
@@ -516,18 +516,14 @@
     };
     rotating = true; rotateErr = null;
     try {
-      const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
-      const newest = async () => (await api.credentialsSecretHistory(id).catch(() => null))?.[0]?.id;
-      const before = await newest();
       await api.credentialsRotateKey(req);
-      const after = await newest();
       await credentials.load();
       rotateOpen = false;
       rotatePem = "";
       rotatePassphrase = "";
-      noteChange(id, open);
+      noteChange(id);
       if (secretHistoryOpen) void loadSecretHistory();
-      toast.ok("Key replaced." + (after && after !== before ? " The old one is kept under Previous secrets." : ""));
+      toast.ok("Key replaced. The old one is kept under Previous secrets.");
     } catch (e: any) { rotateErr = errMsg(e); }
     finally { rotating = false; }
   }
@@ -543,12 +539,11 @@
     const id = cred.id, password = newPassword;
     pwRotating = true; pwRotateErr = null;
     try {
-      const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
       await api.credentialsRotatePassword(id, password);
       await credentials.load();
       pwRotateOpen = false;
       newPassword = "";
-      noteChange(id, open);
+      noteChange(id);
       toast.ok("Password saved");
     } catch (e: any) { pwRotateErr = errMsg(e); }
     finally { pwRotating = false; }
@@ -1245,7 +1240,7 @@
     {/if}
 
     {#key cred.id}
-      <CredentialLogins {cred} changed={changed[cred.id] ?? null} />
+      <CredentialLogins {cred} changed={changed[cred.id] ?? 0} />
     {/key}
 
     <!-- History -->
