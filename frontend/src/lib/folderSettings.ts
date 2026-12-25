@@ -141,13 +141,18 @@ function under(folderId: string): Row[] {
 // How often an item was moved: undo is about the last move only.
 const moves = new Map<string, number>();
 
+/** Loads the hosts of inventory folders that were never opened, which a move
+ *  asks about (setOnAll). Before anything else is read off the tree. */
+export async function readHosts(folderIds: string[]) {
+  const closed = folderIds.flatMap(under).flatMap((r) => (r.id.startsWith("hosts:") && !tree.dynamicEntries[r.id.slice(6)] ? [r.id.slice(6)] : []));
+  await Promise.all(closed.map((id) => tree.loadDynamicEntries(id)));
+}
+
 /** Call before a move, with what is about to go. */
-export async function beforeMove(connIds: string[], folderIds: string[] = []): Promise<MovedFrom> {
+export function beforeMove(connIds: string[], folderIds: string[] = []): MovedFrom {
   const conns = connIds.flatMap((id) => tree.connectionById(id) ?? []);
   const folders = folderIds.flatMap((id) => tree.folderById(id) ?? []);
   const ssh: Row[] = [...conns.filter(isSsh), ...folders.flatMap((f) => under(f.id))];
-  // The hosts of a folder that was never opened, for setOnAll.
-  await Promise.all(ssh.flatMap((c) => (c.id.startsWith("hosts:") && !tree.dynamicEntries[c.id.slice(6)] ? [tree.loadDynamicEntries(c.id.slice(6))] : [])));
   return {
     items: [
       ...folders.map((f): Item => ({ kind: "folder", id: f.id, parent: f.parent_id ?? null, sort: f.sort_order })),

@@ -12,7 +12,7 @@ import { catalogBindGate } from "./catalogBindGate.svelte";
 import { vncSessions } from "./vncState.svelte.ts";
 import { kafkaTabs, kafkaEnabledFor } from "./kafkaState.svelte";
 import { connectionCheck } from "./connectionCheck.svelte";
-import { afterMove, beforeMove } from "./folderSettings";
+import { afterMove, beforeMove, readHosts } from "./folderSettings";
 import { serviceCards, toggleCard } from "./serviceCards.svelte.ts";
 import { dbTabs, dbEnabledFor, dbTabTitle, dbTargetsFor, dbTreeRows } from "./dbState.svelte";
 import { askLogin } from "./loginModal.svelte.ts";
@@ -293,7 +293,8 @@ class ConnectionActionsStore {
     const m = this.movePending;
     this.movePending = null;
     if (!m) return;
-    const was = await beforeMove(m.connIds, m.folderIds);
+    await readHosts(m.folderIds);
+    const was = beforeMove(m.connIds, m.folderIds);
     // Run sequentially: parallel updates against the same SQLite file
     // produce "database is locked" failures which the IPC layer swallows
     // - we'd then see ~50% of the rows actually move and no error.
