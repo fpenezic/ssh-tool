@@ -293,7 +293,7 @@ class ConnectionActionsStore {
     const m = this.movePending;
     this.movePending = null;
     if (!m) return;
-    const was = beforeMove(m.connIds, m.folderIds);
+    const was = await beforeMove(m.connIds, m.folderIds);
     // Run sequentially: parallel updates against the same SQLite file
     // produce "database is locked" failures which the IPC layer swallows
     // - we'd then see ~50% of the rows actually move and no error.
