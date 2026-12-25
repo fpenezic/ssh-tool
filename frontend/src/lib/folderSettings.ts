@@ -106,10 +106,18 @@ export function loginOf(c: Row): Login {
   return out;
 }
 
-// The hosts of an inventory folder as one row: they take what it gives.
+// The hosts of an inventory folder as one row: they take what it gives, but
+// for what an ssh config sets on every one of them.
 function hostsOf(folderId: string): Row | null {
   const f = tree.dynamicFolders[folderId] && tree.folderById(folderId);
-  return f ? { id: `hosts:${folderId}`, name: `Hosts of ${f.name}`, overrides: {}, folder_id: folderId } : null;
+  if (!f) return null;
+  const own: InheritableSettings = {};
+  const hosts = (tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config);
+  const all = (has: (h: any) => unknown) => hosts.length > 0 && hosts.every((h) => h && has(h));
+  if (all((h) => h.user)) own.username = "their own";
+  if (all((h) => h.port)) own.port = 22;
+  if (all((h) => h.direct || h.jumps?.length)) own.jump_host = { kind: "none" } as InheritableSettings["jump_host"];
+  return { id: `hosts:${folderId}`, name: `Hosts of ${f.name}`, overrides: own, folder_id: folderId };
 }
 
 const isSsh = (c: Connection) => !c.catalog_id && (!c.protocol || c.protocol === "ssh");

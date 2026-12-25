@@ -847,10 +847,12 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 // keepPreviousSecret stores prev as a history entry; forget takes it out again.
 func (s *Service) keepPreviousSecret(credID, prev, note string) (forget func(), err error) {
 	account := HistoryVaultAccountKey()
-	drop := func() {
-		if err := s.Vault.DeleteStored(account); err != nil {
+	drop := func() bool {
+		err := s.Vault.DeleteStored(account)
+		if err != nil {
 			log.Printf("secret history: %v", err)
 		}
+		return err == nil
 	}
 	if err := s.Vault.Put(account, prev); err != nil {
 		return nil, err
@@ -861,7 +863,9 @@ func (s *Service) keepPreviousSecret(credID, prev, note string) (forget func(), 
 		return nil, err
 	}
 	return func() {
-		drop()
+		if !drop() {
+			return // the row stays: it alone names what is left in the vault
+		}
 		if _, err := s.DB.DeleteSecretHistory(row.ID); err != nil {
 			log.Printf("secret history: %v", err)
 		}
