@@ -24,8 +24,7 @@ function origin(connId: string | undefined, field: "auth_ref" | "username", valu
 export function refusedText(d: PromptData): string {
   const what: string[] = [];
   if (d.refused_key) what.push(`${d.refused_key}${origin(d.connection_id, "auth_ref", d.refused_key_id)}`);
-  if (d.refused_password) what.push("the saved password");
+  if (d.refused_password) what.push(what.length ? "the saved password" : "The saved password");
   if (!what.length) return "";
-  const text = `${what.join(" and ")} ${what.length > 1 ? "were" : "was"} refused${d.user ? ` for user ${d.user}${origin(d.connection_id, "username", d.user)}` : ""}.`;
-  return text[0].toUpperCase() + text.slice(1);
+  return `${what.join(" and ")} ${what.length > 1 ? "were" : "was"} refused${d.user ? ` for user ${d.user}${origin(d.connection_id, "username", d.user)}` : ""}.`;
 }

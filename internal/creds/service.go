@@ -838,12 +838,14 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 func (s *Service) keepPreviousSecret(credID, prev, note string) {
 	histAccount := HistoryVaultAccountKey()
 	if err := s.Vault.Put(histAccount, prev); err != nil {
+		log.Printf("secret history: %v", err)
 		return
 	}
 	row, err := s.DB.AppendSecretHistory(credID, histAccount, note, "user")
 	if err != nil {
 		// Vault entry orphaned but harmless; the next rotation will
 		// produce a fresh row and this one will never be referenced.
+		log.Printf("secret history: %v", err)
 		return
 	}
 	_ = row

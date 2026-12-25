@@ -25,9 +25,10 @@
   }
   $effect(() => {
     if (!changed?.length) { old = []; return; }
-    void lookOld();
-    const t = setInterval(() => void lookOld(), 3000);
-    return () => { clearInterval(t); seq++; };
+    let t: ReturnType<typeof setTimeout>, over = false;
+    const look = async () => { await lookOld(); if (!over) t = setTimeout(look, 3000); };
+    void look();
+    return () => { over = true; clearTimeout(t); seq++; };
   });
   const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
   const shells = $derived(old.filter((s) => s.kind === "ssh"));

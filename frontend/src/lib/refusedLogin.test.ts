@@ -24,7 +24,7 @@ describe("refusedText", () => {
   });
   it("takes no credential set on the connection for its own", () => {
     (tree as any).allConnections = [conn("x", "g", { auth_ref: "" })];
-    expect(refusedText({ connection_id: "x", refused_key: "K", refused_key_id: "k" })).toBe("K was refused.");
+    expect(refusedText({ connection_id: "x", refused_key: "k-prod", refused_key_id: "k" })).toBe("k-prod was refused.");
   });
   it("is empty when nothing was tried", () => expect(refusedText({ user: "me", connection_id: "web1" })).toBe(""));
 });

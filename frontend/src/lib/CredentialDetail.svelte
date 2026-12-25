@@ -517,14 +517,17 @@
     rotating = true; rotateErr = null;
     try {
       const open = (await api.credentialSessions(id).catch(() => null)) ?? [];
+      const newest = async () => (await api.credentialsSecretHistory(id).catch(() => null))?.[0]?.id;
+      const before = await newest();
       await api.credentialsRotateKey(req);
+      const after = await newest();
       await credentials.load();
       rotateOpen = false;
       rotatePem = "";
       rotatePassphrase = "";
       noteChange(id, open);
       if (secretHistoryOpen) void loadSecretHistory();
-      toast.ok("Key replaced. The old one is kept under Previous secrets.");
+      toast.ok("Key replaced." + (after && after !== before ? " The old one is kept under Previous secrets." : ""));
     } catch (e: any) { rotateErr = errMsg(e); }
     finally { rotating = false; }
   }
