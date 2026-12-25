@@ -415,10 +415,20 @@ func (p *jumpPool) stopAll() {
 	entries := slices.Concat(slices.Collect(maps.Values(p.entries)), slices.Collect(maps.Keys(p.left)))
 	p.entries, p.left = map[string]*jumpEntry{}, nil
 	p.mu.Unlock()
+	var closing sync.WaitGroup
 	for _, e := range entries {
 		if e.stopTimer != nil {
 			e.stopTimer.Stop()
 		}
-		e.close()
+		closing.Go(e.close)
+	}
+	done := make(chan struct{})
+	go func() { closing.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(stopAllWait): // one that went silent must not hold up the quit
 	}
 }
+
+// stopAllWait bounds how long a quit waits for the bastions to close.
+var stopAllWait = 2 * time.Second

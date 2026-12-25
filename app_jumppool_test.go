@@ -545,3 +545,25 @@ func TestJumpPoolSecretReplacedDuringTheBuild(t *testing.T) {
 		t.Errorf("open bastions: %+v", got)
 	}
 }
+
+// A bastion that does not answer does not keep the app from quitting, and one
+// out of the pool is closed as well.
+func TestJumpPoolStopAllDoesNotHang(t *testing.T) {
+	old := stopAllWait
+	stopAllWait = 50 * time.Millisecond
+	defer func() { stopAllWait = old }()
+	p, _, cleaned := newTestPool()
+	p.credentials = func(*ssh.Client) sshlayer.Logins { return sshlayer.Logins{"k": time.UnixMilli(1)} }
+	if _, _, _, err := p.acquire(context.Background(), jumpSettings("a", "10.0.0.1"), sshlayer.JumpPrefixDeps{}); err != nil {
+		t.Fatal(err)
+	}
+	p.retire("k")
+	silent := make(chan struct{})
+	defer close(silent)
+	p.entries["silent"] = &jumpEntry{client: &ssh.Client{}, cleanup: func() { <-silent }}
+	start := time.Now()
+	p.stopAll()
+	if d := time.Since(start); d > 5*time.Second || atomic.LoadInt32(cleaned) != 1 {
+		t.Errorf("took %v, closed %d", d, atomic.LoadInt32(cleaned))
+	}
+}

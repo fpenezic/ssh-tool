@@ -780,6 +780,7 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 			uerr = s.Vault.Delete(vk)
 		}
 		if uerr != nil {
+			s.replaced(id)
 			return fmt.Errorf("%w; the previous key could not be put back either: %v", err, uerr)
 		}
 		forget()
