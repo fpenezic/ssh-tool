@@ -496,7 +496,10 @@
     workspaces.markDirty(id, ...before);
     const w = id ? workspaces.byId(id) : null;
     if (w) toast.info(`Added, but the workspace "${w.name}" is not saved yet. Click to save it.`, 8000, () => {
-      workspaces.overwrite(w.id, w.name).then(() => toast.ok(`Workspace "${w.name}" saved`)).catch((e) => toast.err(errMsg(e)));
+      const now = workspaces.byId(w.id);
+      // Closed meanwhile, "overwrite" would take every open tab.
+      if (!now || !workspaces.isOpen(w.id)) return void toast.info(`The workspace "${w.name}" is closed, nothing was saved.`);
+      workspaces.overwrite(now.id, now.name).then(() => toast.ok(`Workspace "${w.name}" saved`)).catch((e) => toast.err(errMsg(e)));
     });
   }
 

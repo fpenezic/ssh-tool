@@ -119,4 +119,11 @@ describe("a dead bastion behind a VPN that works", () => {
     expect(explain("target web: dial: dial tcp 192.0.2.1:22: connect: no route to host").hint).toContain("needs a VPN");
     expect(explain('jump gw: dial: via tunnel office: connect tcp 192.0.2.1:22: no route to host (direct dial failed too: i/o timeout)').hint).toContain('The VPN "office" works');
   });
+  it("goes by what the VPN met, and does not make up an answer", () => {
+    const both = "jump gw: dial: via tunnel office: connect tcp 192.0.2.1:22: connection was refused (direct dial failed too: dial tcp 192.0.2.1:22: connect: no route to host)";
+    expect(explain(both).summary).toBe("Connection refused at jump host (gw)");
+    const f = explain('jump gw: dial: through VPN "office": socks connect tcp 127.0.0.1:4->192.0.2.1:22: unknown error connection refused');
+    expect(f.summary).toBe("No answer at jump host (gw)");
+    expect(f.hint).not.toContain("answers");
+  });
 });
