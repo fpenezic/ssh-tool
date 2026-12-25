@@ -170,14 +170,42 @@ func (b *VncBridge) handle(w http.ResponseWriter, r *http.Request) {
 
 // relay copies bytes both directions until either side closes, then
 // tears the other down so neither goroutine leaks.
-func relay(a, b io.ReadWriteCloser) {
-	done := make(chan struct{}, 2)
-	go func() { io.Copy(a, b); done <- struct{}{} }()
-	go func() { io.Copy(b, a); done <- struct{}{} }()
-	<-done
-	a.Close()
-	b.Close()
+func relay(client, up io.ReadWriteCloser) {
+	fromServer, toServer := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(fromServer)
+		// The version goes out as a message of its own. A server that refuses
+		// sends version, refusal and reason at once and hangs up; noVNC reads
+		// the version and looks at the rest only when another message comes.
+		version := make([]byte, rfbVersionLen)
+		n, err := io.ReadFull(up, version)
+		if n > 0 {
+			if _, werr := client.Write(version[:n]); werr != nil {
+				return
+			}
+		}
+		if err == nil {
+			io.Copy(client, up)
+		}
+	}()
+	go func() { defer close(toServer); io.Copy(up, client) }()
+	select {
+	case <-fromServer:
+	case <-toServer:
+		// Maybe only because the server hung up: what it said last still counts.
+		select {
+		case <-fromServer:
+		case <-time.After(relayDrain):
+		}
+	}
+	client.Close()
+	up.Close()
 }
+
+// rfbVersionLen is the length of "RFB 003.008\n", the first thing a server says.
+const rfbVersionLen = 12
+
+const relayDrain = time.Second
 
 // --- upstream builders ---------------------------------------------------
 

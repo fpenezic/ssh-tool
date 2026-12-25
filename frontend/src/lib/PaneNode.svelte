@@ -844,16 +844,19 @@
           </span>
           <div class="action-group">
             <button
+              class="word"
               class:active={vncScaled}
               title="Toggle fit-to-window scaling"
               onclick={(e) => { e.stopPropagation(); vncCtl?.toggleScale(); }}
             >{vncScaled ? "Fit" : "1:1"}</button>
             <button
+              class="word"
               class:active={vncDotCursor}
               title="Show a dot cursor when the server sends none"
               onclick={(e) => { e.stopPropagation(); vncCtl?.toggleDotCursor(); }}
             >Dot</button>
             <button
+              class="word"
               disabled={vncStatus !== "connected"}
               title="Send Ctrl+Alt+Del"
               onclick={(e) => { e.stopPropagation(); vncCtl?.sendCAD(); }}
@@ -1184,6 +1187,7 @@
     width: auto; padding: 0 4px 0 6px; gap: 2px; position: relative;
     font-size: var(--fs-xs); color: var(--subtext1, var(--text));
   }
+  .pane-actions button.word { width: auto; min-width: 20px; padding: 0 5px; font-size: var(--fs-xs); white-space: nowrap; }
   .pane-actions .tunnel-anchor + .tunnel-anchor { margin-left: 2px; }
   .pane-actions button.cp.open, .pane-actions button.tools.open { background: var(--surface0); color: var(--text); }
   .busy-dot {
