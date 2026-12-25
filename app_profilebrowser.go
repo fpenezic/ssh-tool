@@ -55,7 +55,7 @@ func browserEnded(id string, ran time.Duration) {
 	last := browserProxies.running[id] == 0
 	if ran > 0 && ran <= browserHandover {
 		browserProxies.window[id] = true
-	} else if ran > 0 && last {
+	} else if ran > 0 { // the profile's browser itself, there is one at a time
 		browserProxies.window[id] = false
 	}
 	var p *browserProxy
@@ -173,7 +173,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 		// A window still open would keep sending its pages to the old port,
 		// to whoever has it now.
 		if browserProxies.running[row.ID] > 0 || browserProxies.window[row.ID] {
-			return 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: close its windows and try again (with none open, restart ssh-tool)", browserProxies.ports[row.ID], row.Name)
+			return 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: quit that browser, not only its windows, and try again (if it does not run, restart ssh-tool)", browserProxies.ports[row.ID], row.Name)
 		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0") // the old port got taken
 	}
