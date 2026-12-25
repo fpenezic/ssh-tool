@@ -280,15 +280,16 @@ func checkWay(p *sshconfig.Parsed, name string) error {
 		if way = append(way, at); circle {
 			return fmt.Errorf("the jump hosts go in a circle: %s. Jump host \"none\" makes one of them direct", strings.Join(way, " -> "))
 		}
-		if len(way) > maxHops {
-			return fmt.Errorf("the jump hosts do not come to an end: %s ...", strings.Join(way[:4], " -> "))
+		if len(way) > maxHops || len(at) > maxHostName {
+			return fmt.Errorf("the jump hosts do not come to an end: %.200s ...", strings.Join(way, " -> "))
 		}
 	}
 }
 
 // sameWay: ssh would do the same for both. A file that is read twice lists its
-// settings twice, and one that is read earlier lists them earlier. Only the
-// keys are tried in order; moved: that may have changed, too.
+// settings twice, and one that is read earlier lists them earlier. Order counts
+// for the keys, which are tried one by one, and for forwards, where the first
+// gets a port that two of them ask for; moved: that may have changed, too.
 func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	x, y := *a, *b
 	for _, e := range []*sshconfig.Entry{&x, &y} {
@@ -297,8 +298,8 @@ func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	if !sameSet(x.IdentFile, y.IdentFile) || !sameSet(x.Forwards, y.Forwards) || !sameSet(x.OtherLines, y.OtherLines) {
 		return false
 	}
-	if y.Forwards, y.OtherLines = x.Forwards, x.OtherLines; moved {
-		y.IdentFile = x.IdentFile
+	if y.OtherLines = x.OtherLines; moved {
+		y.IdentFile, y.Forwards = x.IdentFile, x.Forwards
 	}
 	return reflect.DeepEqual(x, y)
 }
@@ -456,7 +457,9 @@ func goesThrough(p *sshconfig.Parsed, from, name string) bool {
 				return true
 			}
 		}
-		_, from, _ = sshconfig.Hop(hops[0])
+		if _, from, _ = sshconfig.Hop(hops[0]); len(from) > maxHostName {
+			return false
+		}
 	}
 	return false
 }

@@ -310,6 +310,9 @@ func sshConfigEntries(parsed *sshconfig.Parsed, pattern, own string) ([]Entry, e
 		var hops []SSHConfigJump
 		for i, h := range e.ProxyJump {
 			user, host, at := sshconfig.Hop(h)
+			if len(host) > maxHostName { // "ProxyJump %h.%h" doubles it at every step
+				return hops
+			}
 			j := byName[host]
 			if j == nil {
 				j = parsed.Lookup(host)
