@@ -188,18 +188,35 @@ func relay(client, up io.ReadWriteCloser) {
 			io.Copy(client, up)
 		}
 	}()
-	go func() { defer close(toServer); io.Copy(up, client) }()
+	w := &failedWrite{w: up}
+	go func() { defer close(toServer); io.Copy(w, client) }()
 	select {
 	case <-fromServer:
 	case <-toServer:
-		// Maybe only because the server hung up: what it said last still counts.
-		select {
-		case <-fromServer:
-		case <-time.After(relayDrain):
+		// When the server hung up, what it said last still counts. When the
+		// console was closed, the server is let go at once: some take one
+		// client at a time, and Reconnect is on its way.
+		if w.failed {
+			select {
+			case <-fromServer:
+			case <-time.After(relayDrain):
+			}
 		}
 	}
 	client.Close()
 	up.Close()
+}
+
+// failedWrite tells a copy that ended on its target from one whose source did.
+type failedWrite struct {
+	w      io.Writer
+	failed bool
+}
+
+func (f *failedWrite) Write(b []byte) (int, error) {
+	n, err := f.w.Write(b)
+	f.failed = f.failed || err != nil
+	return n, err
 }
 
 // rfbVersionLen is the length of "RFB 003.008\n", the first thing a server says.
