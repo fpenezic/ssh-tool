@@ -795,7 +795,8 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 			// short connect timeout leaves it nothing and it fails at once.
 			tctx, tcancel := withDialFloor(ctx, tunnelDialFloor)
 			defer tcancel()
-			return t.DialContext(tctx, network, addr)
+			c, err := t.DialContext(tctx, network, addr)
+			return c, throughVPN(row.Name, err)
 		}, nil
 	}
 	a.reportTunnelStep(hookCtx, row, "")
@@ -809,8 +810,20 @@ func (a *App) wgDialerForCtx(hookCtx context.Context, profileID string) (sshlaye
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		report(ctx, "tunnel")
 		sshlayer.ReportProgress(ctx, "Connecting to "+addr+" via VPN "+row.Name)
-		return t.DialContext(ctx, network, addr)
+		c, err := t.DialContext(ctx, network, addr)
+		return c, throughVPN(row.Name, err)
 	}, nil
+}
+
+// throughVPN marks a dial that a running VPN carried and the other side did
+// not take: the VPN itself is not what to look at (connectErrors.ts reads it).
+// One whose VPN is silent says so already.
+func throughVPN(name string, err error) error {
+	var silent *wg.SilentError
+	if err == nil || errors.As(err, &silent) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("through VPN %q: %w", name, err)
 }
 
 // reportTunnelStep says whether the connect starts the profile's tunnel
@@ -1478,6 +1491,7 @@ func (a *App) NetworkProfileDelete(id string) error {
 	if err := a.db.DeleteNetworkProfile(id); err != nil {
 		return err
 	}
+	closeBrowserProxy(id)
 	a.recordAudit("network.profile.delete", id, map[string]string{"name": row.Name})
 	// A network slot bound to it falls back to its unbound marker.
 	go a.rematerialiseCatalogs()
@@ -1487,7 +1501,9 @@ func (a *App) NetworkProfileDelete(id string) error {
 // NetworkProfileStop tears down a running tunnel (connections dialed
 // through it drop, like killing a session).
 func (a *App) NetworkProfileStop(id string) {
+	holdStopped(id) // first: a tab's reconnect may be under way
 	a.tunnelStop(id)
+	closeBrowserProxy(id)
 	EventsEmit("network_tunnel_changed", id)
 }
 
@@ -1519,6 +1535,7 @@ func (a *App) NetworkProfileSetPolicy(id, mode string, paused bool) (*NetworkPro
 	}
 	if paused {
 		a.tunnelStop(id)
+		closeBrowserProxy(id)
 	}
 	a.recordAudit("network.profile.policy", id, map[string]string{"mode": mode, "paused": fmt.Sprintf("%t", paused)})
 	EventsEmit("network_tunnel_changed", id)

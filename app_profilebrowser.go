@@ -6,7 +6,9 @@ package main
 // and everything else out directly, so the customer's intranet opens
 // while the internet stays on the normal network. Browsers cannot send
 // SOCKS credentials, so this proxy has none - like the SSH dynamic
-// forwards - and listens on 127.0.0.1 only, closing after an idle spell.
+// forwards - and listens on 127.0.0.1 only. It closes with the browser, with
+// the VPN (Disconnect, Pause) and after an idle spell, and is listed under
+// Tunnels while it is open.
 // Web bookmarks in the tree (protocol "web") open through it.
 
 import (
@@ -17,6 +19,7 @@ import (
 	"net"
 	"net/netip"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +31,10 @@ import (
 )
 
 const browserProxyIdle = 30 * time.Minute
+
+// browserHandover is longer than a browser runs that only hands its page to
+// one that is open already.
+const browserHandover = 10 * time.Second
 
 type browserProxy struct {
 	ln       net.Listener
@@ -73,6 +80,11 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		Persistent:     true, // logins to the customer's tools survive
 		ProfileBaseDir: store.DataDir(),
 		ProfileKey:     "vpn-" + id,
+		OnExit: func(ran time.Duration) {
+			if ran > browserHandover {
+				closeBrowserProxy(id)
+			}
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +115,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 	browserProxies.m[row.ID] = p
 	browserProxies.ports[row.ID] = port
 	id := row.ID
+	EventsEmit("tunnels_changed", id)
 	log.Printf("network: browser proxy for %q on 127.0.0.1:%d", row.Name, port)
 	go func() {
 		for {
@@ -136,17 +149,53 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 				continue
 			}
 			browserProxies.Lock()
-			if browserProxies.m[id] == p {
-				delete(browserProxies.m, id)
-			}
+			mine := browserProxies.m[id] == p
 			browserProxies.Unlock()
-			_ = ln.Close()
-			log.Printf("network: browser proxy for profile %s idle, closed", id)
+			if mine {
+				closeBrowserProxy(id)
+				log.Printf("network: browser proxy for profile %s idle, closed", id)
+			}
 			return
 		}
 	}()
 	return port, nil
 }
+
+// closeBrowserProxy stops listening for a profile's browser. The next Browser on
+// it opens the same port again, for a window that is still there.
+func closeBrowserProxy(id string) {
+	browserProxies.Lock()
+	p := browserProxies.m[id]
+	delete(browserProxies.m, id)
+	browserProxies.Unlock()
+	if p != nil {
+		_ = p.ln.Close()
+		EventsEmit("tunnels_changed", id)
+	}
+}
+
+// BrowserProxy is the open port of a profile's browser, for the Tunnels list.
+type BrowserProxy struct {
+	ProfileID string `json:"profile_id"`
+	Name      string `json:"name"`
+	Port      int    `json:"port"`
+	Active    int    `json:"active"` // connections through it now
+}
+
+func (a *App) BrowserProxiesList() []BrowserProxy {
+	browserProxies.Lock()
+	defer browserProxies.Unlock()
+	out := []BrowserProxy{}
+	for id, p := range browserProxies.m {
+		p.mu.Lock()
+		out = append(out, BrowserProxy{ProfileID: id, Name: a.networkProfileName(&id), Port: p.port, Active: p.active})
+		p.mu.Unlock()
+	}
+	slices.SortFunc(out, func(x, y BrowserProxy) int { return strings.Compare(x.Name, y.Name) })
+	return out
+}
+
+func (a *App) BrowserProxyClose(profileID string) { closeBrowserProxy(profileID) }
 
 func stopBrowserProxies() {
 	browserProxies.Lock()

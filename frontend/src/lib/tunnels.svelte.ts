@@ -7,7 +7,7 @@
 // double-click means "open a terminal" or "start the tunnel".
 
 import { askOpen } from "./askOpen";
-import { api, type ForwardStatus, type TunnelInfo } from "./api";
+import { api, type BrowserProxy, type ForwardStatus, type TunnelInfo } from "./api";
 import { EventsOn } from "./wailsRuntime";
 import { errMsg } from "./connectErrors";
 import { toast } from "./toast.svelte.ts";
@@ -21,6 +21,7 @@ const isMainWindow = typeof window === "undefined" ||
 
 class TunnelsStore {
   list = $state<TunnelInfo[]>([]);
+  browsers = $state<BrowserProxy[]>([]); // open ports of VPN browsers
   private subscribed = false;
   // Tunnels started by hand from this window, waiting for the outcome of
   // that start: connection id -> the start number (gen) the list showed
@@ -46,6 +47,7 @@ class TunnelsStore {
       try {
         do {
           this.again = false;
+          this.browsers = (await api.browserProxiesList().catch(() => null)) ?? [];
           this.list = (await api.tunnelsList()) ?? [];
           this.announce();
         } while (this.again);

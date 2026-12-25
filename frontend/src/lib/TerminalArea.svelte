@@ -3,6 +3,7 @@
   import { reopenLike } from "./treeSessions.svelte";
   import { api, type McpGrantLevel } from "./api";
   import { toast } from "./toast.svelte";
+  import { errMsg } from "./connectErrors";
   import { unwrapRaw } from "./connectErrors";
   import GridPicker from "./GridPicker.svelte";
   import PaneNode from "./PaneNode.svelte";
@@ -493,6 +494,10 @@
     const before = new Set(tabIds.map((x) => paneTabs.tabs.find((t) => t.tabId === x)?.workspaceId));
     paneTabs.moveToWorkspace(tabIds, id);
     workspaces.markDirty(id, ...before);
+    const w = id ? workspaces.byId(id) : null;
+    if (w) toast.info(`Added, but the workspace "${w.name}" is not saved yet. Click to save it.`, 8000, () => {
+      workspaces.overwrite(w.id, w.name).then(() => toast.ok(`Workspace "${w.name}" saved`)).catch((e) => toast.err(errMsg(e)));
+    });
   }
 
   // Closing a frame whose tabs changed since the last save asks first, with

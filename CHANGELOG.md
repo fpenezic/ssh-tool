@@ -34,6 +34,16 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A lost terminal says so**: "the connection was lost" instead of a protocol error.
 - **Disk usage, system status** is in the terminal's Tools menu too.
 - **Check all logins** on a credential signs in on every connection that uses it, through folders too, and lists where it fails.
+- **Check all logins says why** a login fails, keeps its list until the next check or a new secret, and a click on a row checks that one step by step.
+- **Check connection for inventory hosts**, in their menu and on their page: Proxmox, cloud, Ansible and `~/.ssh/config` hosts.
+- **A dead jump host behind a VPN that works** no longer sends you to the VPN: "No answer at jump host prod-bastion", "The VPN works, but this host is not reachable behind it".
+- **Check connection says when a jump host borrows a login**: with none of its own it takes the credential of the server behind it, and now that is written on its line.
+- **Processes on Alpine and other BusyBox systems** are listed.
+
+### Several connections at once
+
+- **Batch edit shows what it does before it does it**: a list of connection, value now and value after. "Inherit" alone did not say what it takes away, nor what the folder puts there.
+- **Add to workspace** says that the workspace is not saved yet, and a click saves it.
 
 ### Production
 
@@ -58,6 +68,9 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host. That holds for a VPN that worked a moment ago and died, too.
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
+- **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
+- **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window, on Disconnect and on Pause, and is listed under Tunnels while it is open.
+- **Tunnels shows the way of a running tunnel** too, through VPN and jump hosts.
 - **Bulk edit can set the network profile**, or remove it, for all selected connections. A click on the VPN in the status bar opens that VPN's page.
 - **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
 - **A VPN that stops answering later** turns yellow too and says "not answering", with the time it was last heard.

@@ -2,14 +2,13 @@
   import { onDestroy, onMount } from "svelte";
   import { api, type CheckStep } from "./api";
   import { errMsg, explain } from "./connectErrors";
-  import { checkSummary, connectionCheck } from "./connectionCheck.svelte";
+  import { checkSummary, checkedName, connectionCheck } from "./connectionCheck.svelte";
   import { IconBastion, IconHost, IconVpn } from "./iconMap";
-  import { tree } from "./stores.svelte";
   import { EventsOn } from "./wailsRuntime";
   import FleetShell from "./FleetShell.svelte";
 
   let { connId }: { connId: string } = $props();
-  const name = $derived(tree.connectionById(connId)?.name ?? "connection");
+  const name = $derived(checkedName(connId));
   let steps = $state<CheckStep[]>([]);
   let running = $state(false);
   let error = $state("");
@@ -61,7 +60,7 @@
       <li class={s.state}>
         <span class="mark">{MARK[s.state]}</span>
         <span class="ico">{#if s.kind === "network"}<IconVpn size={14} />{:else if s.kind === "jump"}<IconBastion size={14} />{:else}<IconHost size={14} />{/if}</span>
-        <span class="who">{s.name}{#if s.address}<span class="fdim fmono addr">{s.address}</span>{/if}</span>
+        <span class="who">{s.name}{#if s.address}<span class="fdim fmono addr">{s.address}</span>{/if}{#if s.borrowed}<span class="fdim borrowed">No login of its own: takes {s.borrowed} of {steps.at(-1)?.name}.</span>{/if}</span>
         <span class="said">{said(s)}{#if s.ms > 0}<span class="fdim ms">{s.ms} ms</span>{/if}</span>
       </li>
     {/each}
@@ -91,6 +90,7 @@
   .who { min-width: 0; overflow-wrap: anywhere; }
   .addr { margin-left: 0.6rem; font-size: var(--fs-xs); }
   .ms { margin-left: 0.6rem; }
+  .borrowed { display: block; font-size: var(--fs-xs); }
   li.open .mark, li.ok .mark, li.ok .said { color: var(--green-text); }
   li.failed .mark, li.failed .said { color: var(--red-text); }
   li.reached .mark, li.reached .said, li.more .mark, li.more .said { color: var(--yellow-text); }

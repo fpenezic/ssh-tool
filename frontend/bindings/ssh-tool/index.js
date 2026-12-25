@@ -24,6 +24,7 @@ export {
     BitwardenEnsureCredentialInput,
     BitwardenSaveInput,
     BrowserLaunchResult,
+    BrowserProxy,
     CIRunnerConfig,
     CIRunnerStatus,
     CatalogCreateInput,

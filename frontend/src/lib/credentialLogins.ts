@@ -31,3 +31,8 @@ export async function keyFilesBeside(credId: string): Promise<string[]> {
   }
   return [...out];
 }
+
+export interface LoginResult { id: string; name: string; tone: "ok" | "warn" | "err"; text: string; why?: string }
+/** The last "Check all logins" of each credential, kept until the next one or
+ *  a new secret: the page is left and opened again while one works through it. */
+export const lastChecks = new Map<string, { at: string; total: number; results: LoginResult[] }>();

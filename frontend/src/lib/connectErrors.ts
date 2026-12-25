@@ -40,6 +40,10 @@ function hopPrefix(raw: string): { hop: string; rest: string } | null {
   return { hop, rest };
 }
 
+// A dial that a running VPN carried: the VPN is not what stopped it.
+const VIA_VPN = /through VPN "(.+?)": |via tunnel (.+?): /;
+const viaVpn = (raw: string) => { const m = VIA_VPN.exec(raw); return m && `"${m[1] ?? m[2]}"`; };
+
 const SILENT_VPN = /VPN "(.+?)" did not answer \(([^)]*)\)/;
 
 function withHop(raw: string, f: FriendlyError): FriendlyError {
@@ -93,17 +97,25 @@ const RULES: Rule[] = [
     to: { summary: "Cancelled", hint: "The login prompt was closed. Connect again to be asked once more." },
   },
   {
-    match: "no route to host",
-    to: {
-      summary: "Host unreachable",
-      hint: "No network route to the target. Check VPN / firewall / wrong IP.",
+    match: /no route to host|host is unreachable|network is unreachable/i,
+    to: (raw) => {
+      const vpn = viaVpn(raw);
+      return {
+        summary: "No answer",
+        hint: vpn
+          ? `The VPN ${vpn} works, but this host is not reachable behind it. It is down, or its address is wrong.`
+          : "There is no way to this host from here. It is down, its address is wrong, or it needs a VPN that is not set for it.",
+      };
     },
   },
   {
-    match: "connection refused",
-    to: {
-      summary: "Connection refused",
-      hint: "Reached the host, but nothing was listening on the SSH port. Wrong port or sshd not running?",
+    match: /connection (?:was )?refused/i, // the VPN's own network stack says "was"
+    to: (raw) => {
+      const vpn = viaVpn(raw);
+      return {
+        summary: "Connection refused",
+        hint: `${vpn ? `The VPN ${vpn} works and the host answers` : "The host answers"}, but nothing listens on that port. Wrong port, or sshd is not running?`,
+      };
     },
   },
   {
@@ -129,16 +141,26 @@ const RULES: Rule[] = [
   },
   {
     match: "i/o timeout",
-    to: {
-      summary: "Connection timed out",
-      hint: "The host didn't respond. It might be down, behind a firewall, or the network is slow.",
+    to: (raw) => {
+      const vpn = viaVpn(raw);
+      return {
+        summary: "Connection timed out",
+        hint: vpn
+          ? `The VPN ${vpn} is up, but this host did not answer through it. It might be down, or behind a firewall.`
+          : "The host didn't respond. It might be down, behind a firewall, or the network is slow.",
+      };
     },
   },
   {
     match: "no such host",
-    to: {
-      summary: "Hostname could not be resolved",
-      hint: "DNS lookup failed. Typo in the hostname, missing /etc/hosts entry, or VPN not connected?",
+    to: (raw) => {
+      const vpn = viaVpn(raw);
+      return {
+        summary: "Hostname could not be resolved",
+        hint: vpn
+          ? `The VPN ${vpn} is up, but its DNS does not know this name. A typo, or a DNS server missing in the profile?`
+          : "DNS lookup failed. Typo in the hostname, missing /etc/hosts entry, or a VPN that is not set for this host?",
+      };
     },
   },
   {
@@ -146,7 +168,7 @@ const RULES: Rule[] = [
     to: (raw) => {
       // Go's SSH library tacks on the attempted methods list.
       const m = /attempted methods \[([^\]]+)\]/i.exec(raw);
-      const methods = m ? m[1] : "";
+      const methods = (m ? m[1] : "").replace(/^none\s*/, ""); // the question which there are
       return {
         summary: "Authentication failed",
         hint: methods
@@ -246,7 +268,7 @@ function unwrap(raw: string): string {
 // own and stay as they are.
 export function tabErr(e: unknown): string {
   const raw = errMsg(e);
-  if (!SILENT_VPN.test(raw)) return raw;
+  if (!SILENT_VPN.test(raw) && !VIA_VPN.test(raw)) return raw;
   const f = explain(raw);
   return f.hint ? `${f.summary}. ${f.hint}` : f.summary;
 }

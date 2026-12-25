@@ -28,7 +28,10 @@ type CheckStep struct {
 	// "unused" (a VPN that was not needed).
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
-	Ms    int64  `json:"ms"`
+	// Borrowed names the credential of the host behind a jump host that has no
+	// login of its own.
+	Borrowed string `json:"borrowed,omitempty"`
+	Ms       int64  `json:"ms"`
 }
 
 // ConnectionCheck goes the whole way to a connection with what is saved, step
@@ -37,14 +40,7 @@ type CheckStep struct {
 // result. The error is only for a check that could not begin. runID is the
 // caller's name for this one run.
 func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
-	conn, err := a.db.GetConnection(connectionID)
-	if err != nil {
-		return nil, err
-	}
-	if conn.Protocol != "" && conn.Protocol != "ssh" {
-		return nil, fmt.Errorf("only an SSH connection can be checked")
-	}
-	settings, err := resolver.ResolveConnection(a.db, connectionID)
+	conn, settings, err := a.checkTarget(connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +66,14 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	c := newConnCheck(settings, conn.Name, a.networkProfileName(settings.NetworkProfileID), func(steps []CheckStep) {
 		EventsEmit("connection_check:"+runID, steps)
 	})
+	for i := range c.steps {
+		if cr := c.steps[i].Borrowed; cr != "" {
+			c.steps[i].Borrowed = "a credential"
+			if cred, err := a.db.GetCredential(cr); err == nil && cred != nil {
+				c.steps[i].Borrowed = cred.Name
+			}
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer a.registerConnectCancel(checkCancelKey(runID), cancel)()
@@ -90,6 +94,46 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	}
 	a.recordAudit("connection.check", connectionID, map[string]string{"host": settings.Hostname, "ok": strconv.FormatBool(ok)})
 	return steps, nil
+}
+
+// checkTarget is the connection behind an id, a saved one or "dyn:<entry>" for
+// an inventory host, as a connect would resolve it.
+func (a *App) checkTarget(id string) (*store.Connection, *store.ResolvedSettings, error) {
+	entryID, dyn := strings.CutPrefix(id, "dyn:")
+	if !dyn {
+		conn, err := a.db.GetConnection(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if conn.Protocol != "" && conn.Protocol != "ssh" {
+			return nil, nil, fmt.Errorf("only an SSH connection can be checked")
+		}
+		settings, err := resolver.ResolveConnection(a.db, id)
+		return conn, settings, err
+	}
+	entry, err := a.db.GetDynamicEntry(entryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if entry == nil {
+		return nil, nil, fmt.Errorf("the host is no longer in the inventory")
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return nil, nil, err
+	}
+	conn := a.dynamicConnectionFor(entry, "")
+	settings, err := resolver.ResolveWithRefs(a.db, conn, folders)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The password saved at a prompt, where a connection has its own.
+	if entry.ExternalID != "" {
+		if key := creds.DynPasswordAccount(entry.FolderID, entry.ExternalID); a.vault.HasStored(key) != "no" { // "unknown" while it is locked
+			conn.PasswordVaultKey = &key
+		}
+	}
+	return &conn, &settings, nil
 }
 
 // hopPasswordSaved reports a jump host with a password of its own in the vault.
@@ -172,7 +216,7 @@ func newConnCheck(s *store.ResolvedSettings, name, network string, emit func([]C
 		c.steps = append(c.steps, CheckStep{Kind: "network", Name: network, State: "waiting"})
 	}
 	for _, h := range sshlayer.Hops(s) {
-		st := CheckStep{Kind: "jump", Name: h.Name, Address: net.JoinHostPort(h.Hostname, strconv.Itoa(int(h.Port))), State: "waiting"}
+		st := CheckStep{Kind: "jump", Name: h.Name, Address: net.JoinHostPort(h.Hostname, strconv.Itoa(int(h.Port))), State: "waiting", Borrowed: h.Borrowed}
 		if h.Target {
 			st.Kind, st.Name = "target", name
 		}
@@ -244,6 +288,11 @@ func (c *connCheck) finish(err error) []CheckStep {
 			if both := (*viaTunnelError)(nil); errors.As(err, &both) {
 				c.steps[0].State = "ok" // it is up, the hop did not answer through it either
 			}
+		}
+		// The tunnel comes up within the first dial: when that ended without
+		// an answer, the time was spent on the hop.
+		if c.net == 1 && c.hop == 0 && !c.reached && at != &c.steps[0] && c.steps[0].State == "ok" {
+			at.Ms, c.steps[0].Ms = c.steps[0].Ms, 0
 		}
 		at.State, at.Error = "failed", err.Error()
 		if at.Ms == 0 { // a VPN step has its time already

@@ -3,11 +3,12 @@
   // it, and after a change of the secret says what still runs on the old one.
   import { api, type CredentialRef, type CredentialSession } from "./api";
   import { sessions, tree, view } from "./stores.svelte";
-  import { connectionsWith, keyFilesBeside } from "./credentialLogins";
-  import { checkSummary } from "./connectionCheck.svelte";
+  import { untrack } from "svelte";
+  import { connectionsWith, keyFilesBeside, lastChecks, type LoginResult } from "./credentialLogins";
+  import { checkSummary, connectionCheck } from "./connectionCheck.svelte";
   import { IconAlertTriangle, IconCheck, IconX } from "./iconMap";
   import { askOpen } from "./askOpen";
-  import { errMsg } from "./connectErrors";
+  import { errMsg, explain } from "./connectErrors";
 
   // changed counts the replacements of the secret on this page.
   let { cred, changed }: { cred: CredentialRef; changed: number } = $props();
@@ -45,9 +46,11 @@
     if (changed && cred.kind === "key") void keyFilesBeside(cred.id).then((f) => { files = f; });
   });
 
-  type Result = { id: string; name: string; tone: "ok" | "warn" | "err"; text: string };
-  let results = $state<Result[]>([]);
-  let total = $state(0);
+  // Another credential is another component ({#key}).
+  const last = untrack(() => lastChecks.get(cred.id));
+  let results = $state<LoginResult[]>(last?.results ?? []);
+  let total = $state(last?.total ?? 0);
+  let at = $state(last?.at ?? "");
   let running = $state(false);
   let run = ""; // the check under way, for its cancel
   let stopped = false;
@@ -59,17 +62,22 @@
     stopped = false;
     results = [];
     total = list.length;
+    at = new Date().toLocaleTimeString();
     for (const c of list) {
       if (stopped) break;
       run = crypto.randomUUID();
-      let r: Result;
+      let r: LoginResult;
       try {
-        const s = checkSummary(await api.connectionCheck(c.id, run));
-        r = { ...c, tone: s?.tone ?? "warn", text: s?.text ?? "No answer to go by." };
+        const steps = await api.connectionCheck(c.id, run);
+        const s = checkSummary(steps);
+        const failed = steps.find((x) => x.state === "failed")?.error;
+        const why = failed ? explain(failed) : null;
+        r = { ...c, tone: s?.tone ?? "warn", text: (s?.text ?? "No answer to go by.") + (why ? ` ${why.summary}.` : ""), why: why?.hint };
       } catch (e) {
         r = { ...c, tone: "err", text: errMsg(e) };
       }
       if (!stopped) results = [...results, r];
+      lastChecks.set(cred.id, { at, total, results });
     }
     running = false;
   }
@@ -78,10 +86,11 @@
     if (running) void api.connectionCheckCancel(run);
   }
   // Leaving the credential ends it, and so does a new secret: what was found
-  // is about the old one.
+  // is about the old one then, and goes.
+  let known = untrack(() => changed);
   $effect(() => {
-    void changed;
-    return () => { stop(); results = []; };
+    if (changed !== known) { known = changed; results = []; lastChecks.delete(cred.id); }
+    return stop;
   });
 
   // Not database and Kafka tabs: those ask first about an open transaction.
@@ -123,12 +132,14 @@
     <span class="muted">Every connection that signs in with it, through folders too.</span>
   </div>
   {#if results.length}
+    <p class="muted">{running ? "" : results.length < total ? `Stopped after ${results.length} of ${total}, started ` : "Checked "}{running ? "" : at}</p>
     <ul>
       {#each results as r (r.id)}
         <li>
           <span class="mark {r.tone}" aria-hidden="true">{#if r.tone === "ok"}<IconCheck size={13} />{:else if r.tone === "warn"}<IconAlertTriangle size={13} />{:else}<IconX size={13} />{/if}</span>
-          <button type="button" class="link" onclick={() => view.reveal("connection", r.id)}>{r.name}</button>
-          <span class="muted">{r.text}</span>
+          <button type="button" class="link" title="Check it again, step by step" onclick={() => void connectionCheck.open(r.id)}>{r.name}</button>
+          <span class="muted">{r.text}{#if r.why}<br />{r.why}{/if}</span>
+          <button type="button" class="link show" onclick={() => view.reveal("connection", r.id)}>Show in tree</button>
         </li>
       {/each}
     </ul>
@@ -152,6 +163,7 @@
   .link { background: none; padding: 0; font-weight: 600; }
   .link:hover:not(:disabled) { background: none; text-decoration: underline; }
   ul { list-style: none; margin: 0.4rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+  .show { margin-left: auto; font-weight: 400; font-size: var(--fs-xs); color: var(--subtext0); white-space: nowrap; }
   li { display: flex; gap: 0.5rem; align-items: baseline; font-size: var(--fs-sm); }
   .mark { width: 1rem; display: inline-flex; justify-content: center; align-self: center; }
   .ok { color: var(--green-text, var(--green)); }

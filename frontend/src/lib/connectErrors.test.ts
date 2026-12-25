@@ -105,3 +105,18 @@ it("names a jump host that went silent, and the session under a database", () =>
   expect(gone.summary).toBe("The SSH connection this goes through was lost");
   expect(gone.hint).toContain("Try again");
 });
+
+describe("a dead bastion behind a VPN that works", () => {
+  const raw = (what: string) => `shared bastion: jump prod-bastion: dial: through VPN "office VPN": connect tcp 192.0.2.10:22: ${what}`;
+  it("names the bastion and leaves the VPN alone", () => {
+    const f = explain(raw("no route to host"));
+    expect(f.summary).toBe("No answer at jump host (prod-bastion)");
+    expect(f.hint).toContain('The VPN "office VPN" works');
+    expect(explain(raw("connection was refused")).summary).toBe("Connection refused at jump host (prod-bastion)");
+    expect(explain(raw("i/o timeout")).hint).toContain('"office VPN" is up');
+  });
+  it("asks about a VPN only when none carried it", () => {
+    expect(explain("target web: dial: dial tcp 192.0.2.1:22: connect: no route to host").hint).toContain("needs a VPN");
+    expect(explain('jump gw: dial: via tunnel office: connect tcp 192.0.2.1:22: no route to host (direct dial failed too: i/o timeout)').hint).toContain('The VPN "office" works');
+  });
+});

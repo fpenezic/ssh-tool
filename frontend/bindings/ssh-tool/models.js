@@ -969,6 +969,59 @@ export class BrowserLaunchResult {
 }
 
 /**
+ * BrowserProxy is the open port of a profile's browser, for the Tunnels list.
+ */
+export class BrowserProxy {
+    /**
+     * Creates a new BrowserProxy instance.
+     * @param {Partial<BrowserProxy>} [$$source = {}] - The source object to create the BrowserProxy.
+     */
+    constructor($$source = {}) {
+        if (!("profile_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["profile_id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("port" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["port"] = 0;
+        }
+        if (!("active" in $$source)) {
+            /**
+             * connections through it now
+             * @member
+             * @type {number}
+             */
+            this["active"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new BrowserProxy instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {BrowserProxy}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new BrowserProxy(/** @type {Partial<BrowserProxy>} */($$parsedSource));
+    }
+}
+
+/**
  * CIRunnerConfig is the app setting ciRunnerKey.
  */
 export class CIRunnerConfig {
@@ -3483,6 +3536,15 @@ export class CheckStep {
              * @type {string | undefined}
              */
             this["error"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Borrowed names the credential of the host behind a jump host that has no
+             * login of its own.
+             * @member
+             * @type {string | undefined}
+             */
+            this["borrowed"] = undefined;
         }
         if (!("ms" in $$source)) {
             /**
@@ -11587,6 +11649,14 @@ export class TunnelInfo {
              */
             this["disabled"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Route is what a running tunnel passes on its way, as in ActiveForward.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["route"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -11598,9 +11668,13 @@ export class TunnelInfo {
      */
     static createFrom($$source = {}) {
         const $$createField11_0 = $$createType85;
+        const $$createField17_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("forwards" in $$parsedSource) {
             $$parsedSource["forwards"] = $$createField11_0($$parsedSource["forwards"]);
+        }
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField17_0($$parsedSource["route"]);
         }
         return new TunnelInfo(/** @type {Partial<TunnelInfo>} */($$parsedSource));
     }

@@ -46,13 +46,20 @@ type Hop struct {
 	Hostname string
 	Port     uint16
 	Target   bool
+	// Borrowed is the credential of the host behind it, when a jump host has
+	// none of its own.
+	Borrowed string
 }
 
 // Hops lists the steps Connect takes for s, first dialled first.
 func Hops(s *store.ResolvedSettings) []Hop {
 	var out []Hop
 	for _, h := range buildHopChain(s) {
-		out = append(out, Hop{Name: h.Name, Hostname: h.Hostname, Port: h.Port, Target: h.Target})
+		hop := Hop{Name: h.Name, Hostname: h.Hostname, Port: h.Port, Target: h.Target}
+		if h.TargetAuth && h.AuthRef != nil && h.VaultAccount == "" {
+			hop.Borrowed = *h.AuthRef
+		}
+		out = append(out, hop)
 	}
 	return out
 }
