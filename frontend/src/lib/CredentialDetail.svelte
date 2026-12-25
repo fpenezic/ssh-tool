@@ -401,17 +401,21 @@
 
   async function loadSecretHistory() {
     if (!cred) return;
+    const id = cred.id; // another one may be selected by the time of the answer
     secretHistoryErr = null;
     try {
-      secretHistory = (await api.credentialsSecretHistory(cred.id)) ?? [];
+      const rows = (await api.credentialsSecretHistory(id)) ?? [];
+      if (cred?.id === id) secretHistory = rows;
     } catch (e: any) {
-      secretHistoryErr = errMsg(e);
+      if (cred?.id === id) secretHistoryErr = errMsg(e);
     }
   }
 
+  let historyOf = "";
   $effect(() => {
     // Drop revealed history + reload metadata when credential changes.
     if (!cred) return;
+    if (historyOf !== cred.id) { historyOf = cred.id; secretHistory = []; }
     revealedHistory = {};
     for (const t of Object.values(historyClearTimers)) clearTimeout(t);
     historyClearTimers = {};
@@ -516,14 +520,18 @@
     };
     rotating = true; rotateErr = null;
     try {
+      const newest = async () => (await api.credentialsSecretHistory(id).catch(() => null))?.[0]?.id;
+      const before = await newest();
       await api.credentialsRotateKey(req);
+      const after = await newest();
       await credentials.load();
       rotateOpen = false;
       rotatePem = "";
       rotatePassphrase = "";
       noteChange(id);
       if (secretHistoryOpen) void loadSecretHistory();
-      toast.ok("Key replaced. The old one is kept under Previous secrets.");
+      // None when the old one could not be read, or was the same.
+      toast.ok("Key replaced." + (after && after !== before ? " The old one is kept under Previous secrets." : ""));
     } catch (e: any) { rotateErr = errMsg(e); }
     finally { rotating = false; }
   }

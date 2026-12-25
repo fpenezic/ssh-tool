@@ -915,7 +915,7 @@ func (f *ocAuthFiller) commitChange() {
 		log.Printf("openconnect %s: password changed at the gateway; credential %q is %s/%s - update it there", name, c.Name, c.StorageMode, c.Kind)
 		return
 	}
-	if _, err := f.a.CredentialsRotatePassword(cred, pw); err != nil {
+	if _, err := f.a.credSvc.RotatePassword(cred, pw); err != nil {
 		log.Printf("openconnect %s: password changed at the gateway; updating credential %q failed: %v", name, c.Name, err)
 		return
 	}

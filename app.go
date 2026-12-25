@@ -608,7 +608,7 @@ func (a *App) initialise() {
 	if appliedVaultOnly {
 		a.rebaseSyncVaultSegment()
 	}
-	a.credSvc = &creds.Service{DB: db, Vault: vault}
+	a.credSvc = &creds.Service{DB: db, Vault: vault, Replaced: a.secretReplaced}
 	a.initKeepass()
 	a.initBitwarden()
 	a.initInfisical()
@@ -2001,20 +2001,17 @@ func (a *App) CredentialsDelete(id string) error {
 }
 
 func (a *App) CredentialsRotatePassword(id, newPassword string) (*store.CredentialRef, error) {
-	return a.secretReplaced(a.credSvc.RotatePassword(id, newPassword))
+	return a.credSvc.RotatePassword(id, newPassword)
 }
 
-// secretReplaced passes a rotation's outcome on. After a good one what signed in
-// with a secret read before now is on the old one (CredentialSessions), and the
-// shared bastions among that take no new sessions.
-func (a *App) secretReplaced(cred *store.CredentialRef, err error) (*store.CredentialRef, error) {
-	if err == nil && cred != nil {
-		a.secretChanged.Store(cred.ID, time.Now())
-		if a.jumpPool != nil {
-			a.jumpPool.retire(cred.ID)
-		}
+// secretReplaced: what signed in with a secret read before now is on the old
+// one (CredentialSessions), and the shared bastions among that take no new
+// sessions.
+func (a *App) secretReplaced(id string) {
+	a.secretChanged.Store(id, time.Now())
+	if a.jumpPool != nil {
+		a.jumpPool.retire(id)
 	}
-	return cred, err
 }
 
 // CredentialsRevealSecret returns a credential's plaintext (show / copy in
@@ -2092,7 +2089,7 @@ func (a *App) CredentialSessions(id string) []CredentialSession {
 }
 
 func (a *App) CredentialsRotateKey(in CredentialsRotateKeyInput) (*store.CredentialRef, error) {
-	return a.secretReplaced(a.credSvc.RotateKey(in.ID, in.GenerateNew, in.PrivateOpenSSH, in.Passphrase))
+	return a.credSvc.RotateKey(in.ID, in.GenerateNew, in.PrivateOpenSSH, in.Passphrase)
 }
 
 type CredentialsRotateAPITokenInput struct {

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -411,8 +412,8 @@ func (p *jumpPool) peek(key string) *ssh.Client {
 // sessions are torn down (a prefix may itself ride a WG tunnel).
 func (p *jumpPool) stopAll() {
 	p.mu.Lock()
-	entries := p.entries
-	p.entries = map[string]*jumpEntry{}
+	entries := slices.Concat(slices.Collect(maps.Values(p.entries)), slices.Collect(maps.Keys(p.left)))
+	p.entries, p.left = map[string]*jumpEntry{}, nil
 	p.mu.Unlock()
 	for _, e := range entries {
 		if e.stopTimer != nil {

@@ -240,6 +240,7 @@ func TestRefusedKnowsAnotherTry(t *testing.T) {
 		{[][]string{{"Password: ", "New password: ", "Re-enter password: "}, {"Password: ", "New password: ", "Re-enter password: "}}, []bool{false, false, false}},
 		{[][]string{{"Password: ", "New password: "}, {"Wrong password, try again: ", "New password: "}}, []bool{true, false}},
 		{[][]string{{"Password: ", "New password: "}, {"Re-enter password: "}}, []bool{false}},
+		{[][]string{{"Password: ", "New password: "}, {"Verification code: "}, {"Re-enter password: "}}, []bool{false}},
 		{[][]string{{"Do you confirm the terms? "}, {"Password: "}, {"Password: "}}, []bool{true}},
 		{[][]string{{"Enter the new verification code: "}, {"Password: "}, {"Password: "}}, []bool{true}},
 	} {
