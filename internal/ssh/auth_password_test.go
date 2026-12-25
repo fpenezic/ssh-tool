@@ -183,3 +183,26 @@ func TestLoginKnowsWhetherTheCredentialDidIt(t *testing.T) {
 		}
 	}
 }
+
+// An expired password is taken before the server asks for a new one, which the
+// user types; a second question for the same one means it was refused.
+func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
+	old := InteractiveAuthHook
+	defer func() { InteractiveAuthHook = old }()
+	InteractiveAuthHook = func(_ context.Context, _ PromptHop, _, _ string, p []InteractiveAuthPrompt) (PromptReply, error) {
+		return PromptReply{Answers: make([]string, len(p))}, nil
+	}
+	for last, want := range map[string]bool{"New password: ": true, "Verification code: ": true, "Password: ": false} {
+		l := &hopLogin{}
+		fill := &kiAutofill{password: "saved", sends: func(pw string) { l.sends(pw == "saved") }}
+		ask := interactiveKI(l, fill).(ssh.KeyboardInteractiveChallenge)
+		for _, q := range []string{"Password: ", last} {
+			if _, err := ask("", "", []string{q}, []bool{false}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if l.byCredential() != want {
+			t.Errorf("after %q: %v", last, l.byCredential())
+		}
+	}
+}
