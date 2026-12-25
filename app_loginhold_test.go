@@ -179,6 +179,13 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if closeBrowserProxyIf(row.ID, &browserProxy{}) || len(a.BrowserProxiesList()) != 1 {
 		t.Error("closed by another browser")
 	}
+	// A connection that came in after the port was found idle keeps it open.
+	if browserProxies.m[row.ID].idle() || closeBrowserProxyIf(row.ID, browserProxies.m[row.ID]) {
+		t.Error("closed while in use")
+	}
+	if stoppedSince(row.ID, time.Now()) || !stoppedSince(row.ID, time.Now().Add(-time.Hour)) {
+		t.Error("before or after Disconnect")
+	}
 	// Of the browsers the last one to end closes the port, a start that failed
 	// too, but not while a page handed over may be in a window.
 	open := func(want int, what string) {

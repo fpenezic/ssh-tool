@@ -138,6 +138,12 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	if err != nil {
 		return nil, err
 	}
+	// Disconnect came first and may have closed the port before this one opened
+	// it. One that a later click has by now stays.
+	if stoppedSince(id, asked) {
+		browserEnded(id, 0)
+		return nil, errStoppedByUser
+	}
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
 	pid, err := sshlayer.LaunchIsolatedBrowser("127.0.0.1", uint16(port), url, sshlayer.LaunchOptions{
 		PreferredPath:  preferred,
@@ -211,8 +217,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 		defer t.Stop()
 		for range t.C {
 			p.mu.Lock()
-			idle := p.active == 0 && time.Since(p.lastUsed) > browserProxyIdle
-			closed := p.closed
+			idle, closed := p.idle(), p.closed
 			p.mu.Unlock()
 			if closed {
 				return
@@ -222,18 +227,24 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 			}
 			if closeBrowserProxyIf(id, p) {
 				log.Printf("network: browser proxy for profile %s idle, closed", id)
+				return
 			}
-			return
 		}
 	}()
 	return port, nil
+}
+
+// idle is for one that holds p.mu.
+func (p *browserProxy) idle() bool {
+	return p.active == 0 && time.Since(p.lastUsed) > browserProxyIdle
 }
 
 // closeBrowserProxy stops listening for a profile's browser. The next Browser on
 // it opens the same port again, for a window that is still there.
 func closeBrowserProxy(id string) { closeBrowserProxyIf(id, nil) }
 
-// closeBrowserProxyIf closes it only while it is still only, unless that is nil.
+// closeBrowserProxyIf closes it, or with only just that one, and only while it
+// is idle.
 func closeBrowserProxyIf(id string, only *browserProxy) bool {
 	browserProxies.Lock()
 	p := browserProxies.m[id]
@@ -241,6 +252,14 @@ func closeBrowserProxyIf(id string, only *browserProxy) bool {
 		browserProxies.Unlock()
 		return false
 	}
+	p.mu.Lock()
+	if only != nil && !p.idle() {
+		p.mu.Unlock()
+		browserProxies.Unlock()
+		return false
+	}
+	p.closed = true // no connection gets in from here on
+	p.mu.Unlock()
 	delete(browserProxies.m, id)
 	browserProxies.Unlock()
 	p.close()

@@ -152,6 +152,14 @@ func stoppedByUser(id string) bool {
 	return h != nil && h.byUser
 }
 
+// stoppedSince: disconnected by hand after asked.
+func stoppedSince(id string, asked time.Time) bool {
+	loginHolds.Lock()
+	defer loginHolds.Unlock()
+	h := loginHolds.m[id]
+	return h != nil && h.byUser && h.since.After(asked)
+}
+
 // liftStopped is for what the user opens on a VPN they disconnected, when the
 // dials that follow are not theirs one by one (a browser's). A Disconnect after
 // asked stays.
