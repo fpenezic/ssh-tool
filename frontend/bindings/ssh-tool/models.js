@@ -4301,7 +4301,7 @@ export class CredentialSession {
     constructor($$source = {}) {
         if (!("id" in $$source)) {
             /**
-             * the session, or the handle of a database / Kafka tab
+             * the session, the handle of a database / Kafka tab, or the bastion's name
              * @member
              * @type {string}
              */
@@ -4309,7 +4309,7 @@ export class CredentialSession {
         }
         if (!("kind" in $$source)) {
             /**
-             * "ssh" | "db" | "kafka"
+             * "ssh" | "db" | "kafka" | "bastion"
              * @member
              * @type {string}
              */

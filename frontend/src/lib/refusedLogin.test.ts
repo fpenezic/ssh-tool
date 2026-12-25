@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusedText } from "./refusedLogin";
-import { changedLogin, dialled } from "./folderSettings";
+import { changedLogin, dialled, loginOf } from "./folderSettings";
 import { tabErr } from "./connectErrors";
-import { tree } from "./stores.svelte";
+import { credentials, tree } from "./stores.svelte";
 
 const folder = (id: string, parent_id: string | null, name: string, settings: object) => ({ id, parent_id, name, settings, sort_order: 0 }) as any;
 const conn = (id: string, folder_id: string, overrides: object) => ({ id, folder_id, name: id, hostname: id, overrides, sort_order: 0, tags: [] }) as any;
@@ -47,4 +47,13 @@ it("tabErr translates a silent VPN and nothing else", () => {
   expect(t).toContain("VPN office did not answer (last answer 20:23)");
   expect(t).not.toContain("dial tcp");
   expect(tabErr("permission denied for table orders")).toBe("permission denied for table orders");
+});
+
+it("loginOf takes the credential's user when none is set", () => {
+  credentials.list = [{ id: "k", name: "K", default_username: "deploy" }] as any;
+  (tree as any).allFolders = [folder("a", null, "A", { username: "ops", auth_ref: "k" }), folder("b", null, "B", { auth_ref: "k" })];
+  (tree as any).allConnections = [];
+  expect(loginOf(conn("x", "a", {}))).toEqual({ username: "ops", auth_ref: "k" });
+  expect(loginOf(conn("x", "b", {}))).toEqual({ username: "deploy", auth_ref: "k" });
+  expect(loginOf(conn("x", "b", { auth_ref: "" }))).toEqual({});
 });

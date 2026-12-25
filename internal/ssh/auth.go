@@ -205,7 +205,7 @@ type hopLogin struct {
 	stop       error  // set once a prompt was cancelled or the account changed
 
 	credentialID string
-	hasKeys      bool // the credential brought keys to offer
+	keysSent     bool // the credential had keys, and they were tried
 	keyRefused   bool
 	pwRefused    bool // a stored password was
 	// Whether the credential is what let the hop in: by the method on its way
@@ -243,7 +243,7 @@ func (l *hopLogin) nextMethod(c *ssh.ClientAuthContext) (ssh.AuthMethod, error) 
 		}
 		l.byCred = false // the next method says so itself
 		l.rejected = len(c.TriedMethods) - l.triedThen
-		l.keyRefused = l.hasKeys && slices.Contains(c.TriedMethods, "publickey")
+		l.keyRefused = l.keysSent && slices.Contains(c.TriedMethods, "publickey")
 	}
 	return nil, l.stop
 }
@@ -301,9 +301,17 @@ func (l *hopLogin) ask(name, instruction string, prompts []InteractiveAuthPrompt
 // offers notes what the hop's credential brings, for hop.KeyRefused.
 func (l *hopLogin) offers(credentialID string, m *AuthMaterial) {
 	l.mu.Lock()
-	l.credentialID, l.hasKeys = credentialID, len(m.Signers) > 0 || m.Agent != nil
+	l.credentialID = credentialID
 	l.mu.Unlock()
-	m.keysOffered = func() { l.sends(true) }
+	m.keysOffered = func(n int) {
+		if n == 0 { // an agent that is locked or empty
+			return
+		}
+		l.sends(true)
+		l.mu.Lock()
+		l.keysSent = true
+		l.mu.Unlock()
+	}
 }
 
 // sends notes whether what goes to the server now is the credential's.
@@ -365,8 +373,8 @@ type AuthMaterial struct {
 	Password string
 	Signers  []ssh.Signer // public-key / cert auth
 	Agent    agent.ExtendedAgent
-	// keysOffered, if set, is told when the keys are tried.
-	keysOffered func()
+	// keysOffered, if set, is told how many keys are tried.
+	keysOffered func(n int)
 	// TOTP is the one-time-code secret (otpauth URI or base32) of the
 	// external item the credential points at, "" when it has none. Used to
 	// answer a keyboard-interactive verification-code question.
@@ -413,10 +421,11 @@ func (m *AuthMaterial) KeyMethods() []ssh.AuthMethod {
 
 func (m *AuthMaterial) keyMethod(signers func() ([]ssh.Signer, error)) ssh.AuthMethod {
 	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		keys, err := signers()
 		if m.keysOffered != nil {
-			m.keysOffered()
+			m.keysOffered(len(keys))
 		}
-		return signers()
+		return keys, err
 	})
 }
 

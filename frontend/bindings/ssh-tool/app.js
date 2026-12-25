@@ -1617,8 +1617,8 @@ export function CredentialFoldersUpdate(id, name, parentID, clearParent) {
 
 /**
  * CredentialSessions lists the open sessions whose host, or a jump host on the
- * way, was signed in to with the credential: terminals and tunnels, and the
- * ones under database and Kafka tabs.
+ * way, was signed in to with the credential: terminals and tunnels, the ones
+ * under database and Kafka tabs, and shared bastions.
  * @param {string} id
  * @returns {$CancellablePromise<$models.CredentialSession[]>}
  */

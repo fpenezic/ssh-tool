@@ -74,7 +74,7 @@ export function dialled(jump: unknown, selfId: string): unknown[] | undefined {
   return out.length ? out : undefined;
 }
 
-function loginOf(c: Connection): Login {
+export function loginOf(c: Connection): Login {
   const out: Login = {};
   for (const k of FIELDS) {
     const own = c.overrides?.[k];
@@ -82,6 +82,9 @@ function loginOf(c: Connection): Login {
     if (k === "jump_host") v = dialled(v, c.id);
     if (set(v) && v !== "") out[k] = v;
   }
+  // No user set anywhere: a connect takes the credential's.
+  const user = !out.username && out.auth_ref ? credentials.byId(String(out.auth_ref))?.default_username : "";
+  if (user) out.username = user;
   return out;
 }
 
