@@ -54,7 +54,7 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	// SSH on it at all. Without a login the check ends once the port answers.
 	screen := settings.VncEnabled && settings.VncDefault && !settings.VncUseTunnel
 	if (conn.PasswordVaultKey != nil && !screen || hopPasswordSaved(settings)) && a.vault.Status().Kind != creds.StatusUnlocked {
-		return nil, fmt.Errorf("the vault is locked: unlock it first, the saved password is in it")
+		return nil, fmt.Errorf("the vault is locked: unlock it first, saved passwords are in it")
 	}
 	settings.TunnelOnly = true // no shell
 	a.useSavedLogin(conn, settings)
@@ -130,10 +130,9 @@ func (a *App) checkTarget(id string) (*store.Connection, *store.ResolvedSettings
 	// The password saved at a prompt, where a connection has its own.
 	if entry.ExternalID != "" {
 		key := creds.DynPasswordAccount(entry.FolderID, entry.ExternalID)
-		if a.vault.HasStored(key) == "yes" {
+		// Locked, it may be there: ConnectionCheck says so where it matters.
+		if a.vault.HasStored(key) == "yes" || a.vault.Status().Kind == creds.StatusLocked {
 			conn.PasswordVaultKey = &key
-		} else if a.vault.Status().Kind == creds.StatusLocked {
-			return nil, nil, fmt.Errorf("the vault is locked: unlock it first, a password saved for this host would be in it")
 		}
 	}
 	return &conn, &settings, nil

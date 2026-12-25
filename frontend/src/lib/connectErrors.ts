@@ -229,9 +229,14 @@ const RULES: Rule[] = [
   },
   {
     match: "context deadline exceeded",
-    to: {
-      summary: "Connection timed out",
-      hint: "Took too long to connect. Raise the timeout in Settings, or check whether the host is reachable.",
+    to: (raw) => {
+      const vpn = viaVpn(raw);
+      return {
+        summary: "Connection timed out",
+        hint: vpn
+          ? `The VPN ${vpn} is up, but this host did not answer through it. It might be down, or behind a firewall.`
+          : "Took too long to connect. Raise the timeout in Settings, or check whether the host is reachable.",
+      };
     },
   },
 ];

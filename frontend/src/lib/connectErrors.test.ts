@@ -125,5 +125,6 @@ describe("a dead bastion behind a VPN that works", () => {
     const f = explain('jump gw: dial: through VPN "office": socks connect tcp 127.0.0.1:4->192.0.2.1:22: unknown error connection refused');
     expect(f.summary).toBe("No answer at jump host (gw)");
     expect(f.hint).not.toContain("answers");
+    expect(explain("target web: dial: via tunnel office: context deadline exceeded (direct dial failed too: i/o timeout)").hint).toContain("did not answer through it");
   });
 });

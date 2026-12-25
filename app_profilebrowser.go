@@ -42,16 +42,16 @@ type browserProxy struct {
 	mu       sync.Mutex
 	active   int
 	lastUsed time.Time
-	windows  int // browser processes started on it that still run
 	conns    map[net.Conn]bool
 	closed   bool
 }
 
-func (p *browserProxy) window(n int) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.windows += n
-	return p.windows
+// browserWindow counts the browser processes of a profile that run.
+func browserWindow(id string, n int) int {
+	browserProxies.Lock()
+	defer browserProxies.Unlock()
+	browserProxies.windows[id] += n
+	return browserProxies.windows[id]
 }
 
 // add keeps an accepted connection, to end it with the port.
@@ -94,7 +94,9 @@ var browserProxies = struct {
 	sync.Mutex
 	m     map[string]*browserProxy
 	ports map[string]int
-}{m: map[string]*browserProxy{}, ports: map[string]int{}}
+	// windows: how many browser processes started for the profile still run.
+	windows map[string]int
+}{m: map[string]*browserProxy{}, ports: map[string]int{}, windows: map[string]int{}}
 
 // NetworkProfileOpenBrowser opens url ("" = a blank page) in the
 // profile's isolated browser.
@@ -112,17 +114,11 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	if url != "" && !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return nil, fmt.Errorf("only http and https addresses can be opened")
 	}
-	liftStopped(id) // the user opens it; its pages dial on their own
 	port, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		return nil, err
 	}
-	browserProxies.Lock()
-	p := browserProxies.m[id]
-	browserProxies.Unlock()
-	if p != nil {
-		p.window(1)
-	}
+	browserWindow(id, 1)
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
 	pid, err := sshlayer.LaunchIsolatedBrowser("127.0.0.1", uint16(port), url, sshlayer.LaunchOptions{
 		PreferredPath:  preferred,
@@ -130,18 +126,18 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		ProfileBaseDir: store.DataDir(),
 		ProfileKey:     "vpn-" + id,
 		OnExit: func(ran time.Duration) {
-			// The last of its windows, and the port it was started on.
-			if p != nil && p.window(-1) == 0 && ran > browserHandover {
-				closeBrowserProxyIf(id, p)
+			// The last one: it may have been started on a port that was
+			// closed and opened again since.
+			if browserWindow(id, -1) == 0 && ran > browserHandover {
+				closeBrowserProxy(id)
 			}
 		},
 	})
 	if err != nil {
-		if p != nil {
-			p.window(-1)
-		}
+		browserWindow(id, -1)
 		return nil, err
 	}
+	liftStopped(id) // the user opened it; its pages dial on their own
 	a.recordAudit("network.profile.browser", id, map[string]string{"name": row.Name})
 	return &BrowserLaunchResult{PID: pid}, nil
 }
