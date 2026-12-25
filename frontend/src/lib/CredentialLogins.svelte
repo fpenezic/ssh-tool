@@ -33,8 +33,7 @@
   const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
   const shells = $derived(old.filter((s) => s.kind === "ssh"));
   const dataTabs = $derived(old.filter((s) => s.kind === "db" || s.kind === "kafka").length);
-  // Said once the sessions are closed: most of them go through it.
-  const bastions = $derived(shells.length ? [] : old.filter((s) => s.kind === "bastion").map((s) => s.id));
+  const bastions = $derived(old.filter((s) => s.kind === "bastion").map((s) => s.id));
   const away = $derived(shells.filter((s) => !here.has(s.id)).length);
   let files = $state<string[]>([]);
   $effect(() => {
@@ -102,7 +101,7 @@
       <p>{n(dataTabs, "database or Kafka tab")} {dataTabs === 1 ? "runs" : "run"} over the old {secret} too. Close {dataTabs === 1 ? "it" : "them"} yourself: an open transaction would be lost.</p>
     {/if}
     {#if bastions.length}
-      <p>The shared connection to {bastions.join(", ")} still runs on the old {secret}. Whatever is opened behind it uses it too, until all of that is closed.</p>
+      <p>The shared connection to {bastions.join(", ")} stays on the old {secret} until everything that goes through it is closed. New connections sign in with the new one.</p>
     {/if}
     {#if files.length}
       <p>Your ssh config names {files.length === 1 ? "a key file" : "key files"} for these hosts: <code>{files.join(", ")}</code>. <code>ssh</code> in a terminal still uses {files.length === 1 ? "it" : "them"} until you replace {files.length === 1 ? "that file" : "those files"} too.</p>
