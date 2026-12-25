@@ -107,10 +107,10 @@ func TestTargetAuthPromptsAfterWrongStoredPassword(t *testing.T) {
 }
 
 func TestPasswordSequenceDropsEmptyAndRepeats(t *testing.T) {
-	if passwordSequence([]string{"", ""}, nil) != nil {
+	if passwordSequence([]string{"", ""}, nil, nil) != nil {
 		t.Error("no passwords must give no method")
 	}
-	ok, seen := handshakeWith(t, []ssh.AuthMethod{passwordSequence([]string{"x", "x", "", "right"}, nil)})
+	ok, seen := handshakeWith(t, []ssh.AuthMethod{passwordSequence([]string{"x", "x", "", "right"}, nil, nil)})
 	if !ok || len(seen) != 2 {
 		t.Errorf("ok=%v seen=%v", ok, seen)
 	}
@@ -138,6 +138,48 @@ func TestPromptKnowsTheRefusedKey(t *testing.T) {
 		}
 		if _, err := l.ask("", "", nil); err != nil || hop.KeyRefused != c.want || c.want && hop.CredentialID != "cred" {
 			t.Errorf("%s: %+v %v", name, hop, err)
+		}
+	}
+}
+
+// What let the hop in decides whether a session counts as one of the
+// credential's.
+func TestLoginKnowsWhetherTheCredentialDidIt(t *testing.T) {
+	old := InteractiveAuthHook
+	defer func() { InteractiveAuthHook = old }()
+	InteractiveAuthHook = func(context.Context, PromptHop, string, string, []InteractiveAuthPrompt) (PromptReply, error) {
+		return PromptReply{Answers: []string{"right"}}, nil
+	}
+	right, wrong := "right", "wrong"
+	for name, c := range map[string]struct {
+		cred string
+		own  *string
+		want bool
+	}{
+		"the credential's password":      {right, nil, true},
+		"after a wrong one of its own":   {right, &wrong, true},
+		"the host's own first":           {"other", &right, false},
+		"the same one saved twice":       {right, &right, false},
+		"typed after a refused one":      {wrong, nil, false},
+		"typed, the credential has none": {"", nil, false},
+	} {
+		m, l := &AuthMaterial{Password: c.cred}, &hopLogin{}
+		l.offers("cred", m)
+		if ok, seen := handshakeWith(t, targetAuthMethods(m, c.own, true, l)); !ok || l.byCredential() != c.want {
+			t.Errorf("%s: let in %v with %q, by the credential %v", name, ok, seen, l.byCredential())
+		}
+	}
+
+	// A key the server took and wanted a code after; one it refused.
+	for _, partial := range []bool{true, false} {
+		l := &hopLogin{}
+		l.sends(true)
+		c := &ssh.ClientAuthContext{TriedMethods: []string{"publickey"}}
+		if partial {
+			c.PartialSuccessMethods = []string{"publickey"}
+		}
+		if _, err := l.nextMethod(c); err != nil || l.byCredential() != partial {
+			t.Errorf("partial %v: %v %v", partial, l.byCredential(), err)
 		}
 	}
 }

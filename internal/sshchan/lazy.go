@@ -42,6 +42,9 @@ type LazySSH struct {
 	// handshake other dials are waiting for.
 	Connect func(ctx context.Context) (*ssh.Client, func(), error)
 
+	// Session is for the owner: what Connect opened last.
+	Session atomic.Value
+
 	mu       sync.Mutex
 	client   *ssh.Client
 	closeFn  func()
