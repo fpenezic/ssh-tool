@@ -600,17 +600,24 @@ type kiAutofill struct {
 	sends    func(password string) // nil = nobody asks
 
 	pwUsed, totpUsed bool
+	// newAsked: a new password was asked for, so the saved one was taken and
+	// "Re-enter password" is about the new one. newSent: in a round before.
+	newAsked, newSent bool
 }
 
 // sent passes on the password of a round that asked for one; a round about a
 // code, or about a new password for an expired one, leaves what the one before
 // it said.
 func (f *kiAutofill) sent(questions, answers []string) {
-	if f == nil || f.sends == nil {
+	if f == nil || f.sends == nil || f.newSent {
 		return
 	}
 	for i, q := range questions {
-		if pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
+		if newPwRe.MatchString(q) {
+			f.newSent = true
+			return
+		}
+		if pwQuestionRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
 			f.sends(answers[i])
 			return
 		}
@@ -641,6 +648,7 @@ func (f *kiAutofill) answer(questions []string, echos []bool) ([]string, []int) 
 	}
 	usedPw, usedTotp := false, false
 	for i, q := range questions {
+		f.newAsked = f.newAsked || newPwRe.MatchString(q)
 		echo := i < len(echos) && echos[i]
 		switch {
 		case echo:
@@ -679,7 +687,7 @@ func (f *kiAutofill) refused(q string) bool {
 	if otpQuestionRe.MatchString(q) {
 		return f.totpUsed
 	}
-	return f.pwUsed && pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
+	return f.pwUsed && !f.newAsked && pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && (!pwChangeRe.MatchString(q) || retryRe.MatchString(q))
 }
 
 func interactivePasswordPrompt(l *hopLogin) func() (string, error) {
