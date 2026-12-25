@@ -3,7 +3,6 @@
   import { reopenLike } from "./treeSessions.svelte";
   import { api, type McpGrantLevel } from "./api";
   import { toast } from "./toast.svelte";
-  import { errMsg } from "./connectErrors";
   import { unwrapRaw } from "./connectErrors";
   import GridPicker from "./GridPicker.svelte";
   import PaneNode from "./PaneNode.svelte";
@@ -464,6 +463,7 @@
     if (prev === target) return;
     paneTabs.setWorkspace([tabId], target ?? undefined);
     workspaces.markDirty(prev, target);
+    if (target) workspaces.offerSave(target, [tabId]);
   }
 
   // "New workspace from N tabs": the chosen tabs only, the rest stay as they
@@ -494,13 +494,7 @@
     const before = new Set(tabIds.map((x) => paneTabs.tabs.find((t) => t.tabId === x)?.workspaceId));
     paneTabs.moveToWorkspace(tabIds, id);
     workspaces.markDirty(id, ...before);
-    const w = id ? workspaces.byId(id) : null;
-    if (w) toast.info(`Added, but the workspace "${w.name}" is not saved yet. Click to save it.`, 8000, () => {
-      const now = workspaces.byId(w.id);
-      // Closed meanwhile, "overwrite" would take every open tab.
-      if (!now || !workspaces.isOpen(w.id)) return void toast.info(`The workspace "${w.name}" is closed, nothing was saved.`);
-      workspaces.overwrite(now.id, now.name).then(() => toast.ok(`Workspace "${w.name}" saved`)).catch((e) => toast.err(errMsg(e)));
-    });
+    if (id) workspaces.offerSave(id, tabIds);
   }
 
   // Closing a frame whose tabs changed since the last save asks first, with

@@ -232,7 +232,9 @@ func (a *App) TunnelsList() ([]TunnelInfo, error) {
 			info.ByHand = e.byHand
 			info.Single = e.only != nil && !rs.TunnelOnly
 			if e.state == tunnelConnected {
-				info.Route = a.sessionRoute(c.ID, e.sessionID)
+				a.metaMu.Lock()
+				info.Route = a.sessionMeta[e.sessionID].route
+				a.metaMu.Unlock()
 			}
 		}
 		info.Forwards = []TunnelForwardInfo{}

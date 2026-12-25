@@ -64,6 +64,7 @@
     results = [];
     total = list.length;
     at = new Date().toLocaleTimeString();
+    lastChecks.set(credId, { at, total, results });
     for (const c of list) {
       if (stopped) break;
       run = crypto.randomUUID();
@@ -91,7 +92,7 @@
   // is about the old one then, and goes.
   let known = untrack(() => changed);
   $effect(() => {
-    if (changed !== known) { known = changed; results = []; lastChecks.delete(cred.id); }
+    if (changed !== known) { known = changed; results = []; }
     return stop;
   });
 

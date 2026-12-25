@@ -60,7 +60,7 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 	}
 	procs := parsePs(out, limit)
 	if len(procs) == 0 && strings.Contains(out, "BusyBox") {
-		if top, terr := run("top -b -n 1 2>&1 | head -n 5000"); terr == nil || len(top) > 0 {
+		if top, terr := run("top -b -n 1 2>&1"); terr == nil || len(top) > 0 {
 			procs = parseBusyBoxTop(top, by, limit)
 		}
 	}
@@ -74,11 +74,19 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 // have no CPU column, STAT may be two words, and a wide size runs into the
 // percentage ("1234m123.4"). With %VSZ that is what Mem holds: they do not say
 // more.
-var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
+var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Za-z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
+
+// The part of a row up to the size, with nothing or a CPU number after it.
+var busyBoxNoUsageRe = regexp.MustCompile(`^(\s*\d+\s+\d+\s+\S+\s+[A-Za-z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)[\d.]+%?)\s+(?:\d+\s+)?(.+)$`)
 
 func parseBusyBoxTop(out, by string, limit int) []ProcInfo {
 	var res []ProcInfo
+	// Built without it, top has no usage, only the number of the CPU.
+	usage := strings.Contains(out, "%CPU")
 	for _, line := range strings.Split(out, "\n") {
+		if !usage {
+			line = busyBoxNoUsageRe.ReplaceAllString(line, "$1 0 0 $2")
+		}
 		m := busyBoxTopRe.FindStringSubmatch(line)
 		if m == nil || strings.HasPrefix(m[5], "top -b") || strings.HasPrefix(m[5], "head -n ") {
 			continue

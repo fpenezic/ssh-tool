@@ -33,6 +33,7 @@ import {
 } from "./paneSpec";
 import { specForSession, connectSpec, beginRestore } from "./sessionSpec";
 import { toast } from "./toast.svelte.ts";
+import { errMsg } from "./connectErrors";
 
 export const WORKSPACE_VERSION = PANE_SPEC_VERSION;
 
@@ -77,9 +78,37 @@ class WorkspaceStore {
   // this is only the "membership changed, remember to save" hint.
   dirty = $state<Record<string, true>>({});
 
+  // How often each changed: a save clears only what it has seen.
+  private changes = new Map<string, number>();
+  private offers = new Map<string, number>(); // workspace -> its toast
+
+  /** Says that tabs were added but not saved, and saves on a click. */
+  offerSave(id: string, tabIds: string[]) {
+    const w = this.byId(id);
+    if (!w) return;
+    this.dropOffer(id);
+    const added = paneTabs.tabs.filter((t) => tabIds.includes(t.tabId));
+    const kept = this.serializeTabs(added).tabs.length;
+    if (!kept) return void toast.info(`Added for now: a console is not kept in the workspace "${w.name}".`, 6000);
+    const part = kept < added.length ? " Consoles among them are not kept." : "";
+    this.offers.set(id, toast.info(`Added, but the workspace "${w.name}" is not saved yet. Click to save it.${part}`, 8000, () => {
+      this.offers.delete(id);
+      const now = this.byId(id);
+      if (!now || !this.isOpen(id)) return;
+      this.overwrite(id, now.name).then(() => toast.ok(`Workspace "${now.name}" saved`)).catch((e) => toast.err(errMsg(e)));
+    }));
+  }
+
+  // Closed, or on its way: saving now would write what is left of it.
+  private dropOffer(id: string) {
+    const t = this.offers.get(id);
+    if (t !== undefined) toast.dismiss(t);
+    this.offers.delete(id);
+  }
+
   markDirty(...ids: (string | null | undefined)[]) {
     const next = { ...this.dirty };
-    for (const id of ids) if (id) next[id] = true;
+    for (const id of ids) if (id) { next[id] = true; this.changes.set(id, (this.changes.get(id) ?? 0) + 1); }
     this.dirty = next;
   }
 
@@ -191,11 +220,12 @@ class WorkspaceStore {
     const open = this.isOpen(id);
     const from = open ? this.tabsOf(id) : paneTabs.tabs;
     const layout = this.serializeTabs(from);
+    const seen = this.changes.get(id);
     const updated = await api.workspaceUpdate(id, name, JSON.stringify(layout));
     await this.load();
     if (!open) paneTabs.setWorkspace(from.map((t) => t.tabId), id);
     this.activeId = id;
-    this.clearDirty(id);
+    if (this.changes.get(id) === seen) this.clearDirty(id); // else changed while it was saved
     return updated;
   }
 
@@ -231,6 +261,7 @@ class WorkspaceStore {
   // closeTab so a closed workspace tab goes through the same teardown (and
   // Ctrl+Shift+T stack) as any other tab.
   async close(id: string, closeTab: (tabId: string) => Promise<void> | void) {
+    this.dropOffer(id);
     for (const t of this.tabsOf(id)) await closeTab(t.tabId);
     if (this.activeId === id) this.activeId = null;
     this.clearDirty(id);

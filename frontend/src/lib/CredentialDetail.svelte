@@ -10,7 +10,7 @@
   import { api, type UsageRef, type CredentialHistoryEntry, type OpksshCertStatus } from "./api";
   import { connectionActions } from "./connectionActions.svelte";
   import CredentialLogins from "./CredentialLogins.svelte";
-  import { signsInWith as signsIn } from "./credentialLogins";
+  import { lastChecks, signsInWith as signsIn } from "./credentialLogins";
   import { connectionCheck } from "./connectionCheck.svelte";
   import { IconFolder, IconHost, IconSettings, IconVpn } from "./iconMap";
   import Icon from "./Icon.svelte";
@@ -505,6 +505,7 @@
   let changed = $state<Record<string, number>>({});
   function noteChange(credId: string) {
     changed[credId] = (changed[credId] ?? 0) + 1;
+    lastChecks.delete(credId); // they were about the old one
   }
 
   async function doRotateKey() {

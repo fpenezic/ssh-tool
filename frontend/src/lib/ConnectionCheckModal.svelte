@@ -60,7 +60,7 @@
       <li class={s.state}>
         <span class="mark">{MARK[s.state]}</span>
         <span class="ico">{#if s.kind === "network"}<IconVpn size={14} />{:else if s.kind === "jump"}<IconBastion size={14} />{:else}<IconHost size={14} />{/if}</span>
-        <span class="who">{s.name}{#if s.address}<span class="fdim fmono addr">{s.address}</span>{/if}{#if s.borrowed}<span class="fdim borrowed">No login of its own: takes {s.borrowed} of {steps.at(-1)?.name}.</span>{/if}</span>
+        <span class="who">{s.name}{#if s.address}<span class="fdim fmono addr">{s.address}</span>{/if}{#if s.borrowed}<span class="fdim borrowed">No login of its own: takes {s.borrowed}, set for a host behind it.</span>{/if}</span>
         <span class="said">{said(s)}{#if s.ms > 0}<span class="fdim ms">{s.ms} ms</span>{/if}</span>
       </li>
     {/each}

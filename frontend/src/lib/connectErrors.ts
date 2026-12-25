@@ -41,8 +41,8 @@ function hopPrefix(raw: string): { hop: string; rest: string } | null {
 }
 
 // A dial that a running VPN carried: the VPN is not what stopped it.
-const VIA_VPN = /through VPN "(.+?)": |via tunnel (.+?): /;
-const viaVpn = (raw: string) => { const m = VIA_VPN.exec(raw); return m && `"${m[1] ?? m[2]}"`; };
+const VIA_VPN = /(?:through VPN|via tunnel) "(.+?)": /;
+const viaVpn = (raw: string) => { const m = VIA_VPN.exec(raw); return m && `"${m[1]}"`; };
 
 const SILENT_VPN = /VPN "(.+?)" did not answer \(([^)]*)\)/;
 

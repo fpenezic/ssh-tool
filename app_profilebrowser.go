@@ -47,11 +47,10 @@ type browserProxy struct {
 }
 
 // browserWindow counts the browser processes of a profile that run.
-func browserWindow(id string, n int) int {
+func browserWindow(id string, n int) {
 	browserProxies.Lock()
 	defer browserProxies.Unlock()
 	browserProxies.windows[id] += n
-	return browserProxies.windows[id]
 }
 
 // add keeps an accepted connection, to end it with the port.
@@ -128,8 +127,17 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		OnExit: func(ran time.Duration) {
 			// The last one: it may have been started on a port that was
 			// closed and opened again since.
-			if browserWindow(id, -1) == 0 && ran > browserHandover {
-				closeBrowserProxy(id)
+			browserProxies.Lock()
+			browserProxies.windows[id]--
+			var p *browserProxy
+			if browserProxies.windows[id] == 0 && ran > browserHandover {
+				p = browserProxies.m[id]
+				delete(browserProxies.m, id)
+			}
+			browserProxies.Unlock()
+			if p != nil {
+				p.close()
+				EventsEmit("tunnels_changed", id)
 			}
 		},
 	})

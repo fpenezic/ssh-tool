@@ -611,8 +611,18 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
 	done := make(chan bool, 2)
-	go func() { _, _ = io.Copy(up, activityReader{c, &last}); done <- closeWrite(up) }()
-	go func() { _, _ = io.Copy(c, activityReader{up, &last}); done <- closeWrite(c) }()
+	pass := func(to, from net.Conn) {
+		_, err := io.Copy(to, activityReader{from, &last})
+		if err != nil {
+			// Not an EOF to pass on: one end is gone, or was closed here with
+			// the port. Nobody is left to finish for.
+			_ = c.Close()
+			_ = up.Close()
+		}
+		done <- closeWrite(to)
+	}
+	go pass(up, c)
+	go pass(c, up)
 	if <-done {
 		<-done // the far side saw EOF and finishes in its own time
 		return
