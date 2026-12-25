@@ -152,7 +152,17 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if closeBrowserProxyIf(row.ID, &browserProxy{}) || len(a.BrowserProxiesList()) != 1 {
 		t.Error("closed by another browser")
 	}
-	closeBrowserProxy(row.ID)
+	// Of two browsers the last one to end closes the port.
+	browserStarted(row.ID)
+	browserStarted(row.ID)
+	browserEnded(row.ID, true)
+	if len(a.BrowserProxiesList()) != 1 {
+		t.Error("closed with one still running")
+	}
+	browserEnded(row.ID, true)
+	if len(a.BrowserProxiesList()) != 0 {
+		t.Error("open without a browser")
+	}
 }
 
 // What a server says before it hangs up still reaches the client; a client
@@ -215,4 +225,13 @@ func TestRelaySOCKSEnds(t *testing.T) {
 	_, _, c, done := run()
 	c.Close()
 	wait("closed with the port", done)
+
+	// The far end is reset and the client stays open without a word.
+	old := relayIdle
+	relayIdle = 60 * time.Millisecond
+	defer func() { relayIdle = old }()
+	_, server, _, done = run()
+	_ = server.(*net.TCPConn).SetLinger(0)
+	server.Close()
+	wait("an idle client of a server that is gone", done)
 }

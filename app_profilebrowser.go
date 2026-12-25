@@ -46,11 +46,27 @@ type browserProxy struct {
 	closed   bool
 }
 
-// browserWindow counts the browser processes of a profile that run.
-func browserWindow(id string, n int) {
+// browserStarted and browserEnded count the browser processes of a profile that
+// run. The last one takes the port with it, if closePort.
+func browserStarted(id string) {
 	browserProxies.Lock()
 	defer browserProxies.Unlock()
-	browserProxies.windows[id] += n
+	browserProxies.windows[id]++
+}
+
+func browserEnded(id string, closePort bool) {
+	browserProxies.Lock()
+	browserProxies.windows[id]--
+	var p *browserProxy
+	if browserProxies.windows[id] == 0 && closePort {
+		p = browserProxies.m[id]
+		delete(browserProxies.m, id)
+	}
+	browserProxies.Unlock()
+	if p != nil {
+		p.close()
+		EventsEmit("tunnels_changed", id)
+	}
 }
 
 // add keeps an accepted connection, to end it with the port.
@@ -113,10 +129,10 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	if url != "" && !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return nil, fmt.Errorf("only http and https addresses can be opened")
 	}
-	browserWindow(id, 1) // first: another one ending now leaves the port open
+	browserStarted(id) // first: another one ending now leaves the port open
 	port, err := a.ensureBrowserProxy(row)
 	if err != nil {
-		browserWindow(id, -1)
+		browserEnded(id, false)
 		return nil, err
 	}
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
@@ -128,22 +144,11 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		OnExit: func(ran time.Duration) {
 			// The last one: it may have been started on a port that was
 			// closed and opened again since.
-			browserProxies.Lock()
-			browserProxies.windows[id]--
-			var p *browserProxy
-			if browserProxies.windows[id] == 0 && ran > browserHandover {
-				p = browserProxies.m[id]
-				delete(browserProxies.m, id)
-			}
-			browserProxies.Unlock()
-			if p != nil {
-				p.close()
-				EventsEmit("tunnels_changed", id)
-			}
+			browserEnded(id, ran > browserHandover)
 		},
 	})
 	if err != nil {
-		browserWindow(id, -1)
+		browserEnded(id, true) // the port was for this one
 		return nil, err
 	}
 	liftStopped(id) // the user opened it; its pages dial on their own
