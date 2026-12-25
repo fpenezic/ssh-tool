@@ -597,6 +597,8 @@ func TestSSHConfigIncludeAndOrder(t *testing.T) {
 		"a pattern with a key":     {db, "Host d*\n  IdentityFile ~/.ssh/two\n", true},
 		"the same name with a key": {db, "Host db\n  IdentityFile ~/.ssh/two\n", true},
 		"a forward on that port":   {"Host db\n  LocalForward 4000 two.example.com:80\n", "Host db\n  LocalForward 4000 one.example.com:80\n", true},
+		"one port, two addresses":  {"Host db\n  LocalForward 127.0.0.2:4000 a.example.com:80\n", "Host *\n  LocalForward 127.0.0.3:4000 b.example.com:80\n", false},
+		"one port, all addresses":  {"Host db\n  LocalForward 127.0.0.2:4000 a.example.com:80\n", "Host *\n  LocalForward *:4000 b.example.com:80\n", true},
 		"forwards on two ports":    {"Host db\n  LocalForward 4000 a.example.com:80\n", "Host *\n  LocalForward 5000 b.example.com:80\n", false},
 		"other settings":           {db, "Host *\n  ServerAliveCountMax 3\n", false},
 		"only in the app's file":   {"Host *\n  IdentityFile ~/.ssh/one\n", "Host a b\n  IdentityFile ~/.ssh/two\n", false},

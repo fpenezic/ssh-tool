@@ -299,7 +299,7 @@ func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	if !sameSet(x.IdentFile, y.IdentFile) || !sameSet(x.Forwards, y.Forwards) || !sameSet(x.OtherLines, y.OtherLines) {
 		return false
 	}
-	if !moved && !sameSet(firstOnPort(x.Forwards), firstOnPort(y.Forwards)) {
+	if !moved && !samePorts(x.Forwards, y.Forwards) {
 		return false
 	}
 	if y.Forwards, y.OtherLines = x.Forwards, x.OtherLines; moved {
@@ -308,17 +308,20 @@ func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-// firstOnPort are the forwards that get the port they listen on.
-func firstOnPort(l []carry.Forward) []carry.Forward {
-	var out []carry.Forward
-	for _, f := range l {
-		if !slices.ContainsFunc(out, func(o carry.Forward) bool {
-			return o.LocalPort == f.LocalPort && (o.Kind == "remote") == (f.Kind == "remote")
-		}) {
-			out = append(out, f)
+// samePorts: of the forwards that ask for the same port, the same one comes
+// first. Both lists have the same forwards.
+func samePorts(a, b []carry.Forward) bool {
+	every := func(s string) bool { return s == "0.0.0.0" || s == "::" }
+	for i, f := range a {
+		for _, g := range a[i+1:] {
+			if f.LocalPort == g.LocalPort && (f.Kind == "remote") == (g.Kind == "remote") &&
+				(f.LocalAddr == g.LocalAddr || every(f.LocalAddr) || every(g.LocalAddr)) &&
+				slices.Index(b, f) > slices.Index(b, g) {
+				return false
+			}
 		}
 	}
-	return out
+	return true
 }
 
 func once[T any](l []T) []T {
