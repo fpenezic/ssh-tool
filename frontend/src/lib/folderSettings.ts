@@ -64,7 +64,12 @@ interface Item { kind: "folder" | "connection"; id: string; parent: string | nul
 // hosts in it.
 type Row = Pick<Connection, "id" | "name" | "overrides" | "folder_id">;
 /** What a move takes along, and what the connections in it sign in with. */
-export interface MovedFrom { items: Item[]; logins: Map<string, Login> }
+export interface MovedFrom {
+  items: Item[];
+  logins: Map<string, Login>;
+  /** The same for hosts of inventory folders that have their own way in. */
+  ownWay: Map<string, Login>;
+}
 
 type Hop = { connection_id?: string | null; hostname?: string; via?: Hop | null };
 
@@ -112,6 +117,8 @@ function hostsOf(folderId: string): Row | null {
   return f ? { id: `hosts:${folderId}`, name: `Hosts of ${f.name}`, overrides: {}, folder_id: folderId } : null;
 }
 
+const withOwnWay = (c: Row): Row => ({ ...c, overrides: { ...c.overrides, jump_host: { kind: "none" } as InheritableSettings["jump_host"] } });
+
 /** What an ssh config sets on every host of the folder, so that the folder
  *  above has no say in it. */
 export function setOnAll(folderId: string): Field[] {
@@ -145,6 +152,7 @@ export function beforeMove(connIds: string[], folderIds: string[] = []): MovedFr
       ...conns.map((c): Item => ({ kind: "connection", id: c.id, parent: c.folder_id ?? null, sort: c.sort_order })),
     ],
     logins: new Map(ssh.map((c) => [c.id, loginOf(c)])),
+    ownWay: new Map(ssh.filter((c) => c.id.startsWith("hosts:")).map((c) => [c.id, loginOf(withOwnWay(c))])),
   };
 }
 
@@ -166,15 +174,21 @@ const parentOf = (i: Item) => (i.kind === "folder" ? tree.folderById(i.id)?.pare
 // Dropping a server into another folder can change who it signs in as, at
 // once and out of sight.
 async function tellChanged(from: MovedFrom) {
-  const moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
+  let moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
   for (const m of moved) moves.set(m.id, (m.nth = (moves.get(m.id) ?? 0) + 1));
   // A folder that was never opened has its hosts to come.
   const closed = [...from.logins.keys()].flatMap((id) => (id.startsWith("hosts:") && !tree.dynamicEntries[id.slice(6)] ? [id.slice(6)] : []));
-  await Promise.all(closed.map((id) => tree.loadDynamicEntries(id)));
-  const hit = [...from.logins].flatMap(([id, was]) => {
+  if (closed.length) {
+    await Promise.all(closed.map((id) => tree.loadDynamicEntries(id)));
+    // Moved on meanwhile: that move has its own message.
+    moved = moved.filter((m) => moves.get(m.id) === m.nth && parentOf(m) === m.to);
+  }
+  const hit = [...from.logins].flatMap(([id, before]) => {
     const c = id.startsWith("hosts:") ? hostsOf(id.slice(6)) : tree.connectionById(id);
     if (!c) return [];
-    const now = loginOf(c), own = c.id.startsWith("hosts:") ? setOnAll(c.id.slice(6)) : [];
+    const own = c.id.startsWith("hosts:") ? setOnAll(c.id.slice(6)) : [];
+    const ownWay = own.includes("jump_host");
+    const was = ownWay ? (from.ownWay.get(id) ?? before) : before, now = loginOf(ownWay ? withOwnWay(c) : c);
     const keys = changedLogin(was, now).filter((k) => !own.includes(k));
     return keys.length ? [{ c, was, now, keys }] : [];
   });
