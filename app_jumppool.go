@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -101,6 +102,24 @@ func (p *jumpPool) sessions() []BastionSession {
 			continue // still being built
 		}
 		out = append(out, BastionSession{Label: jumpKeyLabel(key), Refs: e.refs, Via: e.networkVia})
+	}
+	return out
+}
+
+// signedInWith lists the shared bastions in use that a credential let in: also
+// the way of what has no session of its own, as a database tab that is reached
+// from the bastion.
+func (p *jumpPool) signedInWith(credentialID string) []CredentialSession {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []CredentialSession
+	for key, e := range p.entries {
+		if e.client == nil || e.refs == 0 {
+			continue
+		}
+		if ids, at := sshlayer.ChainCredentials(e.client); slices.Contains(ids, credentialID) {
+			out = append(out, CredentialSession{ID: jumpKeyLabel(key), Kind: "bastion", Since: at.UnixMilli()})
+		}
 	}
 	return out
 }

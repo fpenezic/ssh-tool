@@ -126,13 +126,17 @@ func TestPromptKnowsTheRefusedKey(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		tried    []string
+		keys     int
 		switched bool
 		want     bool
 	}{
-		"refused": {[]string{"none", "publickey"}, false, true}, "not offered": {[]string{"none"}, false, false}, "another user": {[]string{"publickey"}, true, false},
+		"refused": {[]string{"none", "publickey"}, 1, false, true}, "not offered": {[]string{"none"}, 1, false, false}, "another user": {[]string{"publickey"}, 1, true, false},
+		"an agent without keys": {[]string{"publickey"}, 0, false, false},
 	} {
 		l := &hopLogin{hop: PromptHop{Switched: c.switched}}
-		l.offers("cred", &AuthMaterial{Signers: make([]ssh.Signer, 1)})
+		m := &AuthMaterial{}
+		l.offers("cred", m)
+		m.keysOffered(c.keys)
 		if _, err := l.nextMethod(&ssh.ClientAuthContext{TriedMethods: c.tried}); err != nil {
 			t.Fatal(err)
 		}

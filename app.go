@@ -2021,15 +2021,15 @@ type CredentialsRotateKeyInput struct {
 
 // CredentialSession is an open session that signed in with a credential.
 type CredentialSession struct {
-	ID   string `json:"id"`   // the session, or the handle of a database / Kafka tab
-	Kind string `json:"kind"` // "ssh" | "db" | "kafka"
+	ID   string `json:"id"`   // the session, the handle of a database / Kafka tab, or the bastion's name
+	Kind string `json:"kind"` // "ssh" | "db" | "kafka" | "bastion"
 	// Since tells a session from the one that a reconnect puts in its place.
 	Since int64 `json:"since"`
 }
 
 // CredentialSessions lists the open sessions whose host, or a jump host on the
-// way, was signed in to with the credential: terminals and tunnels, and the
-// ones under database and Kafka tabs.
+// way, was signed in to with the credential: terminals and tunnels, the ones
+// under database and Kafka tabs, and shared bastions.
 func (a *App) CredentialSessions(id string) []CredentialSession {
 	out := []CredentialSession{}
 	add := func(kind, key string, s *sshlayer.Session) {
@@ -2062,6 +2062,9 @@ func (a *App) CredentialSessions(id string) []CredentialSession {
 		add("kafka", hid, under(k.lazy))
 	}
 	a.kafkaMu.Unlock()
+	if a.jumpPool != nil {
+		out = append(out, a.jumpPool.signedInWith(id)...)
+	}
 	return out
 }
 

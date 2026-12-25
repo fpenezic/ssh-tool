@@ -842,9 +842,8 @@ func connect(
 	}
 	var letIn []string // credentials that let a hop in
 	if startHop > 0 {
-		if ids, ok := chainCredentials.Load(prev); ok {
-			letIn = append(letIn, ids.([]string)...)
-		}
+		ids, _ := ChainCredentials(prev)
+		letIn = append(letIn, ids...)
 	}
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]

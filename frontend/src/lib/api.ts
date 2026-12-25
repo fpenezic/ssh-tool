@@ -1550,7 +1550,7 @@ export interface DynamicEntryLink {
 
 /** An open session that signed in with a credential; since tells it from the
  *  one a reconnect puts in its place. */
-export interface CredentialSession { id: string; kind: "ssh" | "db" | "kafka"; since: number }
+export interface CredentialSession { id: string; kind: "ssh" | "db" | "kafka" | "bastion"; since: number }
 
 export interface SshConfigHost { name: string; address: string; user: string; port: number; jump: string; key: string }
 
