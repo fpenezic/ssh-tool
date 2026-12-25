@@ -73,6 +73,9 @@ func (e *jumpEntry) close() {
 type jumpPool struct {
 	mu      sync.Mutex
 	entries map[string]*jumpEntry
+	// left are the ones out of the pool that something still goes through,
+	// with their key.
+	left map[*jumpEntry]string
 	// build dials a jump prefix. A field so tests can inject a fake
 	// without a real bastion; production wires BuildJumpChainVia.
 	build func(ctx context.Context, settings *store.ResolvedSettings, deps sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error)
@@ -81,6 +84,9 @@ type jumpPool struct {
 	// wait blocks until a bastion connection ends; nil means
 	// client.Wait. A field so tests can run with fake clients.
 	wait func(*ssh.Client) error
+	// credentials says what let a bastion's hops in, and when; nil means
+	// ssh.ChainCredentials. A field for the fake clients of tests.
+	credentials func(*ssh.Client) ([]string, time.Time)
 	// onChange, when set, hears that a bastion opened, closed, or went
 	// between idle and in use (the status bar). Called without p.mu.
 	onChange func()
@@ -106,22 +112,70 @@ func (p *jumpPool) sessions() []BastionSession {
 	return out
 }
 
-// signedInWith lists the shared bastions in use that a credential let in: also
-// the way of what has no session of its own, as a database tab that is reached
-// from the bastion.
+// signedInWith lists the shared bastions in use that a credential let in: the
+// way, too, of what has no session of its own, as a database tab that is
+// reached from the bastion.
 func (p *jumpPool) signedInWith(credentialID string) []CredentialSession {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []CredentialSession
-	for key, e := range p.entries {
+	add := func(key string, e *jumpEntry) {
 		if e.client == nil || e.refs == 0 {
-			continue
+			return
 		}
-		if ids, at := sshlayer.ChainCredentials(e.client); slices.Contains(ids, credentialID) {
+		if ids, at := p.letIn(e.client); slices.Contains(ids, credentialID) {
 			out = append(out, CredentialSession{ID: jumpKeyLabel(key), Kind: "bastion", Since: at.UnixMilli()})
 		}
 	}
+	for key, e := range p.entries {
+		add(key, e)
+	}
+	for e, key := range p.left {
+		add(key, e)
+	}
 	return out
+}
+
+func (p *jumpPool) letIn(c *ssh.Client) ([]string, time.Time) {
+	if p.credentials != nil {
+		return p.credentials(c)
+	}
+	return sshlayer.ChainCredentials(c)
+}
+
+// retire takes the bastions a credential let in out of the pool: its secret is
+// another one now, and the next connect has to sign in with that. Riders keep
+// theirs until they end.
+func (p *jumpPool) retire(credentialID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, e := range p.entries {
+		if e.client == nil {
+			continue
+		}
+		if ids, _ := p.letIn(e.client); slices.Contains(ids, credentialID) {
+			p.takeOut(key, e)
+			log.Printf("jump pool: shared bastion for key %q signed in with a secret that was replaced", key)
+		}
+	}
+	p.changed()
+}
+
+// takeOut removes an entry; one that nobody uses is closed. Caller holds p.mu.
+func (p *jumpPool) takeOut(key string, e *jumpEntry) {
+	delete(p.entries, key)
+	if e.stopTimer != nil {
+		e.stopTimer.Stop()
+		e.stopTimer = nil
+	}
+	if e.refs == 0 {
+		go e.close()
+		return
+	}
+	if p.left == nil {
+		p.left = map[*jumpEntry]string{}
+	}
+	p.left[e] = key
 }
 
 func (p *jumpPool) lingerFor() time.Duration {
@@ -256,6 +310,7 @@ func (p *jumpPool) acquire(
 			return // riders left
 		}
 		if p.entries[key] != e {
+			delete(p.left, e)
 			go e.close() // it ended, or was dropped with riders still on it
 			return
 		}
@@ -301,6 +356,7 @@ func (p *jumpPool) watch(key string, e *jumpEntry) {
 		}
 		log.Printf("jump pool: shared bastion for key %q ended", key)
 	}
+	delete(p.left, e)
 	p.mu.Unlock()
 	e.close()
 	p.changed()
@@ -315,14 +371,7 @@ func (p *jumpPool) drop(key string, client *ssh.Client) {
 	if e == nil || e.client != client {
 		return // somebody else was first
 	}
-	delete(p.entries, key)
-	if e.stopTimer != nil {
-		e.stopTimer.Stop()
-		e.stopTimer = nil
-	}
-	if e.refs == 0 {
-		go e.close()
-	}
+	p.takeOut(key, e)
 	log.Printf("jump pool: shared bastion for key %q does not answer, dropped", key)
 	p.changed()
 }

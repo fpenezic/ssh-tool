@@ -474,3 +474,49 @@ func TestJumpPoolDrop(t *testing.T) {
 	}
 	r3()
 }
+
+// A bastion whose secret was replaced takes no new riders; the ones it has
+// keep it and it is named until the last of them ends.
+func TestJumpPoolRetiresABastionOnAnOldSecret(t *testing.T) {
+	p, built, cleaned := newTestPool()
+	p.credentials = func(*ssh.Client) ([]string, time.Time) { return []string{"k"}, time.UnixMilli(1) }
+	get := func(target string) func() {
+		t.Helper()
+		_, release, _, err := p.acquire(context.Background(), jumpSettings("bastion", target), sshlayer.JumpPrefixDeps{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release
+	}
+	closed := func(want int32) {
+		t.Helper()
+		for i := 0; i < 200 && atomic.LoadInt32(cleaned) != want; i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if n := atomic.LoadInt32(cleaned); n != want {
+			t.Fatalf("closed %d, want %d", n, want)
+		}
+	}
+	first := get("10.0.0.1")
+	p.retire("other")
+	get("10.0.0.2")()
+	if n := atomic.LoadInt32(built); n != 1 {
+		t.Fatalf("built %d for another credential", n)
+	}
+	p.retire("k")
+	second := get("10.0.0.2")
+	if n := atomic.LoadInt32(built); n != 2 {
+		t.Fatalf("built %d, the new session rides the old bastion", n)
+	}
+	if got := p.signedInWith("k"); len(got) != 2 {
+		t.Errorf("in use: %+v", got)
+	}
+	first()
+	closed(1)
+	if got := p.signedInWith("k"); len(got) != 1 || len(p.left) != 0 {
+		t.Errorf("after the last rider: %+v, left %d", got, len(p.left))
+	}
+	second() // idle: closed at once
+	p.retire("k")
+	closed(2)
+}

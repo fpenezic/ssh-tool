@@ -1998,7 +1998,16 @@ func (a *App) CredentialsDelete(id string) error {
 }
 
 func (a *App) CredentialsRotatePassword(id, newPassword string) (*store.CredentialRef, error) {
-	return a.credSvc.RotatePassword(id, newPassword)
+	return a.secretReplaced(a.credSvc.RotatePassword(id, newPassword))
+}
+
+// secretReplaced passes a rotation's outcome on. After a good one the shared
+// bastions that signed in with the old secret take no new sessions.
+func (a *App) secretReplaced(cred *store.CredentialRef, err error) (*store.CredentialRef, error) {
+	if err == nil && cred != nil && a.jumpPool != nil {
+		a.jumpPool.retire(cred.ID)
+	}
+	return cred, err
 }
 
 // CredentialsRevealSecret returns a credential's plaintext (show / copy in
@@ -2069,7 +2078,7 @@ func (a *App) CredentialSessions(id string) []CredentialSession {
 }
 
 func (a *App) CredentialsRotateKey(in CredentialsRotateKeyInput) (*store.CredentialRef, error) {
-	return a.credSvc.RotateKey(in.ID, in.GenerateNew, in.PrivateOpenSSH, in.Passphrase)
+	return a.secretReplaced(a.credSvc.RotateKey(in.ID, in.GenerateNew, in.PrivateOpenSSH, in.Passphrase))
 }
 
 type CredentialsRotateAPITokenInput struct {
