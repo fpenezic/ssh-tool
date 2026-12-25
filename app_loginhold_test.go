@@ -126,12 +126,9 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { tunnelStarted(row.ID) })
-	port, opened, err := a.ensureBrowserProxy(row)
+	port, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, again, _ := a.ensureBrowserProxy(row); !opened || again {
-		t.Errorf("opened %v, then %v", opened, again)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if l := a.BrowserProxiesList(); len(l) != 1 || l[0].Port != port || l[0].Name != "office" {
@@ -157,7 +154,7 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if l := a.BrowserProxiesList(); len(l) != 0 {
 		t.Errorf("still listed: %+v", l)
 	}
-	if again, _, err := a.ensureBrowserProxy(row); err != nil || again != port {
+	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}
 	// The port is taken meanwhile: not another one while a window still uses it.
@@ -166,30 +163,43 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browserRuns(row.ID, 1)
-	if _, _, err := a.ensureBrowserProxy(row); err == nil {
+	if _, err := a.ensureBrowserProxy(row); err == nil {
 		t.Error("another port under an open window")
 	}
-	browserRuns(row.ID, -1)
+	browserEnded(row.ID, 0)
+	browserEnded(row.ID, time.Second) // handed its page over
+	if _, err := a.ensureBrowserProxy(row); err == nil {
+		t.Error("another port under a window that may be there")
+	}
 	taken.Close()
-	if again, _, err := a.ensureBrowserProxy(row); err != nil || again != port {
+	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}
 	// A browser that was started on the port before closes nothing of this one.
 	if closeBrowserProxyIf(row.ID, &browserProxy{}) || len(a.BrowserProxiesList()) != 1 {
 		t.Error("closed by another browser")
 	}
-	// Of two browsers the last one to end closes the port.
-	browserStarted(row.ID)
-	browserStarted(row.ID)
-	browserEnded(row.ID, true)
-	if len(a.BrowserProxiesList()) != 1 {
-		t.Error("closed with one still running")
+	// Of the browsers the last one to end closes the port, a start that failed
+	// too, but not while a page handed over may be in a window.
+	open := func(want int, what string) {
+		t.Helper()
+		if n := len(a.BrowserProxiesList()); n != want {
+			t.Errorf("%s: %d open", what, n)
+		}
 	}
-	browserEnded(row.ID, true)
-	if len(a.BrowserProxiesList()) != 0 {
-		t.Error("open without a browser")
-	}
+	browserEnded(row.ID, 0)
+	open(1, "a window may be there")
+	_, _ = a.ensureBrowserProxy(row)
+	_, _ = a.ensureBrowserProxy(row)
+	browserEnded(row.ID, time.Hour)
+	open(1, "one still runs")
+	browserEnded(row.ID, time.Hour)
+	open(0, "none runs")
+	_, _ = a.ensureBrowserProxy(row)
+	_, _ = a.ensureBrowserProxy(row)
+	browserEnded(row.ID, 0)
+	browserEnded(row.ID, 0)
+	open(0, "neither started")
 }
 
 // What a server says before it hangs up still reaches the client; a client
