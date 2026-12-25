@@ -205,7 +205,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 		// and starting one would defeat the pause.
 		return nil, nil
 	}
-	t, err := a.ensureTunnel(row)
+	t, err := a.ensureTunnelCtx(ctx, row)
 	if err != nil {
 		return nil, nil // the connect's own dial reports it
 	}

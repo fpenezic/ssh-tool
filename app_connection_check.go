@@ -129,8 +129,11 @@ func (a *App) checkTarget(id string) (*store.Connection, *store.ResolvedSettings
 	}
 	// The password saved at a prompt, where a connection has its own.
 	if entry.ExternalID != "" {
-		if key := creds.DynPasswordAccount(entry.FolderID, entry.ExternalID); a.vault.HasStored(key) != "no" { // "unknown" while it is locked
+		key := creds.DynPasswordAccount(entry.FolderID, entry.ExternalID)
+		if a.vault.HasStored(key) == "yes" {
 			conn.PasswordVaultKey = &key
+		} else if a.vault.Status().Kind == creds.StatusLocked {
+			return nil, nil, fmt.Errorf("the vault is locked: unlock it first, a password saved for this host would be in it")
 		}
 	}
 	return &conn, &settings, nil

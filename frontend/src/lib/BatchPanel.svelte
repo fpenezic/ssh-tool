@@ -142,8 +142,12 @@
   const preview = $derived.by(() => {
     const { patch, clear } = buildPatch();
     if (!clear.length && !Object.keys(patch).length) return null;
-    const rows = conns.filter((c) => !c.protocol || c.protocol === "ssh").map((c) => ({ c, changes: loginAfter(c, patch, clear) }));
-    return { rows: rows.filter((r) => r.changes.length > 0), same: conns.length - rows.filter((r) => r.changes.length > 0).length };
+    const mine = conns.filter((c) => !c.catalog_id); // Apply leaves catalog records alone
+    // A web bookmark has only its network of these.
+    const rows = mine
+      .map((c) => ({ c, changes: loginAfter(c, patch, clear).filter((ch) => !c.protocol || c.protocol === "ssh" || ch.what === "network") }))
+      .filter((r) => r.changes.length > 0);
+    return { rows, same: mine.length - rows.length, catalog: conns.length - mine.length };
   });
 
   async function applyBatch() {
@@ -392,7 +396,7 @@
           </table>
         {/if}
         <p class="hint">
-          {#if preview.rows.length > 100}and {preview.rows.length - 100} more. {/if}{preview.rows.length === 0 ? "No connection signs in or gets there differently afterwards." : preview.same > 0 ? `${preview.same} ${preview.same === 1 ? "stays" : "stay"} as ${preview.same === 1 ? "it is" : "they are"}.` : ""}
+          {#if preview.rows.length > 100}and {preview.rows.length - 100} more. {/if}{preview.rows.length === 0 ? "No connection signs in or gets there differently afterwards." : preview.same > 0 ? `${preview.same} ${preview.same === 1 ? "stays" : "stay"} as ${preview.same === 1 ? "it is" : "they are"}.` : ""}{preview.catalog > 0 ? ` ${preview.catalog} from a catalog ${preview.catalog === 1 ? "is" : "are"} left out: change ${preview.catalog === 1 ? "it" : "them"} in the catalog.` : ""}
         </p>
       </div>
     {/if}

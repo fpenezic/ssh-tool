@@ -102,6 +102,10 @@ Load average: 1.12 0.36 0.12 1/1049 8
 	if p, _ = TopProcessesVia(run(top), "mem", 1); len(p) != 1 || p[0].PID != 9 || p[0].Mem != 31 {
 		t.Errorf("%+v", p)
 	}
+	const wide = "  PID  PPID USER     STAT   VSZ %VSZ CPU %CPU COMMAND\n  9     1 app      S    1234m123.4   3  2.5 java\n"
+	if p, _ = TopProcessesVia(run(wide), "mem", 10); len(p) != 1 || p[0].Mem != 123.4 || p[0].CPU != 2.5 {
+		t.Errorf("%+v", p)
+	}
 	if p, err = TopProcessesVia(run(older), "cpu", 10); err != nil || len(p) != 1 || p[0].CPU != 5 || p[0].Mem != 2 || p[0].Command != "nginx: worker" {
 		t.Errorf("%+v %v", p, err)
 	}

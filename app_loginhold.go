@@ -138,11 +138,29 @@ func holdStopped(id string) {
 	loginHolds.m[id] = &loginHold{byUser: true, since: time.Now(), lastNote: time.Now()}
 }
 
-func stoppedByUser(id string) bool {
+func stoppedByUser(id string) bool { return stoppedSince(id, time.Time{}) }
+
+// stoppedSince reports a VPN disconnected by hand after then.
+func stoppedSince(id string, then time.Time) bool {
 	loginHolds.Lock()
 	defer loginHolds.Unlock()
 	h := loginHolds.m[id]
-	return h != nil && h.byUser
+	return h != nil && h.byUser && h.since.After(then)
+}
+
+// liftStopped is for what the user opens on a VPN they disconnected, when the
+// dials that follow are not theirs one by one (a browser's).
+func liftStopped(id string) {
+	loginHolds.Lock()
+	defer loginHolds.Unlock()
+	if h := loginHolds.m[id]; h != nil && h.byUser {
+		delete(loginHolds.m, id)
+	}
+}
+
+// comesBackOnItsOwn: nobody asked for this dial just now.
+func comesBackOnItsOwn(ctx context.Context) bool {
+	return isBackgroundStart(ctx) || ctx.Value(afterDropKey{}) != nil
 }
 
 // loginHeld reports whether background starts of the profile's tunnel are held,

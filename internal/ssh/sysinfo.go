@@ -60,7 +60,7 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 	}
 	procs := parsePs(out, limit)
 	if len(procs) == 0 && strings.Contains(out, "BusyBox") {
-		if top, terr := run("top -b -n 1 2>&1 | head -n 500"); terr == nil || len(top) > 0 {
+		if top, terr := run("top -b -n 1 2>&1 | head -n 5000"); terr == nil || len(top) > 0 {
 			procs = parseBusyBoxTop(top, by, limit)
 		}
 	}
@@ -71,8 +71,10 @@ func TopProcessesVia(run RunFunc, by string, limit int) ([]ProcInfo, error) {
 }
 
 // "PID PPID USER STAT RSS %RSS CPU %CPU COMMAND"; older ones say VSZ, some
-// have no CPU column, and STAT may be two words.
-var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Z][A-Z<\s]*?\s+[\d.]+[a-z]?\s+([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
+// have no CPU column, STAT may be two words, and a wide size runs into the
+// percentage ("1234m123.4"). With %VSZ that is what Mem holds: they do not say
+// more.
+var busyBoxTopRe = regexp.MustCompile(`^\s*(\d+)\s+\d+\s+(\S+)\s+[A-Z][A-Z<\s]*?\s+[\d.]+(?:[a-z]\s*|\s+)([\d.]+)%?\s+(?:\d+\s+)?([\d.]+)%?\s+(.+)$`)
 
 func parseBusyBoxTop(out, by string, limit int) []ProcInfo {
 	var res []ProcInfo

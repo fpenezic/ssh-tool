@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -91,6 +92,19 @@ func TestDisconnectedVPNStaysDown(t *testing.T) {
 	if stoppedByUser(row.ID) {
 		t.Error("still held after it came up")
 	}
+	// Disconnect while a start is under way, or while a dial takes the tunnel
+	// that runs, is not undone when that one is through.
+	_, err = a.startAllowed(row.ID, func() (tunnelDialer, error) {
+		a.NetworkProfileStop(row.ID)
+		return nil, nil
+	})
+	if !errors.Is(err, errStoppedByUser) || !stoppedByUser(row.ID) {
+		t.Errorf("a start under way: %v, held %v", err, stoppedByUser(row.ID))
+	}
+	liftStopped(row.ID)
+	if stoppedByUser(row.ID) {
+		t.Error("not lifted for a browser the user opens")
+	}
 }
 
 // The open port of a VPN's browser goes with the VPN and is listed meanwhile.
@@ -114,8 +128,15 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
+	defer c.Close()
+	for i := 0; i < 200 && a.BrowserProxiesList()[0].Active == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
 	a.NetworkProfileStop(row.ID)
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("an open connection goes on: %v", err)
+	}
 	if c, err := net.Dial("tcp", addr); err == nil {
 		c.Close()
 		t.Error("still listening")
@@ -125,6 +146,10 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	}
 	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
+	}
+	// A browser that was started on the port before closes nothing of this one.
+	if closeBrowserProxyIf(row.ID, &browserProxy{}) || len(a.BrowserProxiesList()) != 1 {
+		t.Error("closed by another browser")
 	}
 	closeBrowserProxy(row.ID)
 }

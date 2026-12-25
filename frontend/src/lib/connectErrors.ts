@@ -109,6 +109,14 @@ const RULES: Rule[] = [
     },
   },
   {
+    // A VPN plugin's proxy has this one answer for every dial that failed.
+    match: "unknown error connection refused",
+    to: (raw) => ({
+      summary: "No answer",
+      hint: `The VPN ${viaVpn(raw) ?? ""} is up, but could not get through to this host. It is down, its address is wrong, or nothing listens on that port.`.replace("  ", " "),
+    }),
+  },
+  {
     match: /connection (?:was )?refused/i, // the VPN's own network stack says "was"
     to: (raw) => {
       const vpn = viaVpn(raw);
@@ -274,7 +282,8 @@ export function tabErr(e: unknown): string {
 }
 
 export function explain(raw: string): FriendlyError {
-  const r = unwrap((raw ?? "").toString());
+  // What the VPN met counts, not the direct try after it.
+  const r = unwrap((raw ?? "").toString()).replace(/ \(direct dial failed too: .*\)/s, "");
   const lower = r.toLowerCase();
   for (const rule of RULES) {
     let hit = false;

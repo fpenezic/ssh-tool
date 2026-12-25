@@ -282,8 +282,10 @@ func (p *jumpPool) acquire(
 		p.mu.Lock()
 		if e.client == nil {
 			p.mu.Unlock()
-			if e.cancelled || (e.quiet && sshlayer.PromptsAllowed(ctx)) {
-				continue // the builder gave up or could not ask: build again
+			if e.cancelled || (e.quiet && sshlayer.PromptsAllowed(ctx)) || (errors.Is(e.err, errStoppedByUser) && !comesBackOnItsOwn(ctx)) {
+				// The builder gave up, could not ask, or had no say over a VPN
+				// that was disconnected: build again.
+				continue
 			}
 			return nil, nil, "", e.err
 		}

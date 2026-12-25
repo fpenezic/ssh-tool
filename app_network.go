@@ -290,11 +290,16 @@ func (a *App) startAllowed(id string, start func() (tunnelDialer, error)) (tunne
 	if err := a.tunnelAllowed(id); err != nil {
 		return nil, err
 	}
+	began := time.Now()
 	t, err := start()
 	if err != nil {
 		return nil, err
 	}
-	if err := a.tunnelAllowed(id); err != nil {
+	err = a.tunnelAllowed(id)
+	if err == nil && stoppedSince(id, began) {
+		err = errStoppedByUser // Disconnect came while this one was under way
+	}
+	if err != nil {
 		// Only the tunnel this start brought up: resumed meanwhile, the
 		// profile may already run another one.
 		if a.isRunningTunnel(id, t) {

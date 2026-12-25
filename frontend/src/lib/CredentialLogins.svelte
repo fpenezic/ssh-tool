@@ -58,6 +58,7 @@
   async function checkAll() {
     const list = hosts.map((c) => ({ id: c.id, name: c.name }));
     if (running || !list.length || !(await askOpen(list.map((c) => c.id)))) return;
+    const credId = cred.id; // another one may be selected before this ends
     running = true;
     stopped = false;
     results = [];
@@ -76,8 +77,9 @@
       } catch (e) {
         r = { ...c, tone: "err", text: errMsg(e) };
       }
-      if (!stopped) results = [...results, r];
-      lastChecks.set(cred.id, { at, total, results });
+      if (stopped) break;
+      results = [...results, r];
+      lastChecks.set(credId, { at, total, results });
     }
     running = false;
   }
