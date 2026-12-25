@@ -361,7 +361,7 @@
                 {#if c.id === "username"}
                   {@const users = plan.users ?? []}
                   <div class="users">
-                    <p class="users-sum">{users.some((u) => u.sent) ? `Colleagues see and sign in as: ${users.filter((u) => u.sent).map((u) => u.name).join(", ")}.` : "No user name is sent from here: colleagues use the one of the catalog folder, or their own."}{users.some((u) => !u.sent) ? ` Not sent: ${users.filter((u) => !u.sent).map((u) => u.name).join(", ")}.` : ""}</p>
+                    {#if !planErr}<p class="users-sum">{users.some((u) => u.sent) ? `Colleagues see and sign in as: ${users.filter((u) => u.sent).map((u) => u.name).join(", ")}.` : "No user name is sent from here: colleagues use the one of the catalog folder, or their own."}{users.some((u) => !u.sent) ? ` Not sent: ${users.filter((u) => !u.sent).map((u) => u.name).join(", ")}.` : ""}</p>{/if}
                     {#each send.username ? users : [] as u (u.name)}
                       <label class="send-item">
                         <input type="checkbox" checked={skipUsers[u.name] !== true} disabled={busy}

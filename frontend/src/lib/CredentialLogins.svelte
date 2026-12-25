@@ -79,6 +79,8 @@
         r = { ...c, tone: "err", text: errMsg(e) };
       }
       if (stopped) break;
+      // Cleared meanwhile: a pull may have brought another secret.
+      if (!lastChecks.has(credId)) { results = []; break; }
       results = [...results, r];
       lastChecks.set(credId, { at, total, results });
     }

@@ -90,6 +90,8 @@ it("loginsAfter says what a batch edit makes of the logins", () => {
   // Blank is not "inherit": the folder's user is out, the credential's in.
   (credentials as any).list = [{ id: "k", name: "K", default_username: "deploy" }];
   expect(after(conn("app3", "p", { auth_ref: "k" }), { username: "" }, [])).toEqual([{ what: "user", was: "ops", now: "deploy" }]);
+  const hop = (port: number) => ({ jump_host: { kind: "chain", chain: { hostname: "gw", port, username: "hop" } } });
+  expect(after(conn("app4", "p", hop(22)), hop(2222), [])).toEqual([{ what: "jump host", was: "hop@gw:22", now: "hop@gw:2222" }]);
   // The jump host is among them, and brings the network along.
   const behind = conn("web", "j", {});
   expect(loginsAfter([behind, tree.connectionById("gate")!], {}, ["network_profile_id"]).map((r) => r.changes.map((c) => c.what))).toEqual([["network"], ["network"]]);

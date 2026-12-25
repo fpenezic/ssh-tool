@@ -190,12 +190,18 @@ export function loginsAfter(conns: Connection[], patch: InheritableSettings, cle
   });
 }
 
+// A hop typed in by hand, with what else it sets: that may be all that changed.
+function typed(h: Hop & { username?: string | null; port?: number | null; auth_ref?: string | null }): string {
+  const cred = h.auth_ref ? ` (${credentials.byId(h.auth_ref)?.name ?? "another credential"})` : "";
+  return `${h.username ? `${h.username}@` : ""}${h.hostname ?? "another one"}${h.port ? `:${h.port}` : ""}${cred}`;
+}
+
 function said(k: Field, v: unknown): string {
   if (!set(v)) return "none";
   if (k === "username" || k === "port") return String(v);
   if (k === "auth_ref") return credentials.byId(String(v))?.name ?? "another one";
   if (k === "network_profile_id") return networkProfiles.list.find((n) => n.id === v)?.name ?? "another one";
-  return (v as Hop[]).map((h) => (h.connection_id ? tree.jumpRefLabel(h.connection_id) : (h.hostname ?? "another one"))).join(" -> ");
+  return (v as Hop[]).map((h) => (h.connection_id ? tree.jumpRefLabel(h.connection_id) : typed(h))).join(" -> ");
 }
 
 const parentOf = (i: Item) => (i.kind === "folder" ? tree.folderById(i.id)?.parent_id : tree.connectionById(i.id)?.folder_id) ?? null;
