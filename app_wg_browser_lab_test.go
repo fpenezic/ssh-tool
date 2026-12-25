@@ -57,7 +57,7 @@ func TestWireGuardLabBrowserProxyHostsName(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("profile: %v", err)
 	}
-	port, err := a.ensureBrowserProxy(row)
+	port, _, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		t.Fatal(err)
 	}
