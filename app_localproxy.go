@@ -621,7 +621,9 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 			_ = c.Close()
 			_ = up.Close()
 		}
-		done <- closeWrite(to)
+		// After an error nobody promised to finish: the idle limit below ends
+		// the rest, or an idle client would hold the profile for good.
+		done <- closeWrite(to) && !src.failed
 	}
 	go pass(up, c)
 	go pass(c, up)
@@ -634,8 +636,8 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 	// (with the profile hold) would last until the far end gives up. Both
 	// ends close once the remaining direction has been idle for 30 s; a
 	// response still streaming keeps it alive.
-	const idle = 30 * time.Second
-	tick := time.NewTicker(5 * time.Second)
+	idle := relayIdle
+	tick := time.NewTicker(idle / 6)
 	defer tick.Stop()
 	for {
 		select {
@@ -651,6 +653,9 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 		}
 	}
 }
+
+// relayIdle ends a relay with one side finished; a test shortens it.
+var relayIdle = 30 * time.Second
 
 // endReader notes whether its source ended with an error, not an EOF.
 type endReader struct {
