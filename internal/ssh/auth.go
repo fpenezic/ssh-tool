@@ -601,7 +601,7 @@ func (f *kiAutofill) sent(questions, answers []string) {
 		return
 	}
 	for i, q := range questions {
-		if pwQuestionRe.MatchString(q) && !pwChangeRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
+		if pwQuestionRe.MatchString(q) && !newPwRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
 			f.sends(answers[i])
 			return
 		}
@@ -611,7 +611,10 @@ func (f *kiAutofill) sent(questions, answers []string) {
 var (
 	otpQuestionRe = regexp.MustCompile(`(?i)verification code|one[- ]?time|\botp\b|totp|authenticator|2fa|two[- ]factor|\bmfa\b`)
 	pwQuestionRe  = regexp.MustCompile(`(?i)password`)
-	pwChangeRe    = regexp.MustCompile(`(?i)\bnew\b|retype|again|confirm|current|old`)
+	// newPwRe: about a password to come. Narrower than pwChangeRe, which also
+	// matches "try again".
+	newPwRe    = regexp.MustCompile(`(?i)\bnew\b|retype|re-enter|\bconfirm`)
+	pwChangeRe = regexp.MustCompile(`(?i)\bnew\b|retype|again|confirm|current|old`)
 )
 
 // answer returns an answer slice the size of questions plus the indexes it

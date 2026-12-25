@@ -192,7 +192,7 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 	InteractiveAuthHook = func(_ context.Context, _ PromptHop, _, _ string, p []InteractiveAuthPrompt) (PromptReply, error) {
 		return PromptReply{Answers: make([]string, len(p))}, nil
 	}
-	for last, want := range map[string]bool{"New password: ": true, "Verification code: ": true, "Password: ": false} {
+	for last, want := range map[string]bool{"New password: ": true, "Verification code: ": true, "Password: ": false, "Access denied, try again. Password: ": false} {
 		l := &hopLogin{}
 		fill := &kiAutofill{password: "saved", sends: func(pw string) { l.sends(pw == "saved") }}
 		ask := interactiveKI(l, fill).(ssh.KeyboardInteractiveChallenge)
