@@ -89,12 +89,12 @@ class WorkspaceStore {
     this.dropOffer(id);
     const added = paneTabs.tabs.filter((t) => tabIds.includes(t.tabId));
     const kept = this.serializeTabs(added).tabs.length;
-    if (!kept) return void toast.info(`Added for now: a console is not kept in the workspace "${w.name}".`, 6000);
-    const part = kept < added.length ? " Consoles among them are not kept." : "";
+    if (!kept) return void toast.info(`Added for now: VNC consoles and quick connects are not kept in the workspace "${w.name}".`, 6000);
+    const part = kept < added.length ? " VNC consoles and quick connects among them are not kept." : "";
     this.offers.set(id, toast.info(`Added, but the workspace "${w.name}" is not saved yet. Click to save it.${part}`, 8000, () => {
       this.offers.delete(id);
       const now = this.byId(id);
-      if (!now || !this.isOpen(id)) return;
+      if (!now || !this.isOpen(id)) return void toast.info(`The workspace "${w.name}" is closed, nothing was saved.`, 4000);
       this.overwrite(id, now.name).then(() => toast.ok(`Workspace "${now.name}" saved`)).catch((e) => toast.err(errMsg(e)));
     }));
   }

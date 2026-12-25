@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"testing"
@@ -152,4 +153,66 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 		t.Error("closed by another browser")
 	}
 	closeBrowserProxy(row.ID)
+}
+
+// What a server says before it hangs up still reaches the client; a client
+// that is gone takes a silent server with it.
+func TestRelaySOCKSEnds(t *testing.T) {
+	pair := func() (net.Conn, net.Conn) {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		a, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := ln.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { a.Close(); b.Close() })
+		return a, b
+	}
+	a := &App{}
+	run := func() (client, server net.Conn, c net.Conn, done chan struct{}) {
+		client, c = pair()
+		up, server := pair()
+		done = make(chan struct{})
+		go func() { a.relaySOCKS(c, up, func(byte) {}); close(done) }()
+		return client, server, c, done
+	}
+	wait := func(what string, done chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: still relaying", what)
+		}
+	}
+
+	client, server, _, done := run()
+	go func() { // an upload the server does not want
+		for {
+			if _, err := client.Write(make([]byte, 64<<10)); err != nil {
+				return
+			}
+		}
+	}()
+	_, _ = server.Read(make([]byte, 1))
+	_, _ = server.Write([]byte("413 too large"))
+	_ = server.Close()
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got := make([]byte, 13)
+	if _, err := io.ReadFull(client, got); err != nil || string(got) != "413 too large" {
+		t.Errorf("answer %q %v", got, err)
+	}
+	client.Close()
+	wait("server hung up", done)
+
+	_, _, c, done := run()
+	c.Close()
+	wait("closed with the port", done)
 }

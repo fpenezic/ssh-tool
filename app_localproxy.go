@@ -612,10 +612,12 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 	last.Store(time.Now().UnixNano())
 	done := make(chan bool, 2)
 	pass := func(to, from net.Conn) {
-		_, err := io.Copy(to, activityReader{from, &last})
-		if err != nil {
-			// Not an EOF to pass on: one end is gone, or was closed here with
-			// the port. Nobody is left to finish for.
+		src := &endReader{r: activityReader{from, &last}}
+		_, err := io.Copy(to, src)
+		// The client is gone, or was closed here with the port: nobody is left
+		// to finish for. When it is the far end that takes no more, what it
+		// said last still goes to the client.
+		if clientGone := from == c && src.failed || to == c && err != nil && !src.failed; clientGone {
 			_ = c.Close()
 			_ = up.Close()
 		}
@@ -648,6 +650,18 @@ func (a *App) relaySOCKS(c, up net.Conn, reply func(byte)) {
 			}
 		}
 	}
+}
+
+// endReader notes whether its source ended with an error, not an EOF.
+type endReader struct {
+	r      io.Reader
+	failed bool
+}
+
+func (e *endReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	e.failed = err != nil && err != io.EOF
+	return n, err
 }
 
 // activityReader stamps last on every read that moved bytes.

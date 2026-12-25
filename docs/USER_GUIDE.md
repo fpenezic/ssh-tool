@@ -3087,7 +3087,7 @@ Frame membership:
 - **Compact labels** in the name's menu shows only the icon, for a
   narrower bar. It applies to all frames on this machine.
 
-Adding a tab to an open workspace does not save it: a message says so, and a click on it saves the workspace. VNC consoles are not kept in a workspace.
+Adding a tab to an open workspace does not save it: a message says so, and a click on it saves the workspace. VNC consoles and quick connects are not kept in a workspace.
 
 ### Tab groups
 
