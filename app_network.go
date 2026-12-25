@@ -283,20 +283,29 @@ type tunnelDialer interface {
 // before the start, and again after it: a Pause that ran in between found no
 // tunnel to stop yet, so the start takes it down itself.
 func (a *App) ensureTunnel(row *store.NetworkProfile) (tunnelDialer, error) {
-	return a.startAllowed(row.ID, func() (tunnelDialer, error) { return a.ensureTunnelKind(row) })
+	return a.ensureTunnelSince(row, time.Now())
+}
+
+// ensureTunnelSince: asked is when the caller began, before it looked whether
+// the VPN was disconnected by hand.
+func (a *App) ensureTunnelSince(row *store.NetworkProfile, asked time.Time) (tunnelDialer, error) {
+	return a.startAllowedSince(row.ID, asked, func() (tunnelDialer, error) { return a.ensureTunnelKind(row) })
 }
 
 func (a *App) startAllowed(id string, start func() (tunnelDialer, error)) (tunnelDialer, error) {
+	return a.startAllowedSince(id, time.Now(), start)
+}
+
+func (a *App) startAllowedSince(id string, asked time.Time, start func() (tunnelDialer, error)) (tunnelDialer, error) {
 	if err := a.tunnelAllowed(id); err != nil {
 		return nil, err
 	}
-	began := time.Now()
 	t, err := start()
 	if err != nil {
 		return nil, err
 	}
 	err = a.tunnelAllowed(id)
-	if err == nil && stoppedSince(id, began) {
+	if err == nil && !tunnelStartedSince(id, asked) {
 		err = errStoppedByUser // Disconnect came while this one was under way
 	}
 	if err != nil {
@@ -308,7 +317,6 @@ func (a *App) startAllowed(id string, start func() (tunnelDialer, error)) (tunne
 		}
 		return nil, err
 	}
-	tunnelStarted(id)
 	return t, nil
 }
 

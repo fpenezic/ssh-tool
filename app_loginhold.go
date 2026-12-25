@@ -84,13 +84,14 @@ func isBackgroundStart(ctx context.Context) bool {
 
 // ensureTunnelCtx is ensureTunnel, held when ctx is a background start.
 func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (tunnelDialer, error) {
+	asked := time.Now()
 	if isBackgroundStart(ctx) {
 		return a.ensureTunnelInBackground(row)
 	}
 	if ctx.Value(afterDropKey{}) != nil && stoppedByUser(row.ID) && !a.tunnelStatus(row.ID).Running {
 		return nil, errStoppedByUser
 	}
-	return a.ensureTunnel(row)
+	return a.ensureTunnelSince(row, asked)
 }
 
 // ensureTunnelInBackground starts a profile's tunnel for a background
@@ -98,8 +99,9 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 // login sets is in place before the next try looks (concurrent tries wait
 // here, as they would on the pending start).
 func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer, error) {
+	asked := time.Now()
 	if a.tunnelStatus(row.ID).Running {
-		return a.ensureTunnel(row)
+		return a.ensureTunnelSince(row, asked)
 	}
 	loginHolds.Lock()
 	mu := loginHolds.start[row.ID]
@@ -117,7 +119,7 @@ func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer,
 		return nil, errLoginHeld
 	}
 	gen := loginUps(row.ID)
-	t, err := a.ensureTunnel(row)
+	t, err := a.ensureTunnelSince(row, asked)
 	if err != nil {
 		a.holdAfterLogin(row.ID, row.Name, err, gen)
 	}
@@ -138,14 +140,11 @@ func holdStopped(id string) {
 	loginHolds.m[id] = &loginHold{byUser: true, since: time.Now(), lastNote: time.Now()}
 }
 
-func stoppedByUser(id string) bool { return stoppedSince(id, time.Time{}) }
-
-// stoppedSince reports a VPN disconnected by hand after then.
-func stoppedSince(id string, then time.Time) bool {
+func stoppedByUser(id string) bool {
 	loginHolds.Lock()
 	defer loginHolds.Unlock()
 	h := loginHolds.m[id]
-	return h != nil && h.byUser && h.since.After(then)
+	return h != nil && h.byUser
 }
 
 // liftStopped is for what the user opens on a VPN they disconnected, when the
@@ -212,13 +211,22 @@ func (a *App) holdAfterLogin(id, name string, err error, gen uint64) {
 }
 
 // tunnelStarted records a successful start and lifts the hold.
-func tunnelStarted(id string) {
+func tunnelStarted(id string) { tunnelStartedSince(id, time.Now()) }
+
+// tunnelStartedSince is false, and leaves the hold, when the user disconnected
+// the VPN after asked: then this start is not one to keep.
+func tunnelStartedSince(id string, asked time.Time) bool {
 	loginHolds.Lock()
-	loginHolds.ups[id]++
 	h := loginHolds.m[id]
+	if h != nil && h.byUser && h.since.After(asked) {
+		loginHolds.Unlock()
+		return false
+	}
+	loginHolds.ups[id]++
 	delete(loginHolds.m, id)
 	loginHolds.Unlock()
 	if h != nil {
 		log.Printf("network: profile %s is up again, login hold lifted (%d connection(s) refused while held)", id, h.refused)
 	}
+	return true
 }

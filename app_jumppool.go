@@ -52,6 +52,7 @@ type jumpEntry struct {
 	// quiet: built with nobody to ask (a batch run). A waiter that can be
 	// asked builds anew instead of failing on a missing login.
 	quiet      bool
+	onItsOwn   bool        // built for a session that came back on its own
 	client     *ssh.Client // the bastion the target dials through
 	cleanup    func()      // closes the whole prefix chain
 	networkVia string      // first hop transport, propagated to riders
@@ -231,7 +232,7 @@ func (p *jumpPool) acquire(
 		p.mu.Lock()
 		e = p.entries[key]
 		if e == nil {
-			e = &jumpEntry{ready: make(chan struct{}), quiet: !sshlayer.PromptsAllowed(ctx)}
+			e = &jumpEntry{ready: make(chan struct{}), quiet: !sshlayer.PromptsAllowed(ctx), onItsOwn: comesBackOnItsOwn(ctx)}
 			p.entries[key] = e
 			p.mu.Unlock()
 			client, cleanup, via, err := p.build(ctx, settings, deps)
@@ -282,7 +283,7 @@ func (p *jumpPool) acquire(
 		p.mu.Lock()
 		if e.client == nil {
 			p.mu.Unlock()
-			if e.cancelled || (e.quiet && sshlayer.PromptsAllowed(ctx)) || (errors.Is(e.err, errStoppedByUser) && !comesBackOnItsOwn(ctx)) {
+			if e.cancelled || (e.quiet && sshlayer.PromptsAllowed(ctx)) || (e.onItsOwn && !comesBackOnItsOwn(ctx) && errors.Is(e.err, errStoppedByUser)) {
 				// The builder gave up, could not ask, or had no say over a VPN
 				// that was disconnected: build again.
 				continue
