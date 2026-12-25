@@ -469,6 +469,9 @@ type sessionMetaEntry struct {
 	// so tmux commands reuse it only while the connection still points
 	// there.
 	endpoint string
+	// route: the network profile, if the session took that, and the jump hosts
+	// it went through; the settings may be others by now.
+	route []string
 }
 
 // wailsSink emits session events as Wails events. Implements
@@ -1536,6 +1539,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 		tmux:     settings.TmuxSession,
 		launcher: launch.rowID(),
 		endpoint: sessionEndpoint(endpointSettings(&settings, sess)),
+		route:    a.routeOf(&settings, sess),
 	}
 	a.metaMu.Unlock()
 	a.syncForegroundService()
@@ -4048,6 +4052,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		tmux:         settings.TmuxSession,
 		launcher:     launch.rowID(),
 		endpoint:     sessionEndpoint(endpointSettings(settings, sess)),
+		route:        a.routeOf(settings, sess),
 	}
 	a.metaMu.Unlock()
 	a.pool.Add(sess)
@@ -5513,21 +5518,12 @@ type ActiveForward struct {
 	Tunnel bool `json:"tunnel"`
 }
 
-// sessionRoute is what a session passes on its way to the connection's host:
-// the network profile, if it took that, and the jump hosts.
-func (a *App) sessionRoute(connectionID, sessionID string) []string {
-	s, err := resolver.ResolveConnection(a.db, connectionID)
-	if err != nil {
-		return nil
-	}
+// routeOf is what a session passes on its way to the connection's host. An
+// auto profile may have gone direct.
+func (a *App) routeOf(s *store.ResolvedSettings, sess *sshlayer.Session) []string {
 	var r []string
-	// What the session took, not what is set: an auto profile may have gone
-	// direct.
-	sess, live := a.pool.Get(sessionID)
-	if s.NetworkProfileID != nil && live && sess.NetworkVia == "tunnel" {
-		if np, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && np != nil {
-			r = append(r, np.Name)
-		}
+	if s.NetworkProfileID != nil && sess.NetworkVia == "tunnel" {
+		r = append(r, a.networkProfileName(s.NetworkProfileID))
 	}
 	return append(r, sshlayer.JumpNames(s)...)
 }
@@ -5536,7 +5532,6 @@ func (a *App) sessionRoute(connectionID, sessionID string) []string {
 func (a *App) ForwardsOverview() []ActiveForward {
 	list := a.forwards.List("")
 	out := make([]ActiveForward, 0, len(list))
-	routes := map[string][]string{}
 	for _, st := range list {
 		a.metaMu.Lock()
 		meta := a.sessionMeta[st.SessionID]
@@ -5545,12 +5540,7 @@ func (a *App) ForwardsOverview() []ActiveForward {
 		if spec, err := a.db.GetPortForward(st.ID); err == nil && spec != nil {
 			f.Description = spec.Description
 		}
-		r, ok := routes[st.SessionID]
-		if !ok {
-			r = a.sessionRoute(meta.connectionID, st.SessionID)
-			routes[st.SessionID] = r
-		}
-		f.Route = append(append([]string{}, r...), meta.name)
+		f.Route = append(append([]string{}, meta.route...), meta.name)
 		out = append(out, f)
 	}
 	slices.SortFunc(out, func(x, y ActiveForward) int {

@@ -62,7 +62,9 @@ export type Login = Partial<Record<Field, unknown>>;
 interface Item { kind: "folder" | "connection"; id: string; parent: string | null; sort: number }
 // What a login is worked out for: a connection, or an inventory folder for the
 // hosts in it.
-type Row = Pick<Connection, "id" | "name" | "overrides" | "folder_id">;
+type Row = Pick<Connection, "id" | "name" | "overrides" | "folder_id"> & { protocol?: Connection["protocol"] };
+/** Connections as they would be, for a look at a change before it is made. */
+type View = Map<string, Row>;
 /** What a move takes along, and what the connections in it sign in with. */
 export interface MovedFrom {
   items: Item[];
@@ -83,25 +85,27 @@ export function dialled(jump: unknown, selfId: string): unknown[] | undefined {
 }
 
 // A connection without a network of its own goes the way of its first jump host.
-function networkOf(c: Row, depth = 0): unknown {
+function networkOf(c: Row, view?: View, depth = 0): unknown {
   const v = c.overrides?.network_profile_id ?? folderGives(c.folder_id ?? null, "network_profile_id");
-  if (v || depth > 16) return v;
+  // A web bookmark has no jump hosts, whatever its folder says.
+  if (v || depth > 16 || c.protocol === "web") return v;
   const j = c.overrides?.jump_host ?? folderGives(c.folder_id ?? null, "jump_host");
   const ref = (dialled(j, c.id)?.[0] as Hop | undefined)?.connection_id;
   if (!ref) return undefined;
-  const hop = tree.connectionById(tree.canonicalHop(ref));
-  if (hop) return networkOf(hop, depth + 1);
+  const id = tree.canonicalHop(ref);
+  const hop = view?.get(id) ?? tree.connectionById(id);
+  if (hop) return networkOf(hop, view, depth + 1);
   const folder = /^dyn:([^/]+)\//.exec(ref)?.[1];
   return folder ? folderGives(folder, "network_profile_id") : undefined;
 }
 
-export function loginOf(c: Row): Login {
+export function loginOf(c: Row, view?: View): Login {
   const out: Login = {};
   for (const k of FIELDS) {
     const own = c.overrides?.[k];
     let v: unknown = set(own) && !(k === "username" && own === "") ? own : folderGives(c.folder_id ?? null, k);
     if (k === "jump_host") v = dialled(v, c.id);
-    if (k === "network_profile_id") v = networkOf(c);
+    if (k === "network_profile_id") v = networkOf(c, view);
     if (k === "port") v = Number(v ?? 22) || 22;
     if (set(v) && v !== "") out[k] = v;
   }
@@ -168,13 +172,19 @@ export function changedLogin(was: Login, now: Login): Field[] {
   return FIELDS.filter((k) => JSON.stringify(was[k] ?? null) !== JSON.stringify(now[k] ?? null));
 }
 
-/** What a change of a connection's own settings makes of its login, one text
- *  for each field that becomes another. */
-export function loginAfter(c: Connection, patch: InheritableSettings, clear: string[]): { what: string; was: string; now: string }[] {
-  const overrides: Record<string, unknown> = { ...c.overrides, ...patch };
-  for (const k of clear) delete overrides[k];
-  const was = loginOf(c), now = loginOf({ id: c.id, name: c.name, folder_id: c.folder_id, overrides: overrides as InheritableSettings });
-  return changedLogin(was, now).map((k) => ({ what: LABEL[k], was: said(k, was[k]), now: said(k, now[k]) }));
+/** What a change of their own settings makes of the logins of connections, one
+ *  text for each field that becomes another. They change together: one may be
+ *  the jump host of another. */
+export function loginsAfter(conns: Connection[], patch: InheritableSettings, clear: string[]): { c: Connection; changes: { what: string; was: string; now: string }[] }[] {
+  const view: View = new Map(conns.map((c) => {
+    const overrides: Record<string, unknown> = { ...c.overrides, ...patch };
+    for (const k of clear) delete overrides[k];
+    return [c.id, { ...c, overrides: overrides as InheritableSettings }];
+  }));
+  return conns.map((c) => {
+    const was = loginOf(c), now = loginOf(view.get(c.id)!, view);
+    return { c, changes: changedLogin(was, now).map((k) => ({ what: LABEL[k], was: said(k, was[k]), now: said(k, now[k]) })) };
+  });
 }
 
 function said(k: Field, v: unknown): string {

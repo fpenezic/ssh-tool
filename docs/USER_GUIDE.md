@@ -290,6 +290,7 @@ their own, but not ones that only inherit their folder's.
   - **Inherit** - strip the override so it inherits from parent
   - **Set** - write this value to all selected
   - **Direct** (Network and Jump host only) - none at all, also when the folder sets one; Inherit instead takes the folder's
+- Before you press **Apply**, a table lists what changes in the logins: connection, value now and value after, the first 100 of them, and how many stay as they are. Connections from a catalog are left out.
 - Batch panel also exposes:
   - **Connect all** - opens a terminal tab per selected connection.
   - **▶ Run command...** - fan out a single one-off command to every
@@ -1712,7 +1713,7 @@ nothing is run again - and can be shared with an LLM.
 
 ### The tree
 
-The left column lists the databases (system ones behind the **system** box) with their size. Expanding one lists its tables and views - grouped by schema on PostgreSQL - with a row count ("~" marks the server's own estimate; **Count rows** in the menu counts them); the filter box narrows them. A click on a table opens it in a tab; the icon next to a database opens a new query tab on it.
+The left column lists the databases (system ones behind the **system** box) with their size. Expanding one lists its tables and views - grouped by schema on PostgreSQL - with a row count ("~" marks the server's own estimate, "~<1k" a small one, which can be far off for a small table; **Count rows** in the menu counts them); the filter box narrows them. A click on a table opens it in a tab; the icon next to a database opens a new query tab on it.
 
 ### Queries
 
@@ -2493,15 +2494,7 @@ only the customer's DNS knows go through the tunnel; everything else
 (the internet) goes out directly, so a split VPN behaves as usual. The
 tunnel comes up with the first page that needs it.
 
-**Web bookmarks** live in the connection tree: **New web bookmark** (the
-tree's + menu, or a folder's right-click menu) takes a name and an
-address. A bookmark has a **Network** setting like any connection,
-inherited from its folders, so a bookmark in a customer's folder opens
-in that customer's VPN browser; with no profile (or Direct) it opens in
-your normal browser. Double-click or **Open** opens it. The browser reaches the app
-through a proxy on `127.0.0.1` without a password (browsers cannot send
-SOCKS credentials, the same as the SSH dynamic forwards); it closes after
-30 minutes without traffic and reopens on the same port. It also closes with the browser window and when the VPN is disconnected or paused, and is listed under **Tunnels** in the status bar while it is open.
+**Web bookmarks** live in the connection tree: **New web bookmark** (the tree's + menu, or a folder's right-click menu) takes a name and an address. A bookmark has a **Network** setting like any connection, inherited from its folders, so a bookmark in a customer's folder opens in that customer's VPN browser; with no profile (or Direct) it opens in your normal browser. Double-click or **Open** opens it. The browser reaches the app through a proxy on `127.0.0.1` without a password (browsers cannot send SOCKS credentials, the same as the SSH dynamic forwards); it closes after 30 minutes without traffic and reopens on the same port. It also closes with the browser window (one closed within ten seconds leaves it to the idle time) and when the VPN is disconnected or paused, and is listed under **Tunnels** in the status bar while it is open.
 
 ### App proxy (programs and a CI runner through the VPNs)
 
@@ -3093,6 +3086,8 @@ Frame membership:
   workspace it lands before or after that workspace, never inside it.
 - **Compact labels** in the name's menu shows only the icon, for a
   narrower bar. It applies to all frames on this machine.
+
+Adding a tab to an open workspace does not save it: a message says so, and a click on it saves the workspace. VNC consoles are not kept in a workspace.
 
 ### Tab groups
 

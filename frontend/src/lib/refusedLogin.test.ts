@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusedText } from "./refusedLogin";
-import { changedLogin, dialled, loginAfter, loginOf, setOnAll } from "./folderSettings";
+import { changedLogin, dialled, loginOf, loginsAfter, setOnAll } from "./folderSettings";
 import { tabErr } from "./connectErrors";
 import { credentials, tree } from "./stores.svelte";
 
@@ -79,10 +79,17 @@ it("setOnAll is what no folder above has a say in", () => {
   expect(own()).toEqual([]);
 });
 
-it("loginAfter says what a batch edit makes of a login", () => {
-  (tree as any).allFolders = [folder("p", null, "P", { username: "ops" })];
+it("loginsAfter says what a batch edit makes of the logins", () => {
+  const after = (c: any, patch: object, clear: string[]) => loginsAfter([c], patch, clear)[0].changes;
+  (tree as any).allFolders = [folder("p", null, "P", { username: "ops" }), folder("j", null, "J", { jump_host: { kind: "chain", chain: { connection_id: "gate", hostname: "g" } } })];
+  (tree as any).allConnections = [conn("gate", "p", { network_profile_id: "v" })];
   const own = conn("app1", "p", { username: "root", port: 2222 });
-  expect(loginAfter(own, {}, ["username"])).toEqual([{ what: "user", was: "root", now: "ops" }]);
-  expect(loginAfter(own, { port: 22 }, [])).toEqual([{ what: "port", was: "2222", now: "22" }]);
-  expect(loginAfter(conn("app2", "p", {}), {}, ["username", "port"])).toEqual([]);
+  expect(after(own, {}, ["username"])).toEqual([{ what: "user", was: "root", now: "ops" }]);
+  expect(after(own, { port: 22 }, [])).toEqual([{ what: "port", was: "2222", now: "22" }]);
+  expect(after(conn("app2", "p", {}), {}, ["username", "port"])).toEqual([]);
+  // The jump host is among them, and brings the network along.
+  const behind = conn("web", "j", {});
+  expect(loginsAfter([behind, tree.connectionById("gate")!], {}, ["network_profile_id"]).map((r) => r.changes.map((c) => c.what))).toEqual([["network"], ["network"]]);
+  // A bookmark has a network, but no jump host to take one from.
+  expect(after({ ...conn("wiki", "j", { network_profile_id: "v" }), protocol: "web" }, { network_profile_id: "" }, []).map((c) => c.what)).toEqual(["network"]);
 });

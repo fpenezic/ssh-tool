@@ -466,7 +466,7 @@
     const kind = countKind(o);
     // An estimate this small says only that it is small: MySQL reported 9 for
     // a table of 365.
-    if (kind === "about" && n < 1000) return "<1k";
+    if (kind === "about" && n < 1000) return "~<1k";
     if (kind === "atLeast") return `${n}+`; // whole: rounding up would claim more
     const num = n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
     return (kind === "about" ? "~" : "") + num;

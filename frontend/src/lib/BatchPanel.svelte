@@ -5,7 +5,7 @@
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
   import { api, type Connection, type InheritableSettings, type JumpHostOverride } from "./api";
-  import { loginAfter } from "./folderSettings";
+  import { loginsAfter } from "./folderSettings";
   import { networkProfiles } from "./networkProfiles.svelte";
   import { profileKindTitle } from "./networkKind";
   import JumpChainEditor from "./JumpChainEditor.svelte";
@@ -144,8 +144,8 @@
     if (!clear.length && !Object.keys(patch).length) return null;
     const mine = conns.filter((c) => !c.catalog_id); // Apply leaves catalog records alone
     // A web bookmark has only its network of these.
-    const rows = mine
-      .map((c) => ({ c, changes: loginAfter(c, patch, clear).filter((ch) => !c.protocol || c.protocol === "ssh" || ch.what === "network") }))
+    const rows = loginsAfter(mine, patch, clear)
+      .map(({ c, changes }) => ({ c, changes: changes.filter((ch) => !c.protocol || c.protocol === "ssh" || ch.what === "network") }))
       .filter((r) => r.changes.length > 0);
     return { rows, same: mine.length - rows.length, catalog: conns.length - mine.length };
   });
