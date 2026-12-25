@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/importer/sshconfig"
 )
 
@@ -298,10 +299,26 @@ func sameWay(a, b *sshconfig.Entry, moved bool) bool {
 	if !sameSet(x.IdentFile, y.IdentFile) || !sameSet(x.Forwards, y.Forwards) || !sameSet(x.OtherLines, y.OtherLines) {
 		return false
 	}
-	if y.OtherLines = x.OtherLines; moved {
-		y.IdentFile, y.Forwards = x.IdentFile, x.Forwards
+	if !moved && !sameSet(firstOnPort(x.Forwards), firstOnPort(y.Forwards)) {
+		return false
+	}
+	if y.Forwards, y.OtherLines = x.Forwards, x.OtherLines; moved {
+		y.IdentFile = x.IdentFile
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+// firstOnPort are the forwards that get the port they listen on.
+func firstOnPort(l []carry.Forward) []carry.Forward {
+	var out []carry.Forward
+	for _, f := range l {
+		if !slices.ContainsFunc(out, func(o carry.Forward) bool {
+			return o.LocalPort == f.LocalPort && (o.Kind == "remote") == (f.Kind == "remote")
+		}) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func once[T any](l []T) []T {
