@@ -1,7 +1,7 @@
 // Pure helpers for tree drag & drop. Stateless; the actual drag state
 // lives in `drag` in stores.svelte.ts (shared with split-view DnD).
 
-import { afterMove, beforeMove } from "./folderSettings";
+import { afterMove, beforeMove, readHosts } from "./folderSettings";
 import { api, type Folder, type Connection } from "./api";
 import { tree } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
@@ -209,6 +209,7 @@ export async function applyDrop(
   targetId: string,
   intent: DropIntent
 ): Promise<void> {
+  if (sourceKind === "folder") await readHosts([sourceId]);
   const target =
     targetKind === "folder"
       ? tree.folderById(targetId)
@@ -217,7 +218,7 @@ export async function applyDrop(
 
   const { parentId, sortOrder } = resolveDropTarget(targetKind, target, intent);
   const siblingUpdates = renumber(parentId, sourceKind, sourceId, sortOrder);
-  const was = await (sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]));
+  const was = sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]);
 
   if (sourceKind === "folder") {
     await api.foldersUpdate({
@@ -320,7 +321,8 @@ async function applyMultiToParent(
   // parallel produced "database is locked" failures and ~50% of rows
   // silently stayed put. Sequential is plenty fast at any realistic
   // multi-select size.
-  const was = await beforeMove(connIds, safeFolders);
+  await readHosts(safeFolders);
+  const was = beforeMove(connIds, safeFolders);
   for (const id of connIds) {
     try {
       await api.connectionsUpdate({
@@ -350,10 +352,11 @@ export async function applyDropToRoot(
   sourceKind: DragKind,
   sourceId: string
 ): Promise<void> {
+  if (sourceKind === "folder") await readHosts([sourceId]);
   const siblings = mergedSiblings(null);
   const targetSort = siblings.length; // append at end
   const siblingUpdates = renumber(null, sourceKind, sourceId, targetSort);
-  const was = await (sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]));
+  const was = sourceKind === "connection" ? beforeMove([sourceId]) : beforeMove([], [sourceId]);
 
   if (sourceKind === "folder") {
     await api.foldersUpdate({
