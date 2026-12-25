@@ -209,6 +209,18 @@ func TestKeyboardInteractiveSaysWhosePasswordItWas(t *testing.T) {
 			t.Errorf("after %q: %v", last, l.byCredential())
 		}
 	}
+	for _, rounds := range [][][]string{{{"Password: "}, {"New password: "}, {"Re-enter password: "}}, {{"Password: "}, {"New password: ", "Re-enter password: "}}, {{"Password: ", "New password: ", "Re-enter password: "}}} {
+		l := &hopLogin{}
+		ask := interactiveKI(l, &kiAutofill{password: "saved", sends: func(pw string) { l.sends(pw == "saved") }}).(ssh.KeyboardInteractiveChallenge)
+		for _, qs := range rounds {
+			if _, err := ask("", "", qs, make([]bool, len(qs))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !l.byCredential() || l.pwRefused {
+			t.Errorf("%q: by the credential %v, refused %v", rounds, l.byCredential(), l.pwRefused)
+		}
+	}
 }
 
 func TestRefusedKnowsAnotherTry(t *testing.T) {

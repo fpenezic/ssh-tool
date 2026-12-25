@@ -106,18 +106,23 @@ export function loginOf(c: Row): Login {
   return out;
 }
 
-// The hosts of an inventory folder as one row: they take what it gives, but
-// for what an ssh config sets on every one of them.
+// The hosts of an inventory folder as one row: they take what it gives.
 function hostsOf(folderId: string): Row | null {
   const f = tree.dynamicFolders[folderId] && tree.folderById(folderId);
-  if (!f) return null;
-  const own: InheritableSettings = {};
+  return f ? { id: `hosts:${folderId}`, name: `Hosts of ${f.name}`, overrides: {}, folder_id: folderId } : null;
+}
+
+/** What an ssh config sets on every host of the folder, so that the folder
+ *  above has no say in it. */
+export function setOnAll(folderId: string): Field[] {
   const hosts = (tree.dynamicEntries[folderId] ?? []).map((e) => (e.raw as any)?.ssh_config);
   const all = (has: (h: any) => unknown) => hosts.length > 0 && hosts.every((h) => h && has(h));
-  if (all((h) => h.user)) own.username = "their own";
-  if (all((h) => h.port)) own.port = 22;
-  if (all((h) => h.direct || h.jumps?.length)) own.jump_host = { kind: "none" } as InheritableSettings["jump_host"];
-  return { id: `hosts:${folderId}`, name: `Hosts of ${f.name}`, overrides: own, folder_id: folderId };
+  const out: Field[] = [];
+  // A jump host written out without a user signs in as the folder's.
+  if (all((h) => h.user && (h.jumps ?? []).every((j: any) => j.alias || j.user))) out.push("username");
+  if (all((h) => h.port)) out.push("port");
+  if (all((h) => h.direct || h.jumps?.length)) out.push("jump_host");
+  return out;
 }
 
 const isSsh = (c: Connection) => !c.catalog_id && (!c.protocol || c.protocol === "ssh");
@@ -160,15 +165,19 @@ const parentOf = (i: Item) => (i.kind === "folder" ? tree.folderById(i.id)?.pare
 
 // Dropping a server into another folder can change who it signs in as, at
 // once and out of sight.
-function tellChanged(from: MovedFrom) {
+async function tellChanged(from: MovedFrom) {
+  const moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
+  for (const m of moved) moves.set(m.id, (m.nth = (moves.get(m.id) ?? 0) + 1));
+  // A folder that was never opened has its hosts to come.
+  const closed = [...from.logins.keys()].flatMap((id) => (id.startsWith("hosts:") && !tree.dynamicEntries[id.slice(6)] ? [id.slice(6)] : []));
+  await Promise.all(closed.map((id) => tree.loadDynamicEntries(id)));
   const hit = [...from.logins].flatMap(([id, was]) => {
     const c = id.startsWith("hosts:") ? hostsOf(id.slice(6)) : tree.connectionById(id);
     if (!c) return [];
-    const now = loginOf(c), keys = changedLogin(was, now);
+    const now = loginOf(c), own = c.id.startsWith("hosts:") ? setOnAll(c.id.slice(6)) : [];
+    const keys = changedLogin(was, now).filter((k) => !own.includes(k));
     return keys.length ? [{ c, was, now, keys }] : [];
   });
-  const moved = from.items.map((i) => ({ ...i, to: parentOf(i), nth: 0 })).filter((i) => i.to !== i.parent);
-  for (const m of moved) moves.set(m.id, (m.nth = (moves.get(m.id) ?? 0) + 1));
   if (!hit.length || !moved.length) return;
   const one = hit[0];
   const text = hit.length === 1
@@ -197,7 +206,7 @@ async function undoMove(moved: (Item & { to: string | null; nth: number })[]) {
 
 /** Call after the tree was loaded with the connections in their new folder. */
 export function afterMove(from: MovedFrom) {
-  tellChanged(from);
+  void tellChanged(from);
   offerFolderSettings(from.items.filter((i) => i.kind === "connection" && i.parent !== parentOf(i)).map((i) => i.id));
 }
 
