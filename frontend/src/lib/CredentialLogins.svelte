@@ -9,27 +9,28 @@
   import { askOpen } from "./askOpen";
   import { errMsg } from "./connectErrors";
 
-  // changed: the sessions open when the secret was replaced, null when it was
-  // not.
-  let { cred, changed }: { cred: CredentialRef; changed: CredentialSession[] | null } = $props();
+  // changed counts the replacements of the secret on this page.
+  let { cred, changed }: { cred: CredentialRef; changed: number } = $props();
 
   const hosts = $derived(connectionsWith(cred.id).filter((c) => !tree.isConnectionDisabled(c.id)));
-  // Those of them that still run. Asked for: tunnels and tabs in other
-  // windows are not in this window's list.
+  // What is open on a secret it no longer has. Asked for: tunnels and tabs in
+  // other windows are not in this window's list.
   let old = $state<CredentialSession[]>([]);
-  let seq = 0;
-  async function lookOld() {
-    const n = ++seq, was = changed ?? [];
-    const now = was.length ? await api.credentialSessions(cred.id).catch(() => null) : [];
-    if (n === seq && now) old = now.filter((s) => was.some((w) => w.id === s.id && w.since === s.since));
-  }
   $effect(() => {
-    if (!changed?.length) { old = []; return; }
+    const id = cred.id, n = changed;
     let t: ReturnType<typeof setTimeout>, over = false;
-    const look = async () => { await lookOld(); if (!over) t = setTimeout(look, 3000); };
+    look = async () => {
+      clearTimeout(t);
+      const now = await api.credentialSessions(id).catch(() => null);
+      if (over) return;
+      if (now) old = now;
+      // A login under way may still end on the old one.
+      if (n || now?.length) t = setTimeout(look, 3000);
+    };
     void look();
-    return () => { over = true; clearTimeout(t); seq++; };
+    return () => { over = true; clearTimeout(t); };
   });
+  let look: () => Promise<void> = async () => {};
   const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
   const shells = $derived(old.filter((s) => s.kind === "ssh"));
   const dataTabs = $derived(old.filter((s) => s.kind === "db" || s.kind === "kafka").length);
@@ -85,13 +86,13 @@
       if (here.has(s.id)) sessions.autoCloseSession(s.id, true);
       else void api.sshDisconnect(s.id).catch((e: unknown) => console.warn("close session:", s.id, e));
     }
-    setTimeout(() => void lookOld(), 500);
+    setTimeout(() => void look(), 500);
   }
   const secret = $derived(cred.kind === "key" ? "key" : "password");
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 </script>
 
-{#if changed && (old.length || files.length)}
+{#if old.length || (changed && files.length)}
   <div class="note">
     {#if shells.length}
       <p>{n(shells.length, "open session")} signed in before the change and {shells.length === 1 ? "stays" : "stay"} on the old {secret}, with the jump hosts on the way.{#if away}{" "}{away === shells.length ? (away === 1 ? "It is a tunnel or in another window." : "They are tunnels or in other windows.") : `${away} of them ${away === 1 ? "is a tunnel or" : "are tunnels or"} in another window.`}{/if}

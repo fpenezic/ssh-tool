@@ -276,6 +276,9 @@ class TreeStore {
     }
   }
 
+  /** All of them, those of a hidden catalog too. */
+  everyConnection(): readonly Connection[] { return this.allConnections; }
+
   connectionsIn(folderId: string | null): Connection[] {
     return this.inIdx.get(folderId)?.slice() ?? [];
   }

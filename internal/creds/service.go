@@ -754,7 +754,19 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	if err != nil {
 		hadPrev = false
 	}
+	note := "key rotated (generated)"
+	if !generateNew {
+		note = "key rotated (imported)"
+	}
+	// A key replaced by mistake would be gone for good without this.
+	forget := func() {}
+	if hadPrev && prev != "" && prev != newPrivate {
+		if forget, err = s.keepPreviousSecret(id, prev, note); err != nil {
+			return nil, fmt.Errorf("the old key could not be kept, so it was not replaced: %w", err)
+		}
+	}
 	if err := s.Vault.Put(vk, newPrivate); err != nil {
+		forget()
 		return nil, err
 	}
 	undo := func(err error) error {
@@ -767,6 +779,7 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		if uerr != nil {
 			return fmt.Errorf("%w; the previous key could not be put back either: %v", err, uerr)
 		}
+		forget()
 		return err
 	}
 	if cred.VaultKey == nil {
@@ -794,15 +807,8 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	if err := s.DB.TouchCredentialRotated(id); err != nil {
 		log.Printf("rotate key: rotation time: %v", err)
 	}
-	note := "key rotated (generated)"
-	if !generateNew {
-		note = "key rotated (imported)"
-	}
 	_, _ = s.DB.AppendHistory(id, note, "user", false)
-	// A key replaced by mistake would be gone for good otherwise.
-	if hadPrev && prev != "" && prev != newPrivate {
-		s.keepPreviousSecret(id, prev, note)
-	}
+	s.pruneSecretHistory(id)
 
 	if now, err := s.DB.GetCredential(id); err == nil {
 		return now, nil
@@ -831,27 +837,41 @@ func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) 
 		// Nothing to snapshot (first-time set, locked vault, etc.).
 		return
 	}
-	s.keepPreviousSecret(credID, prev, note)
+	if _, err := s.keepPreviousSecret(credID, prev, note); err != nil {
+		log.Printf("secret history: %v", err)
+		return
+	}
+	s.pruneSecretHistory(credID)
 }
 
-// keepPreviousSecret is snapshotPreviousSecret for a value already replaced.
-func (s *Service) keepPreviousSecret(credID, prev, note string) {
-	histAccount := HistoryVaultAccountKey()
-	if err := s.Vault.Put(histAccount, prev); err != nil {
-		log.Printf("secret history: %v", err)
-		return
+// keepPreviousSecret stores prev as a history entry; forget takes it out again.
+func (s *Service) keepPreviousSecret(credID, prev, note string) (forget func(), err error) {
+	account := HistoryVaultAccountKey()
+	drop := func() {
+		if err := s.Vault.DeleteStored(account); err != nil {
+			log.Printf("secret history: %v", err)
+		}
 	}
-	row, err := s.DB.AppendSecretHistory(credID, histAccount, note, "user")
+	if err := s.Vault.Put(account, prev); err != nil {
+		return nil, err
+	}
+	row, err := s.DB.AppendSecretHistory(credID, account, note, "user")
 	if err != nil {
-		// Vault entry orphaned but harmless; the next rotation will
-		// produce a fresh row and this one will never be referenced.
-		log.Printf("secret history: %v", err)
-		return
+		drop() // no row names it, so nothing would remove it later
+		return nil, err
 	}
-	_ = row
-	// Retention: keep last N. Anything older is dropped from both
-	// DB and vault. If pruning fails, we leave the rows alone - a
-	// stale entry is a smaller bug than a partially-pruned state.
+	return func() {
+		drop()
+		if _, err := s.DB.DeleteSecretHistory(row.ID); err != nil {
+			log.Printf("secret history: %v", err)
+		}
+	}, nil
+}
+
+// pruneSecretHistory keeps the last secretHistoryRetention entries. Anything
+// older is dropped from both DB and vault. If pruning fails, we leave the rows
+// alone - a stale entry is a smaller bug than a partially-pruned state.
+func (s *Service) pruneSecretHistory(credID string) {
 	prune, err := s.DB.SecretHistoryAccountsToPrune(credID, secretHistoryRetention)
 	if err != nil || len(prune) == 0 {
 		return

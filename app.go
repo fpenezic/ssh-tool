@@ -116,6 +116,9 @@ type App struct {
 	// Shared bastion (jump) multiplexing: one connection to a bastion,
 	// reused by every target behind it. See app_jumppool.go.
 	jumpPool *jumpPool
+	// secretChanged: credential id -> when its secret was last replaced, in
+	// this run (time.Time).
+	secretChanged sync.Map
 
 	// Tunnel presence + remote-disconnect across synced machines.
 	// See app_presence.go.
@@ -2001,11 +2004,15 @@ func (a *App) CredentialsRotatePassword(id, newPassword string) (*store.Credenti
 	return a.secretReplaced(a.credSvc.RotatePassword(id, newPassword))
 }
 
-// secretReplaced passes a rotation's outcome on. After a good one the shared
-// bastions that signed in with the old secret take no new sessions.
+// secretReplaced passes a rotation's outcome on. After a good one what signed in
+// with a secret read before now is on the old one (CredentialSessions), and the
+// shared bastions among that take no new sessions.
 func (a *App) secretReplaced(cred *store.CredentialRef, err error) (*store.CredentialRef, error) {
-	if err == nil && cred != nil && a.jumpPool != nil {
-		a.jumpPool.retire(cred.ID)
+	if err == nil && cred != nil {
+		a.secretChanged.Store(cred.ID, time.Now())
+		if a.jumpPool != nil {
+			a.jumpPool.retire(cred.ID)
+		}
 	}
 	return cred, err
 }
@@ -2028,22 +2035,29 @@ type CredentialsRotateKeyInput struct {
 	Passphrase     *string `json:"passphrase"`
 }
 
-// CredentialSession is an open session that signed in with a credential.
+// CredentialSession is an open session on a secret its credential no longer has.
 type CredentialSession struct {
 	ID   string `json:"id"`   // the session, the handle of a database / Kafka tab, or the bastion's name
 	Kind string `json:"kind"` // "ssh" | "db" | "kafka" | "bastion"
-	// Since tells a session from the one that a reconnect puts in its place.
-	Since int64 `json:"since"`
 }
 
 // CredentialSessions lists the open sessions whose host, or a jump host on the
-// way, was signed in to with the credential: terminals and tunnels, the ones
-// under database and Kafka tabs, and shared bastions.
+// way, was signed in to with a secret of the credential that was replaced
+// since: terminals and tunnels, the ones under database and Kafka tabs, and
+// shared bastions.
 func (a *App) CredentialSessions(id string) []CredentialSession {
 	out := []CredentialSession{}
+	v, _ := a.secretChanged.Load(id)
+	changed, ok := v.(time.Time)
+	if !ok {
+		return out
+	}
 	add := func(kind, key string, s *sshlayer.Session) {
-		if s != nil && slices.Contains(s.Credentials, id) {
-			out = append(out, CredentialSession{ID: key, Kind: kind, Since: s.SignedInAt.UnixMilli()})
+		if s == nil {
+			return
+		}
+		if read, ok := s.Credentials[id]; ok && read.Before(changed) {
+			out = append(out, CredentialSession{ID: key, Kind: kind})
 		}
 	}
 	for _, sid := range a.pool.IDs() {
@@ -2072,7 +2086,7 @@ func (a *App) CredentialSessions(id string) []CredentialSession {
 	}
 	a.kafkaMu.Unlock()
 	if a.jumpPool != nil {
-		out = append(out, a.jumpPool.signedInWith(id)...)
+		out = append(out, a.jumpPool.signedInWith(id, changed)...)
 	}
 	return out
 }

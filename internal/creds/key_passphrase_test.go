@@ -105,6 +105,47 @@ func TestRotateKeyPutsTheOldKeyBack(t *testing.T) {
 	if after, _, _ := v.Get(vk); after != before {
 		t.Error("the new key stayed in the vault")
 	}
+	if h, _ := s.ListSecretHistory(res.Credential.ID); len(h) != 0 || len(v.AccountsWithPrefix("credhist:")) != 0 {
+		t.Errorf("the key in use is listed as a previous one: %v", h)
+	}
+}
+
+// A key that cannot be kept is not replaced, and leaves nothing behind that no
+// row names.
+func TestRotateKeyKeepsTheOldOneFirst(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	v := newVaultAt(t, "master")
+	s := &Service{DB: db, Vault: v}
+	res, err := s.Create(CreateInput{Kind: "key_generate", Name: "k", Params: &GenerateParams{KeyType: KeyEd25519}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, vk := res.Credential.ID, *res.Credential.VaultKey
+	before, _, _ := v.Get(vk)
+	if _, err := s.RotateKey(id, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.ListSecretHistory(id)
+	if err != nil || len(h) != 1 {
+		t.Fatalf("%v %v", h, err)
+	}
+	if kept, _, _ := v.Get(h[0].VaultAccount); kept != before {
+		t.Error("the first key was not kept")
+	}
+	second, _, _ := v.Get(vk)
+	if _, err := db.Conn().Exec(`CREATE TRIGGER no_history BEFORE INSERT ON credential_secret_history BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RotateKey(id, true, "", nil); err == nil {
+		t.Error("rotation reported success")
+	}
+	if now, _, _ := v.Get(vk); now != second || len(v.AccountsWithPrefix("credhist:")) != 1 {
+		t.Errorf("replaced all the same, or a copy left: %v", v.AccountsWithPrefix("credhist:"))
+	}
 }
 
 // A write that did not reach the disk is not saved by the next one.

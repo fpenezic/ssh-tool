@@ -53,7 +53,16 @@ it("loginOf takes the credential's user when none is set", () => {
   credentials.list = [{ id: "k", name: "K", default_username: "deploy" }] as any;
   (tree as any).allFolders = [folder("a", null, "A", { username: "ops", auth_ref: "k" }), folder("b", null, "B", { auth_ref: "k" })];
   (tree as any).allConnections = [];
-  expect(loginOf(conn("x", "a", {}))).toEqual({ username: "ops", auth_ref: "k" });
-  expect(loginOf(conn("x", "b", {}))).toEqual({ username: "deploy", auth_ref: "k" });
-  expect(loginOf(conn("x", "b", { auth_ref: "" }))).toEqual({});
+  expect(loginOf(conn("x", "a", {}))).toEqual({ username: "ops", port: 22, auth_ref: "k" });
+  expect(loginOf(conn("x", "b", {}))).toEqual({ username: "deploy", port: 22, auth_ref: "k" });
+  expect(loginOf(conn("x", "b", { auth_ref: "" }))).toEqual({ port: 22 });
+});
+
+it("loginOf knows the port, and the network a jump host brings along", () => {
+  (tree as any).allFolders = [folder("n", null, "N", { network_profile_id: "v", port: 2222 }), folder("m", null, "M", {})];
+  (tree as any).allConnections = [conn("gate", "n", {})];
+  const via = { jump_host: { kind: "chain", chain: { connection_id: "gate", hostname: "g" } } };
+  expect(loginOf(conn("x", "n", via))).toMatchObject({ port: 2222, network_profile_id: "v" });
+  expect(changedLogin(loginOf(conn("x", "n", via)), loginOf(conn("x", "m", via)))).toEqual(["port"]);
+  expect(changedLogin(loginOf(conn("x", "n", { port: 22 })), loginOf(conn("x", "m", {})))).toEqual(["network_profile_id"]);
 });

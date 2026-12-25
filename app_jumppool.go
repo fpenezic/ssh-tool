@@ -87,9 +87,9 @@ type jumpPool struct {
 	// wait blocks until a bastion connection ends; nil means
 	// client.Wait. A field so tests can run with fake clients.
 	wait func(*ssh.Client) error
-	// credentials says what let a bastion's hops in, and when; nil means
+	// credentials says what let a bastion's hops in; nil means
 	// ssh.ChainCredentials. A field for the fake clients of tests.
-	credentials func(*ssh.Client) ([]string, time.Time)
+	credentials func(*ssh.Client) sshlayer.Logins
 	// onChange, when set, hears that a bastion opened, closed, or went
 	// between idle and in use (the status bar). Called without p.mu.
 	onChange func()
@@ -118,10 +118,10 @@ func (p *jumpPool) sessions() []BastionSession {
 	return out
 }
 
-// signedInWith lists the shared bastions in use that a credential let in: the
-// way, too, of what has no session of its own, as a database tab that is
-// reached from the bastion.
-func (p *jumpPool) signedInWith(credentialID string) []CredentialSession {
+// signedInWith lists the shared bastions in use that a credential let in with a
+// secret read before then: the way, too, of what has no session of its own, as
+// a database tab that is reached from the bastion.
+func (p *jumpPool) signedInWith(credentialID string, before time.Time) []CredentialSession {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []CredentialSession
@@ -129,8 +129,8 @@ func (p *jumpPool) signedInWith(credentialID string) []CredentialSession {
 		if e.client == nil || e.refs == 0 {
 			return
 		}
-		if ids, at := p.letIn(e.client); slices.Contains(ids, credentialID) {
-			out = append(out, CredentialSession{ID: jumpKeyLabel(key), Kind: "bastion", Since: at.UnixMilli()})
+		if read, ok := p.letIn(e.client)[credentialID]; ok && read.Before(before) {
+			out = append(out, CredentialSession{ID: jumpKeyLabel(key), Kind: "bastion"})
 		}
 	}
 	for key, e := range p.entries {
@@ -142,7 +142,7 @@ func (p *jumpPool) signedInWith(credentialID string) []CredentialSession {
 	return out
 }
 
-func (p *jumpPool) letIn(c *ssh.Client) ([]string, time.Time) {
+func (p *jumpPool) letIn(c *ssh.Client) sshlayer.Logins {
 	if p.credentials != nil {
 		return p.credentials(c)
 	}
@@ -160,7 +160,7 @@ func (p *jumpPool) retire(credentialID string) {
 			e.replaced = append(e.replaced, credentialID)
 			continue
 		}
-		if ids, _ := p.letIn(e.client); slices.Contains(ids, credentialID) {
+		if _, ok := p.letIn(e.client)[credentialID]; ok {
 			p.takeOut(key, e)
 			log.Printf("jump pool: shared bastion for key %q signed in with a secret that was replaced", key)
 		}
@@ -300,7 +300,8 @@ func (p *jumpPool) acquire(
 	e.refs++
 	first := e.refs == 1
 	if len(e.replaced) > 0 { // this one rides it, those waiting build anew
-		if ids, _ := p.letIn(e.client); slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(e.replaced, id) }) {
+		in := p.letIn(e.client)
+		if slices.ContainsFunc(e.replaced, func(id string) bool { _, ok := in[id]; return ok }) {
 			p.takeOut(key, e)
 		}
 		e.replaced = nil
