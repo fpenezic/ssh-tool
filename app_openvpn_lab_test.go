@@ -294,7 +294,7 @@ func TestOpenVPNLabBrowserProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	row = mustProfile(t, a.db, id)
-	port, err := a.ensureBrowserProxy(row)
+	port, _, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		t.Fatal(err)
 	}

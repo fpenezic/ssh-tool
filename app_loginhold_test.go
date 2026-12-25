@@ -126,9 +126,12 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { tunnelStarted(row.ID) })
-	port, err := a.ensureBrowserProxy(row)
+	port, opened, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, again, _ := a.ensureBrowserProxy(row); !opened || again {
+		t.Errorf("opened %v, then %v", opened, again)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if l := a.BrowserProxiesList(); len(l) != 1 || l[0].Port != port || l[0].Name != "office" {
@@ -154,7 +157,7 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if l := a.BrowserProxiesList(); len(l) != 0 {
 		t.Errorf("still listed: %+v", l)
 	}
-	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
+	if again, _, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}
 	// The port is taken meanwhile: not another one while a window still uses it.
@@ -163,15 +166,13 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browserStarted(row.ID)
-	browserStarted(row.ID)
-	if _, err := a.ensureBrowserProxy(row); err == nil {
+	browserRuns(row.ID, 1)
+	if _, _, err := a.ensureBrowserProxy(row); err == nil {
 		t.Error("another port under an open window")
 	}
-	browserEnded(row.ID, false)
-	browserEnded(row.ID, false)
+	browserRuns(row.ID, -1)
 	taken.Close()
-	if again, err := a.ensureBrowserProxy(row); err != nil || again != port {
+	if again, _, err := a.ensureBrowserProxy(row); err != nil || again != port {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}
 	// A browser that was started on the port before closes nothing of this one.

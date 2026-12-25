@@ -2130,23 +2130,7 @@ is ever asked for.
   in error rather than asking again every minute. A start by hand
   tries once and reports what went wrong. Tunnels reconnect whatever
   the connection's Auto-reconnect setting says.
-- **The Tunnels panel.** The status bar shows **Tunnels n/m** (up of
-  all) whenever a tunnel connection exists - green while tunnels are
-  up, yellow while one is connecting or reconnecting, red with a count
-  when one failed. A connected tunnel with a forward that should be
-  listening and is not (it failed to start; one you stopped yourself
-  does not count) also shows yellow, in the bar, the panel and the
-  tree, and the panel says why on the forward's line. Its tooltip and
-  the panel header also give the
-  number of listening port forwards in all sessions, which the separate
-  forwards segment shows when there are no tunnel connections. Click it
-  for the panel: tunnels grouped by folder,
-  each with its state and uptime, the reconnect countdown, the last
-  error, and Start / Stop; **Start all** / **Stop all** and a filter at
-  the top. Click a tunnel to see its forwards (state, traffic, Start /
-  Stop each), **Show in tree** and **Open terminal**. For one that is up, a line shows the way it went when it connected (this computer, the VPN, the jump hosts, the host). **Browsers on a VPN** lists the local `127.0.0.1` port of each open VPN browser, with the connections through it now and a button that closes it. A failed tunnel
-  offers **Try again** and **Clear error** (leaves it stopped). The
-  item can be hidden from the status bar by right-clicking the bar.
+- **The Tunnels panel.** The status bar shows **Tunnels n/m** (up of all) whenever a tunnel connection exists - green while tunnels are up, yellow while one is connecting or reconnecting, red with a count when one failed. A connected tunnel with a forward that should be listening and is not (it failed to start; one you stopped yourself does not count) also shows yellow, in the bar, the panel and the tree, and the panel says why on the forward's line. Its tooltip and the panel header also give the number of listening port forwards in all sessions, which the separate forwards segment shows when there are no tunnel connections. Click it for the panel: tunnels grouped by folder, each with its state and uptime, the reconnect countdown, the last error, and Start / Stop; **Start all** / **Stop all** and a filter at the top. Click a tunnel to see its forwards (state, traffic, Start / Stop each), **Show in tree** and **Open terminal**. For one that is up, a line shows the way it went when it connected (this computer, the VPN, the jump hosts, the host). **Browsers on a VPN** lists the local `127.0.0.1` port of each open VPN browser, with the connections through it now and a button that closes it. A failed tunnel offers **Try again** and **Clear error** (leaves it stopped). The item can be hidden from the status bar by right-clicking the bar.
 - **In the tree** a tunnel connection carries a small cable icon,
   green while up, yellow while connecting, red when it failed.
 - **Deleting** a tunnel connection stops its tunnel.

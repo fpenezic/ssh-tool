@@ -109,9 +109,17 @@ var browserProxies = struct {
 	sync.Mutex
 	m     map[string]*browserProxy
 	ports map[string]int
-	// windows: how many browser processes started for the profile still run.
-	windows map[string]int
-}{m: map[string]*browserProxy{}, ports: map[string]int{}, windows: map[string]int{}}
+	// windows: how many browsers of the profile run or are being started;
+	// running: those that did start.
+	windows, running map[string]int
+}{m: map[string]*browserProxy{}, ports: map[string]int{}, windows: map[string]int{}, running: map[string]int{}}
+
+// browserRuns counts a browser that started or, with -1, ended.
+func browserRuns(id string, n int) {
+	browserProxies.Lock()
+	defer browserProxies.Unlock()
+	browserProxies.running[id] += n
+}
 
 // NetworkProfileOpenBrowser opens url ("" = a blank page) in the
 // profile's isolated browser.
@@ -131,7 +139,7 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		return nil, fmt.Errorf("only http and https addresses can be opened")
 	}
 	browserStarted(id) // first: another one ending now leaves the port open
-	port, err := a.ensureBrowserProxy(row)
+	port, opened, err := a.ensureBrowserProxy(row)
 	if err != nil {
 		browserEnded(id, false)
 		return nil, err
@@ -143,43 +151,45 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 		ProfileBaseDir: store.DataDir(),
 		ProfileKey:     "vpn-" + id,
 		OnExit: func(ran time.Duration) {
+			browserRuns(id, -1)
 			// The last one: it may have been started on a port that was
 			// closed and opened again since.
 			browserEnded(id, ran > browserHandover)
 		},
 	})
 	if err != nil {
-		browserEnded(id, true) // the port was for this one
+		browserEnded(id, opened) // one opened for this browser only
 		return nil, err
 	}
+	browserRuns(id, 1)
 	liftStopped(id, asked) // the user opened it; its pages dial on their own
 	a.recordAudit("network.profile.browser", id, map[string]string{"name": row.Name})
 	return &BrowserLaunchResult{PID: pid}, nil
 }
 
-func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
+func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (port int, opened bool, err error) {
 	browserProxies.Lock()
 	defer browserProxies.Unlock()
 	if p := browserProxies.m[row.ID]; p != nil {
 		p.mu.Lock()
 		p.lastUsed = time.Now()
 		p.mu.Unlock()
-		return p.port, nil
+		return p.port, false, nil
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(browserProxies.ports[row.ID])
 	ln, err := net.Listen("tcp", addr)
 	if err != nil && browserProxies.ports[row.ID] != 0 {
 		// A window still open would keep sending its pages to the old port,
-		// to whoever has it now. The one being started is counted already.
-		if browserProxies.windows[row.ID] > 1 {
-			return 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: close its windows and try again", browserProxies.ports[row.ID], row.Name)
+		// to whoever has it now.
+		if browserProxies.running[row.ID] > 0 {
+			return 0, false, fmt.Errorf("another program took port %d, which the open browser of %s still uses: close its windows and try again", browserProxies.ports[row.ID], row.Name)
 		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0") // the old port got taken
 	}
 	if err != nil {
-		return 0, fmt.Errorf("browser proxy: %w", err)
+		return 0, false, fmt.Errorf("browser proxy: %w", err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
+	port = ln.Addr().(*net.TCPAddr).Port
 	p := &browserProxy{ln: ln, port: port, lastUsed: time.Now()}
 	browserProxies.m[row.ID] = p
 	browserProxies.ports[row.ID] = port
@@ -224,7 +234,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 			return
 		}
 	}()
-	return port, nil
+	return port, true, nil
 }
 
 // closeBrowserProxy stops listening for a profile's browser. The next Browser on
