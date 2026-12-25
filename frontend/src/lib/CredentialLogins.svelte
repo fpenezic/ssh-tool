@@ -30,7 +30,9 @@
     return () => { clearInterval(t); seq++; };
   });
   const here = $derived(new Set(sessions.tabs.map((t) => t.sessionId)));
-  const away = $derived(old.filter((s) => !here.has(s.id)).length);
+  const shells = $derived(old.filter((s) => s.kind === "ssh"));
+  const dataTabs = $derived(old.length - shells.length);
+  const away = $derived(shells.filter((s) => !here.has(s.id)).length);
   let files = $state<string[]>([]);
   $effect(() => {
     if (changed && cred.kind === "key") void keyFilesBeside(cred.id).then((f) => { files = f; });
@@ -75,21 +77,26 @@
     return () => { stop(); results = []; };
   });
 
+  // Not database and Kafka tabs: those ask first about an open transaction.
   function closeOld() {
-    for (const s of old) {
+    for (const s of shells) {
       if (here.has(s.id)) sessions.autoCloseSession(s.id, true);
-      else void (s.kind === "db" ? api.dbClose(s.id) : s.kind === "kafka" ? api.kafkaClose(s.id) : api.sshDisconnect(s.id)).catch((e: unknown) => console.warn("close session:", s.id, e));
+      else void api.sshDisconnect(s.id).catch((e: unknown) => console.warn("close session:", s.id, e));
     }
     setTimeout(() => void lookOld(), 500);
   }
+  const secret = $derived(cred.kind === "key" ? "key" : "password");
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 </script>
 
 {#if changed && (old.length || files.length)}
   <div class="note">
-    {#if old.length}
-      <p>{n(old.length, "open session")} signed in before the change and {old.length === 1 ? "stays" : "stay"} on the old {cred.kind === "key" ? "key" : "password"}, with the jump hosts on the way.{#if away}{" "}{away === old.length ? (away === 1 ? "It is a tunnel or in another window." : "They are tunnels or in other windows.") : `${away} of them ${away === 1 ? "is a tunnel or" : "are tunnels or"} in another window.`}{/if}
-        <button type="button" onclick={closeOld}>Close {old.length === 1 ? "it" : "them"}</button></p>
+    {#if shells.length}
+      <p>{n(shells.length, "open session")} signed in before the change and {shells.length === 1 ? "stays" : "stay"} on the old {secret}, with the jump hosts on the way.{#if away}{" "}{away === shells.length ? (away === 1 ? "It is a tunnel or in another window." : "They are tunnels or in other windows.") : `${away} of them ${away === 1 ? "is a tunnel or" : "are tunnels or"} in another window.`}{/if}
+        <button type="button" onclick={closeOld}>Close {shells.length === 1 ? "it" : "them"}</button></p>
+    {/if}
+    {#if dataTabs}
+      <p>{n(dataTabs, "database or Kafka tab")} {dataTabs === 1 ? "runs" : "run"} over the old {secret} too. Close {dataTabs === 1 ? "it" : "them"} yourself: an open transaction would be lost.</p>
     {/if}
     {#if files.length}
       <p>Your ssh config names {files.length === 1 ? "a key file" : "key files"} for these hosts: <code>{files.join(", ")}</code>. <code>ssh</code> in a terminal still uses {files.length === 1 ? "it" : "them"} until you replace {files.length === 1 ? "that file" : "those files"} too.</p>

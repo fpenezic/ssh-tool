@@ -12,7 +12,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -841,17 +840,11 @@ func connect(
 	if check != nil { // nothing waits for the user
 		authBudget = quietAuthBudget
 	}
-	// Hops the credential did not let in. Of those on a shared bastion
-	// (before startHop) nothing is known, they count as signed in with theirs.
-	unused := map[int]bool{}
-	credentials := func() []string {
-		var out []string
-		for i, h := range chain {
-			if h.AuthRef != nil && *h.AuthRef != "" && !unused[i] && !slices.Contains(out, *h.AuthRef) {
-				out = append(out, *h.AuthRef)
-			}
+	var letIn []string // credentials that let a hop in
+	if startHop > 0 {
+		if ids, ok := chainCredentials.Load(prev); ok {
+			letIn = append(letIn, ids.([]string)...)
 		}
-		return out
 	}
 	for i := startHop; i < len(chain); i++ {
 		h := chain[i]
@@ -1125,7 +1118,9 @@ func connect(
 		own(client)
 		prev = client
 		login.done()
-		unused[i] = !login.byCredential()
+		if login.byCredential() {
+			letIn = append(letIn, *h.AuthRef)
+		}
 		report(CheckEvent{Hop: i, Phase: "ok"})
 		log.Printf("ssh: hop %d (%s) authenticated", i, h.Label)
 		debug("%s: authenticated", h.Label)
@@ -1144,7 +1139,7 @@ func connect(
 			stack:         clients,
 			closed:        make(chan struct{}),
 			NetworkVia:    networkVia,
-			Credentials:   credentials(),
+			Credentials:   letIn,
 			SignedInAt:    time.Now(),
 			releasePrefix: releasePrefix,
 			tunnelOnly:    true,
@@ -1223,7 +1218,7 @@ func connect(
 		stdin:         stdin,
 		closed:        make(chan struct{}),
 		NetworkVia:    networkVia,
-		Credentials:   credentials(),
+		Credentials:   letIn,
 		SignedInAt:    time.Now(),
 		releasePrefix: releasePrefix,
 	}

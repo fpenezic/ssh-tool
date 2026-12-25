@@ -307,6 +307,10 @@ func BuildJumpChainVia(
 	return dialChain(ctx, db, vault, full[:len(full)-1], settings, hostKeyCB, algoLookup, connectTimeout)
 }
 
+// chainCredentials: a chain's last client -> the credentials that let its hops
+// in, for the sessions that go through it (Session.Credentials).
+var chainCredentials sync.Map
+
 func dialChain(
 	ctx context.Context,
 	db *store.DB,
@@ -353,6 +357,7 @@ func dialChainFrom(
 
 	var (
 		clients    []*ssh.Client
+		letIn      []string // the credentials that did
 		prev       = initialPrev
 		networkVia string // first hop transport, for the caller's indicator
 	)
@@ -498,7 +503,12 @@ func dialChainFrom(
 		}
 		clients = append(clients, client)
 		login.done()
+		if login.byCredential() {
+			letIn = append(letIn, *h.AuthRef)
+		}
 		prev = client
 	}
-	return clients[len(clients)-1], closeAll, networkVia, nil
+	last := clients[len(clients)-1]
+	chainCredentials.Store(last, letIn)
+	return last, func() { chainCredentials.Delete(last); closeAll() }, networkVia, nil
 }

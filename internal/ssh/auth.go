@@ -594,13 +594,14 @@ type kiAutofill struct {
 }
 
 // sent passes on the password of a round that asked for one; a round about a
-// code leaves what the one before it said.
+// code, or about a new password for an expired one, leaves what the one before
+// it said.
 func (f *kiAutofill) sent(questions, answers []string) {
 	if f == nil || f.sends == nil {
 		return
 	}
 	for i, q := range questions {
-		if pwQuestionRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
+		if pwQuestionRe.MatchString(q) && !pwChangeRe.MatchString(q) && !otpQuestionRe.MatchString(q) {
 			f.sends(answers[i])
 			return
 		}
