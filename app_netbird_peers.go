@@ -218,9 +218,8 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 		c, derr := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
 		cancel()
 		if derr == nil {
-			_ = c.Close()
 			// A server that keeps its version line back is reached all the same.
-			if !strings.Contains(sshVersionLine(ctx, &net.Dialer{}, addr), netbirdJWTMarker) {
+			if !strings.Contains(versionLineOf(c), netbirdJWTMarker) {
 				return nil, nil
 			}
 		}
@@ -279,6 +278,11 @@ func sshVersionLine(ctx context.Context, t tunnelDialer, addr string) string {
 	if err != nil {
 		return ""
 	}
+	return versionLineOf(c)
+}
+
+// versionLineOf reads it from c and closes that.
+func versionLineOf(c net.Conn) string {
 	defer c.Close()
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	// RFC 4253 4.2: the server may send other lines before the version.
