@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"ssh-tool/internal/store"
+	"ssh-tool/internal/tunnelhelper"
+	"ssh-tool/internal/wg"
+)
+
+// vpnAskApp has one profile that asks, or that stays down.
+func vpnAskApp(t *testing.T, what string) (*App, *store.NetworkProfile) {
+	t.Helper()
+	a := newDbTestApp(t)
+	a.ctx = context.Background()
+	a.pendingAuthPrompts = map[string]chan authPromptReply{}
+	a.wgman, a.nbman = wg.NewManager(), tunnelhelper.NewManager(nil)
+	row, err := a.db.CreateNetworkProfile("office", `{"mode":"always"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.NetworkProfileSetOnDemand(row.ID, what); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tunnelStarted(row.ID) })
+	return a, row
+}
+
+// question waits for the one question on the screen and returns its id.
+func question(t *testing.T, a *App) string {
+	t.Helper()
+	for range 400 {
+		a.pendingAuthPromptsMu.Lock()
+		n := len(a.pendingAuthPrompts)
+		for id := range a.pendingAuthPrompts {
+			a.pendingAuthPromptsMu.Unlock()
+			if n != 1 {
+				t.Fatalf("%d questions", n)
+			}
+			return id
+		}
+		a.pendingAuthPromptsMu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("no question")
+	return ""
+}
+
+func soon(t *testing.T, ch <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting")
+		return nil
+	}
+}
+
+func TestVPNByHandStaysDown(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandManual)
+	holdStopped(row.ID) // disconnected before: the reason stays the setting
+	for name, ctx := range map[string]context.Context{"opened": context.Background(), "background": withBackgroundStart(context.Background()), "after a drop": withAfterDrop(context.Background())} {
+		if _, err := a.ensureTunnelCtx(ctx, row); !errors.Is(err, errVPNByHand) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := a.ensureTunnel(row); errors.Is(err, errVPNByHand) {
+		t.Error("the Connect button is refused")
+	}
+	// An edit of the profile keeps the choice.
+	if got := parsePolicy(carryIdleStop(`{"on_demand":"manual"}`, `{"mode":"auto"}`)).OnDemand; got != onDemandManual {
+		t.Errorf("lost by an edit: %q", got)
+	}
+	if _, err := a.NetworkProfileSetOnDemand(row.ID, "sometimes"); err == nil {
+		t.Error("took an unknown choice")
+	}
+}
+
+// Several that need the VPN get one question and one answer.
+func TestVPNAsksOnce(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	ask := func(ctx context.Context) <-chan error {
+		ch := make(chan error, 1)
+		go func() { ch <- a.mayStartVPN(ctx, row) }()
+		return ch
+	}
+	one := ask(context.Background())
+	id := question(t, a)
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	two := ask(short) // its connect timeout does not run out on the question
+	time.Sleep(60 * time.Millisecond)
+	if question(t, a) != id {
+		t.Fatal("asked again")
+	}
+	if err := a.SshRespondAuthPrompt(id, []string{"yes"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if e1, e2 := soon(t, one), soon(t, two); e1 != nil || e2 != nil {
+		t.Fatalf("answered Connect: %v, %v", e1, e2)
+	}
+	if err := soon(t, ask(context.Background())); err != nil {
+		t.Fatalf("right after the answer: %v", err)
+	}
+	vpnStarting(row.ID)() // the start came and failed
+
+	no := ask(context.Background())
+	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := soon(t, no); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("answered Not now: %v", err)
+	}
+	// What comes back on its own does not ask again, what is opened does.
+	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
+		t.Fatalf("background after Not now: %v", err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	again := ask(ctx)
+	question(t, a)
+	stop() // the connect is cancelled: the question goes
+	if err := soon(t, again); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	for range 400 {
+		a.pendingAuthPromptsMu.Lock()
+		n := len(a.pendingAuthPrompts)
+		a.pendingAuthPromptsMu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the question of a cancelled connect stays")
+}
+
+// The question goes when it is settled another way.
+func TestVPNQuestionSettledElsewhere(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	ch := make(chan error, 1)
+	go func() { ch <- a.mayStartVPN(context.Background(), row) }()
+	question(t, a)
+	done := vpnStarting(row.ID) // Connect on the profile
+	defer done()
+	if err := soon(t, ch); err != nil {
+		t.Fatal(err)
+	}
+	if stoppedByUser(row.ID) {
+		t.Fatal("held although nobody said no")
+	}
+}

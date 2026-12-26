@@ -54,7 +54,7 @@ var errStoppedByUser error = stoppedVPN{}
 type stoppedVPN struct{}
 
 func (stoppedVPN) Error() string {
-	return "the VPN was disconnected by hand; Connect it again, or open a connection that uses it"
+	return "the VPN is disconnected and stays so until you connect it, or open a connection that uses it"
 }
 func (stoppedVPN) Is(target error) bool { return target == errLoginHeld }
 
@@ -89,13 +89,22 @@ var nobodyAsked time.Time
 // ensureTunnelCtx is ensureTunnel, held when ctx is a background start.
 func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (tunnelDialer, error) {
 	if isBackgroundStart(ctx) {
-		return a.ensureTunnelInBackground(row)
+		return a.ensureTunnelInBackground(ctx, row)
 	}
 	if ctx.Value(afterDropKey{}) != nil {
+		if err := a.vpnByHand(row); err != nil {
+			return nil, err
+		}
 		if stoppedByUser(row.ID) { // it may still run: Disconnect is taking it down
 			return nil, errStoppedByUser
 		}
+		if err := a.mayStartVPN(ctx, row); err != nil {
+			return nil, err
+		}
 		return a.ensureTunnelSince(row, nobodyAsked)
+	}
+	if err := a.mayStartVPN(ctx, row); err != nil {
+		return nil, err
 	}
 	return a.ensureTunnelSince(row, time.Now())
 }
@@ -104,9 +113,12 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 // start. One background start per profile at a time, so the hold a failed
 // login sets is in place before the next try looks (concurrent tries wait
 // here, as they would on the pending start).
-func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer, error) {
+func (a *App) ensureTunnelInBackground(ctx context.Context, row *store.NetworkProfile) (tunnelDialer, error) {
 	if a.tunnelStatus(row.ID).Running && !stoppedByUser(row.ID) {
 		return a.ensureTunnelSince(row, nobodyAsked)
+	}
+	if err := a.vpnByHand(row); err != nil {
+		return nil, err
 	}
 	loginHolds.Lock()
 	mu := loginHolds.start[row.ID]
@@ -122,6 +134,9 @@ func (a *App) ensureTunnelInBackground(row *store.NetworkProfile) (tunnelDialer,
 			return nil, errStoppedByUser
 		}
 		return nil, errLoginHeld
+	}
+	if err := a.mayStartVPN(withBackgroundStart(ctx), row); err != nil {
+		return nil, err
 	}
 	gen := loginUps(row.ID)
 	t, err := a.ensureTunnelSince(row, nobodyAsked)

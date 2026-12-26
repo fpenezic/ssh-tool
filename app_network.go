@@ -108,6 +108,9 @@ type profilePolicy struct {
 	// IdleStopMinutes overrides the global idle stop for this profile:
 	// nil = global, 0 = at once, -1 = never.
 	IdleStopMinutes *int `json:"idle_stop_minutes,omitempty"`
+	// OnDemand: what to do when something needs the VPN while it is down
+	// (app_vpn_ondemand.go).
+	OnDemand string `json:"on_demand,omitempty"`
 }
 
 // idleStopNever keeps a tunnel up until it is stopped by hand or the
@@ -220,7 +223,7 @@ func carryIdleStop(oldJSON, newJSON string) string {
 	// stop override, the local proxy and the routes and DNS domains it
 	// last learned.
 	carried := false
-	for _, k := range []string{"idle_stop_minutes", "local_proxy", "last_routes", "last_domains", "last_search_domains"} {
+	for _, k := range []string{"idle_stop_minutes", "on_demand", "local_proxy", "last_routes", "last_domains", "last_search_domains"} {
 		if old[k] != nil {
 			m[k] = old[k]
 			carried = true
@@ -300,6 +303,7 @@ func (a *App) startAllowedSince(id string, asked time.Time, start func() (tunnel
 	if err := a.tunnelAllowed(id); err != nil {
 		return nil, err
 	}
+	defer vpnStarting(id)()
 	t, err := start()
 	if err != nil {
 		return nil, err
@@ -1090,6 +1094,9 @@ type NetworkProfileInfo struct {
 	// setting, -1 never, otherwise minutes.
 	IdleStopMinutes *int             `json:"idle_stop_minutes"`
 	LocalProxy      LocalProxyConfig `json:"local_proxy"`
+	// OnDemand: when something needs the VPN while it is down, "" connects
+	// it, "ask" asks first, "manual" leaves it down.
+	OnDemand string `json:"on_demand,omitempty"`
 	// LocalProxyListening: the local proxy is on and its port is bound.
 	LocalProxyListening bool               `json:"local_proxy_listening"`
 	Profile             wg.Profile         `json:"profile"`               // WG only
@@ -1108,7 +1115,7 @@ func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
 	info := NetworkProfileInfo{
 		ID: row.ID, Name: row.Name,
 		Kind: pol.Kind, Mode: pol.Mode, Paused: pol.Paused,
-		IdleStopMinutes: pol.IdleStopMinutes,
+		IdleStopMinutes: pol.IdleStopMinutes, OnDemand: pol.OnDemand,
 		CreatedAt:       row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		Status:     a.tunnelStatus(row.ID),
 		LocalProxy: profileLocalProxy(row.ConfigJSON),

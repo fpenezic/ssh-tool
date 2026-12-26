@@ -132,4 +132,11 @@ describe("a dead bastion behind a VPN that works", () => {
     expect(f.hint).not.toContain("answers");
     expect(explain('target web: dial: via tunnel "office": context deadline exceeded (direct dial failed too: i/o timeout)').hint).toContain("did not answer through it");
   });
+
+  it("names a VPN that is not connected without a word", () => {
+    const hand = explain('target host db.example.com: dial: VPN "office" connects only by hand');
+    expect(hand.summary).toBe("VPN office is not connected");
+    const no = explain('target host db.example.com: dial: VPN "office" was not connected: you chose Not now');
+    expect(no.summary).toBe("Cancelled: VPN office was not connected");
+  });
 });

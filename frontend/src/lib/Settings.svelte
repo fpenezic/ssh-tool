@@ -2672,6 +2672,12 @@
       await networkProfiles.load(true);
     } catch (e: any) { toast.err(errMsg(e)); }
   }
+  async function npSetOnDemand(np: NetworkProfileInfo, what: string) {
+    try {
+      await api.networkProfileSetOnDemand(np.id, what);
+      await networkProfiles.load(true);
+    } catch (e: any) { toast.err(errMsg(e)); }
+  }
   // Pause stops the tunnel and sends connections direct; Resume only lifts
   // that (author's call: resuming must not dial the VPN by itself).
   async function npTogglePause(np: NetworkProfileInfo) {
@@ -5751,6 +5757,17 @@
                 >
                   <option value="always">Always via tunnel</option>
                   <option value="auto">Auto (direct first)</option>
+                </select>
+              </label>
+              <label class="np-field" title="What happens when a connection, a tab or a program needs this VPN while it is down">
+                <span>When something needs it</span>
+                <select
+                  value={np.on_demand ?? ""}
+                  onchange={(e) => npSetOnDemand(np, (e.target as HTMLSelectElement).value)}
+                >
+                  <option value="">Connect it</option>
+                  <option value="ask">Ask me first</option>
+                  <option value="manual">Leave it down (only the Connect button)</option>
                 </select>
               </label>
               <label class="np-field" title="How long the tunnel stays up after its last session closes">

@@ -109,7 +109,8 @@
   // ---- network profiles ----
   let npBusy = $state<Record<string, boolean>>({});
   function npLine(np: NetworkProfileInfo): string {
-    return [profileKindTitle(np), np.mode || "manual", vpnState(np).text].join(" - ");
+    const how = np.on_demand === "ask" ? "asks first" : np.on_demand === "manual" ? "connects by hand" : "";
+    return [profileKindTitle(np), np.mode === "auto" ? "direct first" : "", how, vpnState(np).text].filter(Boolean).join(" - ");
   }
   async function npToggle(np: NetworkProfileInfo) {
     npBusy = { ...npBusy, [np.id]: true };

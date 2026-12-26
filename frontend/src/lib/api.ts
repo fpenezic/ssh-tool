@@ -806,6 +806,9 @@ export interface NetworkProfileInfo {
   paused: boolean;
   /** Per-profile idle stop override: null = global, -1 never, else minutes. */
   idle_stop_minutes: number | null;
+  // When something needs the VPN while it is down: absent = connect it,
+  // "ask" = ask first, "manual" = leave it down.
+  on_demand?: "ask" | "manual";
   local_proxy: LocalProxyConfig;
   local_proxy_listening: boolean;
   profile: WgProfile;
@@ -2056,6 +2059,8 @@ export const api = {
   /** Open ports of the browsers started on a VPN profile. */
   browserProxiesList: () => G.BrowserProxiesList() as unknown as Promise<BrowserProxy[] | null>,
   browserProxyClose: (profileId: string) => G.BrowserProxyClose(profileId),
+  networkProfileSetOnDemand: (id: string, what: string) =>
+    G.NetworkProfileSetOnDemand(id, what) as unknown as Promise<NetworkProfileInfo>,
   networkProfileSetPolicy: (id: string, mode: string, paused: boolean) =>
     G.NetworkProfileSetPolicy(id, mode, paused) as unknown as Promise<NetworkProfileInfo>,
   networkProfileSetIdleStop: (id: string, minutes: number | null) =>

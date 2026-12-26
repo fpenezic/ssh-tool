@@ -4152,6 +4152,19 @@ export function NetworkProfileSetLocalProxy(id, cfg) {
 }
 
 /**
+ * NetworkProfileSetOnDemand sets what happens when something needs the
+ * profile's VPN while it is down: "", "ask" or "manual".
+ * @param {string} id
+ * @param {string} what
+ * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
+ */
+export function NetworkProfileSetOnDemand(id, what) {
+    return $Call.ByID(1265774828, id, what).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType242($result);
+    }));
+}
+
+/**
  * NetworkProfileSetPolicy updates the connect policy: mode is
  * "always" or "auto"; paused is the per-profile kill switch (dial
  * direct, don't start the tunnel). Pausing also stops a running
