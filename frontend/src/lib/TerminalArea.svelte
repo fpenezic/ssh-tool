@@ -243,19 +243,21 @@
       else { collect(node.a); collect(node.b); }
     }
     collect(root);
+    const shown = [...sessionsToKill];
     // A session shown in another tab too (panes split into tabs) goes on there,
     // unless that one is on its way out as well.
     closing.add(tabId);
     for (const t of paneTabs.tabs) {
       if (!closing.has(t.tabId)) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
     }
-    // Snapshot reopenable connections before we kill anything. Only
+    // Snapshot reopenable connections before we kill anything, those that
+    // go on in another tab included: Ctrl+Shift+T is about this tab. Only
     // SSH sessions are reopenable - local shells lose their identity
     // (PID) on disconnect. Order follows tree-walk so reopen recreates
     // panes left-to-right roughly matching the original.
     const reopenIds: string[] = [];
     const reopenTs: string[] = [];
-    for (const sid of sessionsToKill) {
+    for (const sid of shown) {
       const sess = sessions.tabs.find((s) => s.sessionId === sid);
       // Quick connects are left out: they are deliberately not saved, and
       // reopen dials by saved connection id.
