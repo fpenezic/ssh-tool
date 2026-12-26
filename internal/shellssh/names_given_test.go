@@ -1,0 +1,73 @@
+package shellssh
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Whoever names a host in an inventory or a catalog gets no name that means
+// something else already.
+func TestGivenNames(t *testing.T) {
+	const why = "is marked Sensitive"
+	vms := []string{"vms"}
+	n := buildNames([]Entry{
+		{ID: "own", Name: "app.example.com", Address: "192.0.2.1"},
+		{ID: "left", Name: "prod-db", Why: why},
+		{ID: "a", Name: "github.com", Folders: vms, Given: true, Address: "192.0.2.7"},
+		{ID: "b", Name: "203.0.113.7", Folders: vms, Given: true, Address: "192.0.2.7"},
+		{ID: "c", Name: "123", Folders: vms, Given: true, Address: "192.0.2.7"},
+		{ID: "d", Name: "Prod DB", Folders: vms, Given: true, Address: "192.0.2.7"},
+		{ID: "e", Name: "app.example.com", Folders: vms, Given: true, Address: "192.0.2.7"},
+		{ID: "web", Name: "web1", Folders: vms, Given: true, Address: "192.0.2.8"},
+		{ID: "dns", Name: "Host.example.com", Folders: vms, Given: true, Address: "host.example.com"},
+	})
+	for _, name := range []string{"github.com", "203.0.113.7", "123", "0.0.0.123", "prod-db"} {
+		if e, err := n.find(name); err == nil || slices.Contains(n.patterns, name) {
+			t.Errorf("%s goes to %q", name, e.ID)
+		}
+	}
+	for name, id := range map[string]string{"app.example.com": "own", "web1": "web", "host.example.com": "dns",
+		"github.com.vms": "a", "prod-db.vms": "d", "app.example.com.vms": "e", "203.0.113.7.vms": "b"} {
+		if e, err := n.find(name); err != nil || e.ID != id {
+			t.Errorf("%s: %q %v, want %s", name, e.ID, err, id)
+		}
+	}
+	if n.out["prod-db"] != why || !strings.Contains(n.out["github.com"], "github.com.vms") || n.out["app.example.com"] != "" {
+		t.Errorf("reasons: %q", n.out)
+	}
+	if o := n.offer(); !slices.Contains(o, "github.com.vms") || slices.Contains(o, "github.com") || !slices.Contains(o, "web1") {
+		t.Errorf("offered: %q", o)
+	}
+	if got := NameFor([]Entry{{ID: "a", Name: "github.com", Folders: vms, Given: true, Address: "192.0.2.7"}}, "a"); got != "github.com.vms" {
+		t.Errorf("name to type: %q", got)
+	}
+	// One without a name to type is not an error, and not somebody else's.
+	if got := NameFor([]Entry{{ID: "a", Name: "github.com", Given: true}}, "a"); got != "" {
+		t.Errorf("no folder: %q", got)
+	}
+}
+
+// ssh gives up on a list with a name of 1023 bytes.
+func TestOverlongNames(t *testing.T) {
+	long := strings.Repeat("x", 1100)
+	n := buildNames([]Entry{{ID: "1", Name: long, Folders: []string{"a"}}, {ID: "2", Name: "web1", Folders: []string{long}},
+		{ID: "3", Name: long + "-", Why: "is disabled"}, {ID: "4", Name: long, Given: true, Folders: []string{"b"}}})
+	for _, p := range append(slices.Clone(n.patterns), n.outNames()...) {
+		if len(p) > aliasMax+1 {
+			t.Errorf("a name of %d bytes", len(p))
+		}
+	}
+	if e, err := n.find("web1"); err != nil || e.ID != "2" {
+		t.Errorf("web1: %v", err)
+	}
+	if NameFor([]Entry{{ID: "1", Name: long}}, "1") != "" {
+		t.Error("a name nobody can use is offered")
+	}
+}
+
+func TestPlain(t *testing.T) {
+	if got := plain("a\x1b]52;c;eA==\x07b\u202ec\r\nd č"); got != "a]52;c;eA==bc\nd č" {
+		t.Errorf("%q", got)
+	}
+}

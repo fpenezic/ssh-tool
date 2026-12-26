@@ -26,6 +26,12 @@
   }
   let { challengeId, hostname, port, keyType, fingerprint, status, oldFingerprint, keyB64, onRespond, onAcceptAll, queueLength = 0, unknownCount = 0 }: Props = $props();
   // A VPN gateway certificate (OpenConnect profile) rides the same dialog.
+  // One question can take the place of another at any moment: a click meant for
+  // the one before does not answer it.
+  let since = 0;
+  $effect.pre(() => { void challengeId; since = Date.now(); });
+  const meant = () => Date.now() - since > 600;
+  const respond = (accept: boolean, remember: boolean) => { if (meant()) onRespond(accept, remember); };
   const isCert = $derived(keyType.startsWith("TLS certificate"));
 </script>
 
@@ -66,18 +72,18 @@
     {/if}
 
     <div class="row">
-      <button onclick={() => onRespond(false, false)}>Cancel</button>
-      <button onclick={() => onRespond(true, false)}>
+      <button onclick={() => respond(false, false)}>Cancel</button>
+      <button onclick={() => respond(true, false)}>
         {status === "changed" ? "Accept once (risky)" : "Trust once"}
       </button>
-      <button class="primary" onclick={() => onRespond(true, true)}>
+      <button class="primary" onclick={() => respond(true, true)}>
         {status === "changed" ? "Update & trust" : "Trust & remember"}
       </button>
     </div>
 
     {#if status === "unknown" && onAcceptAll && unknownCount > 1}
       <div class="row accept-all-row">
-        <button class="accept-all" onclick={() => onAcceptAll?.()}>
+        <button class="accept-all" onclick={() => { if (meant()) onAcceptAll?.(); }}>
           Trust &amp; remember all {unknownCount} unknown hosts
         </button>
       </div>

@@ -18,6 +18,10 @@ type Entry struct {
 	ID      string
 	Name    string
 	Folders []string // outermost first
+	// Given: somebody else may choose the name (an inventory, a catalog).
+	// Address is where such an entry leads.
+	Given   bool
+	Address string
 	// Why it is left out of the local shell; "" for one that may be used.
 	// Goes after its name: "app1 <Why>".
 	Why string
@@ -41,6 +45,38 @@ type names struct {
 	entries  map[string]Entry
 	patterns []string          // the same for the config, sorted
 	out      map[string]string // names that are left out, with the reason
+	kept     map[string]bool   // the names of left out entries: no given one gets them
+}
+
+// aliasMax is the longest DNS name. For one name of 1023 bytes ssh gives up on
+// the whole list it is in, and with that on the user's own config.
+const aliasMax = 255
+
+// takes: e may have the name. Whoever names a host elsewhere must not decide
+// where github.com, 10.1.2.3 or a name that is left out leads here: such a name
+// counts only when it is the entry's address, and with its folder.
+func (n *names) takes(e Entry, name string, bare bool) bool {
+	if name == "" || len(name) > aliasMax {
+		return false
+	}
+	if !e.Given {
+		return true
+	}
+	if n.kept[strings.ToLower(name)] {
+		return false
+	}
+	return !bare || !strings.Contains(name, ".") && asAddress(name) == "" || strings.EqualFold(name, e.Address)
+}
+
+// aliases are those of the entry that it may have.
+func (n *names) aliases(e Entry) []string {
+	var out []string
+	for i, a := range aliases(e) {
+		if n.takes(e, a, i == 0) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // leaveOut notes the names of the entries that are left out. ssh treats them
@@ -50,7 +86,7 @@ func (n *names) leaveOut(entries []Entry) {
 	for _, e := range entries {
 		for _, a := range append(aliases(e), loose(e.Name)) {
 			a = strings.ToLower(a)
-			if a != "" && len(n.ids[a]) == 0 && n.out[a] == "" && asAddress(a) == "" {
+			if a != "" && len(a) <= aliasMax && len(n.ids[a]) == 0 && n.out[a] == "" && asAddress(a) == "" {
 				n.out[a] = e.Why
 			}
 		}
@@ -134,13 +170,18 @@ func loose(s string) string {
 
 func buildNames(all []Entry) *names {
 	entries, out := usable(all)
-	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}, out: map[string]string{}}
-	defer func() { n.leaveOut(out) }()
+	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}, out: map[string]string{}, kept: map[string]bool{}}
+	for _, e := range out {
+		for _, a := range append(aliases(e), loose(e.Name)) {
+			n.kept[strings.ToLower(a)] = true
+		}
+	}
+	defer func() { n.leaveOut(out); n.notTaken(entries) }()
 	seen := map[string]bool{}
 	for _, e := range entries {
 		n.entries[e.ID] = e
-		all := aliases(e)
-		if l := loose(e.Name); len(all) > 0 && l != all[0] {
+		all := n.aliases(e)
+		if l := loose(e.Name); l != slug(e.Name) && n.takes(e, l, true) {
 			all = append(all, l)
 		}
 		for _, a := range all {
@@ -161,7 +202,7 @@ func buildNames(all []Entry) *names {
 	// Two with one name of which one has no folder more to add (db, and db in
 	// Alder): a dot at the end says that the name is complete, as in DNS.
 	for _, e := range entries {
-		all := aliases(e)
+		all := n.aliases(e)
 		if len(all) == 0 || n.one(all) != "" {
 			continue
 		}
@@ -174,6 +215,19 @@ func buildNames(all []Entry) *names {
 	}
 	sort.Strings(n.patterns)
 	return n
+}
+
+// notTaken notes the names given entries did not get, with what to type.
+func (n *names) notTaken(entries []Entry) {
+	for _, e := range entries {
+		a := strings.ToLower(slug(e.Name))
+		if !e.Given || a == "" || len(a) > aliasMax || n.takes(e, a, true) || len(n.ids[a]) > 0 || n.out[a] != "" || asAddress(a) != "" {
+			continue
+		}
+		if t := n.one(n.aliases(e)); t != "" {
+			n.out[a] = "is a name from an inventory or a catalog. For that host type " + t + "."
+		}
+	}
 }
 
 // one is the shortest of the names that means a single entry, "" for none.
@@ -210,7 +264,7 @@ func (n *names) find(host string) (Entry, error) {
 
 // unique is what to type for this entry and no other.
 func (n *names) unique(e Entry) string {
-	all := aliases(e)
+	all := n.aliases(e)
 	full := strings.ToLower(all[len(all)-1]) + "."
 	if a := n.one(append(all, full)); a != "" {
 		return a
@@ -238,7 +292,7 @@ func lines(patterns []string) [][]string {
 func (n *names) offer() []string {
 	var out []string
 	for _, e := range n.entries {
-		if all := aliases(e); len(all) > 0 {
+		if all := n.aliases(e); len(all) > 0 {
 			if a := n.one(append(all, strings.ToLower(all[len(all)-1])+".")); a != "" {
 				out = append(out, a)
 			}
@@ -253,7 +307,7 @@ func (n *names) offer() []string {
 func NameFor(entries []Entry, id string) string {
 	n := buildNames(entries)
 	e, ok := n.entries[id]
-	if !ok || len(aliases(e)) == 0 {
+	if !ok || len(n.aliases(e)) == 0 {
 		return ""
 	}
 	return n.unique(e)

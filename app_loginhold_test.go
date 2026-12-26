@@ -147,9 +147,19 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 	if _, err := c.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("an open connection goes on: %v", err)
 	}
+	// The browser still sends its pages there: nobody else gets the port, and
+	// nothing is answered.
+	if ln, err := net.Listen("tcp", addr); err == nil {
+		ln.Close()
+		t.Error("the port is free under an open browser")
+	}
 	if c, err := net.Dial("tcp", addr); err == nil {
+		_, _ = c.Write([]byte{5, 1, 0})
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if n, err := c.Read(make([]byte, 2)); n > 0 || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("answered %d bytes, %v", n, err)
+		}
 		c.Close()
-		t.Error("still listening")
 	}
 	if l := a.BrowserProxiesList(); len(l) != 0 {
 		t.Errorf("still listed: %+v", l)
@@ -158,7 +168,7 @@ func TestBrowserProxyClosesWithTheVPN(t *testing.T) {
 		t.Errorf("port %d, then %d (%v)", port, again, err)
 	}
 	// The port is taken meanwhile: not another one while a window still uses it.
-	closeBrowserProxy(row.ID)
+	stopBrowserProxies()
 	taken, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 
 	"ssh-tool/internal/creds"
+	"ssh-tool/internal/importer/carry"
 )
 
 // errKeyPassphrase: the window asks for it and tries again.
@@ -115,6 +116,9 @@ func expandKeyPath(path string) (string, error) {
 	}
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%q is not a full path, add this key under Credentials", path)
+	}
+	if err := carry.OnShare(path, home); err != nil {
+		return "", err
 	}
 	return filepath.Clean(path), nil
 }

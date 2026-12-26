@@ -100,6 +100,19 @@ var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled",
 // password their own sudo / su asks for, never the publisher's credential.
 var credFields = []string{"auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref"}
 
+// settingsKeys are the names of the settings as they are written. Decoding takes
+// them in any letter case, so what is spelled otherwise goes before that: as
+// "Shell_ssh" it would pass by droppedKeys and still be shell_ssh.
+var settingsKeys = func() map[string]bool {
+	out := map[string]bool{}
+	for f := range reflect.TypeFor[store.InheritableSettings]().Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
+			out[name] = true
+		}
+	}
+	return out
+}()
+
 // translate turns a catalog settings object into InheritableSettings with
 // local ids. Keys this build does not know are dropped here (they stay in
 // the stored record for later writes).
@@ -111,6 +124,11 @@ func (t *translator) translate(raw json.RawMessage) (store.InheritableSettings, 
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return out, fmt.Errorf("catalog settings: %w", err)
+	}
+	for k := range m {
+		if !settingsKeys[k] {
+			delete(m, k)
+		}
 	}
 	for _, k := range droppedKeys {
 		delete(m, k)

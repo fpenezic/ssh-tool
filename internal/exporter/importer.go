@@ -4,11 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
+	"ssh-tool/internal/importer/carry"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
 )
@@ -1174,11 +1176,19 @@ func topoSortFolders(folders []ArchiveFolder) ([]ArchiveFolder, error) {
 // import's OLD -> NEW credential map. A reference to a credential the
 // archive doesn't carry is dropped with a warning - the folder imports
 // working except for that one setting, instead of pointing at an id
-// that doesn't exist on this side.
+// that doesn't exist on this side. So is the path of an inventory file on
+// another computer: it would be read at every start.
 func remapDynCredRefs(cfg map[string]any, resolve func(string) (string, bool), sum *ImportSummary, folderName string) map[string]any {
 	out := make(map[string]any, len(cfg))
 	for k, v := range cfg {
 		out[k] = v
+	}
+	if p, _ := out["path"].(string); p != "" {
+		home, _ := os.UserHomeDir()
+		if err := carry.OnShare(p, home); err != nil {
+			delete(out, "path")
+			sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: the inventory file %v - cleared, set it in the folder", folderName, err))
+		}
 	}
 	for _, key := range dynCredConfigKeys {
 		id, _ := out[key].(string)

@@ -127,12 +127,16 @@ func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) 
 // machine, and go in at the first unlock.
 func ownPath(vaultPath string) string { return vaultPath + ".own" }
 
-// SealOwnAccounts returns this machine's accounts sealed for InstallOwnAccounts;
-// nil on a platform whose machine seal does not encrypt (android): there they
-// are kept only by AdoptSnapshotVault.
+// MaySealOwn: the machine's seal opens without the passphrase, for whoever
+// can run a program here. That is what the user chose with auto-unlock, and
+// without it no copy is made: the pulled vault waits for its passphrase.
+func (v *Vault) MaySealOwn() bool { return machineSealEncrypts && SidecarExists(v.path) }
+
+// SealOwnAccounts returns this machine's accounts sealed for InstallOwnAccounts.
+// Ask MaySealOwn first.
 func (v *Vault) SealOwnAccounts() ([]byte, error) {
 	if !machineSealEncrypts {
-		return nil, nil
+		return nil, errors.New("the machine's seal does not encrypt here")
 	}
 	if err := v.settleOwn(); err != nil {
 		return nil, err

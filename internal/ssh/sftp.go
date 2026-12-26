@@ -552,7 +552,7 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	}
 
 	part := remotePath + PartSuffix
-	dst, err := cli.OpenFile(part, os.O_RDWR|os.O_CREATE)
+	dst, err := openPart(cli, part)
 	if err != nil {
 		return 0, err
 	}
@@ -586,6 +586,25 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 		return off + n, err
 	}
 	return off + n, renameReplacing(cli, part, remotePath)
+}
+
+// openPart opens a partial file to go on with it, or makes a new one. Whatever
+// else has the name goes: a link there would lead the content to another file.
+// SFTP cannot open without following links, so a swap between the look and the
+// open is still possible for one that is resumed.
+func openPart(cli *sftp.Client, part string) (*sftp.File, error) {
+	if fi, err := cli.Lstat(part); err == nil {
+		if fi.Mode().IsRegular() {
+			f, err := cli.OpenFile(part, os.O_RDWR)
+			if !errors.Is(err, os.ErrPermission) { // one left read-only starts again
+				return f, err
+			}
+		}
+		if err := cli.Remove(part); err != nil {
+			return nil, err
+		}
+	}
+	return cli.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL)
 }
 
 // dropAfterHole cuts a .part after a failed concurrent write to what is there
