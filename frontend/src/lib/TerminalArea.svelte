@@ -290,6 +290,14 @@
     }
     paneTabs.removeTab(tabId);
     closing.delete(tabId);
+    // Left to another tab above, whose pane was closed meanwhile.
+    for (const sid of shown) {
+      if (sessionsToKill.has(sid) || paneTabs.countLeavesForSession(sid) > 0) continue;
+      const sess = sessions.tabs.find((s) => s.sessionId === sid);
+      if (!sess) continue;
+      try { await endSession(sid, sess.kind); } catch {}
+      sessions.remove(sid);
+    }
     if (paneTabs.tabs.length === 0) view.setTab("connections");
     // Focus follows the tab promoted to active (mirrors autoCloseSession).
     else focusActivePane();

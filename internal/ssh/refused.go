@@ -20,7 +20,18 @@ func (e *loginRefused) Unwrap() error { return e.error }
 func refusedLogin(err error, l *hopLogin, user string, m *AuthMaterial, password bool) error {
 	_, tried, ok := strings.Cut(err.Error(), "unable to authenticate, attempted methods [")
 	if !ok {
-		return err
+		// A server that asks its question again after a wrong answer ends as
+		// "nobody can answer", when no other method is left.
+		if !strings.Contains(err.Error(), "and nobody can answer") {
+			return err
+		}
+		l.mu.Lock()
+		again := !l.unanswered
+		l.mu.Unlock()
+		if !again {
+			return err
+		}
+		tried = "keyboard-interactive]"
 	}
 	tried, _, _ = strings.Cut(tried, "]")
 	hop := l.hop

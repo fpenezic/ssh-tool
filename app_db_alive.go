@@ -96,7 +96,9 @@ func watchAlive(stop, check <-chan struct{}, every time.Duration, gate *transpor
 		msg := ""
 		if err != nil {
 			msg = err.Error()
-			noLogin.Store(refused(err))
+			if refused(err) { // only the user lifts it, not another failure
+				noLogin.Store(true)
+			}
 		}
 		note(msg)
 		if first || (msg == "") != (last == "") {

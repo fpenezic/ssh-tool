@@ -146,9 +146,9 @@
   let metrics = $state<KafkaTopicMetrics[]>([]);
   let metricsErr = $state<string | null>(null);
   let metricsTimer: ReturnType<typeof setInterval> | null = null;
-  async function sample() {
+  async function sample(onTimer = false) {
     try {
-      const m = await api.kafkaTopicMetrics(clusterId, topic);
+      const m = await api.kafkaTopicMetrics(clusterId, topic, onTimer);
       metrics = [...metrics.slice(-1), m];
       metricsErr = null;
     } catch (e) {
@@ -158,7 +158,7 @@
   $effect(() => {
     if (ts.subtab !== "metrics" || !active) return;
     untrack(() => sample());
-    metricsTimer = setInterval(sample, 15_000);
+    metricsTimer = setInterval(() => void sample(true), 15_000);
     return () => {
       if (metricsTimer) clearInterval(metricsTimer);
       metricsTimer = null;
