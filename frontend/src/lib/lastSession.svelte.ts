@@ -16,7 +16,7 @@
 // a short window and flush() is wired to pagehide so a quit right
 // after opening a tab doesn't lose it.
 
-import { beginTogether } from "./openTogether";
+import { beginTogether, idsInTabs } from "./openTogether";
 import { askRestore } from "./askOpen";
 import { api } from "./api";
 import { paneTabs, sessions, tree, view, type PaneTab } from "./stores.svelte";
@@ -216,7 +216,7 @@ class LastSessionStore {
 
     this.restoring = true;
     beginRestore();
-    const together = await beginTogether();
+    const together = await beginTogether(idsInTabs([saved, windows]));
     // Connects run sequentially (preserves tab order) and each one
     // blocks until auth+PTY, so a slow host opens its tab visibly
     // late. The toasts attribute those stragglers - without them a

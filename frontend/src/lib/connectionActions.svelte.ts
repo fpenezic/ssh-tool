@@ -928,10 +928,7 @@ class ConnectionActionsStore {
 
   // Connect to many connections. Pushes a tab per success; failures
   // land in lastConnectError keyed by connectionID.
-  connectMany(ids: string[]) {
-    return openTogether(() => this.connectAll(ids));
-  }
-  private async connectAll(ids: string[]) {
+  async connectMany(ids: string[]) {
     // Disabled connections in the selection are skipped, with one note.
     const off = ids.filter((id) => tree.isConnectionDisabled(id));
     if (off.length > 0) {
@@ -983,7 +980,7 @@ class ConnectionActionsStore {
     for (const c of ssh) untrackers.set(c.id, this.trackConnect(c.id, "Queued"));
     let results: PromiseSettledResult<void>[];
     try {
-      results = await runPooled(
+      results = await openTogether(conns.map((c) => c.id), () => runPooled(
       conns,
       connectPrefs.get(BULK_CONCURRENT),
       connectPrefs.get(BULK_STAGGER_MS),
@@ -1028,7 +1025,7 @@ class ConnectionActionsStore {
         paneTabs.addTab(r.session_id, c.name);
         this.clearConnectError(c.id);
       },
-      );
+      ));
     } finally {
       this.queuedBatches.delete(batch);
       for (const un of untrackers.values()) un();
@@ -1040,10 +1037,7 @@ class ConnectionActionsStore {
   // multi-select + Enter on a dynamic folder row). Same parallel
   // Promise.allSettled shape as connectMany so partial failures
   // don't block the rest.
-  connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
-    return openTogether(() => this.connectDynamicAll(targets));
-  }
-  private async connectDynamicAll(targets: Array<{ folderId: string; entryId: string }>) {
+  async connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
     // Disabled hosts are skipped, with one note.
     const off = targets.filter((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
     if (off.length > 0) {
@@ -1085,7 +1079,7 @@ class ConnectionActionsStore {
 
     let results: PromiseSettledResult<void>[];
     try {
-      results = await runPooled(
+      results = await openTogether(targets.map((t) => "dyn:" + t.entryId), () => runPooled(
       targets,
       connectPrefs.get(BULK_CONCURRENT),
       connectPrefs.get(BULK_STAGGER_MS),
@@ -1127,7 +1121,7 @@ class ConnectionActionsStore {
           untrack();
         }
       },
-      );
+      ));
     } finally {
       // Anything still queued when the pool unwinds (an early failure, or the
       // user cancelling the batch) must not be left marked in flight.

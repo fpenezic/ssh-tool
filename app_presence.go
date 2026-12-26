@@ -117,7 +117,7 @@ func (a *App) presenceTransportAsked() (syncer.Transport, error) {
 		return nil, nil
 	}
 	t, _, err := a.syncClientFor(askedNow(context.Background()), a.SyncConfigGet())
-	if _, down := vpnStaysDown(err); down {
+	if vpnRefused(err) {
 		return nil, fmt.Errorf("the other machine could not be asked: %w", err)
 	}
 	if err != nil {

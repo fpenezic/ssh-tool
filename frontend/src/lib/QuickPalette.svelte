@@ -682,7 +682,7 @@
       .map(id));
     if (!(await askOpen([...asked]))) return;
     // One enabled only since then was not part of the question.
-    await openTogether(() => connectSet(set, (m) => asked.has(id(m))));
+    await openTogether([...asked], () => connectSet(set, (m) => asked.has(id(m))));
   }
 
   async function connectSet(set: Mark[], asked: (m: Mark) => boolean) {

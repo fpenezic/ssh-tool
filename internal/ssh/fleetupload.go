@@ -158,6 +158,9 @@ func openFleetSFTP(cancel <-chan struct{}, db *store.DB, vault *creds.Vault, hos
 	}()
 	target, cleanup, err := buildChainQuiet(ctx, db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
 	if err != nil {
+		if ctx.Err() != nil { // only cancel ends it
+			err = ErrTransferCancelled
+		}
 		return nil, func() {}, err
 	}
 	cli, err := sftp.NewClient(target)
