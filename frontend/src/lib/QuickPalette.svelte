@@ -14,6 +14,7 @@
 
 <script lang="ts">
   import { askOpen } from "./askOpen";
+  import { openTogether } from "./openTogether";
   import { forwardBookmarks } from "./forwardBookmarks";
   import { tree, selection, sessions, paneTabs, view } from "./stores.svelte";
   import { catalogs } from "./catalog.svelte";
@@ -681,7 +682,7 @@
       .map(id));
     if (!(await askOpen([...asked]))) return;
     // One enabled only since then was not part of the question.
-    await connectSet(set, (m) => asked.has(id(m)));
+    await openTogether(() => connectSet(set, (m) => asked.has(id(m))));
   }
 
   async function connectSet(set: Mark[], asked: (m: Mark) => boolean) {

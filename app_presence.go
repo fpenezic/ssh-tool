@@ -405,7 +405,7 @@ func (a *App) markForce(profileID string) {
 // flapping. Empty/false when sync is off, the profile is free, or we
 // own it ourselves.
 func (a *App) NetworkProfilePresence(profileID string) RemoteOwner {
-	t, ok := a.presenceTransport(context.Background())
+	t, ok := a.presenceTransport(withBackgroundStart(context.Background())) // read on a timer too
 	if !ok {
 		return RemoteOwner{}
 	}
@@ -433,7 +433,7 @@ func (a *App) NetworkProfilePresence(profileID string) RemoteOwner {
 // disappears (or the estimate elapses, at which point the UI offers a
 // forced connect). No-op (ok=false) if there's no live foreign owner.
 func (a *App) NetworkProfileTakeOver(profileID string) (int, error) {
-	t, ok := a.presenceTransport(context.Background())
+	t, ok := a.presenceTransport(askedNow(context.Background()))
 	if !ok {
 		return 0, nil
 	}
@@ -480,7 +480,7 @@ func (a *App) NetworkProfileConnectAnyway(profileID string) {
 // upper-bound estimate so the UI can show a short "disconnecting"
 // countdown.
 func (a *App) NetworkProfileDisconnectRemote(profileID string) (int, error) {
-	t, ok := a.presenceTransport(context.Background())
+	t, ok := a.presenceTransport(askedNow(context.Background()))
 	if !ok {
 		return 0, nil
 	}

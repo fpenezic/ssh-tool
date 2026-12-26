@@ -354,9 +354,7 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 		if !m.current(srv.ID, gen, sgen) {
 			return nil, ErrVaultLocked
 		}
-		if !notTried(got.syncErr) {
-			cur.openedAt = time.Now()
-		}
+		cur.openedAt = lookedAt(got.syncErr)
 		cur.fresh, cur.syncErr = FreshStale, got.syncErr
 		st := *cur
 		return &st, nil
@@ -425,21 +423,35 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 	if old, ok := m.open[srv.ID]; ok {
 		old.vault.Forget()
 	}
-	st := &openState{vault: v, openedAt: time.Now(), fresh: got.fresh, syncErr: got.syncErr, unsaved: keepErr != nil}
-	if notTried(got.syncErr) {
-		st.openedAt = time.Time{}
-	}
+	st := &openState{vault: v, openedAt: lookedAt(got.syncErr), fresh: got.fresh, syncErr: got.syncErr, unsaved: keepErr != nil}
 	m.open[srv.ID] = st
 	out := *st
 	return &out, nil
 }
 
+// lookedAt is the time to note for a copy after a sync that ended with err, so
+// that the next look comes when it should.
+func lookedAt(err error) time.Time {
+	if again, ok := notTried(err); ok {
+		return time.Now().Add(again - staleAfter)
+	}
+	return time.Now()
+}
+
 // notTried: the server was not asked, because the one who needed it was not
 // allowed to (a VPN that stays down) or gave up. The copy is then no fresher
-// than before: the next one to need it asks.
-func notTried(err error) bool {
-	var n interface{ NotTried() bool }
-	return errors.Is(err, context.Canceled) || errors.As(err, &n) && n.NotTried()
+// than before: the next one to need it asks, after the time the error names.
+func notTried(err error) (time.Duration, bool) {
+	if errors.Is(err, context.Canceled) {
+		return 0, true
+	}
+	var n interface {
+		RetryAfter() (time.Duration, bool)
+	}
+	if errors.As(err, &n) {
+		return n.RetryAfter()
+	}
+	return 0, false
 }
 
 // loaded is what loadSync found.

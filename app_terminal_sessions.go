@@ -106,7 +106,7 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	}
 	// The running session belongs to the user the row switched to before
 	// this edit.
-	ctx := sshlayer.AskedNow(context.Background())
+	ctx := askedNow(context.Background())
 	settings, err := a.becomeSettings(ctx, row.ConnectionID, old)
 	login := ""
 	if err == nil {
@@ -541,7 +541,7 @@ func (a *App) endTerminalSession(connectionID, rowName string, row *store.Termin
 	if err != nil {
 		return err
 	}
-	ctx := sshlayer.AskedNow(context.Background())
+	ctx := askedNow(context.Background())
 	settings, err := a.becomeSettings(ctx, connectionID, row)
 	if err != nil {
 		return err

@@ -137,7 +137,7 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	// The browser's pages dial on their own, where nobody would see why they
 	// fail, or be asked as the one who opened it.
 	if a.vpnNeedsAnswer(id) {
-		if _, err := a.ensureTunnelCtx(context.Background(), row); err != nil {
+		if _, err := a.ensureTunnelCtx(askedNow(context.Background()), row); err != nil {
 			return nil, err
 		}
 	}

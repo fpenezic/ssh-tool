@@ -124,7 +124,7 @@ type TLSCertResult struct {
 // host when it has a chain (a bastion-only host would otherwise always fail
 // here), else over its network profile, else directly.
 func (a *App) CheckTLSCerts(in TLSInput) ([]TLSCertResult, error) {
-	ctx := sshlayer.AskedNow(context.Background())
+	ctx := askedNow(context.Background())
 	if len(in.ConnectionIDs) == 0 {
 		return nil, fmt.Errorf("no connections selected")
 	}

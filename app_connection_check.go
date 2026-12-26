@@ -193,9 +193,13 @@ type vpnStartError struct{ err error }
 func (e *vpnStartError) Error() string { return e.err.Error() }
 func (e *vpnStartError) Unwrap() error { return e.err }
 
-// NotTried: the direct way was, so a password server behind it counts as asked
-// (internal/bitwarden's notTried); each further read would wait for the probe.
-func (e *vpnStartError) NotTried() bool { return false }
+// RetryAfter: a password server behind it was not asked when the VPN was not
+// allowed (internal/bitwarden's notTried), but the direct way was tried, and each
+// further read of the same connect would wait for that again.
+func (e *vpnStartError) RetryAfter() (time.Duration, bool) {
+	_, down := vpnStaysDown(e.err)
+	return 30 * time.Second, down
+}
 
 // viaTunnelError is a host that a running VPN did not reach, nor a direct dial.
 type viaTunnelError struct{ err error }

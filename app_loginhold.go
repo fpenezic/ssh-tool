@@ -58,8 +58,8 @@ func (stoppedVPN) Error() string {
 }
 func (stoppedVPN) Is(target error) bool { return target == errLoginHeld }
 
-// NotTried: see internal/bitwarden's notTried.
-func (stoppedVPN) NotTried() bool { return true }
+// RetryAfter: see internal/bitwarden's notTried.
+func (stoppedVPN) RetryAfter() (time.Duration, bool) { return 0, true }
 
 // afterDropKey marks a session that comes back on its own after a drop: it may
 // ask for a login, but not bring back a VPN the user disconnected.

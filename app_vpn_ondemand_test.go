@@ -224,3 +224,45 @@ func TestCancelEndsAPasswordServersQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Tabs opened one after the other as one action get one answer; what is opened
+// after them asks, also when it finds the same jump host being built.
+func TestOpenTogetherIsOneAnswer(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	a.OpenTogether(true)
+	first := askedNow(context.Background())
+	ch := make(chan error, 1)
+	go func() { ch <- a.mayStartVPN(first, row) }()
+	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	no := soon(t, ch)
+	second := askedNow(context.Background())
+	if err := a.mayStartVPN(second, row); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("the second tab: %v", err)
+	}
+	a.OpenTogether(false)
+	later := askedNow(context.Background())
+	if vpnDeclinedFor(later, row.ID) {
+		t.Fatal("a connection opened afterwards is refused")
+	}
+	if mayAskItself(second, no) || !mayAskItself(later, no) || mayAskItself(withBackgroundStart(later), no) {
+		t.Fatal("who may build the jump host again")
+	}
+	a.OpenTogether(false) // once too often
+	if together.n != 0 {
+		t.Fatal(together.n)
+	}
+}
+
+// A tab's own dial ends its question when the tab has no connect to cancel.
+func TestSameAskerKeepsTheDialsCancel(t *testing.T) {
+	dial, stop := context.WithCancel(context.Background())
+	ctx := sameAsker(dial, sshlayer.AskedNow(context.Background()))
+	stop()
+	select {
+	case <-cancelled(ctx):
+	case <-time.After(5 * time.Second):
+		t.Fatal("the closed tab's question stays")
+	}
+}

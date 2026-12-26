@@ -1521,7 +1521,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	// as sshConnectWith applies them for a saved connection's rows.
 	settings.TmuxSession = launch.tmux
 	applyLauncher(&settings, launch.row)
-	ctx = sshlayer.AskedNow(ctx) // the Become password is part of this connect
+	ctx = askedNow(ctx) // the Become password is part of this connect
 	a.prepareBecome(ctx, &settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
@@ -3017,7 +3017,7 @@ func (a *App) SyncSftpConfigSet(in SyncSftpConfigInput) error {
 // Returns a syncer.Transport interface so Push/Pull/FetchMeta are
 // transport-agnostic. Errors are user-actionable ("set X first").
 func (a *App) syncClient() (syncer.Transport, string, error) {
-	return a.syncClientFor(context.Background(), a.SyncConfigGet())
+	return a.syncClientFor(askedNow(context.Background()), a.SyncConfigGet())
 }
 
 // syncClientOnItsOwn is syncClient for a sync nobody pressed a button for.
@@ -3411,7 +3411,7 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 // machine that pulls it comes up in-sync); on failure it's rolled
 // back so the next attempt's guard math stays right.
 func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
-	return a.syncPush(context.Background(), force)
+	return a.syncPush(askedNow(context.Background()), force)
 }
 
 // syncPush: ctx says whether somebody pressed the button.
@@ -3527,7 +3527,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	// Which transport this pull is for is settled here: another can be
 	// selected while it runs.
 	cfg := a.SyncConfigGet()
-	ctx := context.Background()
+	ctx := askedNow(context.Background())
 	if onItsOwn {
 		ctx = withBackgroundStart(ctx)
 	}
@@ -4029,7 +4029,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	deregister := a.registerConnectCancel(cancelKey, cancel)
 	defer deregister()
 	defer cancel()
-	ctx = sshlayer.AskedNow(ctx) // the Become password is part of this connect
+	ctx = askedNow(ctx) // the Become password is part of this connect
 	if !tunnel {
 		settings.TmuxSession = launch.tmux
 		applyLauncher(settings, launch.row)
@@ -8586,7 +8586,7 @@ func (a *App) connectionRevealPassword(connectionID string) (string, error) {
 	if s.AuthRef == nil || *s.AuthRef == "" {
 		return "", fmt.Errorf("this connection has no credential set - nothing to copy")
 	}
-	return a.credentialPassword(context.Background(), *s.AuthRef)
+	return a.credentialPassword(askedNow(context.Background()), *s.AuthRef)
 }
 
 // credentialPassword returns the password of a password-kind credential,
