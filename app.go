@@ -1521,7 +1521,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	// as sshConnectWith applies them for a saved connection's rows.
 	settings.TmuxSession = launch.tmux
 	applyLauncher(&settings, launch.row)
-	ctx = askedNow(ctx) // the Become password is part of this connect
+	ctx = askedFor(ctx, connectionID) // the Become password is part of this connect
 	a.prepareBecome(ctx, &settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
@@ -4029,7 +4029,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	deregister := a.registerConnectCancel(cancelKey, cancel)
 	defer deregister()
 	defer cancel()
-	ctx = askedNow(ctx) // the Become password is part of this connect
+	ctx = askedFor(ctx, connectionID) // the Become password is part of this connect
 	if !tunnel {
 		settings.TmuxSession = launch.tmux
 		applyLauncher(settings, launch.row)

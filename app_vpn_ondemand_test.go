@@ -226,32 +226,31 @@ func TestCancelEndsAPasswordServersQuestion(t *testing.T) {
 }
 
 // Tabs opened one after the other as one action get one answer; what is opened
-// after them asks, also when it finds the same jump host being built.
+// besides or after them asks, also when it finds the same jump host being built.
 func TestOpenTogetherIsOneAnswer(t *testing.T) {
 	a, row := vpnAskApp(t, onDemandAsk)
-	a.OpenTogether(true)
-	first := askedNow(context.Background())
+	a.OpenTogether("w", []string{"c1", "c2"})
+	t.Cleanup(func() { a.OpenTogetherDone("w") })
 	ch := make(chan error, 1)
-	go func() { ch <- a.mayStartVPN(first, row) }()
+	go func() { ch <- a.mayStartVPN(askedFor(context.Background(), "c1"), row) }()
 	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
 		t.Fatal(err)
 	}
 	no := soon(t, ch)
-	second := askedNow(context.Background())
+	second := askedFor(context.Background(), "c2")
 	if err := a.mayStartVPN(second, row); !errors.Is(err, errVPNDeclined) {
 		t.Fatalf("the second tab: %v", err)
 	}
-	a.OpenTogether(false)
-	later := askedNow(context.Background())
-	if vpnDeclinedFor(later, row.ID) {
-		t.Fatal("a connection opened afterwards is refused")
+	besides := askedFor(context.Background(), "c3")
+	if vpnDeclinedFor(besides, row.ID) {
+		t.Fatal("a connection opened by itself meanwhile is refused")
 	}
-	if mayAskItself(second, no) || !mayAskItself(later, no) || mayAskItself(withBackgroundStart(later), no) {
+	if mayAskItself(second, no) || !mayAskItself(besides, no) || mayAskItself(withBackgroundStart(besides), no) {
 		t.Fatal("who may build the jump host again")
 	}
-	a.OpenTogether(false) // once too often
-	if together.n != 0 {
-		t.Fatal(together.n)
+	a.OpenTogetherDone("w")
+	if vpnDeclinedFor(askedFor(context.Background(), "c2"), row.ID) {
+		t.Fatal("a tab opened again afterwards is refused")
 	}
 }
 

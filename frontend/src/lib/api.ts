@@ -2059,7 +2059,8 @@ export const api = {
   /** Open ports of the browsers started on a VPN profile. */
   browserProxiesList: () => G.BrowserProxiesList() as unknown as Promise<BrowserProxy[] | null>,
   browserProxyClose: (profileId: string) => G.BrowserProxyClose(profileId),
-  openTogether: (begin: boolean) => G.OpenTogether(begin) as unknown as Promise<void>,
+  openTogether: (token: string, ids: string[]) => G.OpenTogether(token, ids) as unknown as Promise<void>,
+  openTogetherDone: (token: string) => G.OpenTogetherDone(token) as unknown as Promise<void>,
   networkProfileSetOnDemand: (id: string, what: string) =>
     G.NetworkProfileSetOnDemand(id, what) as unknown as Promise<NetworkProfileInfo>,
   networkProfileSetPolicy: (id: string, mode: string, paused: boolean) =>

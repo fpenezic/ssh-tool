@@ -151,7 +151,7 @@ func dbTarget(settings *store.ResolvedSettings, targetID string) (*store.Resolve
 }
 
 func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandleInfo, error) {
-	began := askedNow(context.Background()) // the credential and the way there
+	began := askedFor(context.Background(), connectionID) // the credential and the way there
 	resolved, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err

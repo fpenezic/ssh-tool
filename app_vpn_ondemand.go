@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -76,43 +77,60 @@ func mayAskItself(ctx context.Context, err error) bool {
 	return marked && !vpnDeclinedFor(ctx, e.id)
 }
 
-// together is when the opening of several connections at once began, while any
-// is under way (OpenTogether).
-var together struct {
+// together are the openings of several connections at once that are under way
+// (OpenTogether), by the token of each.
+var together = struct {
 	sync.Mutex
-	n     int
-	since time.Time
-}
+	m map[string]openedTogether
+}{m: map[string]openedTogether{}}
 
-// OpenTogether tells that the window starts (or is through with) opening
-// several connections, one after the other: an answer given meanwhile is about
-// all of them.
-func (a *App) OpenTogether(begin bool) {
-	together.Lock()
-	defer together.Unlock()
-	switch {
-	case begin && (together.n == 0 || time.Since(together.since) > togetherAtMost):
-		together.n, together.since = 1, time.Now()
-	case begin:
-		together.n++
-	case together.n > 0:
-		together.n--
-	}
+type openedTogether struct {
+	since time.Time
+	ids   map[string]bool
 }
 
 // togetherAtMost: a window that was closed meanwhile never says it is through.
 const togetherAtMost = 10 * time.Minute
 
-// askedNow marks ctx as something the user opens now, or with the others of an
-// OpenTogether.
-func askedNow(ctx context.Context) context.Context {
-	together.Lock()
-	n, since := together.n, together.since
-	together.Unlock()
-	if n > 0 && time.Since(since) <= togetherAtMost {
-		return sshlayer.AskedSince(ctx, since)
+// OpenTogether tells that the window starts to open these connections, one after
+// the other: an answer given meanwhile is about all of them.
+func (a *App) OpenTogether(token string, ids []string) {
+	t := openedTogether{since: time.Now(), ids: make(map[string]bool, len(ids))}
+	for _, id := range ids {
+		t.ids[id] = true
 	}
-	return sshlayer.AskedNow(ctx)
+	together.Lock()
+	defer together.Unlock()
+	for k, old := range together.m {
+		if time.Since(old.since) > togetherAtMost {
+			delete(together.m, k)
+		}
+	}
+	together.m[token] = t
+}
+
+// OpenTogetherDone: they are all through.
+func (a *App) OpenTogetherDone(token string) {
+	together.Lock()
+	defer together.Unlock()
+	delete(together.m, token)
+}
+
+// askedNow marks ctx as something the user opens now.
+func askedNow(ctx context.Context) context.Context { return sshlayer.AskedNow(ctx) }
+
+// askedFor is askedNow for a connection, which may be one of several opened
+// together: then it began with them.
+func askedFor(ctx context.Context, connectionID string) context.Context {
+	together.Lock()
+	var since time.Time
+	for _, t := range together.m {
+		if t.ids[connectionID] && time.Since(t.since) <= togetherAtMost && t.since.After(since) {
+			since = t.since
+		}
+	}
+	together.Unlock()
+	return sshlayer.AskedNow(sshlayer.AskedSince(ctx, since))
 }
 
 // vpnStaysDown is the reason to end a terminal's reconnects: the VPN it needs
@@ -181,6 +199,10 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
 	if err != nil {
 		return err
 	}
+	// Through a proxy the request dials that, not the server.
+	if p, err := http.ProxyFromEnvironment(&http.Request{URL: u}); err == nil && p != nil {
+		u = p
+	}
 	port := u.Port()
 	if port == "" {
 		port = "443"
@@ -188,17 +210,34 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
 			port = "80"
 		}
 	}
+	if ctx.Done() != nil && ctx.Value(sshlayer.ConnectCtxKey{}) == nil {
+		ctx = context.WithValue(ctx, sshlayer.ConnectCtxKey{}, ctx) // for a Cancel after the timeout below
+	}
 	d, err := a.wgDialerForCtx(ctx, profileID)
 	if err != nil {
 		return fmt.Errorf("network profile: %w", err)
 	}
-	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	if !a.vpnNeedsAnswer(profileID) {
+		return nil
+	}
+	// Auto mode: the question comes only when the direct way fails, so try it.
+	// Not on the caller's deadline, which may be over by the answer.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	c, err := d(dctx, "tcp", net.JoinHostPort(u.Hostname(), port))
-	if err != nil {
+	if err == nil {
+		return c.Close()
+	}
+	if vpnRefused(err) || errors.Is(err, context.Canceled) {
 		return err
 	}
-	return c.Close()
+	return nil // allowed; whether the server answers is the request's to find out
+}
+
+// vpnRefused is vpnStaysDown for any mode: the VPN was not allowed to start.
+func vpnRefused(err error) bool {
+	var e *vpnLeftDown
+	return errors.As(err, &e) || errors.Is(err, errStoppedByUser)
 }
 
 // profileEdits keeps two edits of single settings from writing back each other's

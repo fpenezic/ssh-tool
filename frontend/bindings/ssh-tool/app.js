@@ -4439,14 +4439,23 @@ export function OpenNativeTerminal(kind) {
 }
 
 /**
- * OpenTogether tells that the window starts (or is through with) opening
- * several connections, one after the other: an answer given meanwhile is about
- * all of them.
- * @param {boolean} begin
+ * OpenTogether tells that the window starts to open these connections, one after
+ * the other: an answer given meanwhile is about all of them.
+ * @param {string} token
+ * @param {string[]} ids
  * @returns {$CancellablePromise<void>}
  */
-export function OpenTogether(begin) {
-    return $Call.ByID(1556909915, begin);
+export function OpenTogether(token, ids) {
+    return $Call.ByID(1556909915, token, ids);
+}
+
+/**
+ * OpenTogetherDone: they are all through.
+ * @param {string} token
+ * @returns {$CancellablePromise<void>}
+ */
+export function OpenTogetherDone(token) {
+    return $Call.ByID(3948223207, token);
 }
 
 /**

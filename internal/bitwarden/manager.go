@@ -323,10 +323,16 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 	// The sync (HTTP, maybe through a tunnel) and the KDF run under this
 	// server's lock only; m.mu is taken for the map.
 	lk := m.serverLock(srv.ID)
-	for !lk.TryLock() { // held while a VPN question of another caller stands
+	// Held while a VPN question of another caller stands: a Cancel ends the
+	// wait, the caller's timeout does not, as it does not end the question.
+	gone := ctx.Done()
+	for !lk.TryLock() {
 		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-gone:
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, ctx.Err()
+			}
+			gone = nil
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

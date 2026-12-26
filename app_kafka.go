@@ -98,7 +98,7 @@ type kafkaConsumer struct {
 // KafkaOpen opens a cluster handle for a connection. No I/O beyond starting
 // the SSH connect in the background for a tunnel transport.
 func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
-	began := askedNow(context.Background()) // the credential and the way there
+	began := askedFor(context.Background(), connectionID) // the credential and the way there
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
