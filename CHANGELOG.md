@@ -84,7 +84,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host. That holds for a VPN that worked a moment ago and died, too.
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
-- **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once. The question names what you open.
+- **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once. The question names what you open. When a command in a local shell caused it, Enter does not answer it: click the button, so a key meant for the shell connects nothing.
 - **A VPN login that was refused or cancelled is not tried a second time** on a profile in Auto mode.
 - **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
 - **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window. Disconnect and Pause stop what goes through it, and the port itself stays taken until you close the browser, so nothing else on this computer gets its pages: open the browser again to go on. It is listed under Tunnels while it works.
@@ -141,7 +141,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A refused VNC console says why**, in the server's own words.
 - A search in the terminal no longer replaces what you copied.
 - **The saved password answers sudo only on the server it belongs to.** After you point a connection at another server, a log tail, packet capture or service action in a session that is still on the old one asks for the password.
-- **A pull is done only with its passwords.** With auto-unlock off, and another vault passphrase on the machine that pushed, cancelling that question leaves the pull open: the app keeps nothing on the disk for later, says that the remote is newer, and you pull again.
+- **A pull is done only with its passwords.** With auto-unlock off, and another vault passphrase on the machine that pushed, cancelling that question leaves the pull open: the app keeps nothing on the disk for later, says that the remote is newer, and you pull again. With auto-unlock on they come with the next start, and Settings > Sync says so for as long as they wait, with a note that they replace what you save until then.
 - **The host key question ignores a click in its first moment**, which may have been meant for the question before it.
 - **Push waits for the passwords of the last pull.** While they are to come with the next start, a push is refused and says so.
 
