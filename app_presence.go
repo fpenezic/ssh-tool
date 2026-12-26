@@ -17,6 +17,7 @@ package main
 // needed. Only meaningful when sync is configured; a no-op otherwise.
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -97,11 +98,11 @@ func machineName() string {
 // or (nil, false) when sync isn't configured / vault is locked. The
 // caller closes it. Presence is strictly best-effort: no configured
 // sync means the feature is simply off.
-func (a *App) presenceTransport() (syncer.Transport, bool) {
+func (a *App) presenceTransport(ctx context.Context) (syncer.Transport, bool) {
 	if !a.autoSyncReady() {
 		return nil, false
 	}
-	t, _, err := a.syncClientOnItsOwn()
+	t, _, err := a.syncClientFor(ctx, a.SyncConfigGet())
 	if err != nil {
 		return nil, false
 	}
@@ -116,7 +117,7 @@ func syncNotFound(err error) bool { return err == syncer.ErrNotFound }
 // machines rely on the small window + generation-free last-writer
 // semantics (presence is advisory, not authoritative).
 func (a *App) presenceLoadSave(fn func(*presence.File)) {
-	t, ok := a.presenceTransport()
+	t, ok := a.presenceTransport(withBackgroundStart(context.Background()))
 	if !ok {
 		return
 	}
@@ -404,7 +405,7 @@ func (a *App) markForce(profileID string) {
 // flapping. Empty/false when sync is off, the profile is free, or we
 // own it ourselves.
 func (a *App) NetworkProfilePresence(profileID string) RemoteOwner {
-	t, ok := a.presenceTransport()
+	t, ok := a.presenceTransport(context.Background())
 	if !ok {
 		return RemoteOwner{}
 	}
@@ -432,7 +433,7 @@ func (a *App) NetworkProfilePresence(profileID string) RemoteOwner {
 // disappears (or the estimate elapses, at which point the UI offers a
 // forced connect). No-op (ok=false) if there's no live foreign owner.
 func (a *App) NetworkProfileTakeOver(profileID string) (int, error) {
-	t, ok := a.presenceTransport()
+	t, ok := a.presenceTransport(context.Background())
 	if !ok {
 		return 0, nil
 	}
@@ -479,7 +480,7 @@ func (a *App) NetworkProfileConnectAnyway(profileID string) {
 // upper-bound estimate so the UI can show a short "disconnecting"
 // countdown.
 func (a *App) NetworkProfileDisconnectRemote(profileID string) (int, error) {
-	t, ok := a.presenceTransport()
+	t, ok := a.presenceTransport(context.Background())
 	if !ok {
 		return 0, nil
 	}

@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -144,7 +145,7 @@ func openFleetSFTP(db *store.DB, vault *creds.Vault, hostKeyCB ssh.HostKeyCallba
 	if h.Settings == nil {
 		return nil, func() {}, fmt.Errorf("could not resolve connection settings")
 	}
-	target, cleanup, err := buildChainQuiet(db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
+	target, cleanup, err := buildChainQuiet(AskedSince(context.Background(), h.Began), db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
 	if err != nil {
 		return nil, func() {}, err
 	}

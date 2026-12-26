@@ -98,6 +98,7 @@ type kafkaConsumer struct {
 // KafkaOpen opens a cluster handle for a connection. No I/O beyond starting
 // the SSH connect in the background for a tunnel transport.
 func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
+	began := sshlayer.AskedNow(context.Background()) // the credential and the way there
 	settings, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 		kc.info.Security = "tls"
 	}
 	if settings.KafkaSASL != "" {
-		mech, err := a.kafkaSASL(settings)
+		mech, err := a.kafkaSASL(began, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -152,14 +153,14 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 		}
 		kc.info.Transport = "tunnel"
 		kc.lazy = &sshchan.LazySSH{}
-		kc.lazy.Connect = a.sshChanConnect("kafka", connectionID, conn, settings, kc.lazy)
+		kc.lazy.Connect = a.sshChanConnect(began, "kafka", connectionID, conn, settings, kc.lazy)
 		dial = kc.lazy.Dial
 	} else {
 		kc.info.Transport = "direct"
 		if settings.JumpHost != nil {
 			kc.info.Transport = "jump:" + settings.JumpHost.Hostname
 		}
-		dial = a.viaDial(settings)
+		dial = a.viaDial(began, settings)
 	}
 
 	cfg.Dial = dial
@@ -198,7 +199,7 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 // kafkaSASL resolves the SASL login from the connection's Kafka credential:
 // its default username, and its password through the same path SSH uses, so
 // vault, KeePass, Bitwarden and Infisical credentials all work.
-func (a *App) kafkaSASL(settings *store.ResolvedSettings) (kafka.Mechanism, error) {
+func (a *App) kafkaSASL(began context.Context, settings *store.ResolvedSettings) (kafka.Mechanism, error) {
 	if settings.KafkaCredentialRef == nil {
 		return nil, fmt.Errorf("Kafka SASL %s needs a credential (Kafka section of the connection)", settings.KafkaSASL)
 	}
@@ -216,7 +217,7 @@ func (a *App) kafkaSASL(settings *store.ResolvedSettings) (kafka.Mechanism, erro
 	if user == "" {
 		return nil, fmt.Errorf("Kafka credential %q has no username", cred.Name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), kafkaCallTimeout)
+	ctx, cancel := context.WithTimeout(began, kafkaCallTimeout)
 	defer cancel()
 	m, err := sshlayer.ResolveAuth(ctx, cred, a.vault, nil)
 	if err != nil {

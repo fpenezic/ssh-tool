@@ -93,9 +93,11 @@ func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshl
 }
 
 // sameAsker marks ctx as from is marked: opened by the user, or on its own, and
-// with what that connect was answered.
+// begun when that connect was.
 func sameAsker(ctx, from context.Context) context.Context {
-	ctx = sshlayer.SameAnswers(ctx, from)
+	if began, ok := sshlayer.AskedAt(from); ok {
+		ctx = sshlayer.AskedSince(ctx, began)
+	}
 	if isBackgroundStart(from) {
 		return withBackgroundStart(ctx)
 	}
@@ -189,7 +191,9 @@ var vpnAsks = struct {
 	// there is nothing left to ask.
 	starting map[string]int
 	yes      map[string]time.Time
-}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}}
+	// no is when it was last answered with Not now, or not at all.
+	no map[string]time.Time
+}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}, no: map[string]time.Time{}}
 
 // vpnYesHolds covers the moment between the answer and the start.
 const vpnYesHolds = 5 * time.Second
@@ -224,18 +228,30 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 	if err := a.vpnByHand(row); err != nil {
 		return err
 	}
-	answers := sshlayer.AnswersOf(ctx)
-	key := "vpn:" + row.ID
-	if answers != nil {
-		if no, ok := answers.Load(key); ok {
-			return no.(error)
-		}
+	if vpnDeclinedFor(ctx, row.ID) {
+		return &vpnLeftDown{name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
 	}
-	err := a.askVPN(ctx, row)
-	if answers != nil && err != nil {
-		answers.Store(key, err)
+	return a.askVPN(ctx, row)
+}
+
+// vpnNoHolds is how long Not now counts for something that does not say when
+// it began (sshlayer.AskedSince).
+const vpnNoHolds = 10 * time.Second
+
+// vpnDeclinedFor: the user said Not now after what needs the VPN began, so it
+// was about this too.
+func vpnDeclinedFor(ctx context.Context, id string) bool {
+	vpnAsks.Lock()
+	defer vpnAsks.Unlock()
+	no, ok := vpnAsks.no[id]
+	if !ok {
+		return false
 	}
-	return err
+	began, marked := sshlayer.AskedAt(ctx)
+	if !marked {
+		began = time.Now().Add(-vpnNoHolds)
+	}
+	return no.After(began)
 }
 
 // vpnByHand refuses a VPN that is down and left to its Connect button.
@@ -354,6 +370,9 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 		// Whatever comes back on its own does not ask again, as after a
 		// Disconnect; something the user opens does.
 		holdStopped(row.ID)
+		vpnAsks.Lock()
+		vpnAsks.no[row.ID] = time.Now()
+		vpnAsks.Unlock()
 		log.Printf("network: VPN %q %v", row.Name, q.err)
 	}
 	vpnAsks.Lock()

@@ -29,10 +29,10 @@ func TestCatalogMarkersStopAppPaths(t *testing.T) {
 			t.Errorf("network profile %s: %v", ref, err)
 		}
 		r := ref
-		if _, _, err := a.dbLogin(&store.ResolvedSettings{DbCredentialRef: &r}); !errors.As(err, &re) || re.What != "credential" {
+		if _, _, err := a.dbLogin(context.Background(), &store.ResolvedSettings{DbCredentialRef: &r}); !errors.As(err, &re) || re.What != "credential" {
 			t.Errorf("database login %s: %v", ref, err)
 		}
-		if _, err := a.kafkaSASL(&store.ResolvedSettings{KafkaSASL: "plain", KafkaCredentialRef: &r}); !errors.As(err, &re) || re.What != "credential" {
+		if _, err := a.kafkaSASL(context.Background(), &store.ResolvedSettings{KafkaSASL: "plain", KafkaCredentialRef: &r}); !errors.As(err, &re) || re.What != "credential" {
 			t.Errorf("kafka login %s: %v", ref, err)
 		}
 	}

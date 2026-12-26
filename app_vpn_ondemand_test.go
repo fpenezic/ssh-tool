@@ -110,7 +110,7 @@ func TestVPNAsksOnce(t *testing.T) {
 	}
 	vpnStarting(row.ID)() // the start came and failed
 
-	connect := sshlayer.WithAnswers(context.Background())
+	connect := sshlayer.AskedNow(context.Background())
 	no := ask(connect)
 	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,12 @@ func TestVPNAsksOnce(t *testing.T) {
 	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
 		t.Fatalf("background after Not now: %v", err)
 	}
-	outer, stop := context.WithCancel(context.Background())
+	// A password read, say, that does not say when it began, is taken to belong
+	// to it; what is opened now is not.
+	if err := a.mayStartVPN(context.Background(), row); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("right after Not now: %v", err)
+	}
+	outer, stop := context.WithCancel(sshlayer.AskedNow(context.Background()))
 	ctx, cancel2 := context.WithTimeout(context.WithValue(outer, sshlayer.ConnectCtxKey{}, outer), 10*time.Millisecond)
 	defer cancel2()
 	again := ask(ctx)

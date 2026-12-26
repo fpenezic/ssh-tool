@@ -169,7 +169,7 @@ class SyncStateStore {
       return;
     }
     try {
-      const res = await api.syncPullLive();
+      const res = await api.syncPullLive(true);
       this.clear();
       if (res.vault_restart_needed) {
         // Secrets need a restart - surface it, don't silently swallow.

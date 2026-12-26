@@ -32,6 +32,7 @@ import (
 	"ssh-tool/internal/catalog"
 	"ssh-tool/internal/creds"
 	"ssh-tool/internal/resolver"
+	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
 
@@ -516,10 +517,14 @@ func (a *App) catalogFieldReadable(serverID, cipherID, field string) (bool, erro
 }
 
 func (a *App) catalogBitwardenProbe(serverID, cipherID string) (bool, error) {
+	return a.catalogBitwardenProbeCtx(context.Background(), serverID, cipherID)
+}
+
+func (a *App) catalogBitwardenProbeCtx(ctx context.Context, serverID, cipherID string) (bool, error) {
 	if a.bitwarden == nil {
 		return false, fmt.Errorf("bitwarden not ready")
 	}
-	_, _, err := a.bitwarden.Resolve(store.BitwardenRef{ServerID: serverID, CipherID: cipherID, Field: "password"})
+	_, _, err := a.bitwarden.ResolveCtx(ctx, store.BitwardenRef{ServerID: serverID, CipherID: cipherID, Field: "password"})
 	if err == nil {
 		return true, nil
 	}
@@ -572,7 +577,14 @@ func (a *App) catalogSyncNow(id string, background bool) error {
 	a.setCatalogState(id, catStateSyncing, "")
 	rt := a.catRT()
 	rt.apply.Lock()
-	ext, perr := catalog.PrepareExternal(a.db, cat, a.catalogBitwardenProbe)
+	probeCtx := sshlayer.AskedNow(context.Background())
+	if background {
+		probeCtx = withBackgroundStart(probeCtx)
+	}
+	probe := func(serverID, cipherID string) (bool, error) {
+		return a.catalogBitwardenProbeCtx(probeCtx, serverID, cipherID)
+	}
+	ext, perr := catalog.PrepareExternal(a.db, cat, probe)
 	if perr != nil {
 		log.Printf("catalog %s: external references: %v", cat.Name, perr)
 	}
@@ -586,7 +598,7 @@ func (a *App) catalogSyncNow(id string, background bool) error {
 	if err == nil && res.Upserted+res.Removed > 0 {
 		// The slots may have changed: prepare external references again
 		// for what arrived, and materialise with them.
-		if ext2, perr := catalog.PrepareExternal(a.db, cat, a.catalogBitwardenProbe); perr == nil {
+		if ext2, perr := catalog.PrepareExternal(a.db, cat, probe); perr == nil {
 			err = catalog.Materialise(a.db, id, ext2)
 		}
 	}
