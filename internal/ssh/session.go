@@ -646,6 +646,7 @@ func Connect(
 	connectTimeout time.Duration,
 	progress func(stage string),
 ) (*Session, error) {
+	ctx = WithAnswers(ctx)
 	s, err := connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
 	if dropSilentPrefix(ctx, settings, err) {
 		log.Printf("ssh: %v; signing in to it again", err)
@@ -920,7 +921,7 @@ func connect(
 			// The username closure, not h.Username: a hop with no configured
 			// user gets one prompted for below, after this line runs but
 			// before the server issues its first challenge.
-			material = applyOTPRef(db, settings, material)
+			material = applyOTPRef(ctx, db, settings, material)
 			if h.typed == nil {
 				methods = targetAuthMethods(material, settings.PasswordOverride, check == nil, login)
 			}

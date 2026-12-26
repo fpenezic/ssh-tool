@@ -110,19 +110,18 @@ func TestVPNAsksOnce(t *testing.T) {
 	}
 	vpnStarting(row.ID)() // the start came and failed
 
-	no := ask(context.Background())
+	connect := sshlayer.WithAnswers(context.Background())
+	no := ask(connect)
 	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := soon(t, no); !errors.Is(err, errVPNDeclined) || tunnelRetryable(err) {
 		t.Fatalf("answered Not now: %v", err)
 	}
-	if err := a.mayStartVPN(context.Background(), row); !errors.Is(err, errVPNDeclined) {
-		t.Fatalf("the same connect needs it a second time: %v", err)
+	// The same connect needs it again: for the host, after a password server.
+	if err := a.mayStartVPN(sameAsker(context.Background(), connect), row); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("one connect, a second question: %v", err)
 	}
-	vpnAsks.Lock()
-	delete(vpnAsks.no, row.ID) // a while later
-	vpnAsks.Unlock()
 	// What comes back on its own does not ask again, what is opened does.
 	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
 		t.Fatalf("background after Not now: %v", err)

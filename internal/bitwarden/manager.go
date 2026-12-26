@@ -354,7 +354,10 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 		if !m.current(srv.ID, gen, sgen) {
 			return nil, ErrVaultLocked
 		}
-		cur.openedAt, cur.fresh, cur.syncErr = time.Now(), FreshStale, got.syncErr
+		if !notTried(got.syncErr) {
+			cur.openedAt = time.Now()
+		}
+		cur.fresh, cur.syncErr = FreshStale, got.syncErr
 		st := *cur
 		return &st, nil
 	}
@@ -423,9 +426,20 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 		old.vault.Forget()
 	}
 	st := &openState{vault: v, openedAt: time.Now(), fresh: got.fresh, syncErr: got.syncErr, unsaved: keepErr != nil}
+	if notTried(got.syncErr) {
+		st.openedAt = time.Time{}
+	}
 	m.open[srv.ID] = st
 	out := *st
 	return &out, nil
+}
+
+// notTried: the server was not asked, because the one who needed it was not
+// allowed to (a VPN that stays down) or gave up. The copy is then no fresher
+// than before: the next one to need it asks.
+func notTried(err error) bool {
+	var n interface{ NotTried() bool }
+	return errors.Is(err, context.Canceled) || errors.As(err, &n) && n.NotTried()
 }
 
 // loaded is what loadSync found.

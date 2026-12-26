@@ -365,6 +365,7 @@ func dialChainFrom(
 	if len(chain) == 0 {
 		return nil, func() {}, "", fmt.Errorf("empty chain")
 	}
+	ctx = WithAnswers(ctx)
 	// Normalise the timeout like Connect does. This matters for the first
 	// hop through a network profile: firstHopDial wraps the dial in
 	// context.WithTimeout(ctx, connectTimeout), so a zero here would build an
@@ -442,7 +443,7 @@ func dialChainFrom(
 		// Connection password and credential password as one method; a
 		// target reached this way never prompts (see targetAuthMethods).
 		if isLastHop {
-			material = applyOTPRef(db, settings, material)
+			material = applyOTPRef(ctx, db, settings, material)
 			methods = targetAuthMethods(material, settings.PasswordOverride, false, login)
 		}
 		// A password of the host's own, next to the credential's.

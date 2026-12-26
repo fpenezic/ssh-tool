@@ -163,14 +163,14 @@ func (a *App) TerminalSessionsReorder(connectionID string, ids []string) error {
 // password (what sudo asks for). su asks for the target user's password, so
 // without a chosen credential the user answers the prompt. Nothing found is
 // not an error: the prompt is then the user's to answer in the terminal.
-func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
+func (a *App) prepareBecome(ctx context.Context, settings *store.ResolvedSettings, connKey string) {
 	if settings.BecomeUser == "" || settings.TunnelOnly {
 		return
 	}
 	var pw string
 	switch {
 	case settings.BecomeAuthRef != nil:
-		p, err := a.credentialPassword(*settings.BecomeAuthRef)
+		p, err := a.credentialPassword(ctx, *settings.BecomeAuthRef)
 		if err != nil {
 			// No detail: the error can name the credential's store.
 			log.Printf("become: the chosen credential gave no password (connection %s)", connKey)
@@ -180,7 +180,7 @@ func (a *App) prepareBecome(settings *store.ResolvedSettings, connKey string) {
 	case settings.PasswordOverride != nil:
 		pw = *settings.PasswordOverride
 	case settings.AuthRef != nil:
-		pw, _ = a.credentialPassword(*settings.AuthRef)
+		pw, _ = a.credentialPassword(ctx, *settings.AuthRef)
 	}
 	if pw != "" {
 		settings.BecomePassword = &pw
@@ -235,7 +235,7 @@ func (a *App) becomeSettings(connectionID string, row *store.TerminalSession) (*
 	// A tunnel-only connection's flag is about its own default action; a
 	// tmux command on its host still switches users the same way.
 	settings.TunnelOnly = false
-	a.prepareBecome(settings, connectionID)
+	a.prepareBecome(context.Background(), settings, connectionID)
 	return settings, nil
 }
 

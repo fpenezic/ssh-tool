@@ -101,7 +101,7 @@ func (a *App) presenceTransport() (syncer.Transport, bool) {
 	if !a.autoSyncReady() {
 		return nil, false
 	}
-	t, _, err := a.syncClient()
+	t, _, err := a.syncClientOnItsOwn()
 	if err != nil {
 		return nil, false
 	}
