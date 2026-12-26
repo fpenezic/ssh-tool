@@ -43,7 +43,7 @@ type bitwardenSyncer struct{ a *App }
 func (s bitwardenSyncer) Sync(srv store.BitwardenServer, creds bitwarden.Credentials) ([]byte, error) {
 	var dial bitwarden.DialContext
 	if srv.NetworkProfileID != "" {
-		d, err := s.a.wgDialerFor(srv.NetworkProfileID)
+		d, err := s.a.secretStoreDialer(srv.NetworkProfileID)
 		if err != nil {
 			return nil, fmt.Errorf("bitwarden: network profile %s: %w", srv.NetworkProfileID, err)
 		}

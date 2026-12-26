@@ -1116,7 +1116,7 @@ func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
 		ID: row.ID, Name: row.Name,
 		Kind: pol.Kind, Mode: pol.Mode, Paused: pol.Paused,
 		IdleStopMinutes: pol.IdleStopMinutes, OnDemand: pol.OnDemand,
-		CreatedAt:       row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		Status:     a.tunnelStatus(row.ID),
 		LocalProxy: profileLocalProxy(row.ConfigJSON),
 	}

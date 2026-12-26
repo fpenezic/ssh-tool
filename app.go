@@ -7578,8 +7578,8 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			return
 		}
 		log.Printf("reconnect attempt %d for conn %s failed: %v", attempt, connID, err)
-		if errors.Is(err, errStoppedByUser) {
-			EventsEmit(failedEvent, ReconnectFailed{Reason: errStoppedByUser.Error()})
+		if why, down := vpnStaysDown(err); down {
+			EventsEmit(failedEvent, ReconnectFailed{Reason: why})
 			return
 		}
 		select {

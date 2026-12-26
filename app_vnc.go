@@ -217,11 +217,16 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 			a.setVncError(sessionID, err)
 			return nil, err
 		}
-		up, err := open(ctx)
+		err := a.settleVPN(ctx, profileID, baseURL)
+		var up sshlayer.VncUpstream
+		if err == nil {
+			up, err = open(ctx)
+		}
 		if err != nil {
 			a.setVncError(sessionID, err)
+			return nil, err
 		}
-		return up, err
+		return up, nil
 	}
 	vs, err := a.registerVncFor(sessionID, "", recordedOpen, "", password, title, "proxmox", profileID)
 	if err == nil {
@@ -315,6 +320,9 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 			}
 			return d(ctx, network, addr)
 		}
+	}
+	if err := a.settleVPN(context.Background(), pid, baseURL); err != nil {
+		return nil, err
 	}
 	node, err := sshlayer.ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret, vmid,
 		boolOf(cfg["insecure_skip_verify"]), dial)

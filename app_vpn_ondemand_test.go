@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -113,8 +114,11 @@ func TestVPNAsksOnce(t *testing.T) {
 	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := soon(t, no); !errors.Is(err, errVPNDeclined) {
+	if err := soon(t, no); !errors.Is(err, errVPNDeclined) || tunnelRetryable(err) {
 		t.Fatalf("answered Not now: %v", err)
+	}
+	if err := a.mayStartVPN(withAskOnce(context.Background()), row); !errors.Is(err, errStoppedByUser) {
+		t.Fatalf("a password server after Not now: %v", err)
 	}
 	// What comes back on its own does not ask again, what is opened does.
 	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
@@ -155,5 +159,37 @@ func TestVPNQuestionSettledElsewhere(t *testing.T) {
 	}
 	if stoppedByUser(row.ID) {
 		t.Fatal("held although nobody said no")
+	}
+}
+
+// A tunnel kept up over a VPN nobody was there to allow waits for it; a
+// terminal says why it does not come back.
+func TestVPNNotAllowedOnItsOwn(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	ch := make(chan error, 1)
+	go func() {
+		_, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row)
+		ch <- fmt.Errorf("target h: dial: %w", err)
+	}()
+	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	err := soon(t, ch)
+	if !tunnelRetryable(err) {
+		t.Errorf("the tunnel ends: %v", err)
+	}
+	if why, down := vpnStaysDown(err); !down || why != `VPN "office" was not connected: you chose Not now` {
+		t.Errorf("%v %q", down, why)
+	}
+	if _, down := vpnStaysDown(errors.New("i/o timeout")); down {
+		t.Error("a network error ends the reconnects")
+	}
+}
+
+// The browser of a VPN that stays down is not opened on pages that cannot load.
+func TestBrowserOfAVPNByHand(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandManual)
+	if _, err := a.NetworkProfileOpenBrowser(row.ID, "http://wiki.example.com"); !errors.Is(err, errVPNByHand) {
+		t.Fatal(err)
 	}
 }
