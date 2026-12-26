@@ -1,9 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"ssh-tool/internal/backup"
@@ -83,7 +83,7 @@ func TestStaleOwnSecretsWithdrawTheStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own}); err != nil {
+	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 		t.Fatal(err)
 	}
 	_ = a.setSyncGeneration(7)
@@ -123,124 +123,78 @@ func TestStaleOwnSecretsWithdrawTheStage(t *testing.T) {
 	}
 }
 
-// Without auto-unlock nothing of this machine's own is written where it opens
-// without a passphrase: the pulled vault waits, over a restart too, and goes in
-// with the passphrase of an unlock when that fits.
-func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
-	for _, newPass := range []string{"p", "another"} {
-		t.Run(newPass, func(t *testing.T) {
-			dir := t.TempDir()
-			for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
-				t.Setenv(k, dir)
-			}
-			db, err := store.Open(store.DefaultPath())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			other := filepath.Join(t.TempDir(), "vault.enc")
-			o, err := creds.InitVault(other, newPass)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := o.Put("cred:x", "pulled"); err != nil {
-				t.Fatal(err)
-			}
-			snap := filepath.Join(t.TempDir(), "s.stb")
-			if err := backup.Create(snap, store.DefaultPath(), other, "phrase", ""); err != nil {
-				t.Fatal(err)
-			}
-			v := creds.NewVault()
-			v.SetPath(creds.DefaultPath())
-			if err := v.Init("p", true); err != nil {
-				t.Fatal(err)
-			}
-			if err := v.Put("keepass:x", "own"); err != nil {
-				t.Fatal(err)
-			}
-			if err := v.Put(syncVaultPassphraseKey, "phrase"); err != nil {
-				t.Fatal(err)
-			}
-			a := &App{db: db, vault: v}
-			v.OnOwnChange(a.refreshStagedOwn)
-			own, err := v.SealOwnAccounts()
-			if err != nil || !v.MaySealOwn() {
-				t.Fatal(err)
-			}
-			if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own, Was: creds.SharedFingerprint(creds.DefaultPath())}); err != nil {
-				t.Fatal(err)
-			}
-			sealed := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir, "own.sealed")
-			if _, err := os.Stat(sealed); err != nil {
-				t.Fatal(err)
-			}
-			a.lockVault(true) // auto-unlock is off from here on
-			for _, p := range []string{sealed, creds.DefaultPath() + ".own"} {
-				if _, err := os.Stat(p); !os.IsNotExist(err) {
-					t.Errorf("%s is left: %v", p, err)
-				}
-			}
-			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(sealed), "WAITS")); err != nil || strings.Contains(string(raw), "sealed_passphrase") {
-				t.Errorf("the sync passphrase is left: %s %v", raw, err)
-			}
-			// An older version looks for this one, and would not start with it.
-			if _, err := os.Stat(filepath.Join(filepath.Dir(sealed), "READY")); !os.IsNotExist(err) {
-				t.Errorf("READY is there: %v", err)
-			}
-			if done, err := backup.ApplyPending(store.DefaultPath(), creds.DefaultPath()); done || err != nil {
-				t.Fatalf("the start applied it: %v %v", done, err)
-			}
-			if err := v.Unlock("p", false); err != nil || v.MaySealOwn() {
-				t.Fatal(err)
-			}
-			if err := v.Put("keepass:x", "newer"); err != nil {
-				t.Fatal(err)
-			}
-			// The snapshot's passphrase is the one of the pull.
-			if err := v.Put(syncVaultPassphraseKey, "changed since"); err != nil {
-				t.Fatal(err)
-			}
-			if err := v.Put("sync:onedrive_refresh_token", "renewed by itself"); err != nil {
-				t.Fatal(err)
-			}
-			if p := a.SyncVaultPending(); p != (PendingVault{State: "waits"}) {
-				t.Errorf("pending: %+v", p)
-			}
-			if newPass == "p" { // saved since the pull: not replaced without a question
-				if err := v.Put("cred:later", "x"); err != nil {
-					t.Fatal(err)
-				}
-				if p := a.SyncVaultPending(); !p.Changed {
-					t.Errorf("pending after a save: %+v", p)
-				}
-				a.adoptWaitingVault("p")
-				if _, ok, _ := v.Get("cred:later"); !ok || !backup.StagedVaultWaits(store.DefaultPath()) {
-					t.Fatal("what was saved since is gone")
-				}
-				if err := v.DeleteStored("cred:later"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a.adoptWaitingVault("p")
-			if newPass != "p" {
-				if _, ok, _ := v.Get("cred:x"); ok || !backup.StagedVaultWaits(store.DefaultPath()) {
-					t.Fatal("applied with a passphrase that does not fit")
-				}
-				if _, err := a.SyncAdoptVault(newPass); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for k, want := range map[string]string{"cred:x": "pulled", "keepass:x": "newer", syncVaultPassphraseKey: "changed since", creds.StagedPhraseAccount: ""} {
-				if got, _, _ := v.Get(k); got != want {
-					t.Errorf("%s = %q, want %q", k, got, want)
-				}
-			}
-			if backup.PendingVaultOnly(store.DefaultPath()) {
-				t.Error("still pending")
-			}
-			if _, err := os.Stat(sealed); !os.IsNotExist(err) {
-				t.Error("a sealed copy was written")
-			}
-		})
+// Without auto-unlock no copy of this machine's own secrets is made for a
+// restart. The pulled vault is applied with its passphrase, and only then the
+// pull is done.
+func TestPulledVaultWithoutAutoUnlock(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
+		t.Setenv(k, dir)
+	}
+	db, err := store.Open(store.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	other := filepath.Join(t.TempDir(), "vault.enc")
+	o, err := creds.InitVault(other, "another")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Put("cred:x", "pulled"); err != nil {
+		t.Fatal(err)
+	}
+	v := creds.NewVault()
+	v.SetPath(creds.DefaultPath())
+	if err := v.Init("p", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Put("keepass:x", "own"); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{db: db, vault: v}
+	v.OnOwnChange(a.refreshStagedOwn)
+
+	// Staged with auto-unlock on: taken back with it, copy and all.
+	snap := filepath.Join(t.TempDir(), "s.stb")
+	if err := backup.Create(snap, store.DefaultPath(), other, "phrase", ""); err != nil {
+		t.Fatal(err)
+	}
+	own, err := v.SealOwnAccounts()
+	if err != nil || !v.MaySealOwn() {
+		t.Fatal(err)
+	}
+	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
+		t.Fatal(err)
+	}
+	a.stagedTransport = "webdav"
+	_ = a.setSyncGenerationFor("webdav", 7)
+	a.lockVault(true)
+	pending := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir)
+	if left, _ := os.ReadDir(pending); len(left) > 0 || a.syncGenerationFor("webdav") != 6 {
+		t.Errorf("after auto-unlock went: %v, generation %d", left, a.syncGenerationFor("webdav"))
+	}
+	if err := v.Unlock("p", false); err != nil || v.MaySealOwn() {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pulledVault = &pulledVault{raw: raw, transport: "webdav", generation: 7}
+	if _, err := a.SyncAdoptVault("typo"); !errors.Is(err, creds.ErrWrongPassphrase) || a.syncGenerationFor("webdav") != 6 {
+		t.Fatalf("a wrong passphrase: %v, generation %d", err, a.syncGenerationFor("webdav"))
+	}
+	if warning, err := a.SyncAdoptVault("another"); err != nil || warning != "" {
+		t.Fatal(warning, err)
+	}
+	for k, want := range map[string]string{"cred:x": "pulled", "keepass:x": "own"} {
+		if got, _, _ := v.Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if a.syncGenerationFor("webdav") != 7 || a.pulledVault != nil {
+		t.Errorf("the pull is not done: generation %d", a.syncGenerationFor("webdav"))
 	}
 }

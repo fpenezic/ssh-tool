@@ -91,7 +91,7 @@ func (a *App) catalogRepushTick() bool {
 	if !push {
 		return false
 	}
-	res, err := a.syncPush(withBackgroundStart(context.Background()), false, a.catalogRepushPending)
+	res, err := a.syncPush(withBackgroundStart(context.Background()), false)
 	if err != nil {
 		log.Printf("auto-sync: catalog repush: %v", err)
 		if syncer.IsGenerationConflict(err) {

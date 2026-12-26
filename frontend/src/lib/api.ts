@@ -2265,9 +2265,7 @@ export const api = {
   /** Applies the vault a pull left waiting, given its passphrase; that one is
    *  this machine's from then on. */
   syncAdoptVault: (passphrase: string) => G.SyncAdoptVault(passphrase) as unknown as Promise<string>,
-  /** A pulled vault not applied yet: state "" none, "start", or "waits" for its
-   *  passphrase; changed: secrets were saved here since. */
-  syncVaultPending: () => G.SyncVaultPending() as unknown as Promise<{ state: "" | "start" | "waits"; changed: boolean }>,
+  /** vault_waits: the pull is done only with syncAdoptVault, nothing is kept for a restart. */
   syncPullLive: (onItsOwn = false) =>
     nn(G.SyncPullLive(onItsOwn)) as Promise<{ generation: number; device: string; updated_at: string; vault_restart_needed: boolean; vault_waits: boolean }>,
   syncAutoApplySet: (enabled: boolean) => G.SyncAutoApplySet(enabled),

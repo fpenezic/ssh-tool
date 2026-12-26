@@ -8952,48 +8952,6 @@ export class OpksshCertStatusResult {
 }
 
 /**
- * PendingVault is a pulled vault that is not applied yet.
- */
-export class PendingVault {
-    /**
-     * Creates a new PendingVault instance.
-     * @param {Partial<PendingVault>} [$$source = {}] - The source object to create the PendingVault.
-     */
-    constructor($$source = {}) {
-        if (!("state" in $$source)) {
-            /**
-             * State: "" for none, "start" when the next start applies it, "waits" when
-             * only its passphrase does.
-             * @member
-             * @type {string}
-             */
-            this["state"] = "";
-        }
-        if (!("changed" in $$source)) {
-            /**
-             * Changed: something was saved here since that pull, and applying it takes
-             * that back.
-             * @member
-             * @type {boolean}
-             */
-            this["changed"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PendingVault instance from a string or object.
-     * @param {any} [$$source = {}]
-     * @returns {PendingVault}
-     */
-    static createFrom($$source = {}) {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new PendingVault(/** @type {Partial<PendingVault>} */($$parsedSource));
-    }
-}
-
-/**
  * PinDynamicEntryInput captures the user's choice when promoting a
  * dynamic inventory entry into a permanent connection. TargetFolderID
  * defaults to the dynamic folder itself when empty; OverrideCredentialID
@@ -10562,8 +10520,9 @@ export class SyncPullLiveResult {
         }
         if (!("vault_waits" in $$source)) {
             /**
-             * VaultWaits: no restart applies the secrets, only their passphrase does
-             * (auto-unlock is off).
+             * VaultWaits: nothing is kept for a restart (auto-unlock is off). Without
+             * the passphrase now (SyncAdoptVault) this pull counts as not done, and the
+             * remote as newer.
              * @member
              * @type {boolean}
              */
