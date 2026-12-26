@@ -449,12 +449,13 @@ func ClearStaleStaging(storeDBPath string) error {
 		}
 		_ = os.Remove(filepath.Join(dir, "store.db.enc"))
 		_ = os.Remove(filepath.Join(dir, "vault.enc.enc"))
-		if err := os.Remove(filepath.Join(dir, ownFile)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove the copy of this machine's own secrets: %w", err)
-		}
 		log.Printf("backup: withdrew an earlier pull's pending vault; this pull applied a newer one in place")
 	case !os.IsNotExist(err):
 		return fmt.Errorf("read the pending stage: %w", err)
+	}
+	// Without READY too: one that could not be removed is tried again.
+	if err := os.Remove(filepath.Join(dir, ownFile)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove the copy of this machine's own secrets: %w", err)
 	}
 	removeStagingFlag(dir)
 	_ = os.Remove(dir) // succeeds only if empty
