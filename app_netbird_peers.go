@@ -57,6 +57,10 @@ func (a *App) netbirdPeers(ctx context.Context, profileID string, background boo
 		if _, err := a.ensureTunnelCtx(ctx, row); err != nil {
 			return nil, err
 		}
+		// The question before the start may have used up the refresh's time.
+		var stop context.CancelFunc
+		ctx, stop = withDialFloor(ctx, netbirdPeersWait)
+		defer stop()
 		if p = a.nbman.Get(profileID); p == nil {
 			return nil, fmt.Errorf("the NetBird tunnel %s stopped", row.Name)
 		}
