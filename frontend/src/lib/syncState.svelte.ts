@@ -188,6 +188,8 @@ class SyncStateStore {
   // True once the secrets are in. Cancel leaves them to the next start, or with
   // waits (no auto-unlock) to another pull: this one counts as not done.
   async askVaultPassphrase(device: string, waits: { generation: number; device: string; updated_at: string } | null = null): Promise<boolean> {
+    // Until it is in: a failure below leaves the pull undone as well.
+    if (waits) this.remoteAhead = { generation: waits.generation, device: waits.device, updated_at: waits.updated_at, autoApply: false };
     let wrong = false;
     for (;;) {
       const pass = await showPrompt(
@@ -196,18 +198,18 @@ class SyncStateStore {
         { password: true },
       );
       if (!pass && waits) {
-        this.remoteAhead = { generation: waits.generation, device: waits.device, updated_at: waits.updated_at, autoApply: false };
         toast.info("The connections are up to date, the passwords and keys are not. Pull again when you have that passphrase.", 8000);
         return false;
       }
       if (!pass) {
         await this.offerRestart(
-          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase.",
+          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase, and replace what you save here until then.",
         );
         return false;
       }
       try {
         const warning = await api.syncAdoptVault(pass);
+        if (waits) this.clear();
         if (warning) toast.err(warning, 15000);
         toast.ok("Passwords and keys applied. This machine's vault has the new passphrase now.", 6000);
         return true;

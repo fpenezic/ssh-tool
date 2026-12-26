@@ -6182,6 +6182,14 @@ export function SyncTransportSet(transport) {
 }
 
 /**
+ * SyncVaultPending: a pulled vault comes in with the next start.
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function SyncVaultPending() {
+    return $Call.ByID(2350460241);
+}
+
+/**
  * @param {string} sessionID
  * @returns {$CancellablePromise<$models.TcpdumpActiveInfo | null>}
  */

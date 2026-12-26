@@ -3437,17 +3437,20 @@ func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, err
 		return nil, err
 	}
 	defer dav.Close()
-	if !force && backup.PendingVaultOnly(store.DefaultPath()) {
+	if !force && a.SyncVaultPending() {
 		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
 	}
-	prevGen := a.syncGenerationFor(cfg.Transport)
+	prevGen, wrote := a.syncGenerationFor(cfg.Transport), false
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
 		func(gen int64) error {
+			wrote = true
 			return a.setSyncGenerationFor(cfg.Transport, gen)
 		})
 	if err != nil {
-		_ = a.setSyncGenerationFor(cfg.Transport, prevGen)
+		if wrote { // else it may be the one of a pull that ended meanwhile
+			_ = a.setSyncGenerationFor(cfg.Transport, prevGen)
+		}
 		return nil, err
 	}
 	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
@@ -3666,7 +3669,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.pulledVault = &pulledVault{raw: raw, transport: cfg.Transport, generation: meta.Generation}
+		a.pulledVault = &pulledVault{raw: raw, transport: cfg.Transport, generation: meta.Generation, keptCatalog: mirrorInfo.KeptCatalog}
 	}
 	stageDone := func() {}
 	if restartNeeded && !waits {
@@ -3726,7 +3729,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	// The remote lacks the catalog data this machine kept: push it back
 	// once so this user's other up-to-date machines get it (see
 	// syncer.CatalogRepushAction).
-	a.setCatalogRepush(mirrorInfo.KeptCatalog)
+	a.setCatalogRepush(mirrorInfo.KeptCatalog && !waits)
 	a.recordAudit("sync.pull", "", map[string]string{
 		"generation": strconv.FormatInt(meta.Generation, 10),
 		"device":     meta.Device,
@@ -3787,9 +3790,10 @@ func (a *App) refreshStagedOwnLocked() bool {
 // pulledVault is the vault of a pull whose passphrase the window is asking for.
 // Under syncPullMu.
 type pulledVault struct {
-	raw        []byte // as in the snapshot, locked with that passphrase
-	transport  string
-	generation int64
+	raw         []byte // as in the snapshot, locked with that passphrase
+	transport   string
+	generation  int64
+	keptCatalog bool // to push once this pull is done
 }
 
 func (p *pulledVault) file() (string, error) {
@@ -3804,6 +3808,9 @@ func (p *pulledVault) file() (string, error) {
 	}
 	return f.Name(), nil
 }
+
+// SyncVaultPending: a pulled vault comes in with the next start.
+func (a *App) SyncVaultPending() bool { return backup.PendingVaultOnly(store.DefaultPath()) }
 
 // SyncAdoptVault applies the vault a pull left waiting, given the passphrase
 // it is locked with. The pulled vault takes this one's place, passphrase
@@ -3839,6 +3846,7 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 		if err := a.setSyncGenerationFor(pulled.transport, pulled.generation); err != nil {
 			warning = fmt.Sprintf("The passwords and keys are applied, but the next pull brings them once more: %v", err)
 		}
+		a.setCatalogRepush(pulled.keptCatalog)
 	} else if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
 		warning = fmt.Sprintf("The passwords and keys are applied, but: %v. Pull again before you restart the app.", err)
 	}
