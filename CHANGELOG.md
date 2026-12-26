@@ -73,6 +73,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
 - **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once.
+- **A VPN login that was refused or cancelled is not tried a second time** on a profile in Auto mode.
 - **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
 - **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window, on Disconnect and on Pause, and is listed under Tunnels while it is open.
 - **Tunnels shows the way of a running tunnel** too, through VPN and jump hosts.

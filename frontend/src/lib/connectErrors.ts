@@ -324,3 +324,28 @@ export function explain(raw: string): FriendlyError {
   // least sees what's wrong.
   return { summary: r || "Connect failed" };
 }
+
+// What the user answered or left unanswered, as the app words it: the same
+// question again is not a retry.
+const DECIDED = ["you chose not now", "connects only by hand", "question was not answered", "cancelled by user", "sign-in was cancelled", "login was cancelled"];
+
+/** Failures worth a single automatic retry. Nothing about credentials or
+ *  keys, so a wrong password is not sent twice, and nothing the user decided. */
+export function isTransientConnectError(e: unknown): boolean {
+  const raw = typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e);
+  let lower = unwrapRaw(raw).toLowerCase();
+  if (DECIDED.some((d) => lower.includes(d))) return false;
+  // A VPN in Auto mode: the direct try before it always times out away from
+  // the office. How the VPN failed is what counts.
+  const vpn = lower.indexOf("and tunnel failed:");
+  if (vpn >= 0) lower = lower.slice(vpn);
+  return (
+    lower.includes("no such host") ||
+    lower.includes("connection refused") ||
+    lower.includes("i/o timeout") ||
+    lower.includes("connection reset by peer") ||
+    lower.includes("network is unreachable") ||
+    lower.includes("temporary failure in name resolution") ||
+    lower.includes("context deadline exceeded")
+  );
+}

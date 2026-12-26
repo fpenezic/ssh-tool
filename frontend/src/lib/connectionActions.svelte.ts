@@ -21,7 +21,7 @@ import { showPrompt } from "./promptModal.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { toast } from "./toast.svelte.ts";
 import { isMobile } from "./platform";
-import { unwrapRaw, errMsg } from "./connectErrors";
+import { unwrapRaw, errMsg, isTransientConnectError } from "./connectErrors";
 import { presenceTakeover, isBusyElsewhere } from "./presenceTakeover.svelte.ts";
 import { EventsOn } from "./wailsRuntime";
 import { connectPrefs, BULK_CONCURRENT, BULK_STAGGER_MS, BULK_CONFIRM_ABOVE } from "./connectPrefs.svelte";
@@ -66,26 +66,7 @@ async function runPooled<T>(
   return results;
 }
 
-// isTransientConnectError flags failures worth a single auto-retry.
-// Excludes anything credential / cryptographic so a wrong password
-// doesn't burn the saved value twice or spam the audit log. Matches
-// the same lower-cased substring style as connectErrors.ts.
-export function isTransientConnectError(e: unknown): boolean {
-  const raw =
-    typeof e === "object" && e && "message" in (e as any)
-      ? String((e as any).message)
-      : String(e);
-  const lower = unwrapRaw(raw).toLowerCase();
-  return (
-    lower.includes("no such host") ||
-    lower.includes("connection refused") ||
-    lower.includes("i/o timeout") ||
-    lower.includes("connection reset by peer") ||
-    lower.includes("network is unreachable") ||
-    lower.includes("temporary failure in name resolution") ||
-    lower.includes("context deadline exceeded")
-  );
-}
+export { isTransientConnectError };
 
 // withTakeover wraps any connect/refresh attempt so a "profile is live
 // on another machine" failure surfaces the take-over dialog instead of

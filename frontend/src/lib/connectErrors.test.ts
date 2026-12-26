@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { errMsg, explain, unwrapRaw } from "./connectErrors";
+import { errMsg, explain, isTransientConnectError, unwrapRaw } from "./connectErrors";
 
 // Wails v3 rejects an IPC call with an Error whose .message is itself a
 // JSON envelope: {"message":"...","cause":{},"kind":"RuntimeError"}. Any
@@ -138,5 +138,21 @@ describe("a dead bastion behind a VPN that works", () => {
     expect(hand.summary).toBe("VPN office is not connected");
     const no = explain('target host db.example.com: dial: VPN "office" was not connected: you chose Not now');
     expect(no.summary).toBe("Cancelled: VPN office was not connected");
+  });
+});
+
+describe("isTransientConnectError", () => {
+  const auto = (vpn: string) => `target db1: dial: direct dial failed (dial tcp 10.0.0.1:0->10.0.0.2:22: i/o timeout) and tunnel failed: ${vpn}`;
+  it("retries a network failure once", () => {
+    expect(isTransientConnectError("dial tcp 10.0.0.2:22: i/o timeout")).toBe(true);
+    expect(isTransientConnectError(new Error(auto("dial tcp 192.0.2.1:443: connection refused")))).toBe(true);
+  });
+  it("does not ask again after an answer", () => {
+    expect(isTransientConnectError(auto('VPN "office" was not connected: you chose Not now'))).toBe(false);
+    expect(isTransientConnectError(auto('VPN "office" connects only by hand'))).toBe(false);
+    expect(isTransientConnectError(auto('VPN "office" was not connected: the question was not answered'))).toBe(false);
+  });
+  it("looks at how the VPN failed, not at the direct try before it", () => {
+    expect(isTransientConnectError(auto("login refused: wrong password"))).toBe(false);
   });
 });
