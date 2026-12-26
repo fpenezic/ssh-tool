@@ -160,5 +160,9 @@ describe("isTransientConnectError", () => {
 it("a jump host whose name nobody knows is named itself", () => {
   const f = explain("jump prod-bastion: dial: lookup prod-bastion.example.com: no such host");
   expect(f.summary).toBe("The name of the jump host prod-bastion could not be resolved");
+  expect(explain('jump gw: dial: through VPN "office": lookup gw.example.com: no such host').summary).toBe("The name of the jump host gw could not be resolved");
+  expect(explain("shared bastion: jump gw: dial: dial tcp: lookup gw.example.com on 127.0.0.53:53: no such host").summary).toBe("The name of the jump host gw could not be resolved");
+  // The VPN server's name, not the jump host's.
+  expect(explain('jump gw: dial: network profile: peer 1 endpoint "vpn.example.com:51820": lookup vpn.example.com: no such host').summary).toBe("Hostname could not be resolved at jump host (gw)");
   expect(explain("target app1.example.com: dial: lookup app1.example.com: no such host").summary).toBe("Hostname could not be resolved at target host (app1.example.com)");
 });

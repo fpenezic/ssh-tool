@@ -43,6 +43,11 @@ func (a *App) ImportFolderJump(folderID string) (*FolderJumpOffer, error) {
 	if at < 0 || resolver.EffectiveFolderSettings(folderID, folders).JumpHost != nil {
 		return nil, nil // it has one, or says that there is none
 	}
+	// The hosts of an inventory take what the folder gives, and have no place
+	// for a "none" of their own.
+	if dyn, err := a.db.IsDynamicFolder(folderID); err != nil || dyn {
+		return nil, err
+	}
 	conns, err := a.db.ListConnections(nil)
 	if err != nil {
 		return nil, err
@@ -76,27 +81,35 @@ func (a *App) ImportFolderJump(folderID string) (*FolderJumpOffer, error) {
 		return nil, nil
 	}
 	o := &FolderJumpOffer{FolderID: folderID, FolderName: folders[at].Name, Count: len(byWay[way]), ids: byWay[way], spec: spec[way]}
-	hops := map[string]bool{}
+	first := "" // the jump host dialled first ends its own chain (resolver)
+	if o.spec.ConnectionID != nil {
+		first = *o.spec.ConnectionID
+	}
 	for h := o.spec; h != nil; h = h.Via {
 		name := h.Hostname
 		if h.ConnectionID != nil {
-			hops[*h.ConnectionID] = true
 			if n := names[*h.ConnectionID]; n != "" {
 				name = n
 			}
 		}
 		if o.Jump != "" {
-			name += ", " + o.Jump // Via is dialled before
+			name = o.Jump + ", " + name
 		}
 		o.Jump = name
 	}
 	for _, c := range plain {
-		if !hops[c.ID] { // the jump host itself ends its own chain (resolver)
+		if c.CatalogID != nil {
+			return nil, nil
+		}
+		if c.ID != first {
 			o.keepConns = append(o.keepConns, c.ID)
 		}
 	}
 	for _, f := range folders {
 		if f.ParentID != nil && *f.ParentID == folderID && f.Settings.JumpHost == nil {
+			if f.CatalogID != nil {
+				return nil, nil // what a catalog has is not ours to change
+			}
 			o.keepFolders = append(o.keepFolders, f.ID)
 		}
 	}

@@ -179,7 +179,9 @@ const RULES: Rule[] = [
     match: "no such host",
     to: (raw) => {
       const vpn = viaVpn(raw);
-      const jump = /^(?:shared bastion:\s*)?jump\s+(.+?):\s/is.exec(raw)?.[1];
+      // Only its own dial: starting the VPN or reading its login looks names
+      // up as well.
+      const jump = /^(?:shared bastion:\s*)?jump\s+(.+?):\s+dial:\s+(?:(?:through VPN|via tunnel) "(?:[^"\\]|\\.)+":\s+)?(?:dial \w+:\s+)?lookup\s/is.exec(raw)?.[1];
       return {
         // "at jump host X" would read as if X did not know the name behind it.
         summary: jump ? `The name of the jump host ${jump} could not be resolved` : "Hostname could not be resolved",

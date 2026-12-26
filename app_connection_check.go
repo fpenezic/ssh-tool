@@ -76,6 +76,7 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	ctx = askedFor(ctx, connectionID) // one of a "Check all logins", perhaps
 	defer a.registerConnectCancel(checkCancelKey(runID), cancel)()
 	defer a.checksCancelled.Delete(runID)
 	if _, early := a.checksCancelled.Load(runID); early { // before there was anything to stop
