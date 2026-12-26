@@ -83,8 +83,8 @@ type kafkaCluster struct {
 	// guarded by App.kafkaMu.
 	stop    chan struct{}
 	down    string
-	noLogin atomic.Bool   // see watchAlive
-	check   chan struct{} // see checkNow
+	noLogin atomic.Bool // see watchAlive
+	refusal chan string // see loginRefused
 }
 
 // errKafkaReadOnly refuses a write on a read-only cluster.
@@ -172,7 +172,7 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 		return nil, err
 	}
 	kc.cluster = cluster
-	kc.stop, kc.check = make(chan struct{}), make(chan struct{}, 1)
+	kc.stop, kc.refusal = make(chan struct{}), make(chan string, 1)
 
 	a.kafkaMu.Lock()
 	a.kafkaClusters[kc.info.ID] = kc
@@ -556,7 +556,7 @@ func (a *App) KafkaTopicMetrics(clusterID, topic string, onTimer bool) (*kafka.T
 	defer cancel()
 	m, err := overSSH(kc.cluster.TopicMetrics(ctx, topic))(ctx, kc.lazy)
 	if kafka.LoginRefused(err) {
-		checkNow(kc.check) // it stops the timer, and the tab says why
+		loginRefused(&kc.noLogin, kc.refusal, err)
 	}
 	return m, err
 }
