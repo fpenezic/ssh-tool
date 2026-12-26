@@ -215,10 +215,14 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 	if parsePolicy(row.ConfigJSON).Mode == wg.ModeAuto && a.vpnNeedsAnswer(row.ID) {
 		// Reached directly and no token needed: nothing to ask about.
 		dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
-		line := sshVersionLine(dctx, &net.Dialer{}, addr)
+		c, derr := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
 		cancel()
-		if line != "" && !strings.Contains(line, netbirdJWTMarker) {
-			return nil, nil
+		if derr == nil {
+			_ = c.Close()
+			// A server that keeps its version line back is reached all the same.
+			if !strings.Contains(sshVersionLine(ctx, &net.Dialer{}, addr), netbirdJWTMarker) {
+				return nil, nil
+			}
 		}
 	}
 	t, err := a.ensureTunnelCtx(ctx, row)

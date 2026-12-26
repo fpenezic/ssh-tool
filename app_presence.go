@@ -19,6 +19,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -107,6 +108,22 @@ func (a *App) presenceTransport(ctx context.Context) (syncer.Transport, bool) {
 		return nil, false
 	}
 	return t, true
+}
+
+// presenceTransportAsked is presenceTransport for a button: a VPN on the way
+// that was not allowed is no "nobody holds it".
+func (a *App) presenceTransportAsked() (syncer.Transport, error) {
+	if !a.autoSyncReady() {
+		return nil, nil
+	}
+	t, _, err := a.syncClientFor(askedNow(context.Background()), a.SyncConfigGet())
+	if _, down := vpnStaysDown(err); down {
+		return nil, fmt.Errorf("the other machine could not be asked: %w", err)
+	}
+	if err != nil {
+		return nil, nil
+	}
+	return t, nil
 }
 
 func syncNotFound(err error) bool { return err == syncer.ErrNotFound }
@@ -433,9 +450,9 @@ func (a *App) NetworkProfilePresence(profileID string) RemoteOwner {
 // disappears (or the estimate elapses, at which point the UI offers a
 // forced connect). No-op (ok=false) if there's no live foreign owner.
 func (a *App) NetworkProfileTakeOver(profileID string) (int, error) {
-	t, ok := a.presenceTransport(askedNow(context.Background()))
-	if !ok {
-		return 0, nil
+	t, err := a.presenceTransportAsked()
+	if err != nil || t == nil {
+		return 0, err
 	}
 	defer t.Close()
 	a.presence.io.Lock()
@@ -480,9 +497,9 @@ func (a *App) NetworkProfileConnectAnyway(profileID string) {
 // upper-bound estimate so the UI can show a short "disconnecting"
 // countdown.
 func (a *App) NetworkProfileDisconnectRemote(profileID string) (int, error) {
-	t, ok := a.presenceTransport(askedNow(context.Background()))
-	if !ok {
-		return 0, nil
+	t, err := a.presenceTransportAsked()
+	if err != nil || t == nil {
+		return 0, err
 	}
 	defer t.Close()
 	a.presence.io.Lock()

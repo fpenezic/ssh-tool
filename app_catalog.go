@@ -539,6 +539,7 @@ func (a *App) catalogBitwardenProbeCtx(ctx context.Context, serverID, cipherID s
 // catalogSyncNow runs one pass for a catalog. background=true is the
 // scheduler: it never starts a sign-in, it records the state and stops.
 func (a *App) catalogSyncNow(id string, background bool) error {
+	began := askedNow(context.Background()) // before the wait for another pass
 	cat, err := a.db.GetCatalog(id)
 	if err != nil {
 		return err
@@ -576,7 +577,7 @@ func (a *App) catalogSyncNow(id string, background bool) error {
 	a.setCatalogState(id, catStateSyncing, "")
 	rt := a.catRT()
 	rt.apply.Lock()
-	probeCtx := askedNow(context.Background())
+	probeCtx := began
 	if background {
 		probeCtx = withBackgroundStart(probeCtx)
 	}

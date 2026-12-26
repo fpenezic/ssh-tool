@@ -47,7 +47,7 @@ func (a *App) infisicalClientFor(ctx context.Context, srv store.InfisicalServer)
 	if srv.NetworkProfileID == "" {
 		return infisical.NewClient(srv.ServerURL), nil
 	}
-	d, err := a.secretStoreDialer(ctx, srv.NetworkProfileID)
+	d, err := a.secretStoreDialer(ctx, srv.NetworkProfileID, srv.ServerURL)
 	if err != nil {
 		return nil, fmt.Errorf("infisical: network profile %s: %w", srv.NetworkProfileID, err)
 	}

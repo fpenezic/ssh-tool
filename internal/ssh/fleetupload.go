@@ -128,7 +128,7 @@ func fleetRun(hosts []BatchHostInput, onUpdate func(FleetTransferHost), cancel <
 
 // openFleetSFTP connects to one host the batch-exec way and opens an SFTP
 // client on it. cleanup closes both.
-func openFleetSFTP(db *store.DB, vault *creds.Vault, hostKeyCB ssh.HostKeyCallback, algoLookup HostKeyAlgoLookup,
+func openFleetSFTP(cancel <-chan struct{}, db *store.DB, vault *creds.Vault, hostKeyCB ssh.HostKeyCallback, algoLookup HostKeyAlgoLookup,
 	connectTimeout time.Duration, h BatchHostInput) (*sftp.Client, func(), error) {
 	if h.Session != nil {
 		// The session's cached client is shared with its SFTP browser and
@@ -145,7 +145,18 @@ func openFleetSFTP(db *store.DB, vault *creds.Vault, hostKeyCB ssh.HostKeyCallba
 	if h.Settings == nil {
 		return nil, func() {}, fmt.Errorf("could not resolve connection settings")
 	}
-	target, cleanup, err := buildChainQuiet(AskedSince(context.Background(), h.Began), db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
+	ctx, stop := context.WithCancel(AskedSince(context.Background(), h.Began))
+	defer stop()
+	connected := make(chan struct{})
+	defer close(connected)
+	go func() {
+		select {
+		case <-cancel:
+			stop()
+		case <-connected:
+		}
+	}()
+	target, cleanup, err := buildChainQuiet(ctx, db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -196,7 +207,7 @@ func uploadOneHost(
 
 	r.State = "connecting"
 	onUpdate(r)
-	cli, cleanup, err := openFleetSFTP(db, vault, hostKeyCB, algoLookup, connectTimeout, h)
+	cli, cleanup, err := openFleetSFTP(cancel, db, vault, hostKeyCB, algoLookup, connectTimeout, h)
 	if err != nil {
 		return fail(err)
 	}

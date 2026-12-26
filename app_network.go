@@ -248,31 +248,6 @@ func parsePolicy(configJSON string) profilePolicy {
 	return p
 }
 
-// patchPolicyJSON sets the mode/paused fields on a stored profile's
-// config JSON without touching anything else. It decodes into a
-// generic map so it is agnostic to the profile kind - a NetBird or
-// Tailscale config keeps its "kind" and provider fields intact, where
-// decoding through a typed wg.Profile would drop every field that
-// struct doesn't declare. Used by the policy toggle (always/auto,
-// pause), which applies to all three kinds.
-func patchPolicyJSON(configJSON, mode string, paused bool) (string, error) {
-	m := map[string]json.RawMessage{}
-	if strings.TrimSpace(configJSON) != "" {
-		if err := json.Unmarshal([]byte(configJSON), &m); err != nil {
-			return "", err
-		}
-	}
-	modeJSON, _ := json.Marshal(mode)
-	pausedJSON, _ := json.Marshal(paused)
-	m["mode"] = modeJSON
-	m["paused"] = pausedJSON
-	out, err := json.Marshal(m)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
-}
-
 // tunnelDialer is what both tunnel kinds hand the SSH layer.
 type tunnelDialer interface {
 	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
@@ -1535,21 +1510,13 @@ func (a *App) NetworkProfileSetPolicy(id, mode string, paused bool) (*NetworkPro
 	if mode != wg.ModeAlways && mode != wg.ModeAuto {
 		return nil, fmt.Errorf("mode must be %q or %q", wg.ModeAlways, wg.ModeAuto)
 	}
-	row, err := a.db.GetNetworkProfile(id)
-	if err != nil {
-		return nil, err
-	}
-	// Patch only mode/paused in the raw config JSON, preserving the
-	// kind field and every provider-specific field. Unmarshalling into
-	// a concrete wg.Profile (which has no Kind field) and re-marshalling
-	// would SILENTLY DROP the "kind" - turning a NetBird / Tailscale
-	// profile into a broken WireGuard one on every policy toggle. That
-	// is the bug this map-patch avoids; it is kind-agnostic by design.
-	cfg, err := patchPolicyJSON(row.ConfigJSON, mode, paused)
-	if err != nil {
-		return nil, fmt.Errorf("bad config: %w", err)
-	}
-	updated, err := a.db.UpdateNetworkProfile(id, row.Name, cfg)
+	// Only mode and paused: decoding into a typed profile and writing that back
+	// would drop its kind and every field the type does not know.
+	updated, err := a.editProfileConfig(id, func(m map[string]json.RawMessage) bool {
+		m["mode"], _ = json.Marshal(mode)
+		m["paused"], _ = json.Marshal(paused)
+		return true
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -1571,26 +1538,14 @@ func (a *App) NetworkProfileSetIdleStop(id string, minutes *int) (*NetworkProfil
 	if minutes != nil && *minutes < idleStopNever {
 		return nil, fmt.Errorf("minutes must be -1 (never) or more")
 	}
-	row, err := a.db.GetNetworkProfile(id)
-	if err != nil {
-		return nil, err
-	}
-	m := map[string]json.RawMessage{}
-	if strings.TrimSpace(row.ConfigJSON) != "" {
-		if err := json.Unmarshal([]byte(row.ConfigJSON), &m); err != nil {
-			return nil, fmt.Errorf("bad config: %w", err)
+	updated, err := a.editProfileConfig(id, func(m map[string]json.RawMessage) bool {
+		if minutes == nil {
+			delete(m, "idle_stop_minutes")
+		} else {
+			m["idle_stop_minutes"], _ = json.Marshal(*minutes)
 		}
-	}
-	if minutes == nil {
-		delete(m, "idle_stop_minutes")
-	} else {
-		m["idle_stop_minutes"], _ = json.Marshal(*minutes)
-	}
-	out, err := json.Marshal(m)
-	if err != nil {
-		return nil, err
-	}
-	updated, err := a.db.UpdateNetworkProfile(id, row.Name, string(out))
+		return true
+	})
 	if err != nil {
 		return nil, err
 	}

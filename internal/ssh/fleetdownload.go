@@ -155,7 +155,7 @@ func FleetDownloadScan(
 	noop := func(FleetTransferHost) {}
 	return fleetRun(hosts, noop, nil, func(h BatchHostInput, r FleetTransferHost) FleetTransferHost {
 		t0 := time.Now()
-		cli, cleanup, err := openFleetSFTP(db, vault, hostKeyCB, algoLookup, connectTimeout, h)
+		cli, cleanup, err := openFleetSFTP(nil, db, vault, hostKeyCB, algoLookup, connectTimeout, h)
 		if err != nil {
 			return fleetFail(r, t0, err, noop)
 		}
@@ -198,7 +198,7 @@ func FleetDownload(
 		fail := func(err error) FleetTransferHost { return fleetFail(r, t0, err, onUpdate) }
 		r.State = "connecting"
 		onUpdate(r)
-		cli, cleanup, err := openFleetSFTP(db, vault, hostKeyCB, algoLookup, connectTimeout, h)
+		cli, cleanup, err := openFleetSFTP(cancel, db, vault, hostKeyCB, algoLookup, connectTimeout, h)
 		if err != nil {
 			return fail(err)
 		}
