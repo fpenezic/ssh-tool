@@ -320,7 +320,7 @@ func (t *trayController) toggleTunnel(tn trayTunnel) {
 // an action the user just took from the tray, so only the master switch
 // applies (no kind of its own).
 func (t *trayController) notify(title, body string) {
-	if notifier == nil || !t.a.notificationsEnabled("") {
+	if !notifyReady.Load() || !t.a.notificationsEnabled("") {
 		return
 	}
 	if err := notifier.SendNotification(notifications.NotificationOptions{
