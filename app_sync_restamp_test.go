@@ -185,6 +185,18 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			if err := v.Put("keepass:x", "newer"); err != nil {
 				t.Fatal(err)
 			}
+			if newPass == "p" { // saved since the pull: not replaced without a question
+				if err := v.Put("cred:later", "x"); err != nil {
+					t.Fatal(err)
+				}
+				a.adoptWaitingVault("p")
+				if _, ok, _ := v.Get("cred:later"); !ok || !backup.StagedVaultWaits(store.DefaultPath()) {
+					t.Fatal("what was saved since is gone")
+				}
+				if err := v.DeleteStored("cred:later"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			a.adoptWaitingVault("p")
 			if newPass != "p" {
 				if _, ok, _ := v.Get("cred:x"); ok || !backup.StagedVaultWaits(store.DefaultPath()) {

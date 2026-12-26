@@ -100,18 +100,36 @@ var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled",
 // password their own sudo / su asks for, never the publisher's credential.
 var credFields = []string{"auth_ref", "otp_ref", "kafka_credential_ref", "db_credential_ref", "become_auth_ref"}
 
-// settingsKeys are the names of the settings as they are written. Decoding takes
-// them in any letter case, so what is spelled otherwise goes before that: as
-// "Shell_ssh" it would pass by droppedKeys and still be shell_ssh.
-var settingsKeys = func() map[string]bool {
+// The names of the settings as they are written. Decoding takes them in any
+// letter case, so what is spelled otherwise goes before that: as "Shell_ssh" it
+// would pass by droppedKeys and still be shell_ssh, as "Auth_ref" by the slots.
+var (
+	settingsKeys = keysOf[store.InheritableSettings]()
+	targetKeys   = keysOf[store.DbTarget]()
+	hopKeys      = keysOf[store.JumpHostSpec]("jump_slot")
+	jumpKeys     = keysOf[store.JumpHostSpec]("jump_slot", "kind", "chain") // the legacy shape has the hop in it
+)
+
+func keysOf[T any](more ...string) map[string]bool {
 	out := map[string]bool{}
-	for f := range reflect.TypeFor[store.InheritableSettings]().Fields() {
+	for f := range reflect.TypeFor[T]().Fields() {
 		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
 			out[name] = true
 		}
 	}
+	for _, k := range more {
+		out[k] = true
+	}
 	return out
-}()
+}
+
+func onlyKeys(m map[string]any, known map[string]bool) {
+	for k := range m {
+		if !known[k] {
+			delete(m, k)
+		}
+	}
+}
 
 // translate turns a catalog settings object into InheritableSettings with
 // local ids. Keys this build does not know are dropped here (they stay in
@@ -125,11 +143,7 @@ func (t *translator) translate(raw json.RawMessage) (store.InheritableSettings, 
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return out, fmt.Errorf("catalog settings: %w", err)
 	}
-	for k := range m {
-		if !settingsKeys[k] {
-			delete(m, k)
-		}
-	}
+	onlyKeys(m, settingsKeys)
 	for _, k := range droppedKeys {
 		delete(m, k)
 	}
@@ -144,6 +158,7 @@ func (t *translator) translate(raw json.RawMessage) (store.InheritableSettings, 
 	if targets, ok := m["db_targets"].([]any); ok {
 		for _, x := range targets {
 			if tg, ok := x.(map[string]any); ok {
+				onlyKeys(tg, targetKeys)
 				if v, ok := tg["credential_ref"].(string); ok {
 					tg["credential_ref"] = t.slot(v, slotCred)
 				}
@@ -151,6 +166,7 @@ func (t *translator) translate(raw json.RawMessage) (store.InheritableSettings, 
 		}
 	}
 	if jh, ok := m["jump_host"].(map[string]any); ok {
+		onlyKeys(jh, jumpKeys)
 		if jh["kind"] == "chain" {
 			hop, nested := jh["chain"].(map[string]any)
 			if !nested {
@@ -178,6 +194,7 @@ func (t *translator) translate(raw json.RawMessage) (store.InheritableSettings, 
 
 func (t *translator) hop(h map[string]any) {
 	for depth := 0; h != nil && depth < 32; depth++ {
+		onlyKeys(h, hopKeys)
 		delete(h, "name") // runtime-only in the app
 		if slot, ok := h["jump_slot"].(string); ok {
 			delete(h, "jump_slot")

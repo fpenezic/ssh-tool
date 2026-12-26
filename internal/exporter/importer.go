@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -507,6 +508,15 @@ func Apply(
 		if c.FolderID != nil {
 			if mapped, ok := credFolderIDMap[*c.FolderID]; ok {
 				credFolderID = &mapped
+			}
+		}
+		if p, _ := c.Config["key_path"].(string); p != "" {
+			home, _ := os.UserHomeDir()
+			if err := carry.OnShare(p, home); err != nil {
+				cfg := maps.Clone(c.Config)
+				delete(cfg, "key_path")
+				c.Config = cfg
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("cred %s: the key file %v - cleared, set it in the credential", c.Name, err))
 			}
 		}
 		newCred, err := db.CreateCredential(store.NewCredential{

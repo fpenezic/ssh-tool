@@ -38,3 +38,32 @@ func TestDroppedKeysInAnyCase(t *testing.T) {
 		}
 	}
 }
+
+// The same below the top level: a reference goes through its slot or not at all.
+func TestNestedKeysInAnyCase(t *testing.T) {
+	tr := &translator{}
+	for _, raw := range []string{
+		`{"jump_host":{"Kind":"chain","chain":{"hostname":"x","auth_ref":"id"}}}`,
+		`{"jump_host":{"kind":"chain","chain":{"hostname":"x","Auth_ref":"id","Connection_id":"id"}}}`,
+		`{"jump_host":{"kind":"chain","hostname":"x","Auth_ref":"id"}}`,
+		`{"jump_host":{"kind":"chain","chain":{"hostname":"x","via":{"hostname":"y","AUTH_REF":"id"}}}}`,
+		`{"db_targets":[{"id":"1","Credential_ref":"id"}]}`,
+	} {
+		s, err := tr.translate([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.JumpHost != nil {
+			for h := s.JumpHost.Chain; h != nil; h = h.Via {
+				if h.AuthRef != nil || h.ConnectionID != nil {
+					t.Errorf("%s: a reference got through: %+v", raw, h)
+				}
+			}
+		}
+		for _, d := range s.DbTargets {
+			if d.CredentialRef != nil {
+				t.Errorf("%s: a reference got through", raw)
+			}
+		}
+	}
+}

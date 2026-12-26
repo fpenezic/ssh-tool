@@ -4,14 +4,17 @@ import "testing"
 
 func TestOnShare(t *testing.T) {
 	for _, x := range []struct {
-		vol, home string
-		ok        bool
+		path, home string
+		ok         bool
 	}{
-		{"", "", true}, {"C:", "C:", true}, {"Z:", "C:", true}, {`\\files\home`, `\\FILES\home`, true},
-		{`\\host\share`, "C:", false}, {`\\?\UNC\host\share`, "C:", false}, {`\\.\pipe`, "C:", false}, {`\\other\home`, `\\files\home`, false},
+		{`C:\Users\me\.ssh\id`, `C:\Users\me`, true}, {"/home/me/.ssh/id", "/home/me", true}, {"~/.ssh/config", "", true}, {`Z:\keys\id`, `C:\Users\me`, true},
+		{`\\wsl.localhost\Debian\home\me\id`, "", true}, {`\\WSL$\Debian\x`, "", true},
+		{`\\files\Home\me\id`, `\\FILES\home\me`, true}, {`\\files\other\id`, `\\files\home\me`, false},
+		{`\\host\share\id`, `C:\Users\me`, false}, {"//host/share/id", "/home/me", false}, {`/\host\share`, "", false}, {" //host/share/id", "", false},
+		{`\\?\UNC\host\share`, "", false}, {`\\.\pipe\x`, "", false}, {`\\`, "", false},
 	} {
-		if err := onShare(x.vol, x.home, "x"); (err == nil) != x.ok {
-			t.Errorf("%s with home on %s: %v", x.vol, x.home, err)
+		if err := OnShare(x.path, x.home); (err == nil) != x.ok {
+			t.Errorf("%s with home %s: %v", x.path, x.home, err)
 		}
 	}
 }

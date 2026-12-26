@@ -6,6 +6,7 @@ func TestForwardPageURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", " https://a.example.com/x ": "https://a.example.com/x", "127.0.0.1:8080/x": "http://127.0.0.1:8080/x",
 		"--switch=1": "http://--switch=1", "HTTP://h/": "HTTP://h/",
+		"localhost:8080/login?next=https://a.example.com/": "http://localhost:8080/login?next=https://a.example.com/",
 	} {
 		if got, err := forwardPageURL(in); err != nil || got != want {
 			t.Errorf("%q: %q %v, want %q", in, got, err, want)

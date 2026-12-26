@@ -414,6 +414,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 		SealedPassphraseB64 string `json:"sealed_passphrase_b64"`
 		VaultOnly           bool   `json:"vault_only,omitempty"`
 		Waits               bool   `json:"waits,omitempty"`
+		VaultWas            string `json:"vault_was,omitempty"`
 	}{
 		Version:             2,
 		StagedAt:            time.Now().UTC().Format(time.RFC3339),
@@ -421,6 +422,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 		SealedPassphraseB64: base64Std.EncodeToString(sealedPass),
 		VaultOnly:           vaultOnly,
 		Waits:               waits,
+		VaultWas:            creds.SyncFingerprint(vaultEncPath),
 	})
 	if err != nil {
 		return fmt.Errorf("backup: marshal ready: %w", err)
@@ -529,6 +531,16 @@ func StagedVaultWaits(storeDBPath string) bool {
 	return err == nil && readyVaultOnly(raw) && readyWaits(raw)
 }
 
+// StagedVaultStale reports that the vault here was written to since the stage
+// was made: applying it takes back what was saved meanwhile.
+func StagedVaultStale(storeDBPath, vaultEncPath string) bool {
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(storeDBPath), PendingDir, "READY"))
+	var v struct {
+		VaultWas string `json:"vault_was"`
+	}
+	return err != nil || json.Unmarshal(raw, &v) != nil || v.VaultWas != creds.SyncFingerprint(vaultEncPath)
+}
+
 // HoldStagedVault turns a pending vault-only stage into one that waits, and
 // removes the copy of this machine's own secrets from it.
 func HoldStagedVault(storeDBPath string) error {
@@ -536,24 +548,27 @@ func HoldStagedVault(storeDBPath string) error {
 	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
 	raw, err := os.ReadFile(filepath.Join(dir, "READY"))
-	if os.IsNotExist(err) || err == nil && (!readyVaultOnly(raw) || readyWaits(raw)) {
+	if os.IsNotExist(err) || err == nil && !readyVaultOnly(raw) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var ready map[string]any
-	if err := json.Unmarshal(raw, &ready); err != nil {
-		return err
+	if !readyWaits(raw) {
+		var ready map[string]any
+		if err := json.Unmarshal(raw, &ready); err != nil {
+			return err
+		}
+		ready["waits"] = true
+		if raw, err = json.Marshal(ready); err != nil {
+			return err
+		}
+		// The flag first: without the copy a start must not swap the vault.
+		if err := atomicWrite(filepath.Join(dir, "READY"), raw); err != nil {
+			return err
+		}
 	}
-	ready["waits"] = true
-	if raw, err = json.Marshal(ready); err != nil {
-		return err
-	}
-	// The flag first: without the copy a start must not swap the vault.
-	if err := atomicWrite(filepath.Join(dir, "READY"), raw); err != nil {
-		return err
-	}
+	// Also for one that waits: an earlier try may have ended here.
 	if err := os.Remove(filepath.Join(dir, ownFile)); err != nil && !os.IsNotExist(err) {
 		return err
 	}

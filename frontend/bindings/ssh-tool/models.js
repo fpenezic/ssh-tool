@@ -10518,6 +10518,15 @@ export class SyncPullLiveResult {
              */
             this["vault_restart_needed"] = false;
         }
+        if (!("vault_waits" in $$source)) {
+            /**
+             * VaultWaits: no restart applies the secrets, only their passphrase does
+             * (auto-unlock is off).
+             * @member
+             * @type {boolean}
+             */
+            this["vault_waits"] = false;
+        }
 
         Object.assign(this, $$source);
     }
