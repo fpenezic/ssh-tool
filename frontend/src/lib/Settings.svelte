@@ -66,6 +66,17 @@
   let shellSshSaved = $state<boolean | null>(null); // null until read, and no switch before
   let shellSshSaves = Promise.resolve();
   let shellSshRev = 0;
+  let shellSshFailed = $state(false);
+  async function loadShellSsh() {
+    try {
+      const on = (await api.settingsGet("shell_ssh")) === "true";
+      if (shellSshRev === 0) shellSsh = shellSshSaved = on;
+      shellSshFailed = false;
+    } catch (e) {
+      shellSshFailed = true;
+      console.warn("shell_ssh load:", e);
+    }
+  }
   function saveShellSsh(on: boolean) {
     const rev = ++shellSshRev;
     shellSsh = on;
@@ -545,6 +556,7 @@
   }
 
   onMount(() => { void connectPrefs.load(); });
+  onMount(() => { void loadShellSsh(); });
   onMount(async () => {
     try {
       const v = await api.settingsGet("preferred_browser_path");
@@ -552,8 +564,6 @@
       savedPath = v ?? "";
       browserPersistent = (await api.settingsGet("browser_persistent_profile")) === "true";
       localShellDir = (await api.settingsGet("local_shell_dir")) ?? "";
-      const viaApp = (await api.settingsGet("shell_ssh")) === "true";
-      if (shellSshRev === 0) shellSsh = shellSshSaved = viaApp;
     } catch (e) {
       console.warn("settings load:", e);
     }
@@ -4334,6 +4344,12 @@
       <Switch checked={shellSsh} disabled={shellSshSaved === null} label="Connections in the local shell" onchange={saveShellSsh} />
       <h3>Connections in the local shell</h3>
     </div>
+    {#if shellSshFailed}
+      <p class="hint">
+        The app could not read this setting.
+        <button type="button" onclick={loadShellSsh}>Try again</button>
+      </p>
+    {/if}
     <p class="hint">
       <code>ssh app1</code>, <code>scp file app1:/tmp/</code>, <code>sftp</code> and
       <code>git clone app1:repo.git</code> in a local shell go to the

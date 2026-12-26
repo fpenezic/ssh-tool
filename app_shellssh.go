@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"log"
 	"os"
 	"path/filepath"
@@ -387,27 +388,11 @@ func (b *shellBackend) Route(e shellssh.Entry) (shellssh.Route, error) {
 	if err != nil {
 		return shellssh.Route{}, err
 	}
-	type login struct {
-		Ref     string
-		Changed int64
-	}
 	route := struct {
 		Settings *store.ResolvedSettings
-		Logins   []login
+		Logins   uint64
 		VPN      int64
-	}{Settings: s}
-	refs := []*string{s.AuthRef, s.OTPRef}
-	for j := s.JumpHost; j != nil; j = j.Via {
-		refs = append(refs, j.AuthRef)
-	}
-	for _, r := range refs {
-		if r == nil {
-			continue
-		}
-		if c, err := a.db.GetCredential(*r); err == nil && c != nil {
-			route.Logins = append(route.Logins, login{*r, c.UpdatedAt})
-		}
-	}
+	}{Settings: s, Logins: a.shellLogins(e.ID, s)}
 	if s.NetworkProfileID != nil {
 		if p, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && p != nil {
 			route.VPN = p.UpdatedAt
@@ -420,6 +405,48 @@ func (b *shellBackend) Route(e shellssh.Entry) (shellssh.Route, error) {
 	sum := sha256.Sum256(j)
 	return shellssh.Route{Key: hex.EncodeToString(sum[:]), Settings: s}, nil
 }
+
+// shellLogins tells the saved logins of s from others: the credentials on the
+// way, the passwords jump hosts have of their own, and the one saved with the
+// host. By what they hold and not by when their row changed, which a note or an
+// icon does too.
+func (a *App) shellLogins(id string, s *store.ResolvedSettings) uint64 {
+	var h maphash.Hash
+	h.SetSeed(shellLoginSeed)
+	add := func(v string) { fmt.Fprintf(&h, "%d:%s", len(v), v) }
+	secret := func(account string) {
+		v, _, _ := a.vault.Get(account)
+		add(v)
+	}
+	credential := func(ref *string) {
+		if ref == nil {
+			return
+		}
+		c, err := a.db.GetCredential(*ref)
+		if err != nil || c == nil {
+			return
+		}
+		j, _ := json.Marshal([]any{c.Kind, c.StorageMode, c.Hint, c.Config, c.PublicKey, c.DefaultUsername})
+		add(string(j))
+		if c.VaultKey != nil {
+			secret(*c.VaultKey)
+		}
+	}
+	credential(s.AuthRef)
+	credential(s.OTPRef)
+	for j := s.JumpHost; j != nil; j = j.Via {
+		add("jump")
+		credential(j.AuthRef)
+		if j.VaultAccount != "" {
+			secret(j.VaultAccount)
+		}
+	}
+	add(a.savedLoginPassword(id))
+	return h.Sum64()
+}
+
+// shellLoginSeed is new with every start, and the sums stay in memory.
+var shellLoginSeed = maphash.MakeSeed()
 
 // Dial signs in as a terminal of the connection would. With another user typed
 // (ssh root@app1) only a key goes with it: the saved password is that of the
