@@ -206,7 +206,7 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 		if err != nil {
 			return err
 		}
-		return a.settleVPN(ctx, pid, baseURL)
+		return a.settleVPN(ctx, pid, baseURL, false)
 	}
 	if err := settle(askedNow(context.Background())); err != nil {
 		return nil, err
@@ -339,7 +339,7 @@ func (a *App) VncOpenPinnedProxmox(connectionID string) (*VncSession, error) {
 			return d(ctx, network, addr)
 		}
 	}
-	if err := a.settleVPN(askedNow(context.Background()), pid, baseURL); err != nil {
+	if err := a.settleVPN(askedFor(context.Background(), connectionID), pid, baseURL, false); err != nil {
 		return nil, err
 	}
 	node, err := sshlayer.ProxmoxNodeForVMID(baseURL, tokenID, tokenSecret, vmid,
@@ -516,7 +516,7 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 				a.setVncError(sessionID, err)
 				return nil, err
 			}
-			ctx = askedNow(ctx)
+			ctx = askedFor(ctx, connID)
 			// The user opened this console: a jump host may ask for its login.
 			jumpClient, jumpCleanup, _, jerr := sshlayer.BuildJumpChainVia(sshlayer.WithPrompts(ctx),
 				a.db, a.vault, settings, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0)
