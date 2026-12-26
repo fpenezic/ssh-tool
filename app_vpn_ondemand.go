@@ -159,6 +159,8 @@ func (a *App) vpnWantedBy(ctx context.Context) (name string, shell bool) {
 		if e, err := a.db.GetDynamicEntry(id); err == nil && e != nil {
 			name = e.Name
 		}
+	} else if c, ok := a.quick.get(w.id); ok {
+		name = c.Name
 	} else if c, err := a.db.GetConnection(w.id); err == nil {
 		name = c.Name
 	}

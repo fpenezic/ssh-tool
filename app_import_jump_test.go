@@ -98,7 +98,7 @@ func TestImportFolderJumpTwoHops(t *testing.T) {
 		t.Fatal(err)
 	}
 	o, err := a.ImportFolderJump(f.ID)
-	if err != nil || o == nil || o.Jump != "edge, inner" || o.Keep != 1 {
+	if err != nil || o == nil || o.Jump != "edge, inner" || o.Keep != 1 || len(o.Hosts) != 2 {
 		t.Fatalf("offer %+v %v", o, err)
 	}
 	if err := a.ImportFolderJumpTake(f.ID, o.Key); err != nil {
@@ -118,13 +118,24 @@ func TestImportFolderJumpTwoHops(t *testing.T) {
 		}
 	}
 	// An inventory's hosts would follow the folder without a word.
-	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "proxmox"}); err != nil {
+	inv, err := a.db.CreateFolder(store.NewFolder{Name: "Cloud"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sshconfig.Apply(a.db, cfg, f.ID); err != nil {
+	cfg, err = sshconfig.Parse("Host gate\nHost n1 n2\n ProxyJump gate\n")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if o, err = a.ImportFolderJump(f.ID); err != nil || o != nil {
+	if _, err := sshconfig.Apply(a.db, cfg, inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if o, err = a.ImportFolderJump(inv.ID); err != nil || o == nil {
+		t.Fatalf("no offer: %v", err)
+	}
+	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: inv.ID, Provider: "proxmox"}); err != nil {
+		t.Fatal(err)
+	}
+	if o, err = a.ImportFolderJump(inv.ID); err != nil || o != nil {
 		t.Errorf("for an inventory: %+v %v", o, err)
 	}
 }

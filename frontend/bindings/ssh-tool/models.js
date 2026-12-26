@@ -5984,6 +5984,14 @@ export class FolderJumpOffer {
              */
             this["count"] = 0;
         }
+        if (!("hosts" in $$source)) {
+            /**
+             * Hosts are the names of these connections.
+             * @member
+             * @type {string[]}
+             */
+            this["hosts"] = [];
+        }
         if (!("keep" in $$source)) {
             /**
              * Keep is how many others in the folder go without a jump host. They get
@@ -6011,7 +6019,11 @@ export class FolderJumpOffer {
      * @returns {FolderJumpOffer}
      */
     static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hosts" in $$parsedSource) {
+            $$parsedSource["hosts"] = $$createField4_0($$parsedSource["hosts"]);
+        }
         return new FolderJumpOffer(/** @type {Partial<FolderJumpOffer>} */($$parsedSource));
     }
 }

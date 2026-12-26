@@ -11,15 +11,18 @@
 
   let offer = $state<FolderJumpOffer | null>(null);
   let done = $state("");
+  let moved = $state<string[]>([]); // the connections whose jump host is the folder's now
+  // By the connections: the import names a jump host as its file does.
+  const isMoved = (i: NotCarried) => moved.length > 0 && i.what.startsWith("jump host ") && (i.hosts ?? []).every((h) => moved.includes(h));
   let err = $state("");
   let busy = $state(false);
   // One of its own on a single connection is what one expects.
-  const shared = $derived((own ?? []).filter((i) => (i.hosts?.length ?? 0) > 1 && !(done && i.what.startsWith("jump host "))));
+  const shared = $derived((own ?? []).filter((i) => (i.hosts?.length ?? 0) > 1 && !isMoved(i)));
   const list = (items: NotCarried[]) => items.map((i) => `${i.what} (${i.hosts?.length ?? 0})`).join(", ");
   $effect(() => {
     void own; // each import anew
     const id = folderId;
-    untrack(() => { offer = null; done = err = ""; });
+    untrack(() => { offer = null; done = err = ""; moved = []; });
     if (!id || !own?.some((i) => i.what.startsWith("jump host "))) return;
     let over = false;
     api.importFolderJump(id).then((o) => { if (!over) offer = o; }).catch((e) => console.warn("folder jump host:", e));
@@ -34,6 +37,7 @@
     try {
       await api.importFolderJumpTake(o.folder_id, o.key);
       done = `${o.folder_name} now gives the jump host ${o.jump}, and ${o.count} connections take it from there.`;
+      moved = o.hosts;
       offer = null;
       await tree.load();
     } catch (e) {

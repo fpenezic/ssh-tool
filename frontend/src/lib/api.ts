@@ -2995,6 +2995,7 @@ export interface FolderJumpOffer {
   folder_name: string;
   jump: string;
   count: number;
+  hosts: string[]; // the names of these
   keep: number; // others, which go on without one
   key: string;
 }

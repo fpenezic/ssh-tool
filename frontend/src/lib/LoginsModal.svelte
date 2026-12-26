@@ -20,6 +20,7 @@
     return !t?.folderId || !tree.isDynamicEntryDisabled(t.folderId, id.slice(4));
   }));
   let results = $state<LoginResult[]>([]);
+  let total = $state(0);
   let running = $state(false);
   let stopped = false;
   let run = ""; // the check under way, for its cancel
@@ -29,11 +30,13 @@
     running = true;
     stopped = false;
     try {
-      if (!(await askOpen(ids))) return;
+      const list = [...ids]; // what the question is about, whatever changes meanwhile
+      if (!(await askOpen(list))) return;
+      total = list.length;
       results = [];
       // One answer about a VPN counts for all of them.
-      await openTogether([...ids], async () => {
-        for (const id of ids) {
+      await openTogether(list, async () => {
+        for (const id of list) {
           if (stopped) break;
           run = crypto.randomUUID();
           const r = await checkLogin({ id, name: fleetHostName(id) }, run);
@@ -53,9 +56,10 @@
 
   const bad = $derived(results.filter((r) => r.tone === "err").length);
   const open = $derived(results.filter((r) => r.tone === "warn").length);
-  const said = $derived(running ? `Checking ${Math.min(results.length + 1, ids.length)} of ${ids.length}...`
-    : !results.length ? "" : [`${results.length - bad - open} of ${results.length} sign in`, bad ? `${bad} do${bad === 1 ? "es" : ""} not` : "", open ? `${open} would ask you for something` : "",
-      results.length < ids.length ? `stopped before the other ${ids.length - results.length}` : ""].filter(Boolean).join(", ") + ".");
+  const screens = $derived(results.filter((r) => r.untried).length);
+  const said = $derived(running ? `Checking ${Math.min(results.length + 1, total)} of ${total}...`
+    : !results.length ? "" : [`${results.length - bad - open - screens} of ${results.length} sign in`, screens ? `${screens} opened as a screen, tried without a login` : "", bad ? `${bad} do${bad === 1 ? "es" : ""} not` : "", open ? `${open} would ask you for something` : "",
+      results.length < total ? `stopped before the other ${total - results.length}` : ""].filter(Boolean).join(", ") + ".");
 </script>
 
 <FleetShell

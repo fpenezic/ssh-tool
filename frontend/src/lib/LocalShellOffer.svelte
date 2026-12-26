@@ -16,8 +16,7 @@
     if (!s) return;
     try {
       const r = await reopenLocalShell(s);
-      paneTabs.addTab(r.sessionId, r.name);
-      delete shellOffers[sessionId];
+      paneTabs.addTab(r.sessionId, r.name); // this one still cannot, and goes on saying so
     } catch (e) {
       toast.err(`Failed to open local shell: ${errMsg(e)}`);
     }
