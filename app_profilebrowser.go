@@ -147,18 +147,16 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 			return nil, err
 		}
 	}
-	port, err := a.ensureBrowserProxy(row)
+	port, given, err := a.takeBrowserProxy(row)
 	if err != nil {
 		return nil, err
 	}
-	given := browserProxyGiven(id)
 	// Disconnect came first and may have closed the port before this one opened
 	// it. One that a later click has by now stays.
 	if stoppedSince(id, asked) {
 		browserEnded(id, 0)
-		if browserProxyGiven(id) == given { // no later click has it
-			closeBrowserProxy(id) // held again for one that still runs
-		}
+		// Held again for one that still runs, unless a later click has it.
+		closeBrowserProxyWhen(id, func(p *browserProxy) bool { return p.given == given })
 		return nil, errStoppedByUser
 	}
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
@@ -178,30 +176,28 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 	return &BrowserLaunchResult{PID: pid}, nil
 }
 
-func browserProxyGiven(id string) int {
-	browserProxies.Lock()
-	defer browserProxies.Unlock()
-	p := browserProxies.m[id]
-	if p == nil {
-		return 0
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.given
-}
-
 // ensureBrowserProxy gives a browser the port of its profile, opened if need
 // be; browserEnded gives it back.
 func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
+	port, _, err := a.takeBrowserProxy(row)
+	return port, err
+}
+
+// takeBrowserProxy is ensureBrowserProxy; given tells this time from others.
+func (a *App) takeBrowserProxy(row *store.NetworkProfile) (port, given int, err error) {
 	browserProxies.Lock()
 	defer browserProxies.Unlock()
 	if p := browserProxies.m[row.ID]; p != nil {
 		p.mu.Lock()
+		if p.held {
+			defer EventsEmit("tunnels_changed", row.ID)
+		}
 		p.lastUsed, p.held = time.Now(), false
 		p.given++
+		given = p.given
 		p.mu.Unlock()
 		browserProxies.running[row.ID]++
-		return p.port, nil
+		return p.port, given, nil
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(browserProxies.ports[row.ID])
 	ln, err := net.Listen("tcp", addr)
@@ -209,14 +205,14 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 		// A window still open would keep sending its pages to the old port,
 		// to whoever has it now.
 		if browserProxies.running[row.ID] > 0 || browserProxies.window[row.ID] {
-			return 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: quit that browser, not only its windows, and try again (if it does not run, restart ssh-tool)", browserProxies.ports[row.ID], row.Name)
+			return 0, 0, fmt.Errorf("another program took port %d, which the open browser of %s still uses: quit that browser, not only its windows, and try again (if it does not run, restart ssh-tool)", browserProxies.ports[row.ID], row.Name)
 		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0") // the old port got taken
 	}
 	if err != nil {
-		return 0, fmt.Errorf("browser proxy: %w", err)
+		return 0, 0, fmt.Errorf("browser proxy: %w", err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
+	port = ln.Addr().(*net.TCPAddr).Port
 	p := &browserProxy{ln: ln, port: port, lastUsed: time.Now()}
 	browserProxies.m[row.ID] = p
 	browserProxies.ports[row.ID] = port
@@ -261,7 +257,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 			}
 		}
 	}()
-	return port, nil
+	return port, 0, nil
 }
 
 // idle is for one that holds p.mu.
@@ -276,14 +272,19 @@ func closeBrowserProxy(id string) { closeBrowserProxyIf(id, nil) }
 // closeBrowserProxyIf closes it, or with only just that one, and only while it
 // is idle.
 func closeBrowserProxyIf(id string, only *browserProxy) bool {
+	return closeBrowserProxyWhen(id, func(p *browserProxy) bool { return only == nil || p == only && p.idle() })
+}
+
+// closeBrowserProxyWhen looks with p.mu held, in one step with the closing.
+func closeBrowserProxyWhen(id string, when func(p *browserProxy) bool) bool {
 	browserProxies.Lock()
 	p := browserProxies.m[id]
-	if p == nil || only != nil && p != only {
+	if p == nil {
 		browserProxies.Unlock()
 		return false
 	}
 	p.mu.Lock()
-	if only != nil && !p.idle() {
+	if !when(p) {
 		p.mu.Unlock()
 		browserProxies.Unlock()
 		return false

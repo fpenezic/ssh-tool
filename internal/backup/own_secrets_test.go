@@ -45,7 +45,7 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(snap, "sync phrase", db2, v2, own, false); err != nil {
+	if err := StageVaultOnly(snap, "sync phrase", db2, v2, VaultStage{Own: own}); err != nil {
 		t.Fatal(err)
 	}
 	// A change after the stage reaches the waiting copy.
@@ -87,13 +87,19 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if err := live.Unlock("old pass", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := live.AdoptSnapshotVault(staged, "typo"); !errors.Is(err, creds.ErrWrongPassphrase) {
+	if _, err := live.AdoptSnapshotVault(staged, "typo", ""); !errors.Is(err, creds.ErrWrongPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
 	if got, _, _ := live.Get("cred:b"); got != "gone" {
 		t.Error("a wrong passphrase changed the vault")
 	}
-	fp, err := live.AdoptSnapshotVault(staged, "new pass")
+	if _, err := live.AdoptSnapshotVault(staged, "new pass", "saved since"); !errors.Is(err, creds.ErrVaultChanged) {
+		t.Fatalf("a vault that is another by now: %v", err)
+	}
+	if got, _, _ := live.Get("cred:b"); got != "gone" {
+		t.Error("it was replaced all the same")
+	}
+	fp, err := live.AdoptSnapshotVault(staged, "new pass", creds.SyncFingerprint(copyOf))
 	if err != nil || fp != creds.SyncFingerprint(copyOf) {
 		t.Fatalf("adopt: %q %v", fp, err)
 	}

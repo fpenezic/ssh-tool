@@ -266,7 +266,7 @@ func Restore(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
 
 // RestoreWith is Restore with a PrepareStore step before staging.
 func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, false, nil, false)
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, nil)
 }
 
 // StageVaultOnly stages only the vault of srcPath for the next start: the
@@ -274,22 +274,35 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 // under another passphrase). The restart then swaps the vault alone, so
 // what changed in the live store after this call (an edit, a link) is
 // kept rather than replaced by the snapshot's store.
-// own (may be nil) are the accounts that belong to this machine, sealed
+// Own (may be nil) are the accounts that belong to this machine, sealed
 // (creds.SealOwnAccounts): the swap puts them next to the new vault, whose
 // first unlock takes them in.
 //
-// waits: there is no such copy, as it would open without a passphrase. The
+// Waits: there is no such copy, as it would open without a passphrase. The
 // start then leaves the stage alone, and the vault is applied once both
 // passphrases are known (StagedVault).
-func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string, own []byte, waits bool) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true, own, waits)
+func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string, s VaultStage) error {
+	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, &s)
+}
+
+// VaultStage is what goes with a vault-only stage.
+type VaultStage struct {
+	Own   []byte
+	Waits bool
+	// Was is the SyncFingerprint of the vault here before the pull began: what
+	// is saved from then on is not in the pulled one.
+	Was string
 }
 
 // stageMu keeps a stage in progress and ClearStaleStaging apart: the
 // STAGING flag of a running stage is not stale.
 var stageMu sync.Mutex
 
-func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool, own []byte, waits bool) error {
+func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vault *VaultStage) error {
+	vaultOnly := vault != nil
+	if vault == nil {
+		vault = &VaultStage{}
+	}
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	raw, err := os.ReadFile(srcPath)
@@ -385,8 +398,8 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err := os.Remove(filepath.Join(pending, ownFile)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("backup: drop an earlier stage's own secrets: %w", err)
 	}
-	if len(own) > 0 {
-		if err := atomicWrite(filepath.Join(pending, ownFile), own); err != nil {
+	if len(vault.Own) > 0 {
+		if err := atomicWrite(filepath.Join(pending, ownFile), vault.Own); err != nil {
 			return fmt.Errorf("backup: stage own secrets: %w", err)
 		}
 	}
@@ -421,8 +434,8 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 		Source:              filepath.Base(srcPath),
 		SealedPassphraseB64: base64Std.EncodeToString(sealedPass),
 		VaultOnly:           vaultOnly,
-		Waits:               waits,
-		VaultWas:            creds.SyncFingerprint(vaultEncPath),
+		Waits:               vault.Waits,
+		VaultWas:            vault.Was,
 	})
 	if err != nil {
 		return fmt.Errorf("backup: marshal ready: %w", err)
@@ -531,14 +544,16 @@ func StagedVaultWaits(storeDBPath string) bool {
 	return err == nil && readyVaultOnly(raw) && readyWaits(raw)
 }
 
-// StagedVaultStale reports that the vault here was written to since the stage
-// was made: applying it takes back what was saved meanwhile.
-func StagedVaultStale(storeDBPath, vaultEncPath string) bool {
+// StagedVaultWas is the stage's VaultStage.Was, "" when it is not known.
+func StagedVaultWas(storeDBPath string) string {
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(storeDBPath), PendingDir, "READY"))
 	var v struct {
 		VaultWas string `json:"vault_was"`
 	}
-	return err != nil || json.Unmarshal(raw, &v) != nil || v.VaultWas != creds.SyncFingerprint(vaultEncPath)
+	if err != nil || json.Unmarshal(raw, &v) != nil {
+		return ""
+	}
+	return v.VaultWas
 }
 
 // HoldStagedVault turns a pending vault-only stage into one that waits, and

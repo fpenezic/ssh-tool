@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ssh-tool/internal/backup"
@@ -82,7 +83,7 @@ func TestStaleOwnSecretsWithdrawTheStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own, false); err != nil {
+	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own}); err != nil {
 		t.Fatal(err)
 	}
 	_ = a.setSyncGeneration(7)
@@ -163,7 +164,7 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			if err != nil || !v.MaySealOwn() {
 				t.Fatal(err)
 			}
-			if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own, false); err != nil {
+			if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own, Was: creds.SyncFingerprint(creds.DefaultPath())}); err != nil {
 				t.Fatal(err)
 			}
 			sealed := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir, "own.sealed")
@@ -184,6 +185,9 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			}
 			if err := v.Put("keepass:x", "newer"); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := a.syncPush(t.Context(), false); a.SyncVaultPending() != "waits" || err == nil || !strings.Contains(err.Error(), "not applied") {
+				t.Errorf("a push with a vault waiting: %v", err)
 			}
 			if newPass == "p" { // saved since the pull: not replaced without a question
 				if err := v.Put("cred:later", "x"); err != nil {
