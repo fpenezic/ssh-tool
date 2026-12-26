@@ -35,7 +35,7 @@ export async function keyFilesBeside(credId: string): Promise<string[]> {
   return [...out];
 }
 
-export interface LoginResult { id: string; name: string; tone: "ok" | "warn" | "err"; text: string; why?: string }
+export interface LoginResult { id: string; name: string; tone: "ok" | "warn" | "err"; text: string; why?: string; /** only its screen's port was tried */ untried?: boolean }
 /** Signs in on one connection with what is saved, without opening a shell. run
  *  is the id a cancel goes by. */
 export async function checkLogin(c: { id: string; name: string }, run: string): Promise<LoginResult> {
@@ -44,7 +44,7 @@ export async function checkLogin(c: { id: string; name: string }, run: string): 
     const s = checkSummary(steps);
     const failed = steps.find((x) => x.state === "failed")?.error;
     const why = failed ? explain(failed) : null;
-    return { ...c, tone: s?.tone ?? "warn", text: (s?.text ?? "No answer to go by.") + (why ? ` ${why.summary}.` : ""), why: why?.hint };
+    return { ...c, untried: steps.at(-1)?.state === "open", tone: s?.tone ?? "warn", text: (s?.text ?? "No answer to go by.") + (why ? ` ${why.summary}.` : ""), why: why?.hint };
   } catch (e) {
     return { ...c, tone: "err", text: errMsg(e) };
   }

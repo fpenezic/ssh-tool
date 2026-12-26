@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -67,7 +68,8 @@ func Shim(name, ownDir string) int {
 	if cmd.ProcessState != nil {
 		code := cmd.ProcessState.ExitCode()
 		if code == 255 || code != 0 && name != "ssh" { // ssh: also the command's own
-			leftOut(targets(name, os.Args[1:]), ownDir)
+			typed, opts := targets(name, os.Args[1:])
+			leftOut(typed, opts, ownDir)
 		}
 		return code
 	}
@@ -77,7 +79,7 @@ func Shim(name, ownDir string) int {
 
 // leftOut says why a name of the tree that was typed does not work here, when
 // nothing else knows the name either.
-func leftOut(typed []string, ownDir string) {
+func leftOut(typed, opts []string, ownDir string) {
 	b, err := os.ReadFile(filepath.Join(os.Getenv(EnvDir), LeftOutFile))
 	if err != nil {
 		return
@@ -89,34 +91,54 @@ func leftOut(typed []string, ownDir string) {
 		}
 	}
 	for _, a := range typed {
-		if n := typedHost(a); why[strings.ToLower(n)] != "" && !known(n, ownDir) {
+		if n := typedHost(a); why[strings.ToLower(n)] != "" && !known(n, opts, ownDir) {
 			fmt.Fprintf(os.Stderr, "ssh-tool: %s %s\n", n, why[strings.ToLower(n)])
 			return
 		}
 	}
 }
 
+// valued are the options that take a value.
+var valued = map[string]string{
+	"ssh":  "BbcDEeFIiJLlmOoPpQRSWw",
+	"scp":  "cDFiJloPSX",
+	"sftp": "BbcDFiJloPRSsX",
+}
+
 // targets are the arguments of a call to name that can be a server: not what
-// belongs to an option, nor the command ssh is to run there.
-func targets(name string, args []string) []string {
-	const takesOne = "BbcDEeFIiJLlmOoPpQRSWwX"
-	var out []string
+// belongs to an option, nor the command ssh is to run there. opts are those
+// options that decide where ssh goes.
+func targets(name string, args []string) (out, opts []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if len(a) > 1 && a[0] == '-' {
-			if at := strings.IndexAny(a[1:], takesOne); a != "--" && at == len(a)-2 {
-				i++ // its value is the next one
+			if at := strings.IndexAny(a[1:], valued[name]); a != "--" && at >= 0 {
+				o, v := a[1+at], a[2+at:]
+				if v == "" && i+1 < len(args) {
+					i++
+					v = args[i]
+				}
+				if strings.IndexByte("FJo", o) >= 0 {
+					opts = append(opts, "-"+string(o), v)
+				}
 			}
 			continue
 		}
-		if name == "scp" && !strings.Contains(a, ":") {
-			continue // a file here
+		if name == "scp" && !remote(a) {
+			continue
 		}
-		if out = append(out, a); name != "scp" {
-			break
+		if name != "scp" && len(out) > 0 {
+			break // ssh takes options after the server too, up to the command
 		}
+		out = append(out, a)
 	}
-	return out
+	return out, opts
+}
+
+// remote: scp takes the argument for one on a server, not for a file here.
+func remote(a string) bool {
+	at := strings.IndexByte(a, ':')
+	return strings.HasPrefix(a, "scp://") || at > 0 && !strings.Contains(a[:at], "/") && !(runtime.GOOS == "windows" && at == 1)
 }
 
 // typedHost is the server in user@server, server:/path and the like.
@@ -129,14 +151,14 @@ func typedHost(arg string) string {
 	return arg[strings.LastIndexByte(arg, '@')+1:]
 }
 
-// known: the user's own config gives the host an address that exists, or a way
+// known: the user's own config, or an option that was typed, gives the host an address that exists, or a way
 // in on which another machine looks the name up.
-func known(host, ownDir string) bool {
+func known(host string, opts []string, ownDir string) bool {
 	real := findReal("ssh", ownDir)
 	if real == "" {
 		return true
 	}
-	out, err := exec.Command(real, "-F", os.Getenv(EnvConfig), "-G", host).Output()
+	out, err := exec.Command(real, slices.Concat([]string{"-F", os.Getenv(EnvConfig)}, opts, []string{"-G", host})...).Output()
 	if err != nil {
 		return true
 	}

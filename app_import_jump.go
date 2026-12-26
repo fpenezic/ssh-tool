@@ -20,6 +20,8 @@ type FolderJumpOffer struct {
 	FolderName string `json:"folder_name"`
 	Jump       string `json:"jump"` // as text, first dialled first
 	Count      int    `json:"count"`
+	// Hosts are the names of these connections.
+	Hosts []string `json:"hosts"`
 	// Keep is how many others in the folder go without a jump host. They get
 	// "none" of their own, so nothing changes for them.
 	Keep int `json:"keep"`
@@ -47,6 +49,23 @@ func (a *App) ImportFolderJump(folderID string) (*FolderJumpOffer, error) {
 	// for a "none" of their own.
 	if dyn, err := a.db.IsDynamicFolder(folderID); err != nil || dyn {
 		return nil, err
+	}
+	// What a catalog has is not ours to change, at any depth.
+	parent := map[string]*string{}
+	for _, f := range folders {
+		parent[f.ID] = f.ParentID
+	}
+	for _, f := range folders {
+		if f.CatalogID == nil {
+			continue
+		}
+		up := f.ParentID
+		for i := 0; up != nil && i < 1000; i++ {
+			if *up == folderID {
+				return nil, nil
+			}
+			up = parent[*up]
+		}
 	}
 	conns, err := a.db.ListConnections(nil)
 	if err != nil {
@@ -81,6 +100,9 @@ func (a *App) ImportFolderJump(folderID string) (*FolderJumpOffer, error) {
 		return nil, nil
 	}
 	o := &FolderJumpOffer{FolderID: folderID, FolderName: folders[at].Name, Count: len(byWay[way]), ids: byWay[way], spec: spec[way]}
+	for _, id := range o.ids {
+		o.Hosts = append(o.Hosts, names[id])
+	}
 	first := "" // the jump host dialled first ends its own chain (resolver)
 	if o.spec.ConnectionID != nil {
 		first = *o.spec.ConnectionID
@@ -107,9 +129,6 @@ func (a *App) ImportFolderJump(folderID string) (*FolderJumpOffer, error) {
 	}
 	for _, f := range folders {
 		if f.ParentID != nil && *f.ParentID == folderID && f.Settings.JumpHost == nil {
-			if f.CatalogID != nil {
-				return nil, nil // what a catalog has is not ours to change
-			}
 			o.keepFolders = append(o.keepFolders, f.ID)
 		}
 	}
