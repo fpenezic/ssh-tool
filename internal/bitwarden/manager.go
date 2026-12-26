@@ -18,6 +18,7 @@ package bitwarden
 // sync).
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -73,7 +74,7 @@ type CredentialLookup func(apiKeyRef string) (Credentials, error)
 // through the server's network profile. Injected so tests can supply a fake
 // without a live server.
 type Syncer interface {
-	Sync(srv store.BitwardenServer, creds Credentials) ([]byte, error)
+	Sync(ctx context.Context, srv store.BitwardenServer, creds Credentials) ([]byte, error)
 }
 
 // httpSyncer is the production Syncer backed by the HTTP Client, with no tunnel
@@ -81,7 +82,7 @@ type Syncer interface {
 // NewManagerWithSyncer.
 type httpSyncer struct{}
 
-func (httpSyncer) Sync(srv store.BitwardenServer, creds Credentials) ([]byte, error) {
+func (httpSyncer) Sync(_ context.Context, srv store.BitwardenServer, creds Credentials) ([]byte, error) {
 	return NewClient(srv.ServerURL).LoginAndSync(creds)
 }
 
@@ -175,6 +176,12 @@ func (m *Manager) Forget() {
 // Resolve returns the secret for a credential reference, syncing/refreshing as
 // needed. The returned Freshness lets the caller surface where it came from.
 func (m *Manager) Resolve(ref store.BitwardenRef) (secret string, fresh Freshness, err error) {
+	return m.ResolveCtx(context.Background(), ref)
+}
+
+// ResolveCtx is Resolve for a connect: ctx tells the dialer who needs the
+// secret (a VPN on the way may ask, or not, by that).
+func (m *Manager) ResolveCtx(ctx context.Context, ref store.BitwardenRef) (secret string, fresh Freshness, err error) {
 	if !m.secrets.Unlocked() {
 		return "", "", ErrVaultLocked
 	}
@@ -191,10 +198,10 @@ func (m *Manager) Resolve(ref store.BitwardenRef) (secret string, fresh Freshnes
 		// rewritten (that would break it on the machine it came from).
 		// Its open state comes back too, so the freshness of that open
 		// (fetched, stale cache) reaches the caller.
-		if st, err = m.serverHolding(ref.CipherID); err != nil {
+		if st, err = m.serverHolding(ctx, ref.CipherID); err != nil {
 			return "", "", err
 		}
-	} else if st, err = m.ensureOpen(*srv, false); err != nil {
+	} else if st, err = m.ensureOpen(ctx, *srv, false); err != nil {
 		return "", "", err
 	}
 	sec, err := st.vault.Resolve(ref.CipherID, ref.Field)
@@ -207,7 +214,7 @@ func (m *Manager) Resolve(ref store.BitwardenRef) (secret string, fresh Freshnes
 // serverHolding finds the registered server whose vault holds a cipher,
 // for a reference whose server id is not registered on this machine.
 // Several servers holding it: the first in list order.
-func (m *Manager) serverHolding(cipherID string) (*openState, error) {
+func (m *Manager) serverHolding(ctx context.Context, cipherID string) (*openState, error) {
 	servers, err := m.store.ListBitwardenServers()
 	if err != nil {
 		return nil, err
@@ -217,7 +224,7 @@ func (m *Manager) serverHolding(cipherID string) (*openState, error) {
 	}
 	var lastErr error
 	for i := range servers {
-		st, err := m.ensureOpen(servers[i], false)
+		st, err := m.ensureOpen(ctx, servers[i], false)
 		if err != nil {
 			// ErrVaultLocked also means "this one's unlock secret is not
 			// stored": only a vault that really locked stops the search.
@@ -250,6 +257,7 @@ func (e *KeptCopyError) Unwrap() error { return e.Refused }
 
 // Sync forces a re-login + re-sync of one server, ignoring staleness.
 func (m *Manager) Sync(serverID string) (Freshness, error) {
+	ctx := context.Background()
 	if !m.secrets.Unlocked() {
 		return "", ErrVaultLocked
 	}
@@ -257,7 +265,7 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 	if err != nil {
 		return "", err
 	}
-	st, err := m.ensureOpen(*srv, true)
+	st, err := m.ensureOpen(ctx, *srv, true)
 	if err != nil {
 		return "", err
 	}
@@ -276,6 +284,7 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 // Browse opens (if needed) and returns the org/collection/item tree for the
 // picker.
 func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
+	ctx := context.Background()
 	if !m.secrets.Unlocked() {
 		return nil, ErrVaultLocked
 	}
@@ -283,7 +292,7 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.ensureOpen(*srv, false)
+	st, err := m.ensureOpen(ctx, *srv, false)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +319,7 @@ func (m *Manager) DeleteCache(serverID string) {
 // force=true always re-syncs (manual sync). The state is the caller's own copy:
 // another caller's look at the same vault must not change how fresh this one
 // was, nor hide why its sync failed.
-func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState, error) {
+func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, force bool) (*openState, error) {
 	// The sync (HTTP, maybe through a tunnel) and the KDF run under this
 	// server's lock only; m.mu is taken for the map.
 	lk := m.serverLock(srv.ID)
@@ -336,7 +345,7 @@ func (m *Manager) ensureOpen(srv store.BitwardenServer, force bool) (*openState,
 	}
 	srv = *now
 
-	got, err := m.loadSync(srv)
+	got, err := m.loadSync(ctx, srv)
 	if err == nil && have && got.fresh == FreshStale {
 		// The open vault is never older than the file, and newer when its
 		// copy could not be stored. The next look waits as after any open.
@@ -431,7 +440,7 @@ type loaded struct {
 // (comparing a content hash to skip re-decrypt when unchanged), falling back to
 // the sealed on-disk cache when that fails. It writes nothing: the caller
 // stores the answer once it could be opened.
-func (m *Manager) loadSync(srv store.BitwardenServer) (loaded, error) {
+func (m *Manager) loadSync(ctx context.Context, srv store.BitwardenServer) (loaded, error) {
 	creds, err := m.lookup(srv.APIKeyRef)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
@@ -440,7 +449,7 @@ func (m *Manager) loadSync(srv store.BitwardenServer) (loaded, error) {
 		return loaded{}, fmt.Errorf("bitwarden: api key unavailable and no cache: %w", err)
 	}
 
-	raw, err := m.syncer.Sync(srv, creds)
+	raw, err := m.syncer.Sync(ctx, srv, creds)
 	if err != nil {
 		if cached, cerr := m.readCache(srv.ID); cerr == nil {
 			return loaded{raw: cached, fresh: FreshStale, syncErr: err}, nil

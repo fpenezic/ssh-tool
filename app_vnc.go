@@ -158,30 +158,37 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 	// and on Reconnect) from the folder's saved setting: a profile paused,
 	// or a Network for API access changed meanwhile, is followed, not the
 	// one captured at open.
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+	route := func() (string, error) {
 		// The folder's saved setting now (Network for API access may have
 		// changed since the console opened), not the one read at open.
 		// Routing fields only: the endpoint and token captured at open stay,
 		// so a vault locked since then does not break a reconnect.
 		cur, err := a.inventory.RoutingConfig(folderID)
 		if err != nil {
-			return nil, fmt.Errorf("read proxmox config: %w", err)
+			return "", fmt.Errorf("read proxmox config: %w", err)
 		}
 		pid, err := a.inventory.APIProfile(folderID, cur)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		// The token and the console ticket were issued over the route of
 		// the open. Without certificate checks nothing ties another route's
 		// peer to the same host, so they are not sent down a new one: the
 		// console has to be opened again.
 		if !peerVerified && a.vncRouteKey(pid) != routeAtOpen {
-			return nil, fmt.Errorf("the network for this Proxmox changed since the console opened; close the console and open it again")
+			return "", fmt.Errorf("the network for this Proxmox changed since the console opened; close the console and open it again")
 		}
 		// A closed console's websocket URL must not dial (or start a
 		// tunnel) any more.
 		if registered.Load() && !a.moveVncTunnelHold(sessionID, pid) {
-			return nil, fmt.Errorf("console closed")
+			return "", fmt.Errorf("console closed")
+		}
+		return pid, nil
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		pid, err := route()
+		if err != nil {
+			return nil, err
 		}
 		if pid == "" {
 			var nd net.Dialer
@@ -192,6 +199,17 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 			return nil, fmt.Errorf("network profile: %w", err)
 		}
 		return d(ctx, network, addr)
+	}
+	// A VPN on the way asks before a request, which has 15 seconds.
+	settle := func(ctx context.Context) error {
+		pid, err := route()
+		if err != nil {
+			return err
+		}
+		return a.settleVPN(ctx, pid, baseURL)
+	}
+	if err := settle(context.Background()); err != nil {
+		return nil, err
 	}
 	open, password, err := sshlayer.NewProxmoxVncUpstream(sshlayer.ProxmoxVncTarget{
 		BaseURL:     baseURL,
@@ -217,7 +235,7 @@ func (a *App) openProxmoxConsole(folderID string, cfg map[string]any, node, kind
 			a.setVncError(sessionID, err)
 			return nil, err
 		}
-		err := a.settleVPN(ctx, profileID, baseURL)
+		err := settle(ctx)
 		var up sshlayer.VncUpstream
 		if err == nil {
 			up, err = open(ctx)

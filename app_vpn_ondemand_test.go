@@ -117,9 +117,12 @@ func TestVPNAsksOnce(t *testing.T) {
 	if err := soon(t, no); !errors.Is(err, errVPNDeclined) || tunnelRetryable(err) {
 		t.Fatalf("answered Not now: %v", err)
 	}
-	if err := a.mayStartVPN(withAskOnce(context.Background()), row); !errors.Is(err, errStoppedByUser) {
-		t.Fatalf("a password server after Not now: %v", err)
+	if err := a.mayStartVPN(context.Background(), row); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("the same connect needs it a second time: %v", err)
 	}
+	vpnAsks.Lock()
+	delete(vpnAsks.no, row.ID) // a while later
+	vpnAsks.Unlock()
 	// What comes back on its own does not ask again, what is opened does.
 	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
 		t.Fatalf("background after Not now: %v", err)
@@ -180,6 +183,17 @@ func TestVPNNotAllowedOnItsOwn(t *testing.T) {
 	}
 	if why, down := vpnStaysDown(err); !down || why != `VPN "office" was not connected: you chose Not now` {
 		t.Errorf("%v %q", down, why)
+	}
+	if _, down := vpnStaysDown(fmt.Errorf("direct dial failed: %w", &vpnStartError{err})); down {
+		t.Error("the direct way is given up after one try")
+	}
+	// Behind a jump host that the user's connect was building.
+	users := fmt.Errorf("jump gw: %w", &vpnLeftDown{name: "office", why: errVPNDeclined})
+	if tunnelRetryable(users) || tunnelRetryable(waitsForVPN(context.Background(), users)) || !tunnelRetryable(waitsForVPN(withBackgroundStart(context.Background()), users)) {
+		t.Error("the answer to one connect decides for another")
+	}
+	if ctx := sameAsker(context.Background(), withAfterDrop(context.Background())); isBackgroundStart(ctx) || !comesBackOnItsOwn(ctx) {
+		t.Error("a password server's request lost who asked")
 	}
 	if _, down := vpnStaysDown(errors.New("i/o timeout")); down {
 		t.Error("a network error ends the reconnects")

@@ -1,6 +1,7 @@
 package infisical
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ type fakeSecrets struct {
 }
 
 func (s *fakeSecrets) Get(string) (string, bool, error) { return "", false, nil }
-func (s *fakeSecrets) Unlocked() bool                    { return s.unlocked }
+func (s *fakeSecrets) Unlocked() bool                   { return s.unlocked }
 
 // plainSealer is an identity sealer (vault crypto is exercised in creds tests;
 // here we only need the cache round-trip).
@@ -140,7 +141,7 @@ func newTestManager(t *testing.T, fake *fakeInfisical) (*Manager, store.Infisica
 	lookup := func(string) (Credentials, error) {
 		return Credentials{ClientID: "id", ClientSecret: "sec"}, nil
 	}
-	m := NewManagerWithClient(db, secrets, plainSealer{}, lookup, func(s store.InfisicalServer) (*Client, error) {
+	m := NewManagerWithClient(db, secrets, plainSealer{}, lookup, func(_ context.Context, s store.InfisicalServer) (*Client, error) {
 		return NewClient(s.ServerURL), nil
 	}, t.TempDir())
 	return m, *srv

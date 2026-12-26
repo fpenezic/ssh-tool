@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -114,14 +115,14 @@ func TestResolveAuthHookRouting(t *testing.T) {
 		}
 		return "", false, nil
 	}
-	BitwardenResolveHook = func(cred *store.CredentialRef) (string, bool, error) {
+	BitwardenResolveHook = func(_ context.Context, cred *store.CredentialRef) (string, bool, error) {
 		bitwardenCalled = true
 		if _, ok := cred.Config["bitwarden_ref"]; ok {
 			return "bw-secret", true, nil
 		}
 		return "", false, nil
 	}
-	InfisicalResolveHook = func(cred *store.CredentialRef) (string, bool, error) {
+	InfisicalResolveHook = func(_ context.Context, cred *store.CredentialRef) (string, bool, error) {
 		infisicalCalled = true
 		if _, ok := cred.Config["infisical_ref"]; ok {
 			return "inf-secret", true, nil

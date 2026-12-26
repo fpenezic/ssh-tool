@@ -7,6 +7,7 @@ package main
 // password - Infisical decrypts server-side, so there is no master).
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -42,11 +43,11 @@ func (s infisicalSealer) Open(sealed []byte) ([]byte, error)    { return s.a.vau
 // constraint as Bitwarden. A profile that cannot be built fails the call,
 // as for Bitwarden: the client secret and tokens never go out on the
 // default route instead.
-func (a *App) infisicalClientFor(srv store.InfisicalServer) (*infisical.Client, error) {
+func (a *App) infisicalClientFor(ctx context.Context, srv store.InfisicalServer) (*infisical.Client, error) {
 	if srv.NetworkProfileID == "" {
 		return infisical.NewClient(srv.ServerURL), nil
 	}
-	d, err := a.secretStoreDialer(srv.NetworkProfileID)
+	d, err := a.secretStoreDialer(ctx, srv.NetworkProfileID)
 	if err != nil {
 		return nil, fmt.Errorf("infisical: network profile %s: %w", srv.NetworkProfileID, err)
 	}
@@ -63,12 +64,12 @@ func (a *App) initInfisical() {
 	a.infisical = infisical.NewManagerWithClient(a.db, infisicalSecrets{a}, infisicalSealer{a}, a.infisicalAPIKeyLookup, a.infisicalClientFor, cacheDir)
 	// Route SSH auth resolution through the manager for any credential carrying an
 	// infisical_ref. handled=false means "not an Infisical credential".
-	sshlayer.InfisicalResolveHook = func(cred *store.CredentialRef) (string, bool, error) {
+	sshlayer.InfisicalResolveHook = func(ctx context.Context, cred *store.CredentialRef) (string, bool, error) {
 		ref := store.ParseInfisicalRef(cred.Config)
 		if ref == nil {
 			return "", false, nil
 		}
-		secret, _, err := a.infisical.Resolve(*ref)
+		secret, _, err := a.infisical.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", true, err
 		}

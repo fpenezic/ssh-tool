@@ -768,13 +768,13 @@ var KeepassResolveHook func(cred *store.CredentialRef) (secret string, handled b
 // KeepassResolveHook: it resolves a credential's bitwarden_ref to its secret via
 // the Bitwarden manager. Same contract (handled=false => not a Bitwarden
 // credential, fall through).
-var BitwardenResolveHook func(cred *store.CredentialRef) (secret string, handled bool, err error)
+var BitwardenResolveHook func(ctx context.Context, cred *store.CredentialRef) (secret string, handled bool, err error)
 
 // InfisicalResolveHook is the Infisical sibling: it resolves a credential's
 // infisical_ref to its secret via the Infisical manager (a single server-side-
 // decrypted read). Same contract (handled=false => not an Infisical credential,
 // fall through).
-var InfisicalResolveHook func(cred *store.CredentialRef) (secret string, handled bool, err error)
+var InfisicalResolveHook func(ctx context.Context, cred *store.CredentialRef) (secret string, handled bool, err error)
 
 // TOTPSecretHook, when set by the host, returns the TOTP secret of the
 // external item (Bitwarden / KeePass) a credential points at, or "" when it
@@ -802,7 +802,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 	// A credential carrying a Bitwarden reference resolves the same way, from the
 	// server's decrypted vault in memory.
 	if BitwardenResolveHook != nil {
-		secret, handled, err := BitwardenResolveHook(cred)
+		secret, handled, err := BitwardenResolveHook(ctx, cred)
 		if err != nil {
 			return nil, err
 		}
@@ -813,7 +813,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 	// A credential carrying an Infisical reference resolves the same way, from a
 	// single server-side-decrypted read.
 	if InfisicalResolveHook != nil {
-		secret, handled, err := InfisicalResolveHook(cred)
+		secret, handled, err := InfisicalResolveHook(ctx, cred)
 		if err != nil {
 			return nil, err
 		}
