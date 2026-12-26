@@ -15,7 +15,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -297,9 +296,7 @@ func (a *App) autoSyncTick() {
 	// never content).
 	log.Printf("auto-sync: changed since the last push: %s",
 		fingerprintChanges(a.syncPushedFingerprint(), fp))
-	if res, err := a.syncPush(withBackgroundStart(context.Background()), false, a.syncDirty); errors.Is(err, errNothingToPush) {
-		log.Printf("auto-sync push: %v", err)
-	} else if err != nil {
+	if res, err := a.syncPush(withBackgroundStart(context.Background()), false); err != nil {
 		// Generation guard = both sides changed; surface it as a
 		// remote-ahead situation for the user to resolve. Other
 		// errors (network, server) just log - next tick retries.

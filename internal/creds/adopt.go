@@ -9,9 +9,6 @@ import (
 	"sync"
 )
 
-// ErrVaultChanged: see AdoptSnapshotVault.
-var ErrVaultChanged = errors.New("something was saved in this vault since the pull")
-
 // AdoptSnapshotVault makes the vault of a pulled snapshot this machine's own,
 // its passphrase included: the newer profile carries a new passphrase, and
 // that one counts from here on. The accounts that belong to this machine
@@ -19,10 +16,7 @@ var ErrVaultChanged = errors.New("something was saved in this vault since the pu
 // file write, so a failure leaves the vault as it was. ErrWrongPassphrase when
 // passphrase does not open the snapshot. It returns the SyncFingerprint of what
 // it wrote: read from the file later, that could hold another save already.
-//
-// was, if not "", is the SharedFingerprint this vault must still have:
-// ErrVaultChanged when something was saved since, and nothing is replaced.
-func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase, was string) (string, error) {
+func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) (string, error) {
 	src, err := UnlockVault(srcVaultPath, passphrase)
 	if err != nil {
 		return "", err
@@ -53,7 +47,7 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase, was string) (string
 		return "", errors.New("vault is locked; unlock it first")
 	}
 	before := v.file.Accounts()
-	fp, err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase, was)
+	fp, err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase)
 	if err != nil {
 		return "", err
 	}
@@ -74,17 +68,13 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase, was string) (string
 }
 
 // replaceAll writes the vault anew under passphrase: entries, plus the present
-// ones keep says yes to. was: see AdoptSnapshotVault; looked at with the lock
-// every write takes.
-func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase, was string) (string, error) {
+// ones keep says yes to.
+func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase string) (string, error) {
 	if passphrase == "" {
 		return "", errors.New("vault: empty passphrase")
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if was != "" && fingerprintWithout(v.file.Entries, isVaultMachineLocalAccount) != was {
-		return "", ErrVaultChanged
-	}
 	kdf, err := freshKDFParams()
 	if err != nil {
 		return "", err
@@ -137,16 +127,17 @@ func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) 
 // machine, and go in at the first unlock.
 func ownPath(vaultPath string) string { return vaultPath + ".own" }
 
-// MaySealOwn: the machine's seal opens without the passphrase, for whoever
-// can run a program here. That is what the user chose with auto-unlock, and
-// without it no copy is made: the pulled vault waits for its passphrase.
+// MaySealOwn: the machine's seal opens without the passphrase, for whoever can
+// run a program here. That is what the user chose with auto-unlock; without it
+// no such copy is made.
 func (v *Vault) MaySealOwn() bool { return machineSealEncrypts && SidecarExists(v.path) }
 
-// SealOwnAccounts returns this machine's accounts sealed for InstallOwnAccounts.
-// Ask MaySealOwn first.
+// SealOwnAccounts returns this machine's accounts sealed for InstallOwnAccounts;
+// nil on a platform whose machine seal does not encrypt (android): there they
+// are kept only by AdoptSnapshotVault. Ask MaySealOwn first.
 func (v *Vault) SealOwnAccounts() ([]byte, error) {
 	if !machineSealEncrypts {
-		return nil, errors.New("the machine's seal does not encrypt here")
+		return nil, nil
 	}
 	if err := v.settleOwn(); err != nil {
 		return nil, err

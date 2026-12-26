@@ -82,7 +82,6 @@ func (a *App) MobileUnlockWithStoredPass() (bool, error) {
 		return false, err
 	}
 	a.recordAudit("vault.unlock", "", map[string]string{"biometric": "true"})
-	a.adoptWaitingVault(pass)
 	return true, nil
 }
 

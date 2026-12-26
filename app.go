@@ -64,7 +64,8 @@ type App struct {
 	// syncPullMu runs one live pull at a time (manual and automatic): its
 	// mirror, vault merge and staging decide together what is pending.
 	syncPullMu  sync.Mutex
-	stagedOwnMu sync.Mutex // see refreshStagedOwn
+	pulledVault *pulledVault // under syncPullMu
+	stagedOwnMu sync.Mutex   // see refreshStagedOwn
 	// stagedTransport is the sync transport the pending vault came through;
 	// under stagedOwnMu.
 	stagedTransport string
@@ -2450,7 +2451,6 @@ func (a *App) VaultUnlock(passphrase string, rememberOnMachine bool) error {
 		return err
 	}
 	a.recordAudit("vault.unlock", "", map[string]string{"sidecar": boolStr(rememberOnMachine)})
-	a.adoptWaitingVault(passphrase)
 	a.inventory.VaultUnlocked()
 	a.catalogVaultUnlocked()
 	a.ciRunnerAutoStart()
@@ -2465,7 +2465,6 @@ func (a *App) VaultAutoUnlock() (bool, error) {
 	}
 	if ok {
 		a.recordAudit("vault.auto_unlock", "", nil)
-		a.adoptWaitingVault("")
 		a.inventory.VaultUnlocked()
 		a.catalogVaultUnlocked()
 		a.ciRunnerAutoStart()
@@ -2486,15 +2485,6 @@ func (a *App) VaultLock(forgetSidecar bool) {
 // lockVault also takes back the copy of this machine's secrets a pulled vault
 // waits with, when auto-unlock goes: it opens without the passphrase too.
 func (a *App) lockVault(forgetSidecar bool) {
-	if forgetSidecar && backup.PendingVaultOnly(store.DefaultPath()) && !backup.StagedVaultWaits(store.DefaultPath()) {
-		// While the vault is open, as something goes into it. What fails here
-		// takes the stage back below.
-		a.stagedOwnMu.Lock()
-		if err := a.holdStagedVault(); err != nil {
-			log.Printf("sync: the pending vault: %v", err)
-		}
-		a.stagedOwnMu.Unlock()
-	}
 	a.vault.Lock(forgetSidecar)
 	if forgetSidecar {
 		a.refreshStagedOwn()
@@ -3436,38 +3426,21 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 // machine that pulls it comes up in-sync); on failure it's rolled
 // back so the next attempt's guard math stays right.
 func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
-	return a.syncPush(askedNow(context.Background()), force, nil)
+	return a.syncPush(askedNow(context.Background()), force)
 }
 
-var (
-	errPullPending   = errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
-	errNothingToPush = errors.New("a pull brought another state meanwhile, there is nothing left to push")
-)
-
-// syncPush: ctx says whether somebody pressed the button. still, if not nil, is
-// asked once more when no pull is under way: is there a reason to push?
-func (a *App) syncPush(ctx context.Context, force bool, still func() bool) (*syncer.PushResult, error) {
-	pending := func() bool { return !force && a.SyncVaultPending().State != "" }
-	if pending() { // before a VPN or a login is asked for
-		return nil, errPullPending
-	}
+// syncPush: ctx says whether somebody pressed the button.
+func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, error) {
 	cfg := a.SyncConfigGet() // another transport can be selected while this runs
 	dav, phrase, err := a.syncClientFor(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer dav.Close()
-	// Not in the middle of a pull: it brings the secrets first and then says
-	// which generation is here.
-	a.syncPullMu.Lock()
-	prevGen, refused, reason := a.syncGenerationFor(cfg.Transport), pending(), still == nil || still()
-	a.syncPullMu.Unlock()
-	if refused {
-		return nil, errPullPending
+	if !force && backup.PendingVaultOnly(store.DefaultPath()) {
+		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
 	}
-	if !reason {
-		return nil, errNothingToPush
-	}
+	prevGen := a.syncGenerationFor(cfg.Transport)
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
 		func(gen int64) error {
@@ -3551,8 +3524,9 @@ type SyncPullLiveResult struct {
 	// passphrase (SyncAdoptVault), or for a restart that swaps the vault
 	// file and asks for it then. False = fully applied.
 	VaultRestartNeeded bool `json:"vault_restart_needed"`
-	// VaultWaits: no restart applies the secrets, only their passphrase does
-	// (auto-unlock is off).
+	// VaultWaits: nothing is kept for a restart (auto-unlock is off). Without
+	// the passphrase now (SyncAdoptVault) this pull counts as not done, and the
+	// remote as newer.
 	VaultWaits bool `json:"vault_waits"`
 }
 
@@ -3588,7 +3562,6 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("unlock the vault first")
 	}
-	vaultWas := creds.SharedFingerprint(creds.DefaultPath())
 
 	meta, err := syncer.FetchMeta(dav)
 	if err == syncer.ErrNotFound {
@@ -3680,8 +3653,23 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 			return nil, fmt.Errorf("the pull is applied, but %w; pull again", err)
 		}
 	}
+	waits := restartNeeded && !a.vault.MaySealOwn()
+	a.pulledVault = nil
+	if waits {
+		// No copy of this machine's own secrets may be left on the disk, so
+		// nothing is staged. An earlier pull's pending vault is older than the
+		// store just applied.
+		if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+			return nil, fmt.Errorf("the connections are up to date, but %w; pull again", err)
+		}
+		raw, err := os.ReadFile(vaultTmp)
+		if err != nil {
+			return nil, err
+		}
+		a.pulledVault = &pulledVault{raw: raw, transport: cfg.Transport, generation: meta.Generation}
+	}
 	stageDone := func() {}
-	if restartNeeded {
+	if restartNeeded && !waits {
 		// Until the generation is recorded: a change to one of this machine's
 		// secrets waits, and then finds both the stage and its generation.
 		a.stagedOwnMu.Lock()
@@ -3693,14 +3681,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		// on restart, undo what changed here meanwhile (an edit, a link)
 		// and bring back rows the live mirror left out (an unstamped late
 		// table from an older app).
-		var own []byte
-		waits := !a.vault.MaySealOwn()
-		if !waits {
-			own, err = a.vault.SealOwnAccounts()
-		}
-		if waits {
-			err = a.vault.PutUntold(creds.StagedPhraseAccount, phrase)
-		}
+		own, err := a.vault.SealOwnAccounts()
 		if err != nil {
 			// Locked meanwhile, say. An earlier pull's pending vault is
 			// older than the store just applied.
@@ -3709,7 +3690,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 			}
 			return nil, fmt.Errorf("keep this machine's own secrets: %w (pull again)", err)
 		}
-		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own, Waits: waits, Was: vaultWas}); err != nil {
+		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
 	}
@@ -3728,16 +3709,20 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	} else {
 		a.recordSyncPushedFingerprint()
 	}
-	if restartNeeded {
+	if restartNeeded && !waits {
 		// One of this machine's secrets that changed between the copy and the
 		// stage (a catalog token rotates by itself) had no stage to go to.
 		if !a.refreshStagedOwnLocked() {
 			return nil, fmt.Errorf("the connections are up to date, but the pulled passwords and keys could not be kept ready: pull again")
 		}
 	}
-	_ = a.setSyncGenerationFor(cfg.Transport, meta.Generation)
+	if waits {
+		a.syncNotifiedGen = meta.Generation // the window asks right away, and once
+	} else {
+		_ = a.setSyncGenerationFor(cfg.Transport, meta.Generation)
+		a.syncNotifiedGen = 0
+	}
 	stageDone() // what follows may save such secrets itself
-	a.syncNotifiedGen = 0
 	// The remote lacks the catalog data this machine kept: push it back
 	// once so this user's other up-to-date machines get it (see
 	// syncer.CatalogRepushAction).
@@ -3754,7 +3739,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		Device:             meta.Device,
 		UpdatedAt:          meta.UpdatedAt,
 		VaultRestartNeeded: restartNeeded,
-		VaultWaits:         restartNeeded && backup.StagedVaultWaits(store.DefaultPath()),
+		VaultWaits:         waits,
 	}, nil
 }
 
@@ -3772,14 +3757,15 @@ func (a *App) refreshStagedOwn() {
 // would put older secrets over what was just saved (a used catalog token ends
 // the sign-in). Call with stagedOwnMu held.
 func (a *App) refreshStagedOwnLocked() bool {
-	if !backup.PendingVaultOnly(store.DefaultPath()) || backup.StagedVaultWaits(store.DefaultPath()) {
+	if !backup.PendingVaultOnly(store.DefaultPath()) {
 		return true
 	}
 	var own []byte
-	var err error
-	if !a.vault.MaySealOwn() { // auto-unlock was switched off since
-		err = a.holdStagedVault()
-	} else if own, err = a.vault.SealOwnAccounts(); err == nil {
+	err := errors.New("auto-unlock is off")
+	if a.vault.MaySealOwn() {
+		own, err = a.vault.SealOwnAccounts()
+	}
+	if err == nil {
 		err = backup.UpdateStagedOwn(store.DefaultPath(), own)
 	}
 	if err == nil {
@@ -3798,19 +3784,25 @@ func (a *App) refreshStagedOwnLocked() bool {
 	return false
 }
 
-// holdStagedVault makes a pending vault wait for its passphrase. The snapshot's
-// own moves into the vault here.
-func (a *App) holdStagedVault() error {
-	phrase, err := backup.StagedPassphrase(store.DefaultPath())
+// pulledVault is the vault of a pull whose passphrase the window is asking for.
+// Under syncPullMu.
+type pulledVault struct {
+	raw        []byte // as in the snapshot, locked with that passphrase
+	transport  string
+	generation int64
+}
+
+func (p *pulledVault) file() (string, error) {
+	f, err := os.CreateTemp("", "ssh-tool-pulled-vault-*")
 	if err != nil {
-		return err
+		return "", err
 	}
-	if phrase != "" {
-		if err := a.vault.PutUntold(creds.StagedPhraseAccount, phrase); err != nil {
-			return err
-		}
+	_, werr := f.Write(p.raw)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
 	}
-	return backup.HoldStagedVault(store.DefaultPath())
+	return f.Name(), nil
 }
 
 // SyncAdoptVault applies the vault a pull left waiting, given the passphrase
@@ -3823,80 +3815,32 @@ func (a *App) holdStagedVault() error {
 func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
-	return a.syncAdoptVaultLocked(passphrase, "")
-}
-
-// PendingVault is a pulled vault that is not applied yet.
-type PendingVault struct {
-	// State: "" for none, "start" when the next start applies it, "waits" when
-	// only its passphrase does.
-	State string `json:"state"`
-	// Changed: something was saved here since that pull, and applying it takes
-	// that back.
-	Changed bool `json:"changed"`
-}
-
-func (a *App) SyncVaultPending() PendingVault {
-	p := PendingVault{State: "start"}
-	switch {
-	case !backup.PendingVaultOnly(store.DefaultPath()):
-		return PendingVault{}
-	case backup.StagedVaultWaits(store.DefaultPath()):
-		p.State = "waits"
+	pulled := a.pulledVault
+	var path string
+	var err error
+	if pulled != nil {
+		path, err = pulled.file()
+	} else {
+		path, err = backup.StagedVault(store.DefaultPath())
 	}
-	p.Changed = backup.StagedVaultWas(store.DefaultPath()) != creds.SharedFingerprint(creds.DefaultPath())
-	return p
-}
-
-// adoptWaitingVault applies a pulled vault that waited for its passphrase, now
-// that this one is unlocked: with the passphrase just typed ("" for none), and
-// where that does not open it the window asks for the right one.
-func (a *App) adoptWaitingVault(passphrase string) {
-	if !backup.StagedVaultWaits(store.DefaultPath()) {
-		return
-	}
-	was := backup.StagedVaultWas(store.DefaultPath())
-	changed := was != creds.SharedFingerprint(creds.DefaultPath())
-	if passphrase != "" && !changed && a.syncPullMu.TryLock() { // a pull under way brings its own
-		warning, err := a.syncAdoptVaultLocked(passphrase, was)
-		a.syncPullMu.Unlock()
-		if err == nil {
-			if warning != "" {
-				log.Printf("sync: %s", warning)
-			}
-			return
-		}
-		changed = errors.Is(err, creds.ErrVaultChanged)
-		if !changed && !errors.Is(err, creds.ErrWrongPassphrase) {
-			log.Printf("sync: the vault pulled earlier: %v", err)
-		}
-	}
-	EventsEmit("sync_vault_waits", changed)
-}
-
-// was: see creds.AdoptSnapshotVault.
-func (a *App) syncAdoptVaultLocked(passphrase, was string) (string, error) {
-	phrase, _, err := a.vault.Get(creds.StagedPhraseAccount)
-	if err != nil {
-		return "", err
-	}
-	path, err := backup.StagedVault(store.DefaultPath(), phrase)
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(path)
-	fp, err := a.vault.AdoptSnapshotVault(path, passphrase, was)
+	fp, err := a.vault.AdoptSnapshotVault(path, passphrase)
 	if err != nil {
 		return "", err
 	}
 	// First of all: left there, the next start would put the pulled vault over
 	// this one.
 	warning := ""
-	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+	if pulled != nil { // now that pull is done
+		a.pulledVault = nil
+		if err := a.setSyncGenerationFor(pulled.transport, pulled.generation); err != nil {
+			warning = fmt.Sprintf("The passwords and keys are applied, but the next pull brings them once more: %v", err)
+		}
+	} else if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
 		warning = fmt.Sprintf("The passwords and keys are applied, but: %v. Pull again before you restart the app.", err)
-	}
-	if err := a.vault.DeleteStored(creds.StagedPhraseAccount); err != nil {
-		log.Printf("sync: the passphrase of the applied pull stays in the vault: %v", err)
 	}
 	// The vault as written is the synced one; a save since then is an edit.
 	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)

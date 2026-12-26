@@ -908,20 +908,7 @@
   let syncBusy = $state(false);
   let syncErr = $state<string | null>(null);
   let syncStatusRes = $state<SyncStatusResult | null>(null);
-  // Of the last pull: "" all applied, "start" the next start applies the
-  // passwords, "waits" only their passphrase does. An unlock or a lock changes
-  // it too, so it is read again and not remembered.
-  let syncPending = $state<{ state: "" | "start" | "waits"; changed: boolean }>({ state: "", changed: false });
-  async function syncRestart() {
-    await syncLoadPending();
-    if (syncPending.changed && !(await showConfirm({
-      title: "Restart now?",
-      message: "The next start applies the pulled passwords and keys. Those you saved here since that pull are replaced.",
-      okLabel: "Restart", danger: true,
-    }))) return;
-    api.appRelaunch().catch((e) => toast.err(errMsg(e)));
-  }
-  async function syncLoadPending() { try { syncPending = await api.syncVaultPending(); } catch { /* as it was */ } }
+  let syncPulled = $state(false);
 
   let syncAuto = $state(false);
   let syncAutoApply = $state(false);
@@ -1326,11 +1313,12 @@
       await syncCheckStatus();
       if (res.vault_restart_needed) {
         // Declined, the banner stays for the secrets.
-        await syncState.askVaultPassphrase(res.device, { waits: res.vault_waits });
+        syncPulled = !(await syncState.askVaultPassphrase(res.device, res.vault_waits ? res : null)) && !res.vault_waits;
+        if (res.vault_waits) await syncCheckStatus();
       } else {
+        syncPulled = false;
         toast.ok(`Pulled from ${res.device} - applied`, 4000);
       }
-      await syncLoadPending();
     } catch (e) {
       syncErr = errMsg(e);
     } finally { syncBusy = false; }
@@ -2153,10 +2141,8 @@
       await refreshPlugins();
       try { aboutInfo = await api.appAbout(); } catch { /* ignore */ }
     });
-    void syncLoadPending();
-    const offPending = ["profile_reloaded", "sync_vault_waits"].map((e) => EventsOn(e, () => void syncLoadPending()));
     const offCi = EventsOn("ci_runner_changed", () => { if (!isMobile) void ciLoad(); });
-    return () => { offProgress(); offChanged(); offCi(); offPending.forEach((f) => f()); };
+    return () => { offProgress(); offChanged(); offCi(); };
   });
   function fmtMB(n: number): string {
     return (n / 1048576).toFixed(1);
@@ -3879,8 +3865,6 @@
       void syncLoadCredOptions();
     }
   });
-  // Also on the way back from another view: what is saved there counts.
-  $effect(() => { if (activeSection === "sync" && view.tab === "settings") void syncLoadPending(); });
 
   // Sections that are desktop-only and hidden on mobile (the backend
   // features they configure are excluded on android).
@@ -7188,16 +7172,14 @@
       haven't pulled - use only to resolve a conflict deliberately.
     </span>
     {#if syncErr}<div class="err">{syncErr}</div>{/if}
-    {#if syncPending.state}
+    {#if syncPulled}
       <div class="import-summary ok">
         <strong>Pulled - the passwords and keys are not applied yet.</strong>
         The connections are already live. The vault that came with them is
-        locked; type its passphrase now, or at the next {syncPending.state === "waits" ? "unlock" : "start"}.
-        {#if syncPending.changed}<strong>Passwords and keys you saved here since that pull are replaced then.</strong>{/if}
+        locked; type its passphrase now, or at the next start.
         <div style="margin-top:0.4rem">
-          <button class="primary" onclick={async () => { await syncLoadPending(); if (syncPending.state && await syncState.askVaultPassphrase("", { waits: syncPending.state === "waits", changed: syncPending.changed })) await syncCheckStatus(); await syncLoadPending(); }}>Enter the passphrase</button>
+          <button class="primary" onclick={async () => { if (await syncState.askVaultPassphrase("")) { syncPulled = false; await syncCheckStatus(); } }}>Enter the passphrase</button>
         </div>
-        {#if syncPending.state === "start"}
         <div style="margin-top:0.4rem">
           {#if isMobile}
             <span class="field-hint">
@@ -7205,12 +7187,11 @@
               launch again) to apply the new passwords and keys.
             </span>
           {:else}
-            <button class="primary" onclick={syncRestart}>
+            <button class="primary" onclick={() => api.appRelaunch().catch((e) => toast.err(errMsg(e)))}>
               Restart now
             </button>
           {/if}
         </div>
-        {/if}
       </div>
     {/if}
   </div>

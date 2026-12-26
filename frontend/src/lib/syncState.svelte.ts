@@ -115,7 +115,7 @@ class SyncStateStore {
       const res = await api.syncPullLive();
       this.clear();
       if (res.vault_restart_needed) {
-        await this.askVaultPassphrase(res.device, { waits: res.vault_waits });
+        await this.askVaultPassphrase(res.device, res.vault_waits ? res : null);
       } else {
         toast.ok(`Synced from ${res.device}`, 3000);
       }
@@ -173,7 +173,7 @@ class SyncStateStore {
       this.clear();
       if (res.vault_restart_needed) {
         // Secrets need a restart - surface it, don't silently swallow.
-        await this.askVaultPassphrase(res.device, { waits: res.vault_waits });
+        await this.askVaultPassphrase(res.device, res.vault_waits ? res : null);
       } else {
         toast.info(`Auto-synced from ${res.device}`, 2500);
       }
@@ -185,26 +185,24 @@ class SyncStateStore {
 
   // The pulled vault is locked with a passphrase this app does not have: a new
   // one, usually. Asked for right away; it is this machine's from then on.
-  // True once the secrets are in. Cancel leaves them to the next start, or
-  // with waits (no auto-unlock) to the next unlock; again: this is one of
-  // those. changed: secrets were saved here since the pull.
-  async askVaultPassphrase(device: string, { waits = false, again = false, changed = false } = {}): Promise<boolean> {
+  // True once the secrets are in. Cancel leaves them to the next start, or with
+  // waits (no auto-unlock) to another pull: this one counts as not done.
+  async askVaultPassphrase(device: string, waits: { generation: number; device: string; updated_at: string } | null = null): Promise<boolean> {
     let wrong = false;
     for (;;) {
       const pass = await showPrompt(
         `${wrong ? "That passphrase does not open it.\n\n" : ""}The passwords and keys from ${device || "the other machine"} are locked with a vault passphrase this app does not have at hand: a new one, or yours when it is not remembered here. ` +
-        "Type it to apply them now. It becomes the vault passphrase on this machine too." +
-        (changed ? "\n\nPasswords and keys you saved here since that pull are replaced. Cancel first if you still have to note them." : ""),
+        "Type it to apply them now. It becomes the vault passphrase on this machine too.",
         { password: true },
       );
+      if (!pass && waits) {
+        this.remoteAhead = { generation: waits.generation, device: waits.device, updated_at: waits.updated_at, autoApply: false };
+        toast.info("The connections are up to date, the passwords and keys are not. Pull again when you have that passphrase.", 8000);
+        return false;
+      }
       if (!pass) {
-        if (again || waits) {
-          toast.info("The pulled passwords and keys are not applied yet. The app asks again at the next unlock.", 8000);
-          return false;
-        }
         await this.offerRestart(
-          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase." +
-            (changed ? " Passwords and keys you saved here since that pull are replaced then." : ""),
+          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase.",
         );
         return false;
       }
