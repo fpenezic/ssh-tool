@@ -3432,15 +3432,19 @@ func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
 
 // syncPush: ctx says whether somebody pressed the button.
 func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, error) {
-	if !force && a.SyncVaultPending() != "" {
-		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
-	}
 	dav, phrase, err := a.syncClientFor(ctx, a.SyncConfigGet())
 	if err != nil {
 		return nil, err
 	}
 	defer dav.Close()
-	prevGen := a.syncGeneration()
+	// Not in the middle of a pull: it brings the secrets first and then says
+	// which generation is here.
+	a.syncPullMu.Lock()
+	prevGen, pending := a.syncGeneration(), a.SyncVaultPending().State != ""
+	a.syncPullMu.Unlock()
+	if pending && !force {
+		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
+	}
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
 		func(gen int64) error {
@@ -3781,17 +3785,26 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	return a.syncAdoptVaultLocked(passphrase, "")
 }
 
-// SyncVaultPending is the state of a pulled vault that is not applied yet: ""
-// for none, "start" when the next start applies it, "waits" when only its
-// passphrase does.
-func (a *App) SyncVaultPending() string {
+// PendingVault is a pulled vault that is not applied yet.
+type PendingVault struct {
+	// State: "" for none, "start" when the next start applies it, "waits" when
+	// only its passphrase does.
+	State string `json:"state"`
+	// Changed: something was saved here since that pull, and applying it takes
+	// that back.
+	Changed bool `json:"changed"`
+}
+
+func (a *App) SyncVaultPending() PendingVault {
+	p := PendingVault{State: "start"}
 	switch {
 	case !backup.PendingVaultOnly(store.DefaultPath()):
-		return ""
+		return PendingVault{}
 	case backup.StagedVaultWaits(store.DefaultPath()):
-		return "waits"
+		p.State = "waits"
 	}
-	return "start"
+	p.Changed = backup.StagedVaultWas(store.DefaultPath()) != creds.SyncFingerprint(creds.DefaultPath())
+	return p
 }
 
 // adoptWaitingVault applies a pulled vault that waited for its passphrase, now

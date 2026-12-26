@@ -26,7 +26,7 @@ func partOf(t *testing.T, src, dst string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return (&copier{source: "a"}).partName(src, fi, dst)
+	return (&copier{source: "a", server: "b"}).partName(src, fi, dst)
 }
 
 func TestSftpCopyFile(t *testing.T) {

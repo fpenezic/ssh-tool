@@ -75,7 +75,7 @@ func TestCopyLeavesLinkedFilesAlone(t *testing.T) {
 	src, into, victim := setup(t, 0o644)
 	fi, _ := os.Stat(src)
 	dst := filepath.Join(into, "src")
-	if err := os.Symlink(victim, (&copier{source: "a"}).partName(src, fi, dst)); err != nil {
+	if err := os.Symlink(victim, (&copier{source: "a", server: "b"}).partName(src, fi, dst)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := SftpCopy(sftpOverLatency(t, 0), []string{src}, sftpOverLatency(t, 0), into, nil, "a", "b", noProgress, nil); err != nil {

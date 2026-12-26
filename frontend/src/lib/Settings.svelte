@@ -911,7 +911,7 @@
   // Of the last pull: "" all applied, "start" the next start applies the
   // passwords, "waits" only their passphrase does. An unlock or a lock changes
   // it too, so it is read again and not remembered.
-  let syncPending = $state<"" | "start" | "waits">("");
+  let syncPending = $state<{ state: "" | "start" | "waits"; changed: boolean }>({ state: "", changed: false });
   async function syncLoadPending() { try { syncPending = await api.syncVaultPending(); } catch { /* as it was */ } }
 
   let syncAuto = $state(false);
@@ -7177,15 +7177,15 @@
       haven't pulled - use only to resolve a conflict deliberately.
     </span>
     {#if syncErr}<div class="err">{syncErr}</div>{/if}
-    {#if syncPending}
+    {#if syncPending.state}
       <div class="import-summary ok">
         <strong>Pulled - the passwords and keys are not applied yet.</strong>
         The connections are already live. The vault that came with them is
-        locked; type its passphrase now, or at the next {syncPending === "waits" ? "unlock" : "start"}.
+        locked; type its passphrase now, or at the next {syncPending.state === "waits" ? "unlock" : "start"}.
         <div style="margin-top:0.4rem">
-          <button class="primary" onclick={async () => { await syncLoadPending(); if (syncPending && await syncState.askVaultPassphrase("", { waits: syncPending === "waits" })) await syncCheckStatus(); await syncLoadPending(); }}>Enter the passphrase</button>
+          <button class="primary" onclick={async () => { await syncLoadPending(); if (syncPending.state && await syncState.askVaultPassphrase("", { waits: syncPending.state === "waits", changed: syncPending.changed })) await syncCheckStatus(); await syncLoadPending(); }}>Enter the passphrase</button>
         </div>
-        {#if syncPending === "start"}
+        {#if syncPending.state === "start"}
         <div style="margin-top:0.4rem">
           {#if isMobile}
             <span class="field-hint">
