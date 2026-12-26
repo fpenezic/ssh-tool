@@ -1,6 +1,7 @@
 package bitwarden
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ type gatedSyncer struct {
 	release chan struct{}
 }
 
-func (g *gatedSyncer) Sync(store.BitwardenServer, Credentials) ([]byte, error) {
+func (g *gatedSyncer) Sync(_ context.Context, _ store.BitwardenServer, _ Credentials) ([]byte, error) {
 	g.entered <- struct{}{}
 	<-g.release
 	return g.payload, nil

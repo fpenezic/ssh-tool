@@ -418,7 +418,9 @@ func dialChainFrom(
 			// dialChain backs batch exec, jump chains and VNC - non-
 			// interactive paths where an opkssh login isn't user-cancelable.
 			// Background ctx: the opkssh 5-min timeout still bounds it.
-			auth, err := ResolveAuth(context.Background(), cred, vault, nil)
+			// Its values stay: who started this decides whether a VPN on the
+			// way to a password server may ask.
+			auth, err := ResolveAuth(context.WithoutCancel(ctx), cred, vault, nil)
 			if err != nil {
 				// A stored password covers a credential that does not
 				// resolve: the target's override, a bastion's own.

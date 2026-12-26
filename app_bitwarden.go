@@ -6,6 +6,7 @@ package main
 // internal/bitwarden; this file is the app-level glue (mirrors app_keepass.go).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -40,10 +41,10 @@ func (s bitwardenSealer) Open(sealed []byte) ([]byte, error)    { return s.a.vau
 // therefore only offers WireGuard profiles.
 type bitwardenSyncer struct{ a *App }
 
-func (s bitwardenSyncer) Sync(srv store.BitwardenServer, creds bitwarden.Credentials) ([]byte, error) {
+func (s bitwardenSyncer) Sync(ctx context.Context, srv store.BitwardenServer, creds bitwarden.Credentials) ([]byte, error) {
 	var dial bitwarden.DialContext
 	if srv.NetworkProfileID != "" {
-		d, err := s.a.secretStoreDialer(srv.NetworkProfileID)
+		d, err := s.a.secretStoreDialer(ctx, srv.NetworkProfileID)
 		if err != nil {
 			return nil, fmt.Errorf("bitwarden: network profile %s: %w", srv.NetworkProfileID, err)
 		}
@@ -62,12 +63,12 @@ func (a *App) initBitwarden() {
 	a.bitwarden = bitwarden.NewManagerWithSyncer(a.db, bitwardenSecrets{a}, bitwardenSealer{a}, a.bitwardenAPIKeyLookup, bitwardenSyncer{a}, cacheDir)
 	// Route SSH auth resolution through the manager for any credential carrying a
 	// bitwarden_ref. handled=false means "not a Bitwarden credential".
-	sshlayer.BitwardenResolveHook = func(cred *store.CredentialRef) (string, bool, error) {
+	sshlayer.BitwardenResolveHook = func(ctx context.Context, cred *store.CredentialRef) (string, bool, error) {
 		ref := store.ParseBitwardenRef(cred.Config)
 		if ref == nil {
 			return "", false, nil
 		}
-		secret, _, err := a.bitwarden.Resolve(*ref)
+		secret, _, err := a.bitwarden.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", true, err
 		}

@@ -46,9 +46,29 @@ func (e *vpnLeftDown) Unwrap() error { return e.why }
 // line for every try and a kept-up tunnel waits for the VPN instead of ending.
 func (e *vpnLeftDown) Is(target error) bool { return e.held && target == errLoginHeld }
 
+// waitsForVPN is err for a connect that shared somebody else's try: whether it
+// may go on trying depends on who it is, not on who built the jump host.
+func waitsForVPN(ctx context.Context, err error) error {
+	var e *vpnLeftDown
+	if comesBackOnItsOwn(ctx) && errors.As(err, &e) && !e.held {
+		return &heldVPN{err}
+	}
+	return err
+}
+
+type heldVPN struct{ error }
+
+func (e *heldVPN) Unwrap() error        { return e.error }
+func (e *heldVPN) Is(target error) bool { return target == errLoginHeld }
+
 // vpnStaysDown is the reason to end a terminal's reconnects: the VPN it needs
-// stays down until the user does something, so more tries change nothing.
+// stays down until the user does something, so more tries change nothing. Not
+// when the direct way was tried as well: that one may work a moment later.
 func vpnStaysDown(err error) (string, bool) {
+	var direct *vpnStartError
+	if errors.As(err, &direct) {
+		return "", false
+	}
 	var e *vpnLeftDown
 	if errors.As(err, &e) {
 		return e.Error(), true
@@ -56,24 +76,28 @@ func vpnStaysDown(err error) (string, bool) {
 	return errStoppedByUser.Error(), errors.Is(err, errStoppedByUser)
 }
 
-type askOnceKey struct{}
-
-// withAskOnce marks a start on behalf of something that cannot say whether the
-// user is waiting (a password read from Bitwarden or Infisical): after Not now
-// it does not ask again.
-func withAskOnce(ctx context.Context) context.Context {
-	return context.WithValue(ctx, askOnceKey{}, true)
-}
-
-// secretStoreDialer is wgDialerFor for a password server behind a VPN.
-func (a *App) secretStoreDialer(profileID string) (sshlayer.ContextDialer, error) {
-	d, err := a.wgDialerForCtx(withAskOnce(context.Background()), profileID)
+// secretStoreDialer is wgDialerFor for a password server behind a VPN. connect
+// is the connect that needs the password (Background for a button in the app):
+// its requests carry a context of their own, which does not say who asked.
+func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshlayer.ContextDialer, error) {
+	d, err := a.wgDialerForCtx(connect, profileID)
 	if err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return d(withAskOnce(ctx), network, addr)
+		return d(sameAsker(ctx, connect), network, addr)
 	}, nil
+}
+
+// sameAsker marks ctx as from is marked: opened by the user, or on its own.
+func sameAsker(ctx, from context.Context) context.Context {
+	if isBackgroundStart(from) {
+		return withBackgroundStart(ctx)
+	}
+	if comesBackOnItsOwn(from) {
+		return withAfterDrop(ctx)
+	}
+	return ctx
 }
 
 // settleVPN puts the question, when there is one, before a request whose own
@@ -160,7 +184,19 @@ var vpnAsks = struct {
 	// there is nothing left to ask.
 	starting map[string]int
 	yes      map[string]time.Time
-}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}}
+	// no is when it was last answered with Not now.
+	no map[string]time.Time
+}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}, no: map[string]time.Time{}}
+
+// vpnNoHolds: one connect can need the same VPN twice (for a password kept on
+// a server behind it, then for the host) and gets one answer.
+const vpnNoHolds = 2 * time.Second
+
+func vpnJustDeclined(id string) bool {
+	vpnAsks.Lock()
+	defer vpnAsks.Unlock()
+	return time.Since(vpnAsks.no[id]) < vpnNoHolds
+}
 
 // vpnYesHolds covers the moment between the answer and the start.
 const vpnYesHolds = 5 * time.Second
@@ -195,8 +231,8 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 	if err := a.vpnByHand(row); err != nil {
 		return err
 	}
-	if ctx.Value(askOnceKey{}) != nil && vpnDeclined(row.ID) {
-		return errStoppedByUser
+	if vpnJustDeclined(row.ID) {
+		return &vpnLeftDown{name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
 	}
 	return a.askVPN(ctx, row)
 }
@@ -316,7 +352,12 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 	if q.err != nil && ctx.Err() == nil {
 		// Whatever comes back on its own does not ask again, as after a
 		// Disconnect; something the user opens does.
-		holdDeclined(row.ID)
+		holdStopped(row.ID)
+		if errors.Is(q.err, errVPNDeclined) {
+			vpnAsks.Lock()
+			vpnAsks.no[row.ID] = time.Now()
+			vpnAsks.Unlock()
+		}
 		log.Printf("network: VPN %q %v", row.Name, q.err)
 	}
 	vpnAsks.Lock()

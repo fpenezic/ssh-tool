@@ -40,7 +40,6 @@ var loginHolds = struct {
 
 type loginHold struct {
 	byUser   bool // disconnected by hand, not a login that did not finish
-	declined bool // with byUser: the answer to the question was no
 	since    time.Time
 	refused  int
 	lastNote time.Time
@@ -159,23 +158,6 @@ func holdStopped(id string) {
 	loginHolds.Lock()
 	defer loginHolds.Unlock()
 	loginHolds.m[id] = &loginHold{byUser: true, since: time.Now(), lastNote: time.Now()}
-}
-
-// holdDeclined is holdStopped for a VPN the user did not want connected.
-func holdDeclined(id string) {
-	holdStopped(id)
-	loginHolds.Lock()
-	defer loginHolds.Unlock()
-	if h := loginHolds.m[id]; h != nil {
-		h.declined = true
-	}
-}
-
-func vpnDeclined(id string) bool {
-	loginHolds.Lock()
-	defer loginHolds.Unlock()
-	h := loginHolds.m[id]
-	return h != nil && h.declined
 }
 
 func stoppedByUser(id string) bool {

@@ -22,6 +22,7 @@ package infisical
 // No timer polling - reads hang off real events (connect, browse, test login).
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -87,7 +88,7 @@ type Manager struct {
 	// network profile. The app supplies a factory that routes through WireGuard;
 	// tests point it at an httptest server. An error (the profile cannot
 	// be brought up) fails the call: never a direct dial instead.
-	newClient func(srv store.InfisicalServer) (*Client, error)
+	newClient func(ctx context.Context, srv store.InfisicalServer) (*Client, error)
 	cacheDir  string
 
 	mu     sync.Mutex
@@ -100,7 +101,7 @@ type Manager struct {
 // NewManager wires the manager with a direct-dial client factory. cacheDir holds
 // the sealed last-known-value blobs.
 func NewManager(db *store.DB, secrets SecretReader, sealer Sealer, lookup CredentialLookup, cacheDir string) *Manager {
-	return NewManagerWithClient(db, secrets, sealer, lookup, func(srv store.InfisicalServer) (*Client, error) {
+	return NewManagerWithClient(db, secrets, sealer, lookup, func(_ context.Context, srv store.InfisicalServer) (*Client, error) {
 		return NewClient(srv.ServerURL), nil
 	}, cacheDir)
 }
@@ -108,7 +109,7 @@ func NewManager(db *store.DB, secrets SecretReader, sealer Sealer, lookup Creden
 // NewManagerWithClient is NewManager with a caller-supplied client factory, so
 // the app can route traffic through a server's WireGuard profile (and tests can
 // point at an httptest server).
-func NewManagerWithClient(db *store.DB, secrets SecretReader, sealer Sealer, lookup CredentialLookup, newClient func(srv store.InfisicalServer) (*Client, error), cacheDir string) *Manager {
+func NewManagerWithClient(db *store.DB, secrets SecretReader, sealer Sealer, lookup CredentialLookup, newClient func(ctx context.Context, srv store.InfisicalServer) (*Client, error), cacheDir string) *Manager {
 	return &Manager{
 		store:     db,
 		secrets:   secrets,
@@ -130,6 +131,12 @@ func (m *Manager) Forget() {
 // Resolve reads the secret for a credential reference straight from the server,
 // falling back to the sealed last-known value if the server is unreachable.
 func (m *Manager) Resolve(ref store.InfisicalRef) (secret string, fresh Freshness, err error) {
+	return m.ResolveCtx(context.Background(), ref)
+}
+
+// ResolveCtx is Resolve for a connect: ctx tells the dialer who needs the
+// secret (a VPN on the way may ask, or not, by that).
+func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secret string, fresh Freshness, err error) {
 	if !m.secrets.Unlocked() {
 		return "", "", ErrVaultLocked
 	}
@@ -149,9 +156,9 @@ func (m *Manager) Resolve(ref store.InfisicalRef) (secret string, fresh Freshnes
 		// machine names that machine's server id. Ask the servers
 		// registered here; the credential is not rewritten (that would
 		// break it on the machine it came from).
-		srv, val, ferr = m.fetchFromAnyServer(ref, path)
+		srv, val, ferr = m.fetchFromAnyServer(ctx, ref, path)
 	} else {
-		val, ferr = m.fetchSecret(*srv, ref.ProjectID, ref.Environment, path, ref.Key)
+		val, ferr = m.fetchSecret(ctx, *srv, ref.ProjectID, ref.Environment, path, ref.Key)
 	}
 	if ferr != nil {
 		if cached, cerr := m.readCache(ref); cerr == nil {
@@ -169,7 +176,7 @@ func (m *Manager) Resolve(ref store.InfisicalRef) (secret string, fresh Freshnes
 // on this machine from the registered servers: the one that answered it
 // last first, then the rest in list order; the first that returns the
 // secret wins and is remembered.
-func (m *Manager) fetchFromAnyServer(ref store.InfisicalRef, path string) (*store.InfisicalServer, string, error) {
+func (m *Manager) fetchFromAnyServer(ctx context.Context, ref store.InfisicalRef, path string) (*store.InfisicalServer, string, error) {
 	servers, err := m.store.ListInfisicalServers()
 	if err != nil {
 		return nil, "", err
@@ -190,7 +197,7 @@ func (m *Manager) fetchFromAnyServer(ref store.InfisicalRef, path string) (*stor
 	}
 	var lastErr error
 	for i := range servers {
-		val, err := m.fetchSecret(servers[i], ref.ProjectID, ref.Environment, path, ref.Key)
+		val, err := m.fetchSecret(ctx, servers[i], ref.ProjectID, ref.Environment, path, ref.Key)
 		if err != nil {
 			// ErrVaultLocked also means "this one's unlock secret is not
 			// stored": only a vault that really locked stops the search.
@@ -213,6 +220,7 @@ func (m *Manager) fetchFromAnyServer(ref store.InfisicalRef, path string) (*stor
 
 // TestLogin verifies a server's API key logs in (used by the Settings button).
 func (m *Manager) TestLogin(serverID string) error {
+	ctx := context.Background()
 	if !m.secrets.Unlocked() {
 		return ErrVaultLocked
 	}
@@ -224,7 +232,7 @@ func (m *Manager) TestLogin(serverID string) error {
 	m.mu.Lock()
 	delete(m.tokens, serverID)
 	m.mu.Unlock()
-	_, err = m.token(*srv)
+	_, err = m.token(ctx, *srv)
 	return err
 }
 
@@ -232,6 +240,7 @@ func (m *Manager) TestLogin(serverID string) error {
 // each environment's secrets recursively so nested folders appear (subject to
 // server-version quirks; see ListSecrets).
 func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
+	ctx := context.Background()
 	if !m.secrets.Unlocked() {
 		return nil, ErrVaultLocked
 	}
@@ -239,15 +248,15 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, err := m.token(*srv)
+	token, err := m.token(ctx, *srv)
 	if err != nil {
 		return nil, err
 	}
-	cl, err := m.newClient(*srv)
+	cl, err := m.newClient(ctx, *srv)
 	if err != nil {
 		return nil, err
 	}
-	projects, err := m.listProjectsRetry(cl, *srv, token)
+	projects, err := m.listProjectsRetry(ctx, cl, *srv, token)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +264,7 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 	for _, p := range projects {
 		g := GroupInfo{ProjectID: p.ID, Name: p.Name}
 		for _, env := range p.Environments {
-			secrets, serr := m.listSecretsRetry(cl, *srv, token, p.ID, env.Slug, "/")
+			secrets, serr := m.listSecretsRetry(ctx, cl, *srv, token, p.ID, env.Slug, "/")
 			if serr != nil {
 				// A project the identity can list but not read secrets in: show
 				// the environment empty rather than failing the whole browse.
@@ -293,18 +302,18 @@ func (m *Manager) DeleteCache(serverID string) {
 }
 
 // fetchSecret reads one secret, retrying once after a re-login on 401.
-func (m *Manager) fetchSecret(srv store.InfisicalServer, projectID, env, path, key string) (string, error) {
-	token, err := m.token(srv)
+func (m *Manager) fetchSecret(ctx context.Context, srv store.InfisicalServer, projectID, env, path, key string) (string, error) {
+	token, err := m.token(ctx, srv)
 	if err != nil {
 		return "", err
 	}
-	cl, err := m.newClient(srv)
+	cl, err := m.newClient(ctx, srv)
 	if err != nil {
 		return "", err
 	}
 	val, err := cl.ReadSecret(token, projectID, env, path, key)
 	if errors.Is(err, errUnauthorized) {
-		if token, err = m.relogin(srv); err != nil {
+		if token, err = m.relogin(ctx, srv); err != nil {
 			return "", err
 		}
 		val, err = cl.ReadSecret(token, projectID, env, path, key)
@@ -312,10 +321,10 @@ func (m *Manager) fetchSecret(srv store.InfisicalServer, projectID, env, path, k
 	return val, err
 }
 
-func (m *Manager) listProjectsRetry(cl *Client, srv store.InfisicalServer, token string) ([]project, error) {
+func (m *Manager) listProjectsRetry(ctx context.Context, cl *Client, srv store.InfisicalServer, token string) ([]project, error) {
 	projects, err := cl.ListProjects(token)
 	if errors.Is(err, errUnauthorized) {
-		if token, err = m.relogin(srv); err != nil {
+		if token, err = m.relogin(ctx, srv); err != nil {
 			return nil, err
 		}
 		projects, err = cl.ListProjects(token)
@@ -323,10 +332,10 @@ func (m *Manager) listProjectsRetry(cl *Client, srv store.InfisicalServer, token
 	return projects, err
 }
 
-func (m *Manager) listSecretsRetry(cl *Client, srv store.InfisicalServer, token, projectID, env, path string) ([]rawSecret, error) {
+func (m *Manager) listSecretsRetry(ctx context.Context, cl *Client, srv store.InfisicalServer, token, projectID, env, path string) ([]rawSecret, error) {
 	secrets, err := cl.ListSecrets(token, projectID, env, path, true)
 	if errors.Is(err, errUnauthorized) {
-		if token, err = m.relogin(srv); err != nil {
+		if token, err = m.relogin(ctx, srv); err != nil {
 			return nil, err
 		}
 		secrets, err = cl.ListSecrets(token, projectID, env, path, true)
@@ -336,7 +345,7 @@ func (m *Manager) listSecretsRetry(cl *Client, srv store.InfisicalServer, token,
 
 // token returns a valid access token for a server, logging in (and caching) when
 // none is held or the cached one is near expiry.
-func (m *Manager) token(srv store.InfisicalServer) (string, error) {
+func (m *Manager) token(ctx context.Context, srv store.InfisicalServer) (string, error) {
 	m.mu.Lock()
 	if ts, ok := m.tokens[srv.ID]; ok && time.Until(ts.expires) > tokenRefreshMargin {
 		tok := ts.token
@@ -344,16 +353,16 @@ func (m *Manager) token(srv store.InfisicalServer) (string, error) {
 		return tok, nil
 	}
 	m.mu.Unlock()
-	return m.relogin(srv)
+	return m.relogin(ctx, srv)
 }
 
 // relogin performs a fresh login and caches the token with its expiry.
-func (m *Manager) relogin(srv store.InfisicalServer) (string, error) {
+func (m *Manager) relogin(ctx context.Context, srv store.InfisicalServer) (string, error) {
 	creds, err := m.lookup(srv.APIKeyRef)
 	if err != nil {
 		return "", err
 	}
-	cl, err := m.newClient(srv)
+	cl, err := m.newClient(ctx, srv)
 	if err != nil {
 		return "", err
 	}

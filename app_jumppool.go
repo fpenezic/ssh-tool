@@ -253,7 +253,7 @@ func (p *jumpPool) acquire(
 				close(e.ready)
 				p.mu.Unlock()
 				cleanup()
-				return nil, nil, "", e.err
+				return nil, nil, "", waitsForVPN(ctx, e.err)
 			}
 			e.client, e.cleanup, e.networkVia = client, cleanup, via
 			close(e.ready)
@@ -288,7 +288,7 @@ func (p *jumpPool) acquire(
 				// that was disconnected: build again.
 				continue
 			}
-			return nil, nil, "", e.err
+			return nil, nil, "", waitsForVPN(ctx, e.err)
 		}
 		if p.entries[key] != e {
 			// It ended between the build and now: build anew.

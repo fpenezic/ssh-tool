@@ -1,6 +1,7 @@
 package bitwarden
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ type fakeSyncer struct {
 	err     error
 }
 
-func (f *fakeSyncer) Sync(_ store.BitwardenServer, _ Credentials) ([]byte, error) {
+func (f *fakeSyncer) Sync(_ context.Context, _ store.BitwardenServer, _ Credentials) ([]byte, error) {
 	atomic.AddInt32(&f.calls, 1)
 	if f.err != nil {
 		return nil, f.err
@@ -205,7 +206,7 @@ func TestManagerSyncRefused(t *testing.T) {
 	}
 	refused("open copy")
 	// A connect right after the refused sync does not change its result.
-	st, err := m.ensureOpen(srv, true)
+	st, err := m.ensureOpen(context.Background(), srv, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +275,7 @@ type hookSyncer struct {
 	urls    []string
 }
 
-func (h *hookSyncer) Sync(srv store.BitwardenServer, _ Credentials) ([]byte, error) {
+func (h *hookSyncer) Sync(_ context.Context, srv store.BitwardenServer, _ Credentials) ([]byte, error) {
 	h.urls = append(h.urls, srv.ServerURL)
 	if h.during != nil {
 		h.during()
@@ -304,7 +305,7 @@ func TestManagerLateAnswerAfterChange(t *testing.T) {
 	}
 	// A caller that read the registration before the change asks the new server.
 	syncer.during = nil
-	if _, err := m.ensureOpen(srv, true); err != nil {
+	if _, err := m.ensureOpen(context.Background(), srv, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := syncer.urls[len(syncer.urls)-1]; got != changed.ServerURL {
