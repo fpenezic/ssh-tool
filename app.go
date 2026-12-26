@@ -3437,10 +3437,11 @@ func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, err
 		return nil, err
 	}
 	defer dav.Close()
+	// In this order: a pull has its vault ready before it records its generation.
+	prevGen, wrote := a.syncGenerationFor(cfg.Transport), false
 	if !force && a.SyncVaultPending() {
 		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
 	}
-	prevGen, wrote := a.syncGenerationFor(cfg.Transport), false
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
 		func(gen int64) error {
@@ -3605,6 +3606,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("apply profile: %w", err)
 	}
+	a.pulledVault = nil // an earlier pull's is older than this store
 	// Snapshots leave cached catalog images out and the rows that wore
 	// them without the pointer: point them at this machine's copies.
 	EventsEmit("catalog_changed", map[string]any{})
@@ -3657,7 +3659,6 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		}
 	}
 	waits := restartNeeded && !a.vault.MaySealOwn()
-	a.pulledVault = nil
 	if waits {
 		// No copy of this machine's own secrets may be left on the disk, so
 		// nothing is staged. An earlier pull's pending vault is older than the
