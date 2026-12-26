@@ -21,7 +21,7 @@
   import { failedIgnore } from "./failedIgnore.svelte";
   import { IconCpu, IconMemory, IconDisk, IconUsers, IconRefresh, IconHost, IconChevronRight, IconChevronDown, IconAlertTriangle, IconFolder } from "./iconMap";
   import { focusActivePane } from "./paneFocus";
-  import { level, levelVar } from "./serverStatsLevel";
+  import { level, levelTextVar, levelVar } from "./serverStatsLevel";
 
   interface Props {
     initial: ServerStats;
@@ -411,8 +411,8 @@
         {#each procs as p (p.pid)}
           <span class="dim">{p.pid}</span>
           <span class="cmd" title={p.command}>{p.command}</span>
-          <span class="num" style={level("cpuPct", p.cpu / 100) !== "ok" ? `color: ${levelVar[level("cpuPct", p.cpu / 100)]}` : ""}>{p.cpu.toFixed(0)}%</span>
-          <span class="num" style={level("mem", p.mem / 100) !== "ok" ? `color: ${levelVar[level("mem", p.mem / 100)]}` : ""}>{p.mem.toFixed(1)}%</span>
+          <span class="num" style={level("cpuPct", p.cpu / 100) !== "ok" ? `color: ${levelTextVar[level("cpuPct", p.cpu / 100)]}` : ""}>{p.cpu.toFixed(0)}%</span>
+          <span class="num" style={level("mem", p.mem / 100) !== "ok" ? `color: ${levelTextVar[level("mem", p.mem / 100)]}` : ""}>{p.mem.toFixed(1)}%</span>
           <span class="user" title={p.user}>{p.user}</span>
           <span class="menu-cell">
             <button class="icon-btn" aria-label="Actions for {p.pid}" onclick={() => (procMenu = procMenu === p.pid ? null : p.pid)}>⋯</button>

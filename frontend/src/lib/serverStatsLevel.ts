@@ -32,6 +32,13 @@ export const levelVar: Record<Level, string> = {
   crit: "var(--red)",
 };
 
+/** The same levels for words and numbers; levelVar is for bars and dots. */
+export const levelTextVar: Record<Level, string> = {
+  ok: "var(--green-text)",
+  warn: "var(--yellow-text)",
+  crit: "var(--red-text)",
+};
+
 /** The fullest filesystem, or null when the probe listed none. A small
  *  root with a full data mount is the case the status bar must not hide. */
 export function fullestPartition(s: ServerStats): DiskPart | null {

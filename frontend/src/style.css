@@ -163,8 +163,9 @@ html.theme-light {
        a glance: what is connected has to stand out in the tree. */
     --blue-text:     #1060ff;
     --green-text:    #0f8400;
-    /* Amber, about 3:1: a yellow dark enough for 4:1 is brown. What it says
-       is never by colour alone (a word, a dot or an icon stands with it). */
+    /* Amber, 3:1 on the page and 2.8:1 on the sidebar: a yellow dark enough
+       for 4:1 is brown. What it says is never by colour alone. On anything
+       darker (--crust, --surface0) use --tint-text. */
     --yellow-text:   #c27a00;
     --red-text:      #d20f39;
     --teal-text:     #007b82;

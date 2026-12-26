@@ -263,7 +263,9 @@
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
   button.save-dirty { background: var(--yellow); color: var(--on-yellow); font-weight: 600; }
+  button.save-dirty:hover:not(:disabled) { background: var(--peach); }
   button.ghost { background: transparent; border-color: var(--surface1); padding: 0.4rem 0.5rem; display: inline-flex; align-items: center; }
   .linklike, .linklike:hover { background: none; }
   .err { color: var(--red-text); margin: 0 0 0.6rem; font-size: var(--fs-sm); }

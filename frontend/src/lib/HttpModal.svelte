@@ -174,10 +174,10 @@
   }
 
   function statusColor(code: number): string {
-    if (code >= 200 && code < 300) return "var(--green)";
-    if (code >= 300 && code < 400) return "var(--blue)";
-    if (code >= 400 && code < 500) return "var(--yellow)";
-    return "var(--red)";
+    if (code >= 200 && code < 300) return "var(--green-text)";
+    if (code >= 300 && code < 400) return "var(--blue-text)";
+    if (code >= 400 && code < 500) return "var(--yellow-text)";
+    return "var(--red-text)";
   }
 
   async function copyBody() {

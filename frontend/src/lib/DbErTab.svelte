@@ -315,8 +315,8 @@
   .tname { font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--text); }
   .cname { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--subtext1); }
   .badge { font: 600 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--blue); }
-  .badge.key { fill: var(--yellow); }
-  .cname.key { fill: var(--yellow); font-weight: 600; }
+  .badge.key { fill: var(--yellow-text); }
+  .cname.key { fill: var(--yellow-text); font-weight: 600; }
   .cname.fk { fill: var(--blue); }
   .ctype { font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--overlay1); }
   .box.dim { opacity: 0.25; }

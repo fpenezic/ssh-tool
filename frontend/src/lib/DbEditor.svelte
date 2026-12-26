@@ -35,7 +35,7 @@
     { tag: [tags.string, tags.special(tags.string)], color: "var(--green)" },
     { tag: [tags.number, tags.bool, tags.null], color: "var(--peach)" },
     { tag: tags.comment, color: "var(--overlay1)", fontStyle: "italic" },
-    { tag: [tags.typeName, tags.standard(tags.name)], color: "var(--yellow)" },
+    { tag: [tags.typeName, tags.standard(tags.name)], color: "var(--yellow-text)" },
     { tag: tags.operator, color: "var(--sky)" },
     { tag: [tags.special(tags.name), tags.quote], color: "var(--teal)" },
   ]);

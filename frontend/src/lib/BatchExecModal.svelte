@@ -566,7 +566,7 @@
     font-weight: 600;
   }
   .pill.ok { background: var(--surface0); color: var(--green-text); }
-  .pill.warn { background: var(--surface0); color: var(--yellow-text); }
+  .pill.warn { background: var(--surface0); color: var(--tint-text, var(--yellow-text)); }
   .pill.bad { background: var(--surface0); color: var(--red-text); }
   .dim { color: var(--overlay0); font-size: var(--fs-xs); }
   .summary .spacer { flex: 1; }

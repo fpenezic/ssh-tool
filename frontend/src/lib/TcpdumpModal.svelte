@@ -749,30 +749,30 @@
 
   function sevColor(sev: string): string {
     switch (sev) {
-      case "error": return "var(--red)";
-      case "warn": return "var(--yellow)";
-      default: return "var(--blue)";
+      case "error": return "var(--red-text)";
+      case "warn": return "var(--yellow-text)";
+      default: return "var(--blue-text)";
     }
   }
 
   function protoColor(proto: string): string {
     switch (proto) {
-      case "tcp": return "var(--blue)";
-      case "udp": return "var(--green)";
-      case "icmp": return "var(--yellow)";
-      case "icmpv6": return "var(--yellow)";
-      case "arp": return "var(--mauve)";
-      case "dhcp": return "var(--sapphire)";
-      case "dns": return "var(--teal)";
-      case "tls": return "var(--pink)";
-      case "http": return "var(--peach)";
+      case "tcp": return "var(--blue-text)";
+      case "udp": return "var(--green-text)";
+      case "icmp": return "var(--yellow-text)";
+      case "icmpv6": return "var(--yellow-text)";
+      case "arp": return "var(--mauve-text)";
+      case "dhcp": return "var(--sapphire-text)";
+      case "dns": return "var(--teal-text)";
+      case "tls": return "var(--pink-text)";
+      case "http": return "var(--peach-text)";
       case "ssh": return "var(--lavender)";
       case "ntp": return "var(--rosewater)";
       case "snmp": return "var(--maroon)";
       case "ldap": return "var(--flamingo)";
-      case "smb": return "var(--red)";
+      case "smb": return "var(--red-text)";
       case "mqtt": return "var(--sky)";
-      case "cwmp": return "var(--mauve)";
+      case "cwmp": return "var(--mauve-text)";
       default: return "var(--subtext0)";
     }
   }

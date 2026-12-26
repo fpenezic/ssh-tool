@@ -103,7 +103,7 @@
   h1 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
   p { margin: 0.4rem 0; font-size: var(--fs-sm); line-height: 1.5; }
   .summary { color: var(--overlay1); font-size: var(--fs-sm); font-weight: 600; }
-  .warn { background: var(--crust); border-left: 3px solid var(--yellow); color: var(--yellow-text); font-size: var(--fs-sm); padding: 0.4rem 0.6rem; border-radius: var(--r-sm); margin: 0.4rem 0; }
+  .warn { background: var(--crust); border-left: 3px solid var(--yellow); color: var(--tint-text, var(--yellow-text)); font-size: var(--fs-sm); padding: 0.4rem 0.6rem; border-radius: var(--r-sm); margin: 0.4rem 0; }
   .cols { display: grid; grid-template-columns: 3fr 2fr; gap: 0.6rem; min-height: 0; flex: 1 1 auto; overflow: hidden; margin: 0.4rem 0; }
   .box { overflow-y: auto; border: 1px solid var(--surface0); border-radius: var(--r-sm); background: var(--mantle); padding: 0.5rem 0.7rem; font-size: var(--fs-sm); }
   .section-label { display: flex; gap: 0.4rem; align-items: center; color: var(--subtext0); font-size: var(--fs-xs); letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 0.3rem; }

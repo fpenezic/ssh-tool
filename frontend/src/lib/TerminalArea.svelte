@@ -1630,6 +1630,7 @@
             <span
               class="group-chip"
               style:background={t.groupColor ?? "var(--surface1)"}
+              style:color={t.groupColor === "var(--yellow)" ? "var(--on-yellow)" : undefined}
               title="Group: {t.groupName}"
             >{t.groupName}</span>
           {/if}
