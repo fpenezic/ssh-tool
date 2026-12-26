@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
+
+	"ssh-tool/internal/dbx"
+	"ssh-tool/internal/kafka"
 )
 
 // A Database tab is drawn connected only while its server answers. The
@@ -29,7 +33,7 @@ type DbAlive struct {
 }
 
 func (a *App) dbWatch(id string, dh *dbHandle) {
-	watchAlive(dh.stop, dbAliveEvery, dh.gate, func(ctx context.Context) error { return dh.lazy.Explain(dh.h.Ping(ctx)) },
+	watchAlive(dh.stop, dbAliveEvery, dh.gate, &dh.noLogin, dbx.LoginRefused, func(ctx context.Context) error { return dh.lazy.Explain(dh.h.Ping(ctx)) },
 		func(msg string) {
 			a.dbMu.Lock()
 			dh.down = msg
@@ -40,7 +44,7 @@ func (a *App) dbWatch(id string, dh *dbHandle) {
 
 // kafkaWatch is dbWatch for a Kafka tab ("kafka_alive").
 func (a *App) kafkaWatch(id string, kc *kafkaCluster) {
-	watchAlive(kc.stop, dbAliveEvery, kc.gate, func(ctx context.Context) error { return kc.lazy.Explain(kc.cluster.Alive(ctx)) },
+	watchAlive(kc.stop, dbAliveEvery, kc.gate, &kc.noLogin, kafka.LoginRefused, func(ctx context.Context) error { return kc.lazy.Explain(kc.cluster.Alive(ctx)) },
 		func(msg string) {
 			a.kafkaMu.Lock()
 			kc.down = msg
@@ -50,8 +54,10 @@ func (a *App) kafkaWatch(id string, kc *kafkaCluster) {
 }
 
 // watchAlive pings until stop: every answer goes to note ("" = alive), the
-// first one and every change to changed.
-func watchAlive(stop <-chan struct{}, every time.Duration, gate *transportGate, ping func(context.Context) error, note, changed func(msg string)) {
+// first one and every change to changed. After a login the server refused it
+// waits until noLogin is cleared (a request of the user's): with a password
+// that was changed meanwhile, every further try counts towards a lock.
+func watchAlive(stop <-chan struct{}, every time.Duration, gate *transportGate, noLogin *atomic.Bool, refused func(error) bool, ping func(context.Context) error, note, changed func(msg string)) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	last := ""
@@ -62,7 +68,7 @@ func watchAlive(stop <-chan struct{}, every time.Duration, gate *transportGate, 
 			return
 		case <-t.C:
 		}
-		if gate.waiting() {
+		if gate.waiting() || noLogin.Load() {
 			continue // still on the way there, maybe asking the user
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), dbAliveTimeout)
@@ -76,6 +82,7 @@ func watchAlive(stop <-chan struct{}, every time.Duration, gate *transportGate, 
 		msg := ""
 		if err != nil {
 			msg = err.Error()
+			noLogin.Store(refused(err))
 		}
 		note(msg)
 		if first || (msg == "") != (last == "") {

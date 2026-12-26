@@ -1,0 +1,27 @@
+package dbx
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestLoginRefused(t *testing.T) {
+	for msg, want := range map[string]bool{
+		`FATAL: password authentication failed for user "ops" (SQLSTATE 28P01)`: true,
+		"Error 1045 (28000): Access denied for user 'ops'@'192.0.2.1'":          true,
+		"ORA-01017: invalid username/password; logon denied":                    true,
+		"mssql: login error: Login failed for user 'ops'.":                      true,
+		"WRONGPASS invalid username-password pair or user is disabled.":         true,
+		"dial tcp 192.0.2.1:5432: connect: connection refused":                  false,
+		"read tcp 127.0.0.1:401->192.0.2.1:5432: i/o timeout":                   false,
+		"FATAL: the database system is starting up (SQLSTATE 57P03)":            false,
+		"Error 1040 (HY000): Too many connections":                              false,
+	} {
+		if got := LoginRefused(errors.New(msg)); got != want {
+			t.Errorf("%s: %v", msg, got)
+		}
+	}
+	if LoginRefused(nil) {
+		t.Error("nil")
+	}
+}

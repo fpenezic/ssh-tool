@@ -343,7 +343,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			continue
 		}
 		o := e.overrides()
-		folder.Trim(e.Name, &o, "")
+		listed := folder.Trim(e.Name, &o, "")
 		in := store.NewConnection{Name: e.Name, Hostname: e.Host, Overrides: o}
 		if e.KeyFile != "" {
 			in.Notes = "PuTTY key file (not imported): " + e.KeyFile
@@ -357,6 +357,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			sum.Warnings = append(sum.Warnings, fmt.Sprintf("create %s: %v", e.Name, err))
 			continue
 		}
+		listed()
 		sum.ConnectionsCreated++
 		ids[e.Name], created[e.Name] = c.ID, true
 		made = append(made, c.ID)
@@ -377,10 +378,11 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			hops := proxyHops(*e.Proxy, e.Name, entries, sessions, ids, 0)
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
-			folder.Trim(e.Name, &o, carry.HopNames(hops))
+			listed := folder.Trim(e.Name, &o, carry.HopNames(hops))
 			if err := carry.SetRoute(db, e.Name, ids[e.Name], o, made); err != nil {
 				return nil, err
 			}
+			listed()
 			if slices.ContainsFunc(hops, func(h carry.Hop) bool { return h.ID != "" }) {
 				sum.JumpLinked++
 			}

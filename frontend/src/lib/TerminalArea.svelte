@@ -682,8 +682,9 @@
     if (!ids.length) return;
     const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
     const live = [...new Set(ids.flatMap(tabSessionIdArr))].filter((sid) => {
-      const st = sessions.tabs.find((s) => s.sessionId === sid)?.status;
-      return st && st !== "disconnected" && st !== "error";
+      const s = sessions.tabs.find((x) => x.sessionId === sid);
+      // A Kafka or Database tab in red still holds its consumers and queries.
+      return !!s && s.status !== "disconnected" && (s.status !== "error" || s.kind === "kafka" || s.kind === "db");
     }).length;
     const whole = workspaces.list.filter((w) => {
       const own = workspaces.tabsOf(w.id);

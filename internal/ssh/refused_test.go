@@ -51,6 +51,18 @@ func TestRefusedLoginNamesTheJumpHost(t *testing.T) {
 	if got == nil || *got != (RefusedLogin{User: "gate", ConnectionID: "b1", Jump: "edge", RefusedPassword: true}) {
 		t.Fatalf("%+v", got)
 	}
+	// A code alone, or next to the password, is not the password; a key that
+	// was never sent (an empty agent) was not refused.
+	for tried, fill := range map[string]*kiAutofill{
+		"[none keyboard-interactive]":  {totpUsed: true},
+		"[none keyboard-interactive] ": {pwUsed: true, totpUsed: true},
+		"[none publickey]":             nil,
+	} {
+		got := refusedOf(nil, refusedLogin(errAuth(tried), &hopLogin{credentialID: "k", fill: fill}, "ops", nil, true), "c1")
+		if got.RefusedPassword || got.RefusedKey != "" {
+			t.Errorf("%s: %+v", tried, got)
+		}
+	}
 	if refusedOf(nil, errAuth("x"), "c1") != nil {
 		t.Fatal("an unmarked error is no refused login")
 	}

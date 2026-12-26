@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -378,6 +379,13 @@ func (h *Handle) Ping(ctx context.Context) error {
 	_, err := h.eng.info(ctx)
 	return err
 }
+
+// loginRefusedRe: how the engines say that the login is wrong or locked.
+var loginRefusedRe = regexp.MustCompile(`SQLSTATE 28|Error 1045\b|ORA-(01017|28000|28001)\b|\bLogin failed for user|WRONGPASS|SQL30082N|(?i:authentication.failed|failed to authenticate)|\b401 Unauthorized|HTTP 401\b`)
+
+// LoginRefused reports that the server answered and refused the login: asking
+// again with the same one only locks the account.
+func LoginRefused(err error) bool { return err != nil && loginRefusedRe.MatchString(err.Error()) }
 
 type pinger interface {
 	ping(ctx context.Context) error

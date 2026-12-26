@@ -291,15 +291,7 @@ their own, but not ones that only inherit their folder's.
 - Before you press **Apply**, a table lists what changes in the logins: connection, value now and value after, the first 100 of them, and how many stay as they are. Connections from a catalog are left out.
 - Batch panel also exposes:
   - **Connect all** - opens a terminal tab per selected connection.
-  - **▶ Run command...** - fan out a single one-off command to every
-    selected connection in parallel. No PTY, no terminal tab; each
-    host opens its own quiet SSH chain, runs the command, returns
-    stdout/stderr/exit. Useful for "uptime" / "df -h" / "systemctl
-    status nginx" across a flotilla. Capped at 8 concurrent
-    connections; per-stream output capped at 1 MiB; default
-    per-host timeout 60 s. Save the command as a snippet straight
-    from the modal so the next run is one click.
-    Also in the right-click menu of a single server or a folder.
+  - **▶ Run command...** - fan out a single one-off command to every selected connection in parallel. No PTY, no terminal tab; each host opens its own quiet SSH chain, runs the command, returns stdout/stderr/exit. Useful for "uptime" / "df -h" / "systemctl status nginx" across a flotilla. Capped at 8 concurrent connections; per-stream output capped at 1 MiB; default per-host timeout 60 s. Save the command as a snippet straight from the modal so the next run is one click. Also in the right-click menu of a single server or a folder.
 
 ### Fleet tools
 
@@ -1078,12 +1070,7 @@ on a suggestion forgets it.
   ellipsis on long names.
 - Active tab gets a 2 px blue underline so it's findable across
   rows.
-- Right-click on a tab: **Duplicate tab**, **Detach to new window**,
-  **Record session** (or **Stop recording**), **Add to broadcast**
-  (or **Remove from broadcast** / **Add remaining panes to
-  broadcast**), **Ungroup tabs** (when grouped), **Close tab**,
-  **Close other tabs**, **Close all tabs** (also in the quick palette).
-  The last two ask first when sessions are open, and leave hidden tabs.
+- Right-click on a tab: **Duplicate tab**, **Detach to new window**, **Record session** (or **Stop recording**), **Add to broadcast** (or **Remove from broadcast** / **Add remaining panes to broadcast**), **Ungroup tabs** (when grouped), **Close tab**, **Close other tabs**, **Close all tabs** (also in the quick palette). The last two ask first when sessions are open, and leave hidden tabs.
 - With several tabs selected (Ctrl/Cmd+click, Shift+click), right-click
   one of them for actions on all of them, among them **Upload file to N
   tabs...**, **Download files from N tabs...** and **Reconnect N tabs**.
