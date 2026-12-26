@@ -145,7 +145,7 @@ func TestCopyNamesThatArePaths(t *testing.T) {
 	}{
 		{`dev-disk\x2d1.device`, "/srv", true}, {`a..b\c`, "/srv", true}, {"a:b", "/srv", true}, {"x/y", "/C:/data", true},
 		{`..\..\x`, "/srv", false}, {`a\..`, "/srv", false}, {`d/a\../x`, "/srv", false},
-		{`a\b`, "/C:/data", false}, {"C:x", "/C:/data", false}, {`a\b`, "D:/data", false},
+		{`a\b`, "/C:/data", false}, {"C:x", "/C:/data", false}, {`a\b`, "D:/data", false}, {"a:b", "/a:archive", true}, {"a:b", "/C:", false},
 	} {
 		if err := c.nameFits(x.name, x.dir); (err == nil) != x.ok {
 			t.Errorf("%s into %s: %v", x.name, x.dir, err)

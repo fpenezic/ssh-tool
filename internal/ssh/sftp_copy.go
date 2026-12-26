@@ -160,7 +160,7 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 func (c *copier) nameFits(name, dir string) error {
 	// OpenSSH for Windows says /C:/Users/x.
 	d := strings.TrimPrefix(dir, "/")
-	windows := len(d) > 1 && d[1] == ':'
+	windows := len(d) > 1 && d[1] == ':' && (len(d) == 2 || d[2] == '/' || d[2] == '\\') && (d[0]|0x20 >= 'a' && d[0]|0x20 <= 'z')
 	if windows && strings.ContainsAny(name, `\:`) || strings.Contains(name, `\`) && slices.Contains(strings.FieldsFunc(name, func(r rune) bool { return r == '\\' || r == '/' }), "..") {
 		return fmt.Errorf("refusing %q: the target server could take the name for a path", name)
 	}

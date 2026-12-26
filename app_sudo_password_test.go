@@ -81,7 +81,7 @@ func TestSudoPasswordStaysWithItsServer(t *testing.T) {
 			a.sessionMeta = map[string]sessionMetaEntry{}
 			a.pool = sshlayer.NewPool()
 			a.connectCancels = map[string]*connectCancel{}
-			a.forwards = NewApp().forwards
+			a.forwards = sshlayer.NewForwardPool()
 			p, key, got := hostA(t)
 			if err := a.db.UpsertKnownHost("127.0.0.1", p, key.Type(), base64.StdEncoding.EncodeToString(key.Marshal()), gossh.FingerprintSHA256(key)); err != nil {
 				t.Fatal(err)
@@ -105,6 +105,10 @@ func TestSudoPasswordStaysWithItsServer(t *testing.T) {
 			res, err := a.sshConnectWith(context.Background(), c.ID, "", "", "", true, false, launchOpts{})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if sess, ok := a.pool.Get(res.SessionID); ok {
+				sess.SetOnClose(func(string) {}) // the rest of the app is not here
+				defer sess.Disconnect()
 			}
 			if tc.edit {
 				b := "b.example.com"

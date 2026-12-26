@@ -6182,6 +6182,16 @@ export function SyncTransportSet(transport) {
 }
 
 /**
+ * SyncVaultPending is the state of a pulled vault that is not applied yet: ""
+ * for none, "start" when the next start applies it, "waits" when only its
+ * passphrase does.
+ * @returns {$CancellablePromise<string>}
+ */
+export function SyncVaultPending() {
+    return $Call.ByID(2350460241);
+}
+
+/**
  * @param {string} sessionID
  * @returns {$CancellablePromise<$models.TcpdumpActiveInfo | null>}
  */

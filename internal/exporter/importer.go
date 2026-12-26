@@ -617,6 +617,9 @@ func Apply(
 				sum.FoldersUpdated = append(sum.FoldersUpdated, f.Name)
 				folderIDMap[f.ID] = existing.ID
 				folderWritten[f.ID] = true
+				if opts.DryRun && f.Dynamic != nil { // for its warnings
+					remapDynCredRefs(f.Dynamic.Config, resolveAuthRef, sum, f.Name)
+				}
 				if !opts.DryRun {
 					settings, dropped := remapAuthRefInSettings(f.Settings, resolveAuthRef)
 					noteDropped(dropped)

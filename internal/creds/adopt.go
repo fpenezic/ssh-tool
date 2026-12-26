@@ -9,6 +9,9 @@ import (
 	"sync"
 )
 
+// ErrVaultChanged: see AdoptSnapshotVault.
+var ErrVaultChanged = errors.New("something was saved in this vault since the pull")
+
 // AdoptSnapshotVault makes the vault of a pulled snapshot this machine's own,
 // its passphrase included: the newer profile carries a new passphrase, and
 // that one counts from here on. The accounts that belong to this machine
@@ -16,7 +19,10 @@ import (
 // file write, so a failure leaves the vault as it was. ErrWrongPassphrase when
 // passphrase does not open the snapshot. It returns the SyncFingerprint of what
 // it wrote: read from the file later, that could hold another save already.
-func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) (string, error) {
+//
+// was, if not "", is the SyncFingerprint this vault must still have:
+// ErrVaultChanged when something was saved since, and nothing is replaced.
+func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase, was string) (string, error) {
 	src, err := UnlockVault(srcVaultPath, passphrase)
 	if err != nil {
 		return "", err
@@ -47,7 +53,7 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) (string, err
 		return "", errors.New("vault is locked; unlock it first")
 	}
 	before := v.file.Accounts()
-	fp, err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase)
+	fp, err := v.file.replaceAll(next, isVaultMachineLocalAccount, passphrase, was)
 	if err != nil {
 		return "", err
 	}
@@ -68,13 +74,17 @@ func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase string) (string, err
 }
 
 // replaceAll writes the vault anew under passphrase: entries, plus the present
-// ones keep says yes to.
-func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase string) (string, error) {
+// ones keep says yes to. was: see AdoptSnapshotVault; looked at with the lock
+// every write takes.
+func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) bool, passphrase, was string) (string, error) {
 	if passphrase == "" {
 		return "", errors.New("vault: empty passphrase")
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if was != "" && fingerprintOf(v.file.Entries) != was {
+		return "", ErrVaultChanged
+	}
 	kdf, err := freshKDFParams()
 	if err != nil {
 		return "", err

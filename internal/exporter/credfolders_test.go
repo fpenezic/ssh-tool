@@ -719,6 +719,10 @@ func TestPathsOnOtherComputersAreCleared(t *testing.T) {
 			t.Errorf("dry run %v: %d warnings in %q", dry, n, sum.Warnings)
 		}
 	}
+	sum, err := Apply(src, arc, ImportOptions{DryRun: true, Conflict: ConflictOverwrite, LinkExistingCredentials: true}, rejectSecrets)
+	if err != nil || len(sum.FoldersUpdated) != 2 || !strings.Contains(strings.Join(sum.Warnings, " "), "the inventory file") {
+		t.Errorf("overwrite preview: %v %+v", err, sum)
+	}
 	dyns, _ := dst.ListDynamicFolders()
 	paths := map[any]int{}
 	for _, d := range dyns {
