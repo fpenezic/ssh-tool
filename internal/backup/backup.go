@@ -416,15 +416,19 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	// A stolen pending-restore/ directory alone is useless: without
 	// the host machine, OpenForMachine() fails AEAD verify and the
 	// staged files stay sealed.
-	sealedPass, err := creds.SealForMachine([]byte(passphrase))
-	if err != nil {
-		return fmt.Errorf("backup: seal pending passphrase: %w", err)
+	// Not for a stage that waits: no start opens that one, and whoever applies
+	// it has the passphrase (StagedVault).
+	var sealedPass []byte
+	if !vault.Waits {
+		if sealedPass, err = creds.SealForMachine([]byte(passphrase)); err != nil {
+			return fmt.Errorf("backup: seal pending passphrase: %w", err)
+		}
 	}
 	readyJSON, err := json.Marshal(struct {
 		Version             int    `json:"version"`
 		StagedAt            string `json:"staged_at"`
 		Source              string `json:"source"`
-		SealedPassphraseB64 string `json:"sealed_passphrase_b64"`
+		SealedPassphraseB64 string `json:"sealed_passphrase_b64,omitempty"`
 		VaultOnly           bool   `json:"vault_only,omitempty"`
 		Waits               bool   `json:"waits,omitempty"`
 		VaultWas            string `json:"vault_was,omitempty"`
@@ -485,8 +489,9 @@ const ownFile = "own.sealed"
 
 // StagedVault writes the vault of a pending vault-only stage to a file and
 // returns its path (the caller removes it), so it can be applied without the
-// restart. ErrNoStagedVault when none is pending.
-func StagedVault(storeDBPath string) (string, error) {
+// restart. ErrNoStagedVault when none is pending. passphrase is the snapshot's,
+// for a stage that waits: it has none with it.
+func StagedVault(storeDBPath, passphrase string) (string, error) {
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	dir := filepath.Join(filepath.Dir(storeDBPath), PendingDir)
@@ -497,10 +502,11 @@ func StagedVault(storeDBPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sealed, _ := parseReadyFlag(raw)
-	pass, err := creds.OpenForMachine(sealed)
-	if err != nil {
-		return "", fmt.Errorf("backup: unseal pending passphrase: %w", err)
+	pass := []byte(passphrase)
+	if sealed, none := parseReadyFlag(raw); !none {
+		if pass, err = creds.OpenForMachine(sealed); err != nil {
+			return "", fmt.Errorf("backup: unseal pending passphrase: %w", err)
+		}
 	}
 	blob, err := os.ReadFile(filepath.Join(dir, "vault.enc.enc"))
 	if err != nil {
@@ -557,7 +563,7 @@ func StagedVaultWas(storeDBPath string) string {
 }
 
 // HoldStagedVault turns a pending vault-only stage into one that waits, and
-// removes the copy of this machine's own secrets from it.
+// removes from it the copy of this machine's own secrets and the passphrase.
 func HoldStagedVault(storeDBPath string) error {
 	stageMu.Lock()
 	defer stageMu.Unlock()
@@ -575,6 +581,7 @@ func HoldStagedVault(storeDBPath string) error {
 			return err
 		}
 		ready["waits"] = true
+		delete(ready, "sealed_passphrase_b64")
 		if raw, err = json.Marshal(ready); err != nil {
 			return err
 		}

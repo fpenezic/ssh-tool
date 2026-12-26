@@ -148,6 +148,9 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 			return nil, err
 		}
 	}
+	if stoppedSince(id, asked) { // while the VPN was asked about
+		return nil, errStoppedByUser
+	}
 	port, given, err := a.takeBrowserProxy(row)
 	if err != nil {
 		return nil, err

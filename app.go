@@ -3849,7 +3849,14 @@ func (a *App) adoptWaitingVault(passphrase string) {
 
 // was: see creds.AdoptSnapshotVault.
 func (a *App) syncAdoptVaultLocked(passphrase, was string) (string, error) {
-	path, err := backup.StagedVault(store.DefaultPath())
+	phrase, _, err := a.vault.Get(syncVaultPassphraseKey)
+	if err != nil {
+		return "", err
+	}
+	path, err := backup.StagedVault(store.DefaultPath(), phrase)
+	if backup.StagedVaultWaits(store.DefaultPath()) && err != nil {
+		return "", fmt.Errorf("%w. If the sync passphrase was changed since that pull, pull again", err)
+	}
 	if err != nil {
 		return "", err
 	}

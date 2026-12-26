@@ -71,6 +71,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **An import leaves to the folder what the folder already gives.** A `~/.ssh/config` or PuTTY import into a folder with a username, port or jump host no longer writes the same value on every connection, where a later change on the folder would not reach it. The summary lists what was left to the folder and what is written on the connections.
 - **The jump host of an import can move to the folder.** When several imported connections go through the same jump host, the summary offers to put it on the folder; what goes without one stays that way.
 - **Add the keys after a `~/.ssh/config` import.** The summary lists each key file with the servers that use it; **Add key** puts it into the vault as one credential and sets it on those servers that have no login yet. It asks for the passphrase when the key has one.
+- **Files on another computer are not taken over from an archive.** The path of a key or an inventory file on a network share (`\\host\share`) is cleared with a warning, in the preview too: set it yourself if you want it. **Add key** after a `~/.ssh/config` import does not read from there either. WSL paths and drive letters work.
 
 ### Log tail
 
@@ -93,6 +94,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A VPN that stops answering later** turns yellow too and says "not answering", with the time it was last heard.
 - **Connect & start starts that one forward**, without a terminal and without the connection's other forwards. It ends with **Stop**.
 - **A bookmark opens web addresses only**, `http` and `https`.
+- **After Disconnect the browser of a VPN keeps its port** until you close it, so nothing else on this computer gets its pages. They load again once you open the browser anew.
 
 ### Databases and Kafka
 
@@ -112,6 +114,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **An upload that broke off** no longer risks a gap in the file when it is resumed.
 - **Copy to server** picks no server for you, and says how to get one into the list. A finished copy stays visible longer.
 - **An upload starts a new partial file** when something else than a partial file has its name on the server.
+- **Names that a Windows server would read as a path** are refused when files are copied from one server to another.
 
 ### Editor and display
 
@@ -141,6 +144,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **The saved password answers sudo only on the server it belongs to.** After you point a connection at another server, a log tail, packet capture or service action in a session that is still on the old one asks for the password.
 - **Cancelled at the pull, the new vault passphrase is asked for at the next unlock** when auto-unlock is off, and your own logins stay until then.
 - **The host key question ignores a click in its first moment**, which may have been meant for the question before it.
+- **Push waits for the passwords of the last pull.** While they are not applied here, a push is refused and says so. Settings > Sync says when applying them would replace what you saved since.
 
 ### Shared catalogs
 
