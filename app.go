@@ -3761,6 +3761,11 @@ func (a *App) refreshStagedOwn() {
 // the sign-in). Call with stagedOwnMu held.
 func (a *App) refreshStagedOwnLocked() bool {
 	if !backup.PendingVaultOnly(store.DefaultPath()) {
+		if !a.vault.MaySealOwn() { // a copy a failed stage left
+			if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+				log.Printf("sync: %v", err)
+			}
+		}
 		return true
 	}
 	var own []byte
