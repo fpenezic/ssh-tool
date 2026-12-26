@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ssh-tool/internal/backup"
@@ -157,6 +158,9 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			if err := v.Put("keepass:x", "own"); err != nil {
 				t.Fatal(err)
 			}
+			if err := v.Put(syncVaultPassphraseKey, "phrase"); err != nil {
+				t.Fatal(err)
+			}
 			a := &App{db: db, vault: v}
 			v.OnOwnChange(a.refreshStagedOwn)
 			own, err := v.SealOwnAccounts()
@@ -175,6 +179,9 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 				if _, err := os.Stat(p); !os.IsNotExist(err) {
 					t.Errorf("%s is left: %v", p, err)
 				}
+			}
+			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(sealed), "READY")); err != nil || strings.Contains(string(raw), "sealed_passphrase") {
+				t.Errorf("the sync passphrase is left: %s %v", raw, err)
 			}
 			if done, err := backup.ApplyPending(store.DefaultPath(), creds.DefaultPath()); done || err != nil {
 				t.Fatalf("the start applied it: %v %v", done, err)

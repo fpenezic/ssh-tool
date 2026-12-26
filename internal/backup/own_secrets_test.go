@@ -72,7 +72,7 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	}
 
 	// Without the restart: the waiting vault opens with the new passphrase.
-	staged, err := StagedVault(db2)
+	staged, err := StagedVault(db2, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if _, err := os.Stat(v2 + ".own"); !os.IsNotExist(err) {
 		t.Errorf("the own secrets still wait: %v", err)
 	}
-	if _, err := StagedVault(db2); !errors.Is(err, ErrNoStagedVault) {
+	if _, err := StagedVault(db2, ""); !errors.Is(err, ErrNoStagedVault) {
 		t.Errorf("staged vault after the swap: %v", err)
 	}
 }
