@@ -223,6 +223,9 @@ type App struct {
 	// replaced (CancelFuncs aren't comparable). Guarded by connectCancelsMu.
 	connectCancelsMu sync.Mutex
 	connectCancels   map[string]*connectCancel
+
+	// shellSSH: the local shell's ssh through the app (app_shellssh.go).
+	shellSSH shellSSHState
 	// checksCancelled: runs of "Check connection" whose cancel came, maybe
 	// before the run registered.
 	checksCancelled sync.Map
@@ -529,6 +532,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 func (a *App) ServiceShutdown() error {
 	quitTimed("share server", a.stopShareServer)
 	quitTimed("ci runner", a.ciRunnerStopOnQuit)
+	quitTimed("local shell ssh", a.shellSSHClose)
 	log.Printf("quit: service shutdown done")
 	return nil
 }
@@ -4951,11 +4955,12 @@ func (a *App) LocalConnect(connectionID string) (*LocalShellOpenResult, error) {
 // local-shell launcher and saved local connections. connectionID and
 // name are empty for the ad-hoc launcher.
 func (a *App) openLocalShell(req local.SpawnRequest, connectionID, name string) (*LocalShellOpenResult, error) {
-	sess, err := local.Spawn(req)
+	id := uuid.NewString()
+	sess, endSSH, err := a.spawnShell(id, req)
 	if err != nil {
 		return nil, err
 	}
-	sess.ID = uuid.NewString()
+	sess.ID = id
 	sess.ConnectionID = connectionID
 	sess.Name = name
 
@@ -4977,6 +4982,7 @@ func (a *App) openLocalShell(req local.SpawnRequest, connectionID, name string) 
 	// broadcast group so fan-out from the survivors doesn't hit a
 	// ghost session id (SSH cleanup does the same dance).
 	sess.SetOnClose(func(id string) {
+		endSSH()
 		a.sessionRecordingCleanup(id)
 		a.localPool.Remove(id)
 		// After localPool.Remove, so a share whose last session just closed ends.
@@ -6327,6 +6333,7 @@ var auditedSettings = map[string]string{
 	"share_enabled":      "session sharing",
 	"share_audit_output": "shared-session input logging",
 	"audit_keep_days":    "audit retention",
+	"shell_ssh":          "connections in the local shell",
 }
 
 func (a *App) SettingsSet(key, value string) error {
@@ -6357,6 +6364,9 @@ func (a *App) SettingsSet(key, value string) error {
 			"from":    settingStateLabel(key, prev),
 			"to":      settingStateLabel(key, value),
 		})
+	}
+	if key == "shell_ssh" {
+		a.shellSSHSettingChanged()
 	}
 	// Toggling the MCP bridge takes effect immediately: start the local
 	// listener when enabled, tear it down when disabled.

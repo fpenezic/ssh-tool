@@ -346,6 +346,17 @@ type Session struct {
 	lost string
 }
 
+// Ended reports whether the session is over: its close hook has run, or will
+// without waiting for anything.
+func (s *Session) Ended() bool {
+	select {
+	case <-s.closed:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Session) lostReason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -596,6 +607,12 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 	user, authRef := "", s.AuthRef
 	if s.Username != nil {
 		user = *s.Username
+	}
+	if s.TargetUser != nil {
+		user = *s.TargetUser
+	}
+	if s.TargetNoCred {
+		authRef = nil
 	}
 	if s.TargetNoLogin {
 		user, authRef = "", nil
@@ -922,6 +939,10 @@ func connect(
 			// user gets one prompted for below, after this line runs but
 			// before the server issues its first challenge.
 			material = applyOTPRef(ctx, db, settings, material)
+			if settings.TargetNoOTP && material != nil && material.TOTP != "" {
+				m := *material
+				m.TOTP, material = "", &m
+			}
 			if h.typed == nil {
 				methods = targetAuthMethods(material, settings.PasswordOverride, check == nil, login)
 			}

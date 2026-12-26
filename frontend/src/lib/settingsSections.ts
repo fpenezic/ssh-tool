@@ -78,7 +78,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
   { id: "notifications", title: "Notifications",   group: "General",        keywords: ["toast", "alert", "desktop notification", "osc", "claude", "taskbar", "prompt"] },
   { id: "updates",     title: "Updates",           group: "General",        keywords: ["version", "upgrade", "release", "changelog"] },
   { id: "terminal",    title: "Terminal",          group: "Terminal",       keywords: ["xterm", "font", "webgl", "scrollback", "cursor", "copy", "paste", "timestamp", "color scheme"] },
-  { id: "shells",      title: "Shells",            group: "Terminal",       keywords: ["local shell", "wsl", "powershell", "cmd", "external terminal", "windows terminal"] },
+  { id: "shells",      title: "Shells",            group: "Terminal",       keywords: ["local shell", "wsl", "powershell", "cmd", "external terminal", "windows terminal", "ssh", "scp", "sftp", "git"] },
   { id: "snippets",    title: "Snippets",          group: "Terminal",       keywords: ["commands", "macros"] },
   { id: "workspaces",  title: "Workspaces",        group: "Terminal",       keywords: ["layout", "tabs", "session set"] },
   { id: "recording",   title: "Session recording", group: "Terminal",       keywords: ["asciicast", "asciinema", "capture", "replay"] },

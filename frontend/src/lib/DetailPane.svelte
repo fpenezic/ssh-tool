@@ -17,6 +17,7 @@
   import { flipTri } from "./triSwitch";
   import TagInput from "./TagInput.svelte";
   import { isMobile } from "./platform";
+  import { shellReachInherited } from "./shellReach";
   import { toast } from "./toast.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
   import { writeClipboard, readClipboard } from "./clipboard";
@@ -763,6 +764,7 @@
     sensitive: string;
     disabled: string;
     confirmOpen: string;
+    shellSsh: string;
     verbose: string;
     probeLiveness: string;
     keepalive: string;
@@ -892,6 +894,7 @@
         sensitive: encodeBool(fsrc.settings.sensitive),
         disabled: encodeBool(fsrc.settings.disabled),
         confirmOpen: encodeBool(fsrc.settings.confirm_open),
+        shellSsh: encodeBool(fsrc.settings.shell_ssh),
         verbose: encodeBool(fsrc.settings.verbose),
         probeLiveness: encodeBool(fsrc.settings.probe_liveness),
         keepalive: fsrc.settings.keepalive_interval !== undefined
@@ -940,6 +943,7 @@
       editingFolder.sensitive !== encodeBool(s.sensitive) ||
       editingFolder.disabled !== encodeBool(s.disabled) ||
       editingFolder.confirmOpen !== encodeBool(s.confirm_open) ||
+      editingFolder.shellSsh !== encodeBool(s.shell_ssh) ||
       editingFolder.verbose !== encodeBool(s.verbose) ||
       editingFolder.probeLiveness !== encodeBool(s.probe_liveness) ||
       editingFolder.tunnelOnly !== encodeBool(s.tunnel_only) ||
@@ -998,6 +1002,7 @@
     // Disabled is the user's own: never part of a catalog record edit.
     settings.disabled = recordMode ? undefined : decodeBool(editingFolder.disabled);
     settings.confirm_open = recordMode ? undefined : decodeBool(editingFolder.confirmOpen);
+    settings.shell_ssh = recordMode ? undefined : decodeBool(editingFolder.shellSsh);
     settings.verbose = decodeBool(editingFolder.verbose);
     settings.probe_liveness = decodeBool(editingFolder.probeLiveness);
     settings.tunnel_only = decodeBool(editingFolder.tunnelOnly);
@@ -1214,6 +1219,7 @@
     sensitive: string;
     disabled: string;
     confirmOpen: string;
+    shellSsh: string;
     verbose: string;
     keepalive: string;
     vncEnabled: string;
@@ -1807,6 +1813,7 @@
         sensitive: encodeBool(src.overrides?.sensitive),
         disabled: encodeBool(src.overrides?.disabled),
         confirmOpen: encodeBool(src.overrides?.confirm_open),
+        shellSsh: encodeBool(src.overrides?.shell_ssh),
         verbose: encodeBool(src.overrides?.verbose),
         keepalive: src.overrides?.keepalive_interval !== undefined
           ? String(src.overrides.keepalive_interval)
@@ -1872,6 +1879,7 @@
       editing.sensitive !== encodeBool(o.sensitive) ||
       editing.disabled !== encodeBool(o.disabled) ||
       editing.confirmOpen !== encodeBool(o.confirm_open) ||
+      editing.shellSsh !== encodeBool(o.shell_ssh) ||
       editing.verbose !== encodeBool(o.verbose) ||
       numText(editing.keepalive) !== (o.keepalive_interval !== undefined ? String(o.keepalive_interval) : "") ||
       editing.vncEnabled !== encodeBool(o.vnc_enabled) ||
@@ -1983,6 +1991,7 @@
     overrides.sensitive = decodeBool(editing.sensitive);
     overrides.disabled = recordMode ? undefined : decodeBool(editing.disabled);
     overrides.confirm_open = recordMode ? undefined : decodeBool(editing.confirmOpen);
+    overrides.shell_ssh = recordMode ? undefined : decodeBool(editing.shellSsh);
     overrides.verbose = decodeBool(editing.verbose);
     {
       const k = numText(editing.keepalive);
@@ -2501,6 +2510,20 @@
     toast.err(`${name}${msg}`);
   }
 
+  // What the local shell calls this connection. Read again when the tree
+  // changes: a second one of the same name makes the name longer.
+  let shellName = $state("");
+  $effect(() => {
+    const id = conn?.id;
+    void tree.connections;
+    void tree.folders;
+    shellName = "";
+    if (!id || isMobile) return;
+    let stale = false; // the tree changed again meanwhile
+    api.shellSshName(id).then((n) => { if (!stale) shellName = n; }).catch(console.warn);
+    return () => { stale = true; };
+  });
+
   async function connect() {
     if (!conn || connecting) return;
     // connectOne asks for itself; the one-off login below goes past it.
@@ -2844,6 +2867,12 @@
       <TriState label="Sensitive" bind:value={editingFolder.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
         title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out."
         note="On: off limits to the LLM, writes and deletes confirmed." />
+      {#if !recordMode && !isMobile}
+        {@const inhShell = shellReachInherited(decodeBool(editingFolder.sensitive), tree.foldersAbove(folder.parent_id))}
+        <TriState label="Use in the local shell" bind:value={editingFolder.shellSsh} inherited={inhShell.value} from={inhShell.from}
+          title="Whether ssh, scp, sftp and git in the app's local shell may go to the servers here by name, with the logins the app has. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
+          note="Needs Connections in the local shell on in Settings > Shells." />
+      {/if}
       <div class="span-2"><ColorPicker
         value={editingFolder.colorTag}
         onChange={(v) => { if (editingFolder) editingFolder = { ...editingFolder, colorTag: v }; }}
@@ -3423,6 +3452,12 @@
         <TriState label="Sensitive" bind:value={editing.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
           title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete."
           note="On: off limits to the LLM, writes and deletes confirmed." />
+        {#if !recordMode && !isMobile}
+          {@const inhShell = shellReachInherited(decodeBool(editing.sensitive), tree.foldersAbove(conn.folder_id))}
+          <TriState label="Use in the local shell" bind:value={editing.shellSsh} inherited={inhShell.value} from={inhShell.from}
+            title="Whether ssh, scp, sftp and git in the app's local shell may go here by name, with the login the app has. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
+            note={shellName ? `There it is: ssh ${shellName}` : "Needs Connections in the local shell on in Settings > Shells."} />
+        {/if}
       {/if}
       <div class="span-2"><ColorPicker
         value={editing.colorTag}

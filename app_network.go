@@ -1693,6 +1693,15 @@ func (a *App) wgTrackSession(sess *sshlayer.Session, settings *store.ResolvedSet
 	return pid
 }
 
+// wgHoldFor is wgTrackSession for a session whose close hook releases it. One
+// that has ended meanwhile ran its hook before there was a hold to release.
+func (a *App) wgHoldFor(sess *sshlayer.Session, settings *store.ResolvedSettings) {
+	a.wgTrackSession(sess, settings)
+	if sess.Ended() {
+		a.wgRelease(sess.ID)
+	}
+}
+
 // stopTunnelsOnQuit tears down every running tunnel on app exit. WG
 // devices die with the process anyway, but the NetBird helper
 // processes are separate: closing them cleanly lets the peer

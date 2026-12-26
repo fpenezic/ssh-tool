@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	gossh "golang.org/x/crypto/ssh"
 
 	sshlayer "ssh-tool/internal/ssh"
@@ -53,7 +54,8 @@ func (a *App) sshChanConnect(began context.Context, kind, connectionID string, c
 		// A dropped session clears itself so the next dial connects again.
 		// In a goroutine: the close hook runs inside the session's
 		// close-once, and Invalidate's Disconnect enters it again.
-		sess.SetOnClose(func(string) { go lazy.Invalidate(client) })
+		sess.SetOnClose(func(id string) { a.wgRelease(id); go lazy.Invalidate(client) })
+		a.wgHoldFor(sess, &settings) // or the VPN stops as idle under the open tab
 		lazy.Session.Store(sess)
 		a.recordAudit(kind+".ssh_connect", connectionID, map[string]string{
 			"host": settings.Hostname,
@@ -86,10 +88,18 @@ func (a *App) viaDial(began context.Context, settings *store.ResolvedSettings) f
 		} else {
 			ctx = withBackgroundStart(ctx)
 		}
+		via := ""
+		ctx = context.WithValue(ctx, sshlayer.DialedViaKey{}, &via)
 		c, cleanup, err := sshlayer.DialVia(ctx, a.db, a.vault, settings, addr,
 			a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout())
 		if err != nil {
 			return nil, err
+		}
+		if id := settings.NetworkProfileID; id != nil && via == "tunnel" {
+			// The VPN stays up as long as the connection does.
+			hold, done := "conn:"+uuid.NewString(), cleanup
+			a.wgAcquire(*id, hold)
+			cleanup = func() { done(); a.wgRelease(hold) }
 		}
 		return &cleanupConn{Conn: c, cleanup: cleanup}, nil
 	}

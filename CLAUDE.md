@@ -124,6 +124,7 @@ ssh-tool/
 │  ├─ inventory/           dynamic providers: Proxmox, Hetzner, DO, Linode, Vultr, Scaleway, AWS EC2, Ansible, ~/.ssh/config
 │  ├─ kafka/               Kafka tab: franz-go client dialing through the connection's SSH session
 │  ├─ dbx/                 Database tab: PostgreSQL / MySQL / Oracle / SQL Server / Db2 / ClickHouse / OpenSearch / Redis, sessions, read-only guards
+│  ├─ shellssh/            ssh / scp / git in the local shell through the app: token + caller check, SSH bridge, helper files
 │  ├─ sshchan/             LazySSH: a tab's TCP connections as direct-tcpip channels on one SSH session
 │  ├─ httpc/               HTTP/SOAP probe (used by HttpModal)
 │  ├─ local/               in-app local PTY (Win/Mac/Linux shells)
@@ -174,9 +175,9 @@ task linux:build                   # bin/ssh-tool
 Tests + checks:
 ```bash
 go build ./...
-go test ./...                      # 35 packages carry tests
+go test ./...                      # 36 packages carry tests
 cd frontend && npm run check       # svelte-check, 0 errors expected
-cd frontend && npm run test        # vitest, 64 files / 513 cases
+cd frontend && npm run test        # vitest, 65 files / 516 cases
 ```
 
 The Database tests that need a real server skip unless `DBTEST_PG` /

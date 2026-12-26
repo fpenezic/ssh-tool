@@ -130,6 +130,7 @@ export interface InheritableSettings {
   // Never sent to a catalog.
   disabled?: boolean;
   confirm_open?: boolean;
+  shell_ssh?: boolean; // absent = on, unless Sensitive (shellReach.ts)
   kafka_in_tree?: boolean; // absent = shown
 }
 
@@ -2340,6 +2341,10 @@ export const api = {
       kind: string;
       display: string;
     }>,
+  // Whether to say now that the local shell can use the connections.
+  shellSshOffer: () => G.ShellSSHOffer() as unknown as Promise<boolean>,
+  // What to type after ssh in the local shell; "" = not reachable there.
+  shellSshName: (id: string) => G.ShellSSHName(id) as unknown as Promise<string>,
   // Open a saved "local" connection: a local PTY running its
   // initial_command (telnet client, serial console, "claude", ...).
   localConnect: (connectionId: string) =>

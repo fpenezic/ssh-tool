@@ -60,6 +60,22 @@
   // setting existed the shell inherited the app's own cwd, i.e. the
   // directory the executable lives in.
   let localShellDir = $state("");
+  // ssh, scp and git in the local shell through the app (app_shellssh.go).
+  let shellSsh = $state(false);
+  let shellSshSaved: boolean | null = null; // null until read or first saved
+  let shellSshSaves = Promise.resolve();
+  function saveShellSsh(on: boolean) {
+    shellSsh = on;
+    shellSshSaves = shellSshSaves.then(async () => {
+      try {
+        await api.settingsSet("shell_ssh", on ? "true" : "false");
+        shellSshSaved = on;
+      } catch (e) {
+        if (shellSsh === on) shellSsh = shellSshSaved ?? !on;
+        toast.err(`Not saved: ${errMsg(e)}`);
+      }
+    });
+  }
   let localShellDirTimer: ReturnType<typeof setTimeout> | null = null;
 
   function saveLocalShellDir(v: string) {
@@ -532,6 +548,8 @@
       savedPath = v ?? "";
       browserPersistent = (await api.settingsGet("browser_persistent_profile")) === "true";
       localShellDir = (await api.settingsGet("local_shell_dir")) ?? "";
+      const viaApp = (await api.settingsGet("shell_ssh")) === "true";
+      if (shellSshSaved === null && !shellSsh) shellSsh = shellSshSaved = viaApp;
     } catch (e) {
       console.warn("settings load:", e);
     }
@@ -4306,6 +4324,30 @@
       <strong>WSL</strong> takes a Linux path
       (<code>/srv/app</code>); a Windows path works too and is mapped to
       <code>/mnt/...</code> the way WSL always does.
+    </p>
+
+    <div class="np-h3 np-sp-head">
+      <Switch checked={shellSsh} label="Connections in the local shell" onchange={saveShellSsh} />
+      <h3>Connections in the local shell</h3>
+    </div>
+    <p class="hint">
+      <code>ssh app1</code>, <code>scp file app1:/tmp/</code>, <code>sftp</code> and
+      <code>git clone app1:repo.git</code> in a local shell go to the
+      connection of that name, through the app: with its VPN, jump hosts
+      and saved login. Passwords and keys stay in the app. For new local
+      shells; other terminals get nothing.
+    </p>
+    <p class="hint">
+      Two connections of one name are told apart by their folder:
+      <code>app1.alder</code>. Spaces and brackets become a dash; the Tab
+      key offers the names. A name that is not in
+      the tree goes the usual way, with your <code>~/.ssh/config</code>.
+    </p>
+    <p class="hint">
+      Whatever runs in that shell, an install script or an AI agent too,
+      can use these connections. Folders and connections marked
+      <strong>Sensitive</strong> are left out; <strong>Use in the local
+      shell</strong> on a folder or connection changes it either way.
     </p>
 
     <p class="hint" style="margin-top: 1.5rem;">

@@ -1,8 +1,10 @@
 <script lang="ts">
-  // "Connect VPN office?", for a profile set to ask when something needs it.
+  // A yes or no before something opens: a VPN set to ask, a connection that
+  // asks before the local shell goes to it. From the backend, at any moment.
   import { claimKeyboard } from "./paneFocus";
 
-  let { name, onItsOwn, onRespond }: { name: string; onItsOwn: boolean; onRespond: (answers: string[] | null) => void } = $props();
+  let { title, text, note = "", okLabel, noLabel = "Not now", unasked = false, onRespond }:
+    { title: string; text: string; note?: string; okLabel: string; noLabel?: string; unasked?: boolean; onRespond: (answers: string[] | null) => void } = $props();
 
   $effect(() => claimKeyboard());
 
@@ -23,7 +25,7 @@
     }
     if (e.key === "Escape") { e.preventDefault(); no(); }
     // Asked by nobody here: Enter is most likely for the terminal.
-    else if (e.key === "Enter" && !onItsOwn && e.target === box) { e.preventDefault(); yes(); }
+    else if (e.key === "Enter" && !unasked && e.target === box) { e.preventDefault(); yes(); }
   }
   let box: HTMLDivElement | undefined = $state();
   $effect(() => {
@@ -33,14 +35,14 @@
   });
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" aria-label="Connect VPN {name}?" tabindex="-1" bind:this={box} onkeydown={onKey}>
+<div class="overlay" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={box} onkeydown={onKey}>
   <div class="modal">
-    <h1>Connect VPN {name}?</h1>
-    <p>{onItsOwn ? "A tab that reconnects, or a program that uses the app's proxy, needs it." : "What you are opening goes through it."}</p>
-    {#if onItsOwn}<p class="dim">With Not now nothing of that kind asks again until you connect the VPN or open something that uses it.</p>{/if}
+    <h1>{title}</h1>
+    <p>{text}</p>
+    {#if note}<p class="dim">{note}</p>{/if}
     <div class="row">
-      <button type="button" onclick={no}>Not now</button>
-      <button type="button" class="primary" onclick={yes}>Connect</button>
+      <button type="button" onclick={no}>{noLabel}</button>
+      <button type="button" class="primary" onclick={yes}>{okLabel}</button>
     </div>
   </div>
 </div>

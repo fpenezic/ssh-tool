@@ -234,6 +234,19 @@ tasks:
     cmds:
       - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .
 
+  build:shellhelper:
+    summary: Builds the helper program of the local shell, which the app carries (internal/shellssh)
+    cmds:
+      - cmd: rm -f internal/shellssh/helper/ssh-tool-shell internal/shellssh/helper/ssh-tool-shell.exe
+        platforms: [linux, darwin]
+      - cmd: powershell Remove-Item internal/shellssh/helper/ssh-tool-shell* -ErrorAction SilentlyContinue
+        platforms: [windows]
+      - go build -trimpath -buildvcs=false -ldflags="-s -w" -o internal/shellssh/helper/ssh-tool-shell{{if eq .HELPER_OS "windows"}}.exe{{end}} ./cmd/ssh-tool-shell
+    env:
+      GOOS: '{{.HELPER_OS}}'
+      GOARCH: '{{.ARCH | default ARCH}}'
+      CGO_ENABLED: 0
+
   build:server:
     summary: Builds the application in server mode (no GUI, HTTP server only)
     desc: |
@@ -246,6 +259,8 @@ tasks:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
     cmds:
+      - task: build:shellhelper
+        vars: {HELPER_OS: '{{OS}}'}
       - go build -tags server {{.BUILD_FLAGS}} -o {{.BIN_DIR}}/{{.APP_NAME}}-server{{exeExt}}
     vars:
       BUILD_FLAGS: "{{.BUILD_FLAGS}}"

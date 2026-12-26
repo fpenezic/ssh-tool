@@ -996,7 +996,7 @@ func (c *pubCtx) allFolders() []store.Folder {
 
 // localChoice are settings a publish keeps back (see settings), so there is
 // nothing to review about them.
-var localChoice = map[string]bool{"broadcast_group_id": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true}
+var localChoice = map[string]bool{"broadcast_group_id": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true, "shell_ssh": true}
 
 // inherited lists the values folded onto the root, with where they come
 // from, for review: every one of them is folder level.
@@ -1362,7 +1362,7 @@ func (c *pubCtx) settings(s store.InheritableSettings, kind, u, name string, fol
 		layer["disabled"] = v
 		delete(m, "disabled")
 	}
-	for _, k := range []string{"confirm_open", "kafka_in_tree"} { // the same
+	for _, k := range []string{"confirm_open", "kafka_in_tree", "shell_ssh"} { // the same
 		if v, ok := m[k]; ok {
 			layer[k] = v
 			delete(m, k)
