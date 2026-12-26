@@ -646,7 +646,7 @@ func Connect(
 	connectTimeout time.Duration,
 	progress func(stage string),
 ) (*Session, error) {
-	ctx = WithAnswers(ctx)
+	ctx = AskedNow(ctx)
 	s, err := connect(ctx, db, vault, settings, sink, hostKeyCB, algoLookup, connectTimeout, progress)
 	if dropSilentPrefix(ctx, settings, err) {
 		log.Printf("ssh: %v; signing in to it again", err)

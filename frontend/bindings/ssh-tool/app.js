@@ -6068,10 +6068,13 @@ export function SyncPull() {
  * still applied, the vault is staged and VaultRestartNeeded is returned:
  * the UI asks for the new passphrase (SyncAdoptVault) or leaves it to the
  * next start.
+ * 
+ * onItsOwn: applied by itself, nobody pressed a button.
+ * @param {boolean} onItsOwn
  * @returns {$CancellablePromise<$models.SyncPullLiveResult | null>}
  */
-export function SyncPullLive() {
-    return $Call.ByID(3365936299).then(/** @type {($result: any) => any} */(($result) => {
+export function SyncPullLive(onItsOwn) {
+    return $Call.ByID(3365936299, onItsOwn).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType323($result);
     }));
 }

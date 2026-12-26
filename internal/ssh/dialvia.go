@@ -37,7 +37,6 @@ func DialVia(
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	ctx = WithAnswers(ctx)
 	if len(buildHopChain(settings)) <= 1 {
 		conn, _, err := firstHopDial(ctx, settings, addr, timeout)
 		if err != nil {

@@ -151,6 +151,7 @@ func dbTarget(settings *store.ResolvedSettings, targetID string) (*store.Resolve
 }
 
 func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandleInfo, error) {
+	began := sshlayer.AskedNow(context.Background()) // the credential and the way there
 	resolved, err := resolver.ResolveConnection(a.db, connectionID)
 	if err != nil {
 		return nil, err
@@ -191,7 +192,7 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 	var user, password string
 	if login != nil {
 		user, password = login[0], login[1]
-	} else if user, password, err = a.dbLogin(settings); err != nil {
+	} else if user, password, err = a.dbLogin(began, settings); err != nil {
 		return nil, err
 	}
 	dh := &dbHandle{info: DbHandleInfo{
@@ -219,14 +220,14 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 		}
 		dh.info.Transport = "tunnel"
 		dh.lazy = &sshchan.LazySSH{}
-		dh.lazy.Connect = a.sshChanConnect("db", connectionID, conn, settings, dh.lazy)
+		dh.lazy.Connect = a.sshChanConnect(began, "db", connectionID, conn, settings, dh.lazy)
 		cfg.Dial = dh.lazy.Dial
 	} else {
 		dh.info.Transport = "direct"
 		if settings.JumpHost != nil {
 			dh.info.Transport = "jump:" + settings.JumpHost.Hostname
 		}
-		cfg.Dial = a.viaDial(settings)
+		cfg.Dial = a.viaDial(began, settings)
 	}
 	if settings.DbEngine == dbx.EngineOracle || settings.DbEngine == dbx.EngineDB2 {
 		// Oracle's Database setting is the service to log in to, Db2's the
@@ -269,7 +270,7 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 // its default username, and its password through the same path SSH uses
 // (vault, KeePass, Bitwarden, Infisical). A credential without a password
 // is a login for trust / peer authentication.
-func (a *App) dbLogin(settings *store.ResolvedSettings) (string, string, error) {
+func (a *App) dbLogin(began context.Context, settings *store.ResolvedSettings) (string, string, error) {
 	if settings.DbCredentialRef == nil {
 		return "", "", errDbNeedsLogin
 	}
@@ -287,7 +288,7 @@ func (a *App) dbLogin(settings *store.ResolvedSettings) (string, string, error) 
 	if user == "" {
 		return "", "", fmt.Errorf("database credential %q has no username", cred.Name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), dbCallTimeout)
+	ctx, cancel := context.WithTimeout(began, dbCallTimeout)
 	defer cancel()
 	m, err := sshlayer.ResolveAuth(ctx, cred, a.vault, nil)
 	if err != nil {

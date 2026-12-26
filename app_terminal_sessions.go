@@ -106,10 +106,11 @@ func (a *App) updateTerminalSession(id string, input func(old *store.TerminalSes
 	}
 	// The running session belongs to the user the row switched to before
 	// this edit.
-	settings, err := a.becomeSettings(row.ConnectionID, old)
+	ctx := sshlayer.AskedNow(context.Background())
+	settings, err := a.becomeSettings(ctx, row.ConnectionID, old)
 	login := ""
 	if err == nil {
-		login, err = a.withTargetClientLogin(row.ConnectionID, func(c *gossh.Client) error {
+		login, err = a.withTargetClientLogin(ctx, row.ConnectionID, func(c *gossh.Client) error {
 			return sshlayer.RenameTmuxSession(c, from, to, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
 		})
 	}
@@ -203,7 +204,7 @@ func terminalSessionLock(rowID string) *sync.RWMutex {
 // to have happened. False when the server cannot be asked.
 func (a *App) tmuxRenamed(connectionID string, settings *store.ResolvedSettings, from, to string) bool {
 	seen := false
-	_ = a.withTargetClient(connectionID, func(c *gossh.Client) error {
+	_ = a.withTargetClient(context.Background(), connectionID, func(c *gossh.Client) error {
 		list, err := sshlayer.ListTmuxSessions(c, settings.BecomeUser, settings.BecomeMethod)
 		if err != nil {
 			return err
@@ -223,7 +224,7 @@ func (a *App) tmuxRenamed(connectionID string, settings *store.ResolvedSettings,
 // way a connect fills it, including the password saved on the connection
 // itself (PasswordVaultKey), which the resolver does not see. A row's own
 // Become is laid over it (row nil: the connection's).
-func (a *App) becomeSettings(connectionID string, row *store.TerminalSession) (*store.ResolvedSettings, error) {
+func (a *App) becomeSettings(ctx context.Context, connectionID string, row *store.TerminalSession) (*store.ResolvedSettings, error) {
 	settings, err := a.resolveAnyConnection(connectionID)
 	if err != nil {
 		return nil, err
@@ -235,7 +236,7 @@ func (a *App) becomeSettings(connectionID string, row *store.TerminalSession) (*
 	// A tunnel-only connection's flag is about its own default action; a
 	// tmux command on its host still switches users the same way.
 	settings.TunnelOnly = false
-	a.prepareBecome(context.Background(), settings, connectionID)
+	a.prepareBecome(ctx, settings, connectionID)
 	return settings, nil
 }
 
@@ -540,11 +541,12 @@ func (a *App) endTerminalSession(connectionID, rowName string, row *store.Termin
 	if err != nil {
 		return err
 	}
-	settings, err := a.becomeSettings(connectionID, row)
+	ctx := sshlayer.AskedNow(context.Background())
+	settings, err := a.becomeSettings(ctx, connectionID, row)
 	if err != nil {
 		return err
 	}
-	err = a.withTargetClient(connectionID, func(c *gossh.Client) error {
+	err = a.withTargetClient(ctx, connectionID, func(c *gossh.Client) error {
 		return sshlayer.KillTmuxSession(c, name, settings.BecomeUser, settings.BecomeMethod, settings.BecomePassword)
 	})
 	if err == nil {
@@ -713,14 +715,14 @@ func (a *App) attachedTmuxNames() map[string]bool {
 
 // withTargetClient runs fn on an SSH client to the connection's host: one
 // this app already has, else a short shell-less connect closed afterwards.
-func (a *App) withTargetClient(connectionID string, fn func(*gossh.Client) error) error {
-	_, err := a.withTargetClientLogin(connectionID, fn)
+func (a *App) withTargetClient(ctx context.Context, connectionID string, fn func(*gossh.Client) error) error {
+	_, err := a.withTargetClientLogin(ctx, connectionID, fn)
 	return err
 }
 
 // withTargetClientLogin is withTargetClient plus the login (endpointLogin)
 // of the client fn ran on, "" when none was reached.
-func (a *App) withTargetClientLogin(connectionID string, fn func(*gossh.Client) error) (string, error) {
+func (a *App) withTargetClientLogin(ctx context.Context, connectionID string, fn func(*gossh.Client) error) (string, error) {
 	if s, login := a.openSessionLogin(connectionID); s != nil {
 		if c := s.TargetClient(); c != nil {
 			return login, fn(c)
@@ -742,7 +744,7 @@ func (a *App) withTargetClientLogin(connectionID string, fn func(*gossh.Client) 
 			settings.Username = cred.DefaultUsername
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sshChanNullSink{},
 		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -45,7 +46,7 @@ func TestCheckOneTLS(t *testing.T) {
 
 	a := &App{}
 	j := TLSCertResult{Hostname: "localhost", Port: port}
-	a.checkOneTLS(&j, nil)
+	a.checkOneTLS(context.Background(), &j, nil)
 	if j.State != "ok" || j.NotAfter == 0 || j.DaysLeft <= 0 {
 		t.Fatalf("result = %+v", j)
 	}
@@ -55,13 +56,13 @@ func TestCheckOneTLS(t *testing.T) {
 
 	// With resolved settings and no jump chain, DialVia dials directly.
 	viaSettings := TLSCertResult{Hostname: "localhost", Port: port}
-	a.checkOneTLS(&viaSettings, &store.ResolvedSettings{Hostname: "localhost", Port: 22})
+	a.checkOneTLS(context.Background(), &viaSettings, &store.ResolvedSettings{Hostname: "localhost", Port: 22})
 	if viaSettings.State != "ok" || viaSettings.NotAfter != j.NotAfter {
 		t.Errorf("settings path = %+v", viaSettings)
 	}
 
 	ip := TLSCertResult{Hostname: "127.0.0.1", Port: port}
-	a.checkOneTLS(&ip, nil)
+	a.checkOneTLS(context.Background(), &ip, nil)
 	if ip.State != "skipped" {
 		t.Errorf("an IP host must be skipped, got %+v", ip)
 	}

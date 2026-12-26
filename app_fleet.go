@@ -124,6 +124,7 @@ type TLSCertResult struct {
 // host when it has a chain (a bastion-only host would otherwise always fail
 // here), else over its network profile, else directly.
 func (a *App) CheckTLSCerts(in TLSInput) ([]TLSCertResult, error) {
+	ctx := sshlayer.AskedNow(context.Background())
 	if len(in.ConnectionIDs) == 0 {
 		return nil, fmt.Errorf("no connections selected")
 	}
@@ -148,14 +149,14 @@ func (a *App) CheckTLSCerts(in TLSInput) ([]TLSCertResult, error) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			a.checkOneTLS(j, settings[i])
+			a.checkOneTLS(ctx, j, settings[i])
 		}(&jobs[i], i)
 	}
 	wg.Wait()
 	return jobs, nil
 }
 
-func (a *App) checkOneTLS(j *TLSCertResult, settings *store.ResolvedSettings) {
+func (a *App) checkOneTLS(ctx context.Context, j *TLSCertResult, settings *store.ResolvedSettings) {
 	host := strings.TrimSpace(j.Hostname)
 	if host == "" {
 		j.State, j.Error = "skipped", "no hostname"
@@ -168,7 +169,7 @@ func (a *App) checkOneTLS(j *TLSCertResult, settings *store.ResolvedSettings) {
 	addr := net.JoinHostPort(host, strconv.Itoa(j.Port))
 	var raw net.Conn
 	if settings != nil {
-		c, cleanup, err := sshlayer.DialVia(context.Background(), a.db, a.vault, settings, addr,
+		c, cleanup, err := sshlayer.DialVia(ctx, a.db, a.vault, settings, addr,
 			a.makeHostKeyCallback(), a.makeAlgoLookup(), 8*time.Second)
 		if err != nil {
 			j.State, j.Error = "error", err.Error()

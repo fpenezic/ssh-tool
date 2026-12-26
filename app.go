@@ -1521,7 +1521,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	// as sshConnectWith applies them for a saved connection's rows.
 	settings.TmuxSession = launch.tmux
 	applyLauncher(&settings, launch.row)
-	ctx = sshlayer.WithAnswers(ctx) // the Become password is part of this connect
+	ctx = sshlayer.AskedNow(ctx) // the Become password is part of this connect
 	a.prepareBecome(ctx, &settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
@@ -3519,13 +3519,19 @@ type SyncPullLiveResult struct {
 // still applied, the vault is staged and VaultRestartNeeded is returned:
 // the UI asks for the new passphrase (SyncAdoptVault) or leaves it to the
 // next start.
-func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
+//
+// onItsOwn: applied by itself, nobody pressed a button.
+func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
 	// Which transport this pull is for is settled here: another can be
 	// selected while it runs.
 	cfg := a.SyncConfigGet()
-	dav, phrase, err := a.syncClientFor(context.Background(), cfg)
+	ctx := context.Background()
+	if onItsOwn {
+		ctx = withBackgroundStart(ctx)
+	}
+	dav, phrase, err := a.syncClientFor(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -4023,7 +4029,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	deregister := a.registerConnectCancel(cancelKey, cancel)
 	defer deregister()
 	defer cancel()
-	ctx = sshlayer.WithAnswers(ctx) // the Become password is part of this connect
+	ctx = sshlayer.AskedNow(ctx) // the Become password is part of this connect
 	if !tunnel {
 		settings.TmuxSession = launch.tmux
 		applyLauncher(settings, launch.row)
@@ -10304,6 +10310,10 @@ func (a *App) batchHosts(ids []string) []sshlayer.BatchHostInput {
 			Hostname:     s.Hostname,
 			Refused:      refusedText(disabledRefusal(s)),
 		})
+	}
+	began := time.Now()
+	for i := range hosts {
+		hosts[i].Began = began
 	}
 	return hosts
 }

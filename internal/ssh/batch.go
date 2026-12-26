@@ -90,6 +90,8 @@ type BatchHostInput struct {
 	// fleet transfers on selected tabs reuse its SFTP client (no new
 	// login, so hosts behind an interactive prompt or 2FA work too).
 	Session *Session
+	// Began is when the user started the run the host belongs to (AskedSince).
+	Began time.Time
 	// Refused, when set, reports the host with this error without
 	// dialing it (a disabled connection).
 	Refused string
@@ -120,7 +122,7 @@ func runOneBatch(
 		return r
 	}
 	t0 := time.Now()
-	target, cleanupFn, err := buildChainQuiet(db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
+	target, cleanupFn, err := buildChainQuiet(AskedSince(context.Background(), h.Began), db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
 	if err != nil {
 		r.Error = err.Error()
 		r.Refused = refusedOf(db, err, h.ConnectionID)
@@ -230,6 +232,7 @@ func (b *captureBuf) String() string {
 // chain. Mirrors the auth fallback for password overrides at the
 // last hop.
 func buildChainQuiet(
+	ctx context.Context,
 	db *store.DB,
 	vault *creds.Vault,
 	settings *store.ResolvedSettings,
@@ -246,7 +249,7 @@ func buildChainQuiet(
 	// same way a bulk Connect-all did). Falls back to building the whole
 	// chain when there's no jump, no pool, or the hook declines.
 	if len(chain) > 1 && JumpPrefixHook != nil {
-		shared, release, _, err := JumpPrefixHook(context.Background(), settings, JumpPrefixDeps{
+		shared, release, _, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
 			DB: db, Vault: vault, HostKeyCB: hostKeyCB,
 			AlgoLookup: algoLookup, ConnectTimeout: connectTimeout,
 		})
@@ -255,7 +258,7 @@ func buildChainQuiet(
 		}
 		if shared != nil {
 			// Dial only the target hop through the shared prefix.
-			c, cleanup, _, derr := dialChainFrom(context.Background(), shared, db, vault,
+			c, cleanup, _, derr := dialChainFrom(ctx, shared, db, vault,
 				chain[len(chain)-1:], settings, hostKeyCB, algoLookup, connectTimeout)
 			if derr != nil {
 				release()
@@ -266,7 +269,7 @@ func buildChainQuiet(
 		}
 	}
 
-	c, cleanup, _, err := dialChain(context.Background(), db, vault, chain, settings, hostKeyCB, algoLookup, connectTimeout)
+	c, cleanup, _, err := dialChain(ctx, db, vault, chain, settings, hostKeyCB, algoLookup, connectTimeout)
 	return c, cleanup, err
 }
 
@@ -365,7 +368,6 @@ func dialChainFrom(
 	if len(chain) == 0 {
 		return nil, func() {}, "", fmt.Errorf("empty chain")
 	}
-	ctx = WithAnswers(ctx)
 	// Normalise the timeout like Connect does. This matters for the first
 	// hop through a network profile: firstHopDial wraps the dial in
 	// context.WithTimeout(ctx, connectTimeout), so a zero here would build an

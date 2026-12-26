@@ -21,7 +21,7 @@ import (
 // its connection (Kafka, Database): a tunnel-only session to the
 // connection's host, with the credentials a terminal connect would use.
 // kind prefixes the errors and the audit action ("kafka.ssh_connect").
-func (a *App) sshChanConnect(kind, connectionID string, conn *store.Connection, resolved *store.ResolvedSettings, lazy *sshchan.LazySSH) func(context.Context) (*gossh.Client, func(), error) {
+func (a *App) sshChanConnect(began context.Context, kind, connectionID string, conn *store.Connection, resolved *store.ResolvedSettings, lazy *sshchan.LazySSH) func(context.Context) (*gossh.Client, func(), error) {
 	// The first connect is the tab the user just opened: it may log the VPN
 	// in, and lifts a hold. Every later one is the tab's client connecting
 	// again on its own after a drop (the Kafka client every few seconds),
@@ -29,7 +29,9 @@ func (a *App) sshChanConnect(kind, connectionID string, conn *store.Connection, 
 	// not finish (app_loginhold.go).
 	var tried atomic.Bool
 	return func(ctx context.Context) (*gossh.Client, func(), error) {
-		if !tried.CompareAndSwap(false, true) {
+		if tried.CompareAndSwap(false, true) {
+			ctx = sameAsker(ctx, began)
+		} else {
 			ctx = withBackgroundStart(ctx)
 		}
 		settings := *resolved
@@ -74,12 +76,14 @@ func (sshChanNullSink) EmitDebug(string, string)                {}
 // host through the shared bastion pool, else from here over the
 // connection's network profile. The direct transport of the Kafka and
 // Database tabs.
-func (a *App) viaDial(settings *store.ResolvedSettings) func(ctx context.Context, network, addr string) (net.Conn, error) {
+func (a *App) viaDial(began context.Context, settings *store.ResolvedSettings) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	// Like the SSH transport above: the first dial is the tab being opened,
 	// the rest are the client redialing by itself.
 	var tried atomic.Bool
 	return func(ctx context.Context, _, addr string) (net.Conn, error) {
-		if !tried.CompareAndSwap(false, true) {
+		if tried.CompareAndSwap(false, true) {
+			ctx = sameAsker(ctx, began)
+		} else {
 			ctx = withBackgroundStart(ctx)
 		}
 		c, cleanup, err := sshlayer.DialVia(ctx, a.db, a.vault, settings, addr,
