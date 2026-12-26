@@ -912,6 +912,15 @@
   // passwords, "waits" only their passphrase does. An unlock or a lock changes
   // it too, so it is read again and not remembered.
   let syncPending = $state<{ state: "" | "start" | "waits"; changed: boolean }>({ state: "", changed: false });
+  async function syncRestart() {
+    await syncLoadPending();
+    if (syncPending.changed && !(await showConfirm({
+      title: "Restart now?",
+      message: "The next start applies the pulled passwords and keys. Those you saved here since that pull are replaced.",
+      okLabel: "Restart", danger: true,
+    }))) return;
+    api.appRelaunch().catch((e) => toast.err(errMsg(e)));
+  }
   async function syncLoadPending() { try { syncPending = await api.syncVaultPending(); } catch { /* as it was */ } }
 
   let syncAuto = $state(false);
@@ -3870,6 +3879,8 @@
       void syncLoadCredOptions();
     }
   });
+  // Also on the way back from another view: what is saved there counts.
+  $effect(() => { if (activeSection === "sync" && view.tab === "settings") void syncLoadPending(); });
 
   // Sections that are desktop-only and hidden on mobile (the backend
   // features they configure are excluded on android).
@@ -7194,7 +7205,7 @@
               launch again) to apply the new passwords and keys.
             </span>
           {:else}
-            <button class="primary" onclick={() => api.appRelaunch().catch((e) => toast.err(errMsg(e)))}>
+            <button class="primary" onclick={syncRestart}>
               Restart now
             </button>
           {/if}
