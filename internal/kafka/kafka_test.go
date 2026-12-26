@@ -1114,3 +1114,20 @@ func TestOfferDetachesFromBatch(t *testing.T) {
 		t.Fatalf("nil-ness lost: key %v value %v", d.Key, d.Value)
 	}
 }
+
+// One broker that answers is enough, also when the others do not.
+func TestAlive(t *testing.T) {
+	fc := newFake(t, 0)
+	c, err := Open(Config{Bootstrap: append([]string{"127.0.0.1:1"}, fc.ListenAddrs()...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	if err := c.Alive(ctx10(t)); err != nil {
+		t.Fatalf("one of two answers: %v", err)
+	}
+	fc.Close()
+	if err := c.Alive(ctx10(t)); err == nil {
+		t.Fatal("no broker left, still alive")
+	}
+}

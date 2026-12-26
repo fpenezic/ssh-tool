@@ -53,6 +53,8 @@ type Summary struct {
 	Warnings           []string `json:"warnings"`
 
 	NotCarried []carry.NotCarried `json:"not_carried"`
+	FromFolder []carry.NotCarried `json:"from_folder"` // left out, the folder gives the same
+	OwnValues  []carry.NotCarried `json:"own_values"`  // set on the connection, the folder gives none or another
 }
 
 // Decode normalises raw .reg bytes to text: UTF-16LE/BE (reg.exe
@@ -321,6 +323,11 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 		return false
 	})
 
+	folder, err := carry.NewFolder(db, rootFolderID)
+	if err != nil {
+		return nil, err
+	}
+
 	// Two passes: a session may name one further down as its proxy.
 	ids := map[string]string{} // session -> connection to link to
 	created := map[string]bool{}
@@ -335,7 +342,9 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			}
 			continue
 		}
-		in := store.NewConnection{Name: e.Name, Hostname: e.Host, Overrides: e.overrides()}
+		o := e.overrides()
+		folder.Trim(e.Name, &o, "")
+		in := store.NewConnection{Name: e.Name, Hostname: e.Host, Overrides: o}
 		if e.KeyFile != "" {
 			in.Notes = "PuTTY key file (not imported): " + e.KeyFile
 		}
@@ -368,6 +377,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			hops := proxyHops(*e.Proxy, e.Name, entries, sessions, ids, 0)
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
+			folder.Trim(e.Name, &o, carry.HopNames(hops))
 			if err := carry.SetRoute(db, e.Name, ids[e.Name], o, made); err != nil {
 				return nil, err
 			}
@@ -381,7 +391,7 @@ func Apply(db *store.DB, entries []Entry, sum *Summary, rootFolderID string) (*S
 			sum.Warnings = append(sum.Warnings, e.Name+": "+m)
 		}
 	}
-	sum.NotCarried = left.List()
+	sum.NotCarried, sum.FromFolder, sum.OwnValues = left.List(), folder.Left(), folder.Own()
 	return sum, nil
 }
 
@@ -406,7 +416,7 @@ func linkProxy(p carry.Hop, self string, entries []Entry, sessions map[string]En
 		}
 		p.Host, p.Port = e.Host, e.Port
 		if p.User == e.User && ids[e.Name] != "" {
-			p.ID = ids[e.Name]
+			p.ID, p.Name = ids[e.Name], e.Name
 			return p
 		}
 	}

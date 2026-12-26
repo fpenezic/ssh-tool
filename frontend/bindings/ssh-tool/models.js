@@ -6814,6 +6814,15 @@ export class KafkaClusterInfo {
              */
             this["security"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Down is why the brokers stopped answering the last check ("" = they
+             * answer, or not checked yet; see kafkaWatch).
+             * @member
+             * @type {string | undefined}
+             */
+            this["down"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

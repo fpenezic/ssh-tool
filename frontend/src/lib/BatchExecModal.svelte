@@ -10,6 +10,7 @@
 
   import { onMount } from "svelte";
   import { errMsg } from "./connectErrors";
+  import { refusedText } from "./refusedLogin";
   import { api, type BatchHostResult, type SnippetInput, type Snippet } from "./api";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
@@ -118,8 +119,8 @@
       const c = tree.connectionById(id);
       return {
         connection_id: id,
-        hostname: c?.hostname ?? "",
-        name: c?.name ?? id,
+        hostname: c?.hostname ?? overrideById.get(id)?.hostname ?? "",
+        name: c?.name ?? overrideById.get(id)?.name ?? id,
         state: "skipped" as const,
         stdout: "",
         stderr: "",
@@ -188,10 +189,16 @@
   // timing are noise to whoever receives this; on a host that refused or
   // errored, the absence of output IS the message, so say why.
   function statusNote(r: BatchHostResult): string {
-    if (r.state === "error") return r.error?.trim() || "failed";
+    if (r.state === "error") return errorOf(r);
     if (r.state === "skipped") return "skipped";
     if (r.exit_code !== 0) return `exit ${r.exit_code}`;
     return "";
+  }
+
+  function errorOf(r: BatchHostResult): string {
+    const why = r.refused ? refusedText(r.refused) : "";
+    if (why) return r.refused?.jump ? `Jump host ${r.refused.jump}: ${why}` : why;
+    return r.error?.trim() || "failed";
   }
 
   function hostLabel(r: BatchHostResult): string {
@@ -275,16 +282,18 @@
        use:clickOutside={{ onOutside: () => { if (!running) onClose(); } }}
        onkeydown={(e) => e.stopPropagation()}>
     <header>
-      <strong>Run command on {ids.length} hosts</strong>
+      <strong>Run command on {ids.length === 1 ? hostsPreview[0] : `${ids.length} hosts`}</strong>
       <button class="close" onclick={onClose} title="Close" disabled={running}>✕</button>
     </header>
 
+    {#if ids.length > 1}
     <div class="hosts-preview">
       {hostsPreview.join(", ")}
       {#if ids.length > hostsPreview.length}
         <span class="more">+ {ids.length - hostsPreview.length} more</span>
       {/if}
     </div>
+    {/if}
 
     <div class="cmd-section">
       <label class="cmd-label" for="batch-cmd">Command</label>
@@ -409,7 +418,7 @@
               <span class="name">{r.name}</span>
               <span class="meta">
                 {#if r.state === "error"}
-                  error: {r.error}
+                  error: {errorOf(r)}
                 {:else if r.state === "skipped"}
                   pending…
                 {:else}

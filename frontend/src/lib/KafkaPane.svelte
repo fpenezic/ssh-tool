@@ -4,7 +4,8 @@
   // remounts the pane and must find the cluster where it was. The handle is
   // closed when the tab's session is ended (endSession in kafkaState).
 
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
+  import { EventsOn } from "./wailsRuntime";
   import { api, type KafkaClusterInfo, type KafkaOverview, type KafkaTopicSummary } from "./api";
   import KafkaTopic from "./KafkaTopic.svelte";
   import KafkaGroups from "./KafkaGroups.svelte";
@@ -139,9 +140,23 @@
   // reload gets right after it can still carry the topic.
   const deletedAt = new Map<string, number>();
 
+  // The backend asks the brokers every 20 s (app_db_alive.go), as for a
+  // database: without it a tab stayed green after its VPN went down. The
+  // last answer while a load runs wins over that load's own success.
+  let aliveDuringLoad: { ok: boolean; error?: string } | null = null;
+  onMount(() => EventsOn<{ id: string; ok: boolean; error?: string }>("kafka_alive", (p) => {
+    if (p.id !== sessionId) return;
+    if (loading) aliveDuringLoad = p;
+    if (!p.ok) setTabStatus("error", stopped(p.error));
+    else if (loadErr) void loadTopics();
+    else if (!loading) setTabStatus("connected");
+  }));
+  const stopped = (why?: string) => `The brokers stopped answering: ${why || "no answer"}`;
+
   async function loadTopics() {
     loading = true;
     loadErr = null;
+    aliveDuringLoad = null;
     if (!topics) setTabStatus("connecting");
     try {
       const now = Date.now();
@@ -151,7 +166,9 @@
       }
       listed = all.filter((t) => !deletedAt.has(t.name));
       kafkaTabs.setTopics(sessionId, listed.filter((t) => !t.internal).map((t) => t.name));
-      setTabStatus("connected");
+      const late = aliveDuringLoad as { ok: boolean; error?: string } | null;
+      if (late && !late.ok) setTabStatus("error", stopped(late.error));
+      else setTabStatus("connected");
       // A tab whose topic is gone closes, unless its consumer still holds
       // records (deleted elsewhere while it listened: keep what it read).
       for (const key of [...openTopics]) {

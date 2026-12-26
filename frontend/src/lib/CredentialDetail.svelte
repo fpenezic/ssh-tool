@@ -962,6 +962,7 @@
             <PasswordInput bind:value={newPassword} autocomplete="new-password" />
           </label>
           <PasswordStrengthMeter password={newPassword} />
+          <p class="rotate-note">Changes only the password saved in ssh-tool. The servers keep the old one until you change it there.</p>
           {#if pwRotateErr}<div class="err">{pwRotateErr}</div>{/if}
           <div class="row-btns">
             <button class="primary" disabled={pwRotating || !newPassword} onclick={doRotatePassword}>
@@ -1310,6 +1311,7 @@
   .expiry-badge.soon { background: var(--yellow); color: var(--on-accent); }
   .expiry-badge.expired { background: var(--red); color: var(--on-accent); }
   ul { margin: 0; padding-left: 1.2rem; }
+  .rotate-note { margin: 0; font-size: var(--fs-sm); color: var(--subtext0); }
   .usage li, .history li { margin: 0.2rem 0; font-size: var(--fs-sm); }
   .usage li { padding-left: 0; }
   .usage-link {

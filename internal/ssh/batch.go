@@ -37,6 +37,8 @@ type BatchHostResult struct {
 	ExitCode     int    `json:"exit_code"`
 	DurationMs   int64  `json:"duration_ms"`
 	Error        string `json:"error,omitempty"`
+	// Refused says who was refused when the server took no login.
+	Refused *RefusedLogin `json:"refused,omitempty"`
 }
 
 // BatchExec runs the command on every (connectionID, settings) pair in
@@ -121,6 +123,7 @@ func runOneBatch(
 	target, cleanupFn, err := buildChainQuiet(db, vault, h.Settings, hostKeyCB, algoLookup, connectTimeout)
 	if err != nil {
 		r.Error = err.Error()
+		r.Refused = refusedOf(db, err, h.ConnectionID)
 		r.DurationMs = time.Since(t0).Milliseconds()
 		return r
 	}
@@ -440,6 +443,8 @@ func dialChainFrom(
 			material = applyOTPRef(db, settings, material)
 			methods = targetAuthMethods(material, settings.PasswordOverride, false, nil)
 		}
+		// A password of the host's own, next to the credential's.
+		stored := isLastHop && settings.PasswordOverride != nil && *settings.PasswordOverride != "" || !isLastHop && hopHasPassword(h, vault)
 		if h.typed != nil {
 			methods = typedLoginMethods(material, h.typed, login)
 		}
@@ -496,7 +501,7 @@ func dialChainFrom(
 				markStall(err, networkVia, true)
 				_ = conn.Close()
 				closeAll()
-				return nil, func() {}, "", fmt.Errorf("%s: ssh handshake: %w", h.Label, err)
+				return nil, func() {}, "", fmt.Errorf("%s: ssh handshake: %w", h.Label, refusedLogin(err, login, h.Username, material, stored))
 			}
 			client = ssh.NewClient(sshConn, chans, reqs)
 		} else {
@@ -516,7 +521,7 @@ func dialChainFrom(
 				markStall(err, networkVia, false)
 				_ = netConn.Close()
 				closeAll()
-				return nil, func() {}, "", fmt.Errorf("%s: ssh handshake: %w", h.Label, err)
+				return nil, func() {}, "", fmt.Errorf("%s: ssh handshake: %w", h.Label, refusedLogin(err, login, h.Username, material, stored))
 			}
 			client = ssh.NewClient(sshConn, chans, reqs)
 		}

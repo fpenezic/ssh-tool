@@ -1,0 +1,63 @@
+package ssh
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"ssh-tool/internal/store"
+)
+
+// Run command asks nobody: its result has to say who was refused, on the
+// target as on a jump host.
+func TestBatchExecSaysWhoWasRefused(t *testing.T) {
+	prev := JumpPrefixHook
+	t.Cleanup(func() { JumpPrefixHook = prev })
+	JumpPrefixHook = nil
+	srv := startLoginServerKI(t, "ops", "right", true)
+	bastion := startLoginServer(t, "gate", "right")
+	user, wrong := "root", "wrong"
+	run := func(s *store.ResolvedSettings) BatchHostResult {
+		return BatchExec(nil, nil, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second,
+			[]BatchHostInput{{ConnectionID: "c1", Settings: s, Name: "web3"}}, "true", 5)[0]
+	}
+
+	r := run(&store.ResolvedSettings{Hostname: srv.host, Port: srv.port, Username: &user, PasswordOverride: &wrong})
+	if r.Refused == nil || *r.Refused != (RefusedLogin{User: "root", ConnectionID: "c1", RefusedPassword: true}) {
+		t.Fatalf("target: %+v (%s)", r.Refused, r.Error)
+	}
+	if !strings.Contains(r.Error, "unable to authenticate") {
+		t.Fatalf("the error itself changed: %s", r.Error)
+	}
+
+	r = run(&store.ResolvedSettings{Hostname: srv.host, Port: 1, Username: &user, PasswordOverride: &wrong})
+	if r.Error == "" || r.Refused != nil {
+		t.Fatalf("an unreachable server is no refused login: %+v (%s)", r.Refused, r.Error)
+	}
+
+	gate := "gate"
+	r = run(&store.ResolvedSettings{Hostname: srv.host, Port: srv.port, Username: &user, PasswordOverride: &wrong,
+		JumpHost: jumpSpec(bastion, "edge", &gate, nil)})
+	if r.State != "error" || r.Refused != nil {
+		t.Fatalf("a jump host with no login was not refused, it was not tried: %+v", r)
+	}
+}
+
+func TestRefusedLoginNamesTheJumpHost(t *testing.T) {
+	err := refusedLogin(errAuth("[none password]"), &hopLogin{hop: PromptHop{Step: 1, Steps: 1, Name: "edge", ConnectionID: "b1"}}, "gate", nil, true)
+	got := refusedOf(nil, err, "c1")
+	if got == nil || *got != (RefusedLogin{User: "gate", ConnectionID: "b1", Jump: "edge", RefusedPassword: true}) {
+		t.Fatalf("%+v", got)
+	}
+	if refusedOf(nil, errAuth("x"), "c1") != nil {
+		t.Fatal("an unmarked error is no refused login")
+	}
+}
+
+type errAuth string
+
+func (e errAuth) Error() string {
+	return "ssh: unable to authenticate, attempted methods " + string(e) + ", no supported methods remain"
+}

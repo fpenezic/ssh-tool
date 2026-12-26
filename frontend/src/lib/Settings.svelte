@@ -1,5 +1,6 @@
 <script lang="ts">
   import ImportNotCarried from "./ImportNotCarried.svelte";
+  import ImportFolderValues from "./ImportFolderValues.svelte";
   import { parseNetbirdKey } from "./netbirdKey";
   import { ocFlavorTitle, pluginTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { onMount, tick, untrack } from "svelte";
@@ -7330,6 +7331,7 @@
           {#if sshConfigSummary.jump_existing.length}
             <li>Jump hosts linked to connections you already had: {sshConfigSummary.jump_existing.join(", ")}</li>
           {/if}
+          <ImportFolderValues from={sshConfigSummary.from_folder} own={sshConfigSummary.own_values} />
           <li>Port forwards created: {sshConfigSummary.forwards_created}</li>
           {#if sshConfigSummary.jump_unresolved.length}
             <li class="warn">Jump hosts that match no single connection of yours (by name, user and port):
@@ -7465,6 +7467,7 @@
           <li>Skipped, a connection of that name was there already: {puttySummary.connections_skipped}</li>
           <li>Skipped (not SSH): {puttySummary.skipped_non_ssh}</li>
           <li>Connections with a linked jump host: {puttySummary.jump_linked}</li>
+          <ImportFolderValues from={puttySummary.from_folder} own={puttySummary.own_values} />
           <li>Port forwards created: {puttySummary.forwards_created}</li>
           <li>Key files recorded in notes: {puttySummary.key_files_noted}</li>
           {#if puttySummary.warnings.length}

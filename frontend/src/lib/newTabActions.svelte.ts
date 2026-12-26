@@ -13,6 +13,8 @@
 class NewTabActions {
   openPalette = $state<(() => void) | null>(null);
   openLocalShell = $state<((kind?: string) => void) | null>(null);
+  /** Closes every shown tab; set by the TerminalArea of this window. */
+  closeAll: (() => void) | null = null;
   /** Short label for the local-shell entry, e.g. "PowerShell" - reflects
    *  the user's saved preference so the menu names what will actually
    *  open rather than a generic word. */
