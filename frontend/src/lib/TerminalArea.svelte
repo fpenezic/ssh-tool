@@ -231,7 +231,9 @@
     }
   }
 
+  const closing = new Set<string>();
   async function closeTab(tabId: string) {
+    if (closing.has(tabId)) return;
     const tab = paneTabs.tabs.find((t) => t.tabId === tabId);
     if (!tab) return;
     const root = tab.root;
@@ -241,9 +243,11 @@
       else { collect(node.a); collect(node.b); }
     }
     collect(root);
-    // A session shown in another tab too (panes split into tabs) goes on there.
+    // A session shown in another tab too (panes split into tabs) goes on there,
+    // unless that one is on its way out as well.
+    closing.add(tabId);
     for (const t of paneTabs.tabs) {
-      if (t.tabId !== tabId) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
+      if (!closing.has(t.tabId)) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
     }
     // Snapshot reopenable connections before we kill anything. Only
     // SSH sessions are reopenable - local shells lose their identity
@@ -283,6 +287,7 @@
       sessions.remove(sid);
     }
     paneTabs.removeTab(tabId);
+    closing.delete(tabId);
     if (paneTabs.tabs.length === 0) view.setTab("connections");
     // Focus follows the tab promoted to active (mirrors autoCloseSession).
     else focusActivePane();
