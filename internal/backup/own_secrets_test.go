@@ -99,7 +99,7 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if got, _, _ := live.Get("cred:b"); got != "gone" {
 		t.Error("it was replaced all the same")
 	}
-	fp, err := live.AdoptSnapshotVault(staged, "new pass", creds.SyncFingerprint(copyOf))
+	fp, err := live.AdoptSnapshotVault(staged, "new pass", creds.SharedFingerprint(copyOf))
 	if err != nil || fp != creds.SyncFingerprint(copyOf) {
 		t.Fatalf("adopt: %q %v", fp, err)
 	}

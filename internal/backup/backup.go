@@ -289,7 +289,7 @@ func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string, s Vau
 type VaultStage struct {
 	Own   []byte
 	Waits bool
-	// Was is the SyncFingerprint of the vault here before the pull began: what
+	// Was is the SharedFingerprint of the vault here before the pull began: what
 	// is saved from then on is not in the pulled one.
 	Was string
 }

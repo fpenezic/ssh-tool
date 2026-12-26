@@ -19,7 +19,14 @@ import (
 // never make a push. Read from the file, so it works while locked; a
 // missing or unreadable file gives "none". Names of kinds only, never
 // account ids or content.
-func SyncFingerprint(path string) string {
+func SyncFingerprint(path string) string { return fileFingerprint(path, isFingerprintLocalAccount) }
+
+// SharedFingerprint is SyncFingerprint without any account that belongs to this
+// machine: what a pulled vault replaces. The change signal counts some of them
+// (see isFingerprintLocalAccount), as a sign-in that is renewed by itself.
+func SharedFingerprint(path string) string { return fileFingerprint(path, isVaultMachineLocalAccount) }
+
+func fileFingerprint(path string, skip func(string) bool) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "none"
@@ -28,13 +35,17 @@ func SyncFingerprint(path string) string {
 	if json.Unmarshal(raw, &f) != nil {
 		return "none"
 	}
-	return fingerprintOf(f.Entries)
+	return fingerprintWithout(f.Entries, skip)
 }
 
 func fingerprintOf(entries map[string]vaultItem) string {
+	return fingerprintWithout(entries, isFingerprintLocalAccount)
+}
+
+func fingerprintWithout(entries map[string]vaultItem, skip func(string) bool) string {
 	accts := make([]string, 0, len(entries))
 	for a := range entries {
-		if a == sentinelKey || isFingerprintLocalAccount(a) {
+		if a == sentinelKey || skip(a) {
 			continue
 		}
 		accts = append(accts, a)

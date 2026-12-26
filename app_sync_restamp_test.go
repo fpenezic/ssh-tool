@@ -163,7 +163,7 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			if err != nil || !v.MaySealOwn() {
 				t.Fatal(err)
 			}
-			if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own, Was: creds.SyncFingerprint(creds.DefaultPath())}); err != nil {
+			if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), backup.VaultStage{Own: own, Was: creds.SharedFingerprint(creds.DefaultPath())}); err != nil {
 				t.Fatal(err)
 			}
 			sealed := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir, "own.sealed")
@@ -183,6 +183,9 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := v.Put("keepass:x", "newer"); err != nil {
+				t.Fatal(err)
+			}
+			if err := v.Put("sync:onedrive_refresh_token", "renewed by itself"); err != nil {
 				t.Fatal(err)
 			}
 			if p := a.SyncVaultPending(); p != (PendingVault{State: "waits"}) {

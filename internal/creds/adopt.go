@@ -20,7 +20,7 @@ var ErrVaultChanged = errors.New("something was saved in this vault since the pu
 // passphrase does not open the snapshot. It returns the SyncFingerprint of what
 // it wrote: read from the file later, that could hold another save already.
 //
-// was, if not "", is the SyncFingerprint this vault must still have:
+// was, if not "", is the SharedFingerprint this vault must still have:
 // ErrVaultChanged when something was saved since, and nothing is replaced.
 func (v *Vault) AdoptSnapshotVault(srcVaultPath, passphrase, was string) (string, error) {
 	src, err := UnlockVault(srcVaultPath, passphrase)
@@ -82,7 +82,7 @@ func (v *UnlockedVault) replaceAll(entries map[string]string, keep func(string) 
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if was != "" && fingerprintOf(v.file.Entries) != was {
+	if was != "" && fingerprintWithout(v.file.Entries, isVaultMachineLocalAccount) != was {
 		return "", ErrVaultChanged
 	}
 	kdf, err := freshKDFParams()
