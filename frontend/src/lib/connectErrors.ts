@@ -84,6 +84,22 @@ const RULES: Rule[] = [
       hint: "Try again: that connects anew, and says where the way stops when it still does.",
     },
   },
+  // A VPN that is not connected without a word (its profile says so).
+  {
+    match: /VPN "(.+?)" connects only by hand/,
+    to: (raw) => ({
+      summary: `VPN ${/VPN "(.+?)" connects only by hand/.exec(raw)![1]} is not connected`,
+      hint: "Its profile leaves it down until you press Connect: in the VPN list on the home page, or in Settings > Network profiles. There you can also have it connect by itself or ask.",
+      whole: true,
+    }),
+  },
+  {
+    match: /VPN "(.+?)" was not connected: /,
+    to: (raw) => {
+      const [, name, why] = /VPN "(.+?)" was not connected: (.+)/.exec(raw)!;
+      return { summary: `Cancelled: VPN ${name} was not connected`, hint: why.startsWith("you chose") ? "Open the connection again to be asked once more." : "The question was not answered. Open the connection again to be asked once more.", whole: true };
+    },
+  },
   // The user's own answer, wrapped in handshake errors: before those.
   {
     match: "host key rejected by user",

@@ -2986,11 +2986,12 @@ class HostKeyStore {
 }
 export const hostKeyStore = new HostKeyStore();
 
-// Interactive SSH auth prompts. Two kinds share one FIFO queue and one modal:
+// Prompts of a connect under way. Three kinds share one FIFO queue and one modal:
 //  - "username": the hop has no configured user; ask for one before handshake.
 //  - "auth": the server issued a keyboard-interactive (or plain password)
 //    challenge - a typed password and/or a 2FA code - after the configured
 //    methods were offered. questions carry the server's prompt lines.
+//  - "vpn": a VPN set to ask is needed; name is the VPN's, no questions.
 // The backend blocks the connect on a per-prompt channel until
 // SshRespondAuthPrompt delivers the answers (or a cancel).
 export interface AuthPromptQuestion {
@@ -3000,7 +3001,7 @@ export interface AuthPromptQuestion {
 
 export interface AuthPrompt {
   promptId: string;
-  kind: "username" | "auth";
+  kind: "username" | "auth" | "vpn";
   label: string;
   host: string;
   port: number;
@@ -3023,6 +3024,8 @@ export interface AuthPrompt {
   jumpName?: string;
   jumpStep?: number;
   jumpSteps?: number;
+  // vpn kind: nobody opened anything, a tab or a program needs it.
+  onItsOwn?: boolean;
   questions: AuthPromptQuestion[];
 }
 

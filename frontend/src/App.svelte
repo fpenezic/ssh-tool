@@ -49,6 +49,7 @@
   import { newTabActions } from "./lib/newTabActions.svelte.ts";
   import HostKeyModal from "./lib/HostKeyModal.svelte";
   import AuthPromptModal from "./lib/AuthPromptModal.svelte";
+  import VpnAskModal from "./lib/VpnAskModal.svelte";
   import McpApprovalModal from "./lib/McpApprovalModal.svelte";
   import McpPlanApprovalModal, { type PlanPreview } from "./lib/McpPlanApprovalModal.svelte";
   import McpFactsApprovalModal, { type FactsApprovalRequest } from "./lib/McpFactsApprovalModal.svelte";
@@ -901,6 +902,14 @@
     toast.err(`Connected, but the login was not saved for ${data?.name ?? "the connection"}: ${data?.error ?? ""}`, 10000);
   });
 
+  // null cancels.
+  async function answerAuthPrompt(answers: string[] | null) {
+    const p = authPromptStore.pending!;
+    authPromptStore.shift();
+    if (authPromptStore.queue.length === 0) api.clearAttention().catch(() => {});
+    await api.sshRespondAuthPrompt(p.promptId, answers ?? [], answers === null);
+  }
+
   function jumpOf(data: any) {
     return { jumpName: data.jump_name || "", jumpStep: data.jump_step ?? 0, jumpSteps: data.jump_steps ?? 0 };
   }
@@ -930,6 +939,16 @@
   EventsOn("tab_handle_closed", (id: any) => {
     kafkaTabs.forget(id);
     dbTabs.forget(id);
+  });
+
+  // Something needs a VPN whose profile says to ask first.
+  EventsOn("vpn_prompt", (data: any) => {
+    api.requestAttention().catch(() => {});
+    api.sendPromptNotification("prompt", `Connect VPN ${data.name}?`, `${data.on_its_own ? "A tab or a program" : "A connection"} needs it.`).catch(() => {});
+    authPromptStore.enqueue({
+      promptId: data.prompt_id, kind: "vpn", label: "", host: "", port: 0,
+      name: data.name ?? "", onItsOwn: !!data.on_its_own, questions: [],
+    });
   });
 
   // The connect behind a prompt was cancelled or the prompt timed out.
@@ -1846,6 +1865,13 @@
     <!-- Keyed per prompt: a queued prompt gets a fresh modal (its own
          answers and Remember box), not the previous one's state. -->
     {#key authPromptStore.pending.promptId}
+    {#if authPromptStore.pending.kind === "vpn"}
+      <VpnAskModal
+        name={authPromptStore.pending.name ?? ""}
+        onItsOwn={!!authPromptStore.pending.onItsOwn}
+        onRespond={answerAuthPrompt}
+      />
+    {:else}
     <AuthPromptModal
       promptId={authPromptStore.pending.promptId}
       kind={authPromptStore.pending.kind}
@@ -1866,13 +1892,9 @@
       jumpSteps={authPromptStore.pending.jumpSteps}
       questions={authPromptStore.pending.questions}
       queueLength={Math.max(0, authPromptStore.queue.length - 1)}
-      onRespond={async (answers) => {
-        const p = authPromptStore.pending!;
-        authPromptStore.shift();
-        if (authPromptStore.queue.length === 0) api.clearAttention().catch(() => {});
-        await api.sshRespondAuthPrompt(p.promptId, answers ?? [], answers === null);
-      }}
+      onRespond={answerAuthPrompt}
     />
+    {/if}
     {/key}
   {/if}
 

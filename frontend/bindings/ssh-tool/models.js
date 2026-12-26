@@ -8126,6 +8126,15 @@ export class NetworkProfileInfo {
              */
             this["local_proxy"] = (new LocalProxyConfig());
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * OnDemand: when something needs the VPN while it is down, "" connects
+             * it, "ask" asks first, "manual" leaves it down.
+             * @member
+             * @type {string | undefined}
+             */
+            this["on_demand"] = undefined;
+        }
         if (!("local_proxy_listening" in $$source)) {
             /**
              * LocalProxyListening: the local proxy is on and its port is bound.
@@ -8214,37 +8223,37 @@ export class NetworkProfileInfo {
      */
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType58;
-        const $$createField8_0 = $$createType59;
-        const $$createField9_0 = $$createType61;
-        const $$createField10_0 = $$createType63;
-        const $$createField11_0 = $$createType65;
-        const $$createField12_0 = $$createType67;
-        const $$createField13_0 = $$createType68;
-        const $$createField14_0 = $$createType69;
+        const $$createField9_0 = $$createType59;
+        const $$createField10_0 = $$createType61;
+        const $$createField11_0 = $$createType63;
+        const $$createField12_0 = $$createType65;
+        const $$createField13_0 = $$createType67;
+        const $$createField14_0 = $$createType68;
+        const $$createField15_0 = $$createType69;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local_proxy" in $$parsedSource) {
             $$parsedSource["local_proxy"] = $$createField6_0($$parsedSource["local_proxy"]);
         }
         if ("profile" in $$parsedSource) {
-            $$parsedSource["profile"] = $$createField8_0($$parsedSource["profile"]);
+            $$parsedSource["profile"] = $$createField9_0($$parsedSource["profile"]);
         }
         if ("netbird" in $$parsedSource) {
-            $$parsedSource["netbird"] = $$createField9_0($$parsedSource["netbird"]);
+            $$parsedSource["netbird"] = $$createField10_0($$parsedSource["netbird"]);
         }
         if ("tailscale" in $$parsedSource) {
-            $$parsedSource["tailscale"] = $$createField10_0($$parsedSource["tailscale"]);
+            $$parsedSource["tailscale"] = $$createField11_0($$parsedSource["tailscale"]);
         }
         if ("openconnect" in $$parsedSource) {
-            $$parsedSource["openconnect"] = $$createField11_0($$parsedSource["openconnect"]);
+            $$parsedSource["openconnect"] = $$createField12_0($$parsedSource["openconnect"]);
         }
         if ("openvpn" in $$parsedSource) {
-            $$parsedSource["openvpn"] = $$createField12_0($$parsedSource["openvpn"]);
+            $$parsedSource["openvpn"] = $$createField13_0($$parsedSource["openvpn"]);
         }
         if ("checkpoint" in $$parsedSource) {
-            $$parsedSource["checkpoint"] = $$createField13_0($$parsedSource["checkpoint"]);
+            $$parsedSource["checkpoint"] = $$createField14_0($$parsedSource["checkpoint"]);
         }
         if ("status" in $$parsedSource) {
-            $$parsedSource["status"] = $$createField14_0($$parsedSource["status"]);
+            $$parsedSource["status"] = $$createField15_0($$parsedSource["status"]);
         }
         return new NetworkProfileInfo(/** @type {Partial<NetworkProfileInfo>} */($$parsedSource));
     }

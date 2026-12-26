@@ -54,7 +54,7 @@ func (a *App) netbirdPeers(ctx context.Context, profileID string, background boo
 		if background {
 			return nil, inventory.ErrTunnelWaiting
 		}
-		if _, err := a.ensureTunnel(row); err != nil {
+		if _, err := a.ensureTunnelCtx(ctx, row); err != nil {
 			return nil, err
 		}
 		if p = a.nbman.Get(profileID); p == nil {

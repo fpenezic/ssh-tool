@@ -564,7 +564,7 @@ func (a *App) serveSOCKS(c net.Conn, checkPass func(string) bool, pick func(host
 		// A login the last proxy client started that did not finish is
 		// not started again (app_loginhold.go).
 		_ = c.SetDeadline(time.Now().Add(6 * time.Minute))
-		if d, err = a.ensureTunnelInBackground(row); err != nil {
+		if d, err = a.ensureTunnelInBackground(context.Background(), row); err != nil {
 			if !errors.Is(err, errLoginHeld) { // logged once a minute
 				log.Printf("network: local proxy %q: tunnel: %v", row.Name, err)
 			}
