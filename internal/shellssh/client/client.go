@@ -109,10 +109,15 @@ var valued = map[string]string{
 // belongs to an option, nor the command ssh is to run there. opts are those
 // options that decide where ssh goes.
 func targets(name string, args []string) (out, opts []string) {
+	over := false // after "--" nothing is an option
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if len(a) > 1 && a[0] == '-' {
-			if at := strings.IndexAny(a[1:], valued[name]); a != "--" && at >= 0 {
+		if a == "--" && !over {
+			over = true
+			continue
+		}
+		if len(a) > 1 && a[0] == '-' && !over {
+			if at := strings.IndexAny(a[1:], valued[name]); at >= 0 {
 				o, v := a[1+at], a[2+at:]
 				if v == "" && i+1 < len(args) {
 					i++

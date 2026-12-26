@@ -13,11 +13,11 @@
   let done = $state("");
   let moved = $state<string[]>([]); // the connections whose jump host is the folder's now
   // By the connections: the import names a jump host as its file does.
-  const isMoved = (i: NotCarried) => moved.length > 0 && i.what.startsWith("jump host ") && (i.hosts ?? []).every((h) => moved.includes(h));
+  const left = (i: NotCarried): NotCarried => (i.what.startsWith("jump host ") ? { ...i, hosts: (i.hosts ?? []).filter((h) => !moved.includes(h)) } : i);
   let err = $state("");
   let busy = $state(false);
   // One of its own on a single connection is what one expects.
-  const shared = $derived((own ?? []).filter((i) => (i.hosts?.length ?? 0) > 1 && !isMoved(i)));
+  const shared = $derived((own ?? []).map(left).filter((i) => (i.hosts?.length ?? 0) > 1));
   const list = (items: NotCarried[]) => items.map((i) => `${i.what} (${i.hosts?.length ?? 0})`).join(", ");
   $effect(() => {
     void own; // each import anew
