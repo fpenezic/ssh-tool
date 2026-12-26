@@ -67,7 +67,14 @@ func EffectiveOverrides(conn store.Connection, folders []store.Folder) store.Inh
 	for _, f := range ancestorChain(conn.FolderID, folders) {
 		merged = mergeSettings(merged, f.Settings)
 	}
-	return mergeSettings(merged, conn.Overrides)
+	merged = mergeSettings(merged, conn.Overrides)
+	if merged.ShellSSH != nil {
+		// Its folders decide it together with Sensitive (see ShellSSH), which
+		// one value next to the other no longer tells.
+		reach := ShellSSH(conn, folders)
+		merged.ShellSSH = &reach
+	}
+	return merged
 }
 
 // ancestorChain walks from `start` up to root, then reverses so the returned
@@ -146,6 +153,7 @@ func mergeSettings(base, over store.InheritableSettings) store.InheritableSettin
 		Sensitive:          firstNonNilBool(over.Sensitive, base.Sensitive),
 		Disabled:           firstNonNilBool(over.Disabled, base.Disabled),
 		ConfirmOpen:        firstNonNilBool(over.ConfirmOpen, base.ConfirmOpen),
+		ShellSSH:           firstNonNilBool(over.ShellSSH, base.ShellSSH),
 		// A folder's databases, then the connection's own.
 		DbTargets: mergeTargets(base.DbTargets, over.DbTargets),
 		DbLabel:   over.DbLabel,
@@ -457,6 +465,10 @@ func EffectiveFolderSettings(folderID string, folders []store.Folder) store.Inhe
 	id := folderID
 	for _, f := range ancestorChain(&id, folders) {
 		merged = mergeSettings(merged, f.Settings)
+	}
+	if merged.ShellSSH != nil { // as in EffectiveOverrides
+		reach := ShellSSH(store.Connection{FolderID: &id}, folders)
+		merged.ShellSSH = &reach
 	}
 	// mergeSettings keeps the connection-only fields from the lower level
 	// only; a folder carries none of them.

@@ -2442,6 +2442,16 @@ export class InheritableSettings {
              */
             this["confirm_open"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * ShellSSH lets ssh, scp and git in the app's local shell reach the host
+             * through the app. nil = the folder's, and in the end yes, except under
+             * Sensitive (resolver.ShellSSH). A local choice like the two above.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["shell_ssh"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

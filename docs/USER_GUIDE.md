@@ -621,6 +621,32 @@ whole-profile snapshot). A machine where a given shell or command
 doesn't exist simply fails to launch it - nothing special is done to
 scope them per-device.
 
+### Connections in the local shell: ssh, scp, sftp, git
+
+With **Settings > Shells > Connections in the local shell** on, the usual commands in a local shell of the app take the names of the tree:
+
+```
+ssh app1
+scp build.tar.gz app1:/tmp/
+ssh app1 'systemctl status shop'
+git clone app1:/srv/repo.git
+```
+
+The app opens the connection as it does for its own terminal: VPN, jump hosts, the saved login, one-time codes. Questions (a host key, a password, "Connect VPN?") come up in the app. Passwords and keys do not leave it, and your `~/.ssh/config` is not changed. It is off at first and works in local shells opened after you switch it on.
+
+- **Names.** Letters, digits, dots and underscores stay; spaces, brackets and other signs become one dash: "Web 1" is `web-1`, "db (prod)" is `db-prod`. The connection's editor shows the name under **Use in the local shell**. When two connections have one name, the command stops and lists what to type: the name with its folder, `app1.alder`, or with more of them, `app1.prod.alder`. A dot at the end marks the one that has no folder more to add: `app1.`. A name of the tree wins over the same name in `~/.ssh/config`; every other name goes the usual way, with your config. New and renamed connections are there within a few seconds.
+- **Tab key.** `ssh app<Tab>` offers the names, next to those the shell knows itself: in bash, zsh, fish and PowerShell, also after `scp` and `sftp`. cmd has no such completion.
+- **Another user or port.** `ssh root@app1` signs in as root with the key the connection has, and `ssh -p 2222 app1` goes to that port. The saved password is for the connection's own user and port and is not tried there; if the key is refused, the app asks for a password.
+- **Repeated commands** use one connection, which stays open for three minutes after the last one, so a script with fifty `scp` signs in once. After you edit the connection, the next command signs in anew.
+- **Which connections.** **Use in the local shell** (General tab) on a folder or connection: Inherit, On or Off. It is on by default, except where **Sensitive** is on: that stays off until you switch it on there. A name that is left out is unknown to the shell, so `ssh` answers "Could not resolve hostname". With **Ask before opening** the app asks once per shell and connection.
+- **Only that shell.** Other terminals cannot use it, not even with the variables copied over: the app checks that the program asking was started in the shell. What it does not stop is a program you run there yourself. An install script or an AI agent in that shell can use every connection you allow. A `tmux` server started elsewhere, or one that outlives the shell, is another terminal too.
+- **Locked vault.** Commands stop and say so until it is unlocked.
+- Each command is in the audit log (`shell.ssh`) with the connection and the command line.
+
+It works in PowerShell, cmd and WSL on Windows, and in the shells of macOS and Linux, with the `ssh` your system has (Windows' own OpenSSH before the one of Git for Windows, with which Ctrl+C in a terminal ends the connection). Inside WSL its own `ssh`, `scp` and `git` run, with Linux paths. WSL needs the Windows disk mounted (`/mnt/c`), as it is by default. A name of the tree works as a jump host too (`ssh -J app1 other`, or `ProxyJump` in your config). Not covered: `-R`, agent and X11 forwarding. For a forward that should stay, use a tunnel of the app.
+
+Your shell starts with its usual files (`.bashrc`, `.zshrc`, `config.fish`, the PowerShell profile); the app's directory comes in front of PATH after them. `command -v ssh` shows whether it is there.
+
 ### One-shot credential / username / password override
 
 **Use a different credential...** in the editor header's **...** menu
@@ -4074,6 +4100,7 @@ The side-nav groups the panels as the app does: **General**, **Terminal**, **Con
 
 - **In-app local shell** - which shell the top-bar **Local shell** button (labelled `Local: <shell>`) opens on a plain click. **Auto** lets the app pick: on Windows WSL when present, then PowerShell, then cmd; elsewhere `$SHELL`. The chevron next to the button opens any of the others one-off and has a "Default for plain click" selector that mirrors this setting. Saved as `local_shell_kind`.
 - **Start in directory** - where a local shell opens. Empty means your home directory. A saved local-shell connection can override it in the connection editor. For **WSL** this takes a Linux path (`/srv/app`); a Windows path works too and is mapped to `/mnt/...`. Saved as `local_shell_dir`.
+- **Connections in the local shell** - `ssh`, `scp`, `sftp` and `git` in a new local shell reach the connections of the tree by name, see [Connections in the local shell](#connections-in-the-local-shell-ssh-scp-sftp-git). Off by default. Saved as `shell_ssh`, on this machine only.
 - **External terminal** - four cards on Windows: **Windows Terminal** (falls back to PowerShell when `wt` is not installed), **PowerShell**, **Command Prompt** and **WSL (default distro)** (runs `ssh` inside WSL, with its OpenSSH client, `~/.ssh/config` and `known_hosts`). It drives **External OS terminal** in the local shell menu (a fresh shell, nothing attached) and **Open in external terminal** on a connection's right-click (runs `ssh user@host` with the resolved port and jump chain). macOS always uses Terminal.app; Linux uses `$TERMINAL` when set, else the first of `x-terminal-emulator`, gnome-terminal, konsole, xfce4-terminal, alacritty, kitty, foot, xterm. Saved as `external_terminal_kind`.
 
 ### Terminal > Snippets

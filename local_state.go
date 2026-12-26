@@ -41,6 +41,9 @@ var localStateKeys = map[string]bool{
 	// machine: a WSL path or pwsh means nothing on the Mac that pulls it.
 	"local_shell_dir":  true,
 	"local_shell_kind": true,
+	// Whether that shell reaches the connections, and how often it was offered.
+	"shell_ssh":         true,
+	"shell_ssh_offered": true,
 	// The CI runner runs on THIS machine with this machine's Docker; two
 	// machines with one runner token would split its jobs. Its vault keys
 	// carry this machine's id (ci_runner_machine) for the same reason.

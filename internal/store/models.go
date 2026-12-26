@@ -296,6 +296,10 @@ type InheritableSettings struct {
 	// UI's (askOpen.ts); nothing is refused here. A local choice like
 	// Disabled: a catalog publish never sends it.
 	ConfirmOpen *bool `json:"confirm_open,omitempty"`
+	// ShellSSH lets ssh, scp and git in the app's local shell reach the host
+	// through the app. nil = the folder's, and in the end yes, except under
+	// Sensitive (resolver.ShellSSH). A local choice like the two above.
+	ShellSSH *bool `json:"shell_ssh,omitempty"`
 }
 
 // DbTarget is one database under a connection.
@@ -497,6 +501,12 @@ type ResolvedSettings struct {
 	// TargetNoLogin leaves the login out for the target alone; jump hosts
 	// without one of their own still take Username and AuthRef.
 	TargetNoLogin bool `json:"-"`
+	// TargetUser signs in to the target as somebody else (ssh root@app1 in the
+	// local shell), and TargetNoCred without the credential; jump hosts keep
+	// what they take from Username and AuthRef.
+	TargetUser   *string `json:"-"`
+	TargetNoCred bool    `json:"-"`
+	TargetNoOTP  bool    `json:"-"` // nor the one-time code that comes with it
 }
 
 // CredentialKind / StorageMode mirror the Rust enums.

@@ -1,0 +1,3 @@
+The build puts the ssh-tool-shell program here (task common:build:shellhelper),
+and the app carries it from here. It is not in git. A build without it works
+too, except in the local shell of Windows.

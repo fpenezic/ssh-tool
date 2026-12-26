@@ -49,7 +49,7 @@
   import { newTabActions } from "./lib/newTabActions.svelte.ts";
   import HostKeyModal from "./lib/HostKeyModal.svelte";
   import AuthPromptModal from "./lib/AuthPromptModal.svelte";
-  import VpnAskModal from "./lib/VpnAskModal.svelte";
+  import OpenAskModal from "./lib/OpenAskModal.svelte";
   import McpApprovalModal from "./lib/McpApprovalModal.svelte";
   import McpPlanApprovalModal, { type PlanPreview } from "./lib/McpPlanApprovalModal.svelte";
   import McpFactsApprovalModal, { type FactsApprovalRequest } from "./lib/McpFactsApprovalModal.svelte";
@@ -610,6 +610,9 @@
       });
       paneTabs.addTab(res.session_id, res.display);
       view.setTab("terminal");
+      if (await api.shellSshOffer().catch(() => false)) {
+        toast.info("ssh, scp and git in this shell can use your connections by name. Click to set it up.", 9000, () => view.setTabSettingsSection("shells"));
+      }
     } catch (e: any) {
       toast.err(`Failed to open local shell: ${e?.message ?? String(e)}`);
     }
@@ -949,6 +952,19 @@
       promptId: data.prompt_id, kind: "vpn", label: "", host: "", port: 0,
       name: data.name ?? "", onItsOwn: !!data.on_its_own, questions: [],
     });
+  });
+
+  // A command in a local shell goes to a connection that asks first.
+  EventsOn("shell_ssh_prompt", (data: any) => {
+    api.requestAttention().catch(() => {});
+    api.sendPromptNotification("prompt", `Open ${data.name}?`, "A command in a local shell wants to go there.").catch(() => {});
+    authPromptStore.enqueue({
+      promptId: data.prompt_id, kind: "shell", label: data.path ?? data.name ?? "", host: "", port: 0,
+      name: data.name ?? "", questions: [],
+    });
+  });
+  EventsOn("shell_ssh_failed", (why: string) => {
+    toast.err(`This local shell cannot use your connections: ${why}`);
   });
 
   // The connect behind a prompt was cancelled or the prompt timed out.
@@ -1866,9 +1882,24 @@
          answers and Remember box), not the previous one's state. -->
     {#key authPromptStore.pending.promptId}
     {#if authPromptStore.pending.kind === "vpn"}
-      <VpnAskModal
-        name={authPromptStore.pending.name ?? ""}
-        onItsOwn={!!authPromptStore.pending.onItsOwn}
+      {@const p = authPromptStore.pending}
+      <OpenAskModal
+        title={`Connect VPN ${p.name ?? ""}?`}
+        text={p.onItsOwn ? "A tab that reconnects, or a program that uses the app's proxy, needs it." : "What you are opening goes through it."}
+        note={p.onItsOwn ? "With Not now nothing of that kind asks again until you connect the VPN or open something that uses it." : ""}
+        okLabel="Connect"
+        unasked={!!p.onItsOwn}
+        onRespond={answerAuthPrompt}
+      />
+    {:else if authPromptStore.pending.kind === "shell"}
+      {@const p = authPromptStore.pending}
+      <OpenAskModal
+        title={`Open ${p.name ?? ""} from the local shell?`}
+        text={`A command in a local shell wants to go to ${p.label}. This connection asks before it is opened.`}
+        note="Open counts until that shell is closed."
+        okLabel="Open"
+        noLabel="Do not open"
+        unasked
         onRespond={answerAuthPrompt}
       />
     {:else}

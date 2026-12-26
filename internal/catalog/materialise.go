@@ -93,8 +93,8 @@ func (t *translator) conn(uuid string) string {
 // anything until the user enables it in their own layer (PROTOCOL 3.4).
 // disabled is each user's own choice to park a host; a publish never
 // sends it, and one that arrives anyway is not applied. confirm_open is the
-// same kind of choice, and so is kafka_in_tree.
-var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled", "confirm_open", "kafka_in_tree"}
+// same kind of choice, and so are kafka_in_tree and shell_ssh.
+var droppedKeys = []string{"broadcast_group_id", "tunnel_autostart", "disabled", "confirm_open", "kafka_in_tree", "shell_ssh"}
 
 // become_auth_ref goes as a slot like the others: each reader binds the
 // password their own sudo / su asks for, never the publisher's credential.

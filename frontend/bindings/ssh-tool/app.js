@@ -5379,6 +5379,25 @@ export function ShareUpdate(shareID, $in) {
 }
 
 /**
+ * ShellSSHName is what to type after ssh in the local shell for a connection
+ * or an inventory host ("dyn:<id>"), "" when it cannot be reached there.
+ * @param {string} id
+ * @returns {$CancellablePromise<string>}
+ */
+export function ShellSSHName(id) {
+    return $Call.ByID(1615301406, id);
+}
+
+/**
+ * ShellSSHOffer: a new shell says that this exists, a few times, until the
+ * user has decided either way. Each call that says yes counts as one.
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function ShellSSHOffer() {
+    return $Call.ByID(1501781845);
+}
+
+/**
  * ShowAndFocusMainWindow raises the main window to the foreground: un-hides
  * it from the tray, restores it if minimised, and gives it focus. This is
  * what a clicked OS notification calls so the prompt (or update dialog) the

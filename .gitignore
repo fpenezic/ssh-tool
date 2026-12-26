@@ -20,6 +20,9 @@ frontend/node_modules/
 # Node / Vite
 node_modules/
 dist/
+
+# The helper of the local shell, put there by the build
+/internal/shellssh/helper/ssh-tool-shell*
 .svelte-kit/
 .vite/
 

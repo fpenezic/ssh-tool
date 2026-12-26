@@ -42,7 +42,7 @@ overrides:
       # Without this nfpm stamps os.Hostname() into the RPM header, so
       # every package shipped the maintainer's machine name - visible to
       # anyone running `rpm -qi ssh-tool`. Fixed after a real install on
-      # Fedora 44 showed "Build Host: Cygnus".
+      # Fedora 44 showed the name of the build machine.
       buildhost: "sshtool.app"
 
   # Arch Linux packages

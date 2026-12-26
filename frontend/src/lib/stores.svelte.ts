@@ -623,6 +623,17 @@ class TreeStore {
     return { value: undefined, from: null };
   }
 
+  /** The folders above, the nearest first. */
+  foldersAbove(folderID: string | null | undefined): Folder[] {
+    const out: Folder[] = [];
+    let cur = this.folderById(folderID ?? null);
+    for (let guard = 0; cur && guard < 10000; guard++) {
+      out.push(cur);
+      cur = this.folderById(cur.parent_id ?? null);
+    }
+    return out;
+  }
+
   resolveJumpChainForConnection(id: string): string[] {
     const c = this.connectionById(id);
     if (!c) return [];
@@ -2992,6 +3003,8 @@ export const hostKeyStore = new HostKeyStore();
 //    challenge - a typed password and/or a 2FA code - after the configured
 //    methods were offered. questions carry the server's prompt lines.
 //  - "vpn": a VPN set to ask is needed; name is the VPN's, no questions.
+//  - "shell": a command in a local shell goes to a connection that asks
+//    first; name is the connection's, label its path.
 // The backend blocks the connect on a per-prompt channel until
 // SshRespondAuthPrompt delivers the answers (or a cancel).
 export interface AuthPromptQuestion {
@@ -3001,7 +3014,7 @@ export interface AuthPromptQuestion {
 
 export interface AuthPrompt {
   promptId: string;
-  kind: "username" | "auth" | "vpn";
+  kind: "username" | "auth" | "vpn" | "shell";
   label: string;
   host: string;
   port: number;
