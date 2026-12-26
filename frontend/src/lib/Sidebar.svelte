@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runCommandItem } from "./fleetStore.svelte";
   import { tick } from "svelte";
   import { tree, selection, drag, sessions, paneTabs, view } from "./stores.svelte";
   import { splitHostInput, hostOverrides } from "./hostInput";
@@ -97,6 +98,7 @@
         onSelect: () => connectionActions.launchExternal(ids[0]),
       }] : []),
       ...connectionActions.serviceMenuItems(ids),
+      ...runCommandItem(selection.fleetHostIds(), ids.length === 1 ? conn.name : `${ids.length} selected connections`),
       // Same entry as TreeNode's menu: root connections have their own.
       {
         label: allOff

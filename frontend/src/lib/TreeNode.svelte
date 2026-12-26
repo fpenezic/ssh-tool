@@ -555,7 +555,9 @@
     const pending = folderIds.some((fid) => unloadedDynamicUnder(fid).length > 0);
     if (!pending) return fleetItems(known, label, folderId);
     const open = (tool: FleetTool) => async () => {
-      const ids = await folderHostIdsLoaded(folderIds);
+      let ids: string[];
+      try { ids = await folderHostIdsLoaded(folderIds); }
+      catch (e) { toast.err(errMsg(e)); return; }
       if (ids.length === 0) { toast.info(`No SSH hosts in ${label}`); return; }
       if (tool === "compare" && ids.length < 2) { toast.info(`Compare needs two hosts; ${label} has one`); return; }
       fleet.show({ tool, ids, label, folderId });

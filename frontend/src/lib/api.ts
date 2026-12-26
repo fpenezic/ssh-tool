@@ -2407,7 +2407,7 @@ export const api = {
     G.DbReferencedBy(id, database, schema, name).then((r: any) => (r ?? []) as DbForeignKey[]),
   dbSchemaGraph: (id: string, database: string, schema: string) =>
     G.DbSchemaGraph(id, database, schema).then((r: any) => ({ tables: r?.tables ?? [], foreign_keys: r?.foreign_keys ?? [] }) as DbSchemaGraph),
-  dbActivity: (id: string) => nn(G.DbActivity(id)) as Promise<DbResult>,
+  dbActivity: (id: string, onTimer: boolean) => nn(G.DbActivity(id, onTimer)) as Promise<DbResult>,
   dbKill: (id: string, sessionID: string, endSession: boolean) => G.DbKill(id, sessionID, endSession) as Promise<void>,
   dbRun: (id: string, tabKey: string, database: string, script: string, maxRows: number) =>
     nn(G.DbRun(id, tabKey, database, script, maxRows)) as Promise<DbRunResult>,

@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { connectionActions } from "./connectionActions.svelte";
   import { dbTabs, dbTreeRows, dbTreeSelectedUnder, KAFKA_ROW, kafkaTreeRow, type DbTreeRow } from "./dbState.svelte";
-  import { selection, sessions, tree, view } from "./stores.svelte";
+  import { paneTabs, selection, sessions, tree, view } from "./stores.svelte";
   import { api, type DbHandleInfo } from "./api";
   import { toast } from "./toast.svelte.ts";
   import { IconStar } from "./iconMap";
@@ -27,10 +27,13 @@
   });
   const rows = $derived(collapsedDbs.isExpanded(connId) ? [] : dbTreeRows(tree.connectionById(connId)));
   const kafka = $derived(collapsedDbs.isExpanded(connId) ? null : kafkaTreeRow(tree.connectionById(connId)));
+  // The status of a tab in this window. One that went to another window leaves
+  // its session entry here, which nobody keeps current.
+  const statusHere = (id: string) => (paneTabs.findTabForSession(id) ? sessions.tabs.find((t) => t.sessionId === id)?.status : undefined);
   // The Kafka tab's state, as for the databases below.
   const kafkaStatus = $derived.by(() => {
     const all = Object.values(kafkaTabs.infos).filter((i) => i.connection_id === connId)
-      .map((i) => sessions.tabs.find((t) => t.sessionId === i.id)?.status ?? (i.down ? "error" : "connected"));
+      .map((i) => statusHere(i.id) ?? (i.down ? "error" : "connected"));
     return all.includes("connected") ? "live" : all.some((s) => s === "error" || s === "disconnected") ? "down" : "";
   });
   // Under a disabled connection the rows look disabled too; opening one
@@ -40,7 +43,7 @@
   // answers; DbPane sets the tab's status from the backend's checks), red
   // once it does not, plain while connecting. A tab in another window has
   // no status here: its handle's last check decides.
-  const tabStatus = (i: DbHandleInfo) => sessions.tabs.find((t) => t.sessionId === i.id)?.status ?? (i.down ? "error" : "connected");
+  const tabStatus = (i: DbHandleInfo) => statusHere(i.id) ?? (i.down ? "error" : "connected");
   const mine = $derived(Object.values(dbTabs.infos).filter((i) => i.connection_id === connId));
   const openIds = $derived(new Set(mine.filter((i) => tabStatus(i) === "connected").map((i) => i.target_id ?? "")));
   // Why a row is red: the server check failed (a handle's down), or only

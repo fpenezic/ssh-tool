@@ -7,6 +7,8 @@
 import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type TLSCertResult } from "./api";
 import { tree, selection, sessions } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
+import { errMsg } from "./connectErrors";
+import { IconAction } from "./iconMap";
 
 export type FleetTool = "run" | "facts" | "tls" | "compare" | "copykey" | "upload" | "download";
 
@@ -312,13 +314,29 @@ export function fleetLabels(ids: string[]): Record<string, string> {
 export async function folderHostIdsLoaded(folderIds: string[]): Promise<string[]> {
   const missing = [...new Set(folderIds.flatMap(unloadedDynamicUnder))];
   await Promise.all(missing.map((fid) => tree.loadDynamicEntries(fid)));
+  // A list that is short of a folder nobody could read must not pass for all of it.
+  const unread = folderIds.flatMap(unloadedDynamicUnder);
+  if (unread.length) throw new Error(`The hosts of ${unread.map((id) => tree.folderById(id)?.name ?? "a folder").join(", ")} could not be read`);
   return [...new Set(folderIds.flatMap(folderHostIds))];
+}
+
+// Run command for a menu, over the given hosts.
+export function runCommandItem(ids: string[], label: string) {
+  return ids.length ? [{ label: "Run command…", iconComponent: IconAction, onSelect: () => fleet.show({ tool: "run", ids, label }) }] : [];
 }
 
 // A fleet tool over what is selected in the tree, for the quick palette.
 export async function fleetOnSelection(tool: FleetTool, name: string) {
-  const folders = selection.selectedFolderIds();
-  const ids = folders.length ? await folderHostIdsLoaded(folders) : selection.fleetHostIds();
+  // Folders picked before a server was added stay in their own bucket: only
+  // the current kind counts, as in the menus.
+  const folders = selection.current.kind === "folder" ? selection.selectedFolderIds() : [];
+  let ids: string[];
+  try {
+    ids = folders.length ? await folderHostIdsLoaded(folders) : selection.fleetHostIds();
+  } catch (e) {
+    toast.err(`${name}: ${errMsg(e)}`);
+    return;
+  }
   const need = tool === "compare" ? 2 : 1;
   if (ids.length < need) {
     toast.info(`${name}: select a folder or ${need > 1 ? "at least two servers" : "a server"} in the tree first`, 5000);

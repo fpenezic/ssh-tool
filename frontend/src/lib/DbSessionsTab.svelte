@@ -25,11 +25,11 @@
   let picked = $state<(string | null)[] | null>(null);
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  async function load() {
+  async function load(onTimer = false) {
     if (loading) return;
     loading = true;
     try {
-      result = await api.dbActivity(sessionId);
+      result = await api.dbActivity(sessionId, onTimer);
       err = null;
     } catch (e) {
       err = errMsg(e);
@@ -43,7 +43,7 @@
   onMount(() => void load());
   $effect(() => {
     clearInterval(timer);
-    if (auto) timer = setInterval(load, 3000);
+    if (auto) timer = setInterval(() => void load(true), 3000);
     return () => clearInterval(timer);
   });
   onDestroy(() => clearInterval(timer));
@@ -84,7 +84,7 @@
 
 <div class="stab">
   <div class="bar">
-    <button title="Read the sessions again" onclick={load} disabled={loading}><IconRefresh size={13} /> Refresh</button>
+    <button title="Read the sessions again" onclick={() => void load()} disabled={loading}><IconRefresh size={13} /> Refresh</button>
     <label title="Read them every 3 seconds"><input type="checkbox" bind:checked={auto} /> auto</label>
     <span class="sep"></span>
     {#if canCancel}

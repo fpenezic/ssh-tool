@@ -63,7 +63,7 @@ func (f *Folder) Trim(name string, o *store.InheritableSettings, jump string) (l
 	if o.JumpHost != nil && note(sameJump(f.set.JumpHost, o.JumpHost), "jump host "+jump) {
 		o.JumpHost = nil
 	}
-	if o.KeepaliveInterval != nil && f.set.KeepaliveInterval != nil && *f.set.KeepaliveInterval == *o.KeepaliveInterval {
+	if o.KeepaliveInterval != nil && note(f.set.KeepaliveInterval != nil && *f.set.KeepaliveInterval == *o.KeepaliveInterval, fmt.Sprintf("keepalive %d s", *o.KeepaliveInterval)) {
 		o.KeepaliveInterval = nil
 	}
 	return func() {
