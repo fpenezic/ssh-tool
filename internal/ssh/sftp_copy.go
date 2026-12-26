@@ -75,9 +75,10 @@ var writing sync.Map
 // partName is where a file is written until it is whole. The name belongs to
 // this very source, in this version: an ordinary "x.part", an upload's, or what
 // is left of another source or an older version is never taken for its
-// beginning.
+// beginning. And to the login on the target, which may not write what another
+// one left.
 func (c *copier) partName(src string, fi os.FileInfo, dst string) string {
-	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", c.source, src, fi.Size(), fi.ModTime().Unix()))
+	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%d\x00%d", c.source, c.server, src, fi.Size(), fi.ModTime().Unix()))
 	return fmt.Sprintf("%s.%x%s", shortName(dst), h[:5], PartSuffix)
 }
 

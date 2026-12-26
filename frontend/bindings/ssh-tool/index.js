@@ -127,6 +127,7 @@ export {
     OpenVPNProfileInput,
     OpksshCertLifetime,
     OpksshCertStatusResult,
+    PendingVault,
     PinDynamicEntryInput,
     PluginInfo,
     PortCheckResult,

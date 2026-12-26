@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"ssh-tool/internal/backup"
@@ -186,12 +185,15 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 			if err := v.Put("keepass:x", "newer"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.syncPush(t.Context(), false); a.SyncVaultPending() != "waits" || err == nil || !strings.Contains(err.Error(), "not applied") {
-				t.Errorf("a push with a vault waiting: %v", err)
+			if p := a.SyncVaultPending(); p != (PendingVault{State: "waits"}) {
+				t.Errorf("pending: %+v", p)
 			}
 			if newPass == "p" { // saved since the pull: not replaced without a question
 				if err := v.Put("cred:later", "x"); err != nil {
 					t.Fatal(err)
+				}
+				if p := a.SyncVaultPending(); !p.Changed {
+					t.Errorf("pending after a save: %+v", p)
 				}
 				a.adoptWaitingVault("p")
 				if _, ok, _ := v.Get("cred:later"); !ok || !backup.StagedVaultWaits(store.DefaultPath()) {

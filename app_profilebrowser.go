@@ -45,7 +45,7 @@ type browserProxy struct {
 	conns    map[net.Conn]bool
 	closed   bool
 	held     bool // see closeBrowserProxyIf
-	given    int  // how often the port was given to a browser
+	given    int  // browserProxies.taken when the port was last given to a browser
 }
 
 // browserEnded is for one that ensureBrowserProxy gave the port to: ran is how
@@ -117,6 +117,7 @@ var browserProxies = struct {
 	// window nobody here knows of.
 	running map[string]int
 	window  map[string]bool
+	taken   int // counts every time a port was given out
 }{m: map[string]*browserProxy{}, ports: map[string]int{}, running: map[string]int{}, window: map[string]bool{}}
 
 // NetworkProfileOpenBrowser opens url ("" = a blank page) in the
@@ -193,7 +194,8 @@ func (a *App) takeBrowserProxy(row *store.NetworkProfile) (port, given int, err 
 			defer EventsEmit("tunnels_changed", row.ID)
 		}
 		p.lastUsed, p.held = time.Now(), false
-		p.given++
+		browserProxies.taken++
+		p.given = browserProxies.taken
 		given = p.given
 		p.mu.Unlock()
 		browserProxies.running[row.ID]++
@@ -213,7 +215,8 @@ func (a *App) takeBrowserProxy(row *store.NetworkProfile) (port, given int, err 
 		return 0, 0, fmt.Errorf("browser proxy: %w", err)
 	}
 	port = ln.Addr().(*net.TCPAddr).Port
-	p := &browserProxy{ln: ln, port: port, lastUsed: time.Now()}
+	browserProxies.taken++
+	p := &browserProxy{ln: ln, port: port, lastUsed: time.Now(), given: browserProxies.taken}
 	browserProxies.m[row.ID] = p
 	browserProxies.ports[row.ID] = port
 	browserProxies.running[row.ID]++
@@ -257,7 +260,7 @@ func (a *App) takeBrowserProxy(row *store.NetworkProfile) (port, given int, err 
 			}
 		}
 	}()
-	return port, 0, nil
+	return port, p.given, nil
 }
 
 // idle is for one that holds p.mu.
