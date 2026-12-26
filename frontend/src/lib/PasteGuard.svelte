@@ -127,7 +127,7 @@
     display: flex; align-items: center; gap: 0.4rem;
   }
   button:hover { background: var(--surface1); }
-  button.primary { background: var(--yellow); color: var(--on-accent); font-weight: 600; }
+  button.primary { background: var(--yellow); color: var(--on-yellow); font-weight: 600; }
   button.primary:hover { background: #f5c977; }
   kbd {
     background: var(--crust);

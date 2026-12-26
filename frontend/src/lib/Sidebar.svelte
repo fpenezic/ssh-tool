@@ -933,9 +933,9 @@
   /* Tunnel-only connection: state of its tunnel (app_tunnels.go). */
   .tun-badge { display: inline-flex; align-items: center; margin-left: 0.3rem; color: var(--overlay0); flex-shrink: 0; }
   .tun-badge.tun-connected { color: var(--green); }
-  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow); }
+  .tun-badge.tun-connecting, .tun-badge.tun-reconnecting { color: var(--yellow-text); }
   .tun-badge.tun-error { color: var(--red); }
-  .tun-badge.tun-connected.tun-degraded { color: var(--yellow); }
+  .tun-badge.tun-connected.tun-degraded { color: var(--yellow-text); }
 
   /* Empty state - shown when the tree finished loading with zero rows. */
   .empty {

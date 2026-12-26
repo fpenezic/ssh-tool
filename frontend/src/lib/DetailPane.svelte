@@ -4199,7 +4199,7 @@
   .ed-tabs button.active { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
   .ed-warn {
     margin-left: 0.35rem; font-size: var(--fs-xs); font-weight: 700;
-    color: var(--base); background: var(--yellow);
+    color: var(--on-yellow); background: var(--yellow);
     border-radius: 999px; padding: 0 0.4rem;
   }
   /* Jump chain as cards: this computer -> hops -> this host. */
@@ -4388,7 +4388,7 @@
   }
   .save-btn.dirty {
     background: var(--yellow);
-    color: var(--crust);
+    color: var(--on-yellow);
   }
   .save-btn.dirty:hover:not(:disabled) {
     background: var(--peach);
@@ -4496,7 +4496,7 @@
   .notes-preview :global(li) { margin: 0.1rem 0; }
   .notes-preview :global(code) {
     background: var(--surface0);
-    color: var(--pink);
+    color: var(--pink-text);
     padding: 0.05rem 0.35rem;
     border-radius: var(--r-sm);
     font-family: ui-monospace, monospace;
@@ -4644,7 +4644,7 @@
   .err-summary { font-weight: 600; }
   .err-hint {
     font-weight: 400;
-    color: var(--pink);
+    color: var(--pink-text);
     margin-top: 0.2rem;
     font-size: var(--fs-sm);
   }

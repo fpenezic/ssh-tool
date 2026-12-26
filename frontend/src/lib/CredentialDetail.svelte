@@ -1308,7 +1308,7 @@
   .tag { background: var(--surface0); color: var(--text); padding: 0.1rem 0.4rem; border-radius: var(--r-sm); margin-right: 0.3rem; font-size: var(--fs-sm); }
   .expiry-badge { margin-left: 0.5rem; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; }
   .expiry-badge.ok { background: var(--surface0); color: var(--subtext0); }
-  .expiry-badge.soon { background: var(--yellow); color: var(--on-accent); }
+  .expiry-badge.soon { background: var(--yellow); color: var(--on-yellow); }
   .expiry-badge.expired { background: var(--red); color: var(--on-accent); }
   ul { margin: 0; padding-left: 1.2rem; }
   .rotate-note { margin: 0; font-size: var(--fs-sm); color: var(--subtext0); }

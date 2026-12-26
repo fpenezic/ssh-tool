@@ -8723,7 +8723,7 @@
     letter-spacing: 0.04em;
   }
   .np-pill.running { background: var(--green); color: var(--on-accent); }
-  .np-pill.paused  { background: var(--yellow); color: var(--on-accent); }
+  .np-pill.paused  { background: var(--yellow); color: var(--on-yellow); }
   .np-pill.remote  { background: var(--mauve); color: var(--on-accent); text-transform: none; }
   .np-actions {
     display: flex;
@@ -9084,7 +9084,7 @@
   }
   .dev-pill {
     background: var(--yellow);
-    color: var(--on-accent);
+    color: var(--on-yellow);
     padding: 0.05rem 0.4rem;
     border-radius: 999px;
     font-size: var(--fs-xs);
@@ -9629,7 +9629,7 @@
   }
   .reason-count {
     background: var(--yellow);
-    color: var(--on-accent);
+    color: var(--on-yellow);
     border-radius: 999px;
     padding: 0 0.45rem;
     font-size: var(--fs-xs);
@@ -9949,7 +9949,7 @@
   }
   .light-tag {
     background: var(--yellow);
-    color: var(--on-accent);
+    color: var(--on-yellow);
     font-size: var(--fs-xs);
     padding: 0 0.3rem;
     border-radius: var(--r-sm);

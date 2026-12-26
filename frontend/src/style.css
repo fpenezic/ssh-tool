@@ -93,6 +93,8 @@ html {
     --placeholder:  #6c7086;
     --danger:       var(--red);
     --broadcast:    var(--peach);
+    /* Words on a yellow fill: dark in every theme, white is lost on it. */
+    --on-yellow:    #1e1e2e;
 
     /* The same hues as text, and the primary button. In the dark themes
        they are the plain colours; the light theme darkens them (see there).
@@ -106,6 +108,7 @@ html {
     --peach-text:    var(--peach);
     --sapphire-text: var(--sapphire);
     --mauve-text:    var(--mauve);
+    --pink-text:     var(--pink);
     /* A settings card inside an editor (VNC, Database, Kafka). */
     --bg-card:       var(--surface1);
     --bg-card-button: var(--surface2);
@@ -146,7 +149,8 @@ html.theme-light {
     --sky:      #04a5e5;
     --teal:     #179299;
     --green:    #40a02b;
-    --yellow:   #df8e1d;
+    /* Yellower and lighter than Latte's own, which passes for orange. */
+    --yellow:   #e5a000;
     --peach:    #fe640b;
     --maroon:   #e64553;
     --red:      #d20f39;
@@ -159,12 +163,15 @@ html.theme-light {
        a glance: what is connected has to stand out in the tree. */
     --blue-text:     #1060ff;
     --green-text:    #0f8400;
-    --yellow-text:   #a25e00;
+    /* Amber, about 3:1: a yellow dark enough for 4:1 is brown. What it says
+       is never by colour alone (a word, a dot or an icon stands with it). */
+    --yellow-text:   #c27a00;
     --red-text:      #d20f39;
     --teal-text:     #007b82;
     --peach-text:    #c14700;
     --sapphire-text: #00798e;
     --mauve-text:    #8839ef;
+    --pink-text:     #c81e9b;
     /* On a tint of its own hue no shade of it reads well: plain text. Unset
        in the dark themes, where the hue does. */
     --tint-text:     var(--text);

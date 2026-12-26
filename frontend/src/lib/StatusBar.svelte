@@ -1164,7 +1164,7 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.5; }
   }
-  .seg.tcpdump { color: var(--pink); }
+  .seg.tcpdump { color: var(--pink-text); }
   .seg.logtail { color: var(--teal-text); }
   .seg.logtail .td-num { background: var(--surface1); color: var(--text); border-radius: 999px; padding: 0 0.3rem; font-size: var(--fs-xs); font-weight: 700; }
   .seg.logtail.live > :global(svg) { animation: sb-pulse 1.4s ease-in-out infinite; }
@@ -1246,7 +1246,7 @@
   }
   .td-row-name {
     font-weight: 600;
-    color: var(--pink);
+    color: var(--pink-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

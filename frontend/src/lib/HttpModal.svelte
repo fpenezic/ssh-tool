@@ -436,7 +436,7 @@
   .duration { color: var(--overlay0); font-size: var(--fs-sm); }
   .warn-pill {
     background: var(--yellow);
-    color: var(--on-accent);
+    color: var(--on-yellow);
     border-radius: 999px;
     padding: 0.05rem 0.55rem;
     font-size: var(--fs-xs);

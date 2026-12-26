@@ -106,6 +106,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Show steps lists the whole way to a bastion** that has a jump chain of its own, not only a note about it.
 - **Hints and tab labels are easier to read**, in the dark and the light theme.
 - **The light theme's coloured text is stronger**: links, connected hosts, warnings and errors, the primary button and the active tab are darker and fully saturated, so they read well and still stand out from plain text. Icons, dots and backgrounds keep their colours, and the dark theme is unchanged.
+- **Yellow in the light theme is yellow**: reconnecting, warnings and favourites looked brown or orange. Buttons and labels on a yellow background have dark text. The explanation under a connect error, pale pink before, is readable.
 - A connection outside any folder says "(not set)" instead of "(inherit from folder)", and the jump host list no longer writes "(root)", which read like the user root.
 - Escape closes the publish dialog, or only the folder list when that is open. It also closes Quick connect after a failed connect, the **+** menu, the menu next to **Local shell** and the tab menus.
 - The tab, workspace and **+** menus close as soon as you press anywhere else or switch to another window.

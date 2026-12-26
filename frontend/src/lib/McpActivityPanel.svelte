@@ -228,7 +228,7 @@
   .kind.type { background: var(--mauve); color: var(--base); }
   .kind.connect { background: var(--green); color: var(--base); }
   .kind.read { background: var(--surface1); color: var(--subtext0); }
-  .kind.file { background: var(--yellow); color: var(--base); }
+  .kind.file { background: var(--yellow); color: var(--on-yellow); }
   .sess { color: var(--overlay1); flex-shrink: 0; max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cmd {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

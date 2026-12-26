@@ -1374,7 +1374,7 @@
   }
   .capture-status .cs-iface {
     font-weight: 600;
-    color: var(--pink);
+    color: var(--pink-text);
   }
   .capture-status .cs-bpf {
     font-family: var(--mono, monospace);
@@ -1727,7 +1727,7 @@
   }
   .tx-stage.discover { background: var(--sapphire); color: var(--on-accent); }
   .tx-stage.offer    { background: var(--teal); color: var(--on-accent); }
-  .tx-stage.request  { background: var(--yellow); color: var(--on-accent); }
+  .tx-stage.request  { background: var(--yellow); color: var(--on-yellow); }
   .tx-stage.ack      { background: var(--green); color: var(--on-accent); }
   .tx-stage.nak      { background: var(--red); color: var(--on-accent); }
   .tx-stage.bootrequest, .tx-stage.\?  { background: var(--surface1); }

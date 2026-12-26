@@ -1106,7 +1106,7 @@
   }
   .err-summary { font-weight: 600; }
   .err-hint {
-    font-weight: 400; color: var(--pink);
+    font-weight: 400; color: var(--pink-text);
     margin-top: 0.2rem; font-size: var(--fs-sm);
   }
   .err-raw { margin-top: 0.35rem; font-size: var(--fs-sm); }

@@ -1199,7 +1199,7 @@
     font-size: var(--fs-xs);
     font-family: ui-sans-serif, system-ui, sans-serif;
   }
-  .sub-tag.hit { background: var(--yellow); color: var(--base); font-weight: 600; }
+  .sub-tag.hit { background: var(--yellow); color: var(--on-yellow); font-weight: 600; }
   .dyn-stopped {
     color: var(--tint-text, var(--yellow-text));
     background: color-mix(in srgb, var(--yellow) 14%, transparent);

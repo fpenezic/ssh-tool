@@ -355,7 +355,7 @@
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .kind-label { flex-shrink: 0; color: var(--overlay1); font-size: var(--fs-sm); margin-left: 0.4rem; }
   .cred-expiry { margin-left: 0.35rem; padding: 0 0.3rem; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; vertical-align: middle; }
-  .cred-expiry.soon { background: var(--yellow); color: var(--on-accent); }
+  .cred-expiry.soon { background: var(--yellow); color: var(--on-yellow); }
   .cred-expiry.expired { background: var(--red); color: var(--on-accent); }
   /* External store not registered on this machine: outlined, so it does
      not read as the filled expiry badges. */

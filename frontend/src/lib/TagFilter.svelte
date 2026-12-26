@@ -227,8 +227,8 @@
   .pill.facet-user.on .cnt { color: var(--teal-text); }
   .pill.facet-via.on  { background: var(--base); color: var(--yellow-text); border-color: var(--yellow); }
   .pill.facet-via.on .cnt { color: var(--yellow-text); }
-  .pill.facet-port.on { background: var(--base); color: var(--pink); border-color: var(--pink); }
-  .pill.facet-port.on .cnt { color: var(--pink); }
+  .pill.facet-port.on { background: var(--base); color: var(--pink-text); border-color: var(--pink); }
+  .pill.facet-port.on .cnt { color: var(--pink-text); }
   .pill.stale {
     border-color: var(--yellow);
     color: var(--yellow-text);
