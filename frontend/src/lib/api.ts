@@ -2783,6 +2783,9 @@ export const api = {
   rdmImport: (jsonText: string, rootFolderID?: string) =>
     G.RdmImport(jsonText, rootFolderID ?? "") as unknown as Promise<RdmImportSummary>,
 
+  importFolderJump: (folderId: string) =>
+    G.ImportFolderJump(folderId) as unknown as Promise<FolderJumpOffer | null>,
+  importFolderJumpTake: (folderId: string, key: string) => G.ImportFolderJumpTake(folderId, key),
   sshConfigImport: (text: string, rootFolderID?: string) =>
     G.SshConfigImport(text, rootFolderID ?? "") as unknown as Promise<SshConfigImportSummary>,
   mobaXtermImport: (text: string, rootFolderID?: string) =>
@@ -2983,6 +2986,17 @@ export interface IdentityKey {
   path: string;
   connection_ids: string[];
   hosts: string[];
+}
+
+/** A jump host that connections of a folder have each on their own, which the
+ *  folder could give them. */
+export interface FolderJumpOffer {
+  folder_id: string;
+  folder_name: string;
+  jump: string;
+  count: number;
+  keep: number; // others, which go on without one
+  key: string;
 }
 
 export interface SshConfigImportSummary {

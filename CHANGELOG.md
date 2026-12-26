@@ -16,6 +16,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Your connections by name.** `ssh app1`, `scp file app1:/tmp/`, `sftp` and `git clone app1:/srv/repo.git` in a local shell of the app go through the app: with its VPN, jump hosts and saved login. Passwords and keys stay in the app, your `~/.ssh/config` stays as it is, and names that are not in the tree go the usual way. PowerShell, cmd, WSL, macOS and Linux.
 - **The Tab key offers the names**: `ssh app<Tab>`, in bash, zsh, fish and PowerShell.
 - **Off until you switch it on** in Settings > Shells. Only the app's own local shells can use it, not other terminals. Folders and connections marked **Sensitive** are left out until you switch them on with **Use in the local shell**, and **Ask before opening** asks here too.
+- **A name that does not work says why**: "app1 is marked Sensitive in ssh-tool, so this shell does not use it", above the "Could not resolve hostname" of ssh. The hint that all this exists is a line at the top of a local shell now, and stays until you close it.
 
 ### Connecting
 
@@ -41,6 +42,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Disk usage, system status** is in the terminal's Tools menu too.
 - **Check all logins** on a credential signs in on every connection that uses it, through folders too, and lists where it fails.
 - **Check all logins says why** a login fails, keeps its list until the next check or a new secret, and a click on a row checks that one step by step.
+- **Check all logins on a folder** or on several selected servers, from their menu.
 - **Check connection for inventory hosts**, in their menu and on their page: Proxmox, cloud, Ansible and `~/.ssh/config` hosts.
 - **A dead jump host behind a VPN that works** no longer sends you to the VPN: "No answer at jump host prod-bastion", "The VPN works, but this host is not reachable behind it".
 - **Check connection says when a jump host borrows a login**: with none of its own it takes the credential of the server behind it, and now that is written on its line.
@@ -57,6 +59,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Production
 
 - **Ask before opening.** A new switch on a folder or connection (General, next to Sensitive): a terminal, tunnel, console, database or Kafka tab there opens only after you confirm. A selection or a workspace asks once and lists the connections it is about. One connection can opt out of its folder's setting. It is your own choice and is never sent to a catalog.
+- **Run command asks too** where "Ask before opening" is on, once for all its servers.
 
 ### Import
 
@@ -65,6 +68,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
 - **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. The import itself reads no keys; their paths are in the Notes. A jump host that matches none of your connections is listed with the connections that use it, a `ProxyCommand` with its whole line.
 - **An import leaves to the folder what the folder already gives.** A `~/.ssh/config` or PuTTY import into a folder with a username, port or jump host no longer writes the same value on every connection, where a later change on the folder would not reach it. The summary lists what was left to the folder and what is written on the connections.
+- **The jump host of an import can move to the folder.** When several imported connections go through the same jump host, the summary offers to put it on the folder; what goes without one stays that way.
 - **Add the keys after a `~/.ssh/config` import.** The summary lists each key file with the servers that use it; **Add key** puts it into the vault as one credential and sets it on those servers that have no login yet. It asks for the passphrase when the key has one.
 
 ### Log tail
@@ -78,7 +82,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A WireGuard VPN is "up" once its server answers.** Until then it is yellow and says "no reply yet". A connect that fails because of it names the VPN ("VPN office did not answer") and says the jump host was not contacted, instead of blaming the jump host. That holds for a VPN that worked a moment ago and died, too.
 - **Stop ends a port forward for real.** Connections already open through it are closed too; before, a browser could go on loading pages through a stopped forward.
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
-- **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once.
+- **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once. The question names what you open.
 - **A VPN login that was refused or cancelled is not tried a second time** on a profile in Auto mode.
 - **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
 - **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window, on Disconnect and on Pause, and is listed under Tunnels while it is open.
@@ -99,6 +103,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Files (SFTP)
 
+- **View reads the file again**, also when it is the one already shown. Before, the preview kept the old text after the file had changed on the server. Unsaved edits ask first.
 - **Copy to another server.** Select files and folders in the file browser and use **Copy to server...**, or drag them into another server's file browser. The data goes through your computer without being stored there, so the servers need no connection to each other. Files keep their permissions, and you are asked before anything is replaced. Before, such a drag did nothing and did not say so.
 - **A cancelled transfer** says what stays on the server and that doing it again continues.
 - **Follow shell** is written on its button, which had only arrows that looked like a transfer.

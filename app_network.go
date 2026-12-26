@@ -822,6 +822,9 @@ func throughVPN(name string, err error) error {
 // (which can take seconds and may ask for a login) or rides one that is
 // already up.
 func (a *App) reportTunnelStep(ctx context.Context, row *store.NetworkProfile, prefix string) {
+	if a.vpnNeedsAnswer(row.ID) {
+		return // nothing starts before the answer, which says more (askVPN)
+	}
 	verb := "Starting"
 	if a.tunnelStatus(row.ID).Running {
 		verb = "Using"

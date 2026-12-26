@@ -2864,7 +2864,7 @@
         {@const inhAsk = tree.inheritedFieldForFolder(folder.id, "confirm_open")}
         <TriState label="Ask before opening" bind:value={editingFolder.confirmOpen} inherited={!!inhAsk.value} from={inhAsk.from?.name}
           title="A question before a terminal, tunnel, console, database or Kafka tab is opened here, so production is not opened by a slip. Covers every connection and subfolder here; one can opt out. Reconnecting or duplicating an open session does not ask, nor does what starts by itself. Only on this profile: never sent to a catalog."
-          note="On: asks first, however it is opened." />
+          note="On: asks first, however it is opened. Run command asks too." />
       {/if}
       <TriState label="Sensitive" bind:value={editingFolder.sensitive} inherited={!!inhSens.value} from={inhSens.from?.name}
         title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out."
@@ -3447,7 +3447,7 @@
         {@const inhAsk = tree.inheritedFieldForConnection(conn.id, "confirm_open")}
         <TriState label="Ask before opening" bind:value={editing.confirmOpen} inherited={!!inhAsk.value} from={inhAsk.from?.name}
           title="A question before a terminal, tunnel, console, database or Kafka tab is opened here, so production is not opened by a slip. Reconnecting or duplicating an open session does not ask, nor does what starts by itself. Only on this profile: never sent to a catalog."
-          note="On: asks first, however it is opened." />
+          note="On: asks first, however it is opened. Run command asks too." />
       {/if}
       {#if !isLocal && !isWeb}
         {@const inhSens = tree.inheritedFieldForConnection(conn.id, "sensitive")}

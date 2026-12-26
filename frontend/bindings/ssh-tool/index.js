@@ -88,6 +88,7 @@ export {
     FileReadResult,
     FleetDownloadInput,
     FleetUploadInput,
+    FolderJumpOffer,
     FoldersCreateInput,
     FoldersUpdateInput,
     ForwardCreateInput,

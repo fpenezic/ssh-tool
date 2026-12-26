@@ -96,6 +96,11 @@ func (f *files) install() error {
 			return err
 		}
 	}
+	if !onWindows {
+		if err := writeOnce(filepath.Join(f.bins, client.LeftOut), []byte(leftOutScript)); err != nil {
+			return err
+		}
+	}
 	if onWindows {
 		if err := f.installWSL(); err != nil {
 			return err
@@ -164,6 +169,33 @@ exec "$real" "$@"
 `
 }
 
+// leftOutScript is client's leftOut for ssh on Unix and in WSL, which has no
+// program of ours around it. ssh runs it as a condition (leftOutFor), and it is
+// never met. The user's own config may give the name an address or a way in.
+const leftOutScript = `#!/bin/sh
+# Written by ssh-tool for its local shell.
+[ -z "$SSH_TOOL_ASKING" ] || exit 1
+SSH_TOOL_ASKING=1
+export SSH_TOOL_ASKING
+typed=$(printf %s "$1" | tr A-Z a-z)
+knows() {
+  case $1 in *:*) return 0 ;; *[!0-9.]*) ;; *) return 0 ;; esac
+  if command -v getent >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then timeout 3 getent hosts "$1"; else getent hosts "$1"; fi
+  elif command -v dscacheutil >/dev/null 2>&1; then dscacheutil -q host -a name "$1" | grep .
+  fi >/dev/null 2>&1
+}
+while read -r name why; do
+  [ "$name" = "$typed" ] || continue
+  way=$(ssh -G "$1" 2>/dev/null | grep -E '^(hostname|proxyjump|proxycommand) ')
+  case $way in *proxyjump\ *|*proxycommand\ *) exit 1 ;; esac
+  host=${way#hostname }
+  if [ -n "$host" ] && ! knows "$host"; then echo "ssh-tool: $1 $why" >&2; fi
+  exit 1
+done < "$SSH_TOOL_SHELL_DIR/` + client.LeftOutFile + `"
+exit 1
+`
+
 // installWSL writes what a Linux inside Windows uses: its own ssh, with only
 // the way to the app going through our Windows program. The paths there depend
 // on the distribution, so the scripts take them from the directory variable,
@@ -177,7 +209,7 @@ func (f *files) installWSL() error {
 			return err
 		}
 	}
-	for name, text := range map[string]string{client.Marker: "", "enter": wslEnter, "enter-login": wslEnterLogin} {
+	for name, text := range map[string]string{client.Marker: "", client.LeftOut: leftOutScript, "enter": wslEnter, "enter-login": wslEnterLogin} {
 		if err := writeOnce(filepath.Join(f.wsl(), name), []byte(text)); err != nil {
 			return err
 		}
@@ -316,6 +348,16 @@ func (f *files) writeConfigs(n *names) error {
 		known, partPath = "", func(n int) string { return strings.ReplaceAll(filepath.ToSlash(part(n)), "%", "?") }
 	}
 	conf, more := configFor(patterns, proxy, known, userConfigs(), partPath)
+	var left strings.Builder
+	for _, o := range n.outNames() {
+		left.WriteString(o + " " + n.out[o] + "\n")
+	}
+	if err := f.write(filepath.Join(f.dir, client.LeftOutFile), left.String()); err != nil {
+		return err
+	}
+	if !onWindows { // there our ssh.exe says it (client.Shim)
+		conf += leftOutFor(n.outNames())
+	}
 	for i, s := range more {
 		if err := f.write(part(i+1), s); err != nil {
 			return err
@@ -335,7 +377,7 @@ func (f *files) writeConfigs(n *names) error {
 	// In one file: ssh refuses to include one that others may write, and on
 	// the Windows disk every file looks like that to Linux.
 	conf, _ = configFor(patterns, proxy, "", unixConfigs, nil)
-	return f.write(filepath.Join(f.wsl(), "config"), conf)
+	return f.write(filepath.Join(f.wsl(), "config"), conf+leftOutFor(n.outNames()))
 }
 
 // proxyPath is a path in a ProxyCommand: ssh looks for %h and the like in it,

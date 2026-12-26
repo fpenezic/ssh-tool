@@ -3039,6 +3039,7 @@ export interface AuthPrompt {
   jumpSteps?: number;
   // vpn kind: nobody opened anything, a tab or a program needs it.
   onItsOwn?: boolean;
+  fromShell?: boolean;
   questions: AuthPromptQuestion[];
 }
 

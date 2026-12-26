@@ -30,17 +30,17 @@ func TestShellSSH(t *testing.T) {
 	} {
 		outer, inner := "o", "i"
 		folders := []store.Folder{{ID: outer, Settings: c.outer}, {ID: inner, ParentID: &outer, Settings: c.inner}}
-		if got := ShellSSH(store.Connection{FolderID: &inner, Overrides: c.conn}, folders); got != c.want {
+		if got, _ := ShellSSH(store.Connection{FolderID: &inner, Overrides: c.conn}, folders); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
 		// Taken out of its folders (kept from a catalog, saved from an
 		// inventory) it stays what it was.
 		flat := store.Connection{Overrides: EffectiveOverrides(store.Connection{FolderID: &inner, Overrides: c.conn}, folders)}
-		if got := ShellSSH(flat, nil); got != c.want {
+		if got, _ := ShellSSH(flat, nil); got != c.want {
 			t.Errorf("%s, outside its folders: %v", name, got)
 		}
 		top := []store.Folder{{ID: inner, Settings: EffectiveFolderSettings(inner, folders)}}
-		if got := ShellSSH(store.Connection{FolderID: &inner, Overrides: c.conn}, top); got != c.want {
+		if got, _ := ShellSSH(store.Connection{FolderID: &inner, Overrides: c.conn}, top); got != c.want {
 			t.Errorf("%s, with only its folder: %v", name, got)
 		}
 	}

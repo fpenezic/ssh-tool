@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -164,7 +165,8 @@ func (a *App) ShellSSHOffer() bool {
 	if n >= shellSSHOffers {
 		return false
 	}
-	if e, err := (*shellBackend)(a).entries(); err != nil || len(e) == 0 {
+	e, err := (*shellBackend)(a).entries()
+	if err != nil || !slices.ContainsFunc(e, func(e shellssh.Entry) bool { return e.Why == "" }) {
 		return false
 	}
 	if err := a.localSettingSet(shellSSHOfferedKey, strconv.Itoa(n+1)); err != nil {
@@ -228,8 +230,8 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 	}
 	var out []shellssh.Entry
 	for _, c := range conns {
-		if shellReaches(c, folders) {
-			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID)})
+		if shellCould(c) {
+			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID), Why: shellLeftOut(c, folders)})
 		}
 	}
 	dyn, err := a.db.ListDynamicFolders()
@@ -238,29 +240,48 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 	}
 	for _, df := range dyn {
 		folder := df.FolderID
-		if !shellReaches(store.Connection{FolderID: &folder, Protocol: "ssh", Hostname: "any"}, folders) {
-			continue
-		}
+		why := shellLeftOut(store.Connection{FolderID: &folder}, folders)
 		hosts, err := a.db.ListDynamicEntries(folder)
 		if err != nil {
 			return nil, err
 		}
 		for _, h := range hosts {
-			if h.Disabled || h.Hostname == "" {
+			if h.Hostname == "" {
 				continue
 			}
-			out = append(out, shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder)})
+			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder), Why: why}
+			if h.Disabled {
+				e.Why = shellDisabled
+			}
+			out = append(out, e)
 		}
 	}
 	return out, nil
 }
 
-// shellReaches: an SSH host, in use, and not kept from the local shell.
-func shellReaches(c store.Connection, folders []store.Folder) bool {
-	if c.Protocol != "ssh" && c.Protocol != "" {
-		return false
+// shellCould: an SSH host with an address.
+func shellCould(c store.Connection) bool {
+	return (c.Protocol == "ssh" || c.Protocol == "") && c.Hostname != ""
+}
+
+const (
+	shellDisabled  = "is disabled in ssh-tool."
+	shellSensitive = `is marked Sensitive in ssh-tool, so this shell does not use it. To allow it, set "Use in the local shell" to On there.`
+	shellOff       = `is kept out of this shell in ssh-tool: "Use in the local shell" is Off there.`
+)
+
+// shellLeftOut says why the local shell may not go to c, "" when it may.
+func shellLeftOut(c store.Connection, folders []store.Folder) string {
+	switch on, sensitive := resolver.ShellSSH(c, folders); {
+	case resolver.ResolveWith(c, folders).Disabled:
+		return shellDisabled
+	case on:
+		return ""
+	case sensitive:
+		return shellSensitive
+	default:
+		return shellOff
 	}
-	return c.Hostname != "" && !resolver.ResolveWith(c, folders).Disabled && resolver.ShellSSH(c, folders)
 }
 
 // connection is the entry's row, for an inventory host the one made of it.
@@ -302,7 +323,7 @@ func (b *shellBackend) Check(e shellssh.Entry) error {
 	if err != nil {
 		return err
 	}
-	if !shellReaches(c, folders) {
+	if !shellCould(c) || shellLeftOut(c, folders) != "" {
 		return fmt.Errorf("%s is not switched on for the local shell", e.Name)
 	}
 	return nil
@@ -486,7 +507,7 @@ func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Ro
 	} else if p := a.savedLoginPassword(e.ID); p != "" {
 		settings.PasswordOverride = &p
 	}
-	ctx = askedFor(ctx, e.ID)
+	ctx = askedFor(withWants(ctx, vpnWants{id: e.ID, shell: true}), e.ID)
 	// Every connect registers, or the prompt of this one takes the offer to
 	// save from a terminal that connects to the same host just now.
 	endPrompt := beginPromptTarget(settings.Hostname, &promptTarget{name: e.Name})

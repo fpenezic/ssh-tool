@@ -280,7 +280,8 @@
   // shell the user was reading the file for; docked, a README or a config
   // stays on screen while they type next door. `expanded` sends the same
   // file to the modal for the cases where the split is simply too short.
-  let viewing = $state<{ path: string; name: string } | null>(null);
+  let viewing = $state<{ path: string; name: string; at: number } | null>(null);
+  let docked = $state<ReturnType<typeof SftpFileView> | null>(null);
   let expanded = $state(false);
 
   // Height of the docked view, as a share of the pane. Kept in a ratio
@@ -290,9 +291,11 @@
   let viewFrac = $state(0.5);
   let paneEl = $state<HTMLDivElement | null>(null);
 
-  function openView(entry: SftpEntry) {
-    if (entry.is_dir) return;
-    viewing = { path: entry.path, name: entry.name };
+  // Every View reads the file anew, the one already shown too: it may have
+  // changed on the server since.
+  async function openView(entry: SftpEntry) {
+    if (entry.is_dir || (docked && !(await docked.mayLeave()))) return;
+    viewing = { path: entry.path, name: entry.name, at: (viewing?.at ?? 0) + 1 };
     expanded = false;
   }
 
@@ -910,10 +913,11 @@
       title="Drag to resize, double-click to reset"
     ></div>
     <div class="viewdock" style="height: {(viewFrac * 100).toFixed(1)}%">
-      <!-- Keyed on the path: the view loads its file on mount, so swapping
-           to another file has to build a new instance, not reuse this one. -->
-      {#key viewing.path}
+      <!-- Keyed on the opening: the view loads its file on mount, so another
+           file, or this one again, has to build a new instance. -->
+      {#key viewing.at}
         <SftpFileView
+          bind:this={docked}
           {sessionId}
           path={viewing.path}
           name={viewing.name}
@@ -931,7 +935,7 @@
 {/if}
 
 {#if viewing && expanded}
-  {#key viewing.path}
+  {#key viewing.at}
     <SftpViewModal
       {sessionId}
       path={viewing.path}

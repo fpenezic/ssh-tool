@@ -9,8 +9,10 @@
     label: string;
     disabled?: boolean;
     title?: string;
+    /** For a <label for> around the title next to it. */
+    id?: string;
   }
-  let { checked, onchange, label, disabled = false, title }: Props = $props();
+  let { checked, onchange, label, disabled = false, title, id }: Props = $props();
 </script>
 
 <button
@@ -21,6 +23,7 @@
   aria-checked={checked}
   aria-label={label}
   {title}
+  {id}
   {disabled}
   onclick={() => onchange(!checked)}
 ><span class="knob"></span></button>

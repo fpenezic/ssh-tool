@@ -2,12 +2,15 @@ package shellssh
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"ssh-tool/internal/shellssh/client"
 )
 
 // Entry is a connection the local shell may reach.
@@ -15,14 +18,47 @@ type Entry struct {
 	ID      string
 	Name    string
 	Folders []string // outermost first
+	// Why it is left out of the local shell; "" for one that may be used.
+	// Goes after its name: "app1 <Why>".
+	Why string
+}
+
+// usable splits off the entries that are left out.
+func usable(all []Entry) (in, out []Entry) {
+	for _, e := range all {
+		if e.Why == "" {
+			in = append(in, e)
+		} else {
+			out = append(out, e)
+		}
+	}
+	return in, out
 }
 
 // names maps what is typed (lower case) to the connections it can mean.
 type names struct {
 	ids      map[string][]string
 	entries  map[string]Entry
-	patterns []string // the same for the config, sorted
+	patterns []string          // the same for the config, sorted
+	out      map[string]string // names that are left out, with the reason
 }
+
+// leaveOut notes the names of the entries that are left out. ssh treats them
+// as if the tree did not have them (the user's own config may), and only when
+// it does not know them either is the reason given.
+func (n *names) leaveOut(entries []Entry) {
+	for _, e := range entries {
+		for _, a := range append(aliases(e), loose(e.Name)) {
+			a = strings.ToLower(a)
+			if a != "" && len(n.ids[a]) == 0 && n.out[a] == "" && asAddress(a) == "" {
+				n.out[a] = e.Why
+			}
+		}
+	}
+}
+
+// outNames are the names that are left out, sorted.
+func (n *names) outNames() []string { return slices.Sorted(maps.Keys(n.out)) }
 
 // slug is a name as it can be typed after ssh: letters, digits, "._-";
 // anything else becomes a dash.
@@ -96,8 +132,10 @@ func loose(s string) string {
 	}, s), "-.")
 }
 
-func buildNames(entries []Entry) *names {
-	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}}
+func buildNames(all []Entry) *names {
+	entries, out := usable(all)
+	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}, out: map[string]string{}}
+	defer func() { n.leaveOut(out) }()
 	seen := map[string]bool{}
 	for _, e := range entries {
 		n.entries[e.ID] = e
@@ -286,6 +324,20 @@ func configFor(patterns []string, proxy, knownHosts string, includes []string, p
 		}
 	}
 	return b.String(), more
+}
+
+// leftOutFor is the end of the config: ssh asks our script about a name that is
+// left out, which says why when nothing else knows it (client.LeftOut). What
+// ssh does with the name stays the same. By the name of the script, on PATH:
+// old versions of ssh take no quotes inside of quotes.
+func leftOutFor(names []string) string {
+	var b strings.Builder
+	for _, part := range lines(names) {
+		if len(part) > 0 {
+			b.WriteString("Match originalhost " + strings.Join(part, ",") + " exec \"command -v " + client.LeftOut + " >/dev/null 2>&1 && " + client.LeftOut + " %n\"\n")
+		}
+	}
+	return b.String()
 }
 
 func quote(p string) string { return `"` + p + `"` }

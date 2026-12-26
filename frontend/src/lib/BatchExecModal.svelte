@@ -10,6 +10,7 @@
 
   import { onMount } from "svelte";
   import { errMsg } from "./connectErrors";
+  import { askOpen } from "./askOpen";
   import { refusedText } from "./refusedLogin";
   import { api, type BatchHostResult, type SnippetInput, type Snippet } from "./api";
   import { selection, tree } from "./stores.svelte";
@@ -108,9 +109,20 @@
     setTimeout(() => cmdEl?.focus(), 0);
   });
 
+  let allowed = false;
+  let asking = false;
   async function run() {
     if (!command.trim()) return;
+    if (running || asking) return;
     if (ids.length === 0) { errorMsg = "No connections selected"; return; }
+    // One yes is for these connections while the dialog is open.
+    if (!allowed) {
+      asking = true;
+      try { allowed = await askOpen(ids, true); }
+      // The click that answers is outside of this dialog, and does not close it.
+      finally { setTimeout(() => { asking = false; }, 0); }
+      if (!allowed) return;
+    }
     errorMsg = null;
     running = true;
     // Optimistic placeholders so the user sees something the moment
@@ -279,7 +291,7 @@
      onkeydown={(e) => { if (e.key === "Escape" && !running) onClose(); }}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="modal" role="document"
-       use:clickOutside={{ onOutside: () => { if (!running) onClose(); } }}
+       use:clickOutside={{ onOutside: () => { if (!running && !asking) onClose(); } }}
        onkeydown={(e) => e.stopPropagation()}>
     <header>
       <strong>Run command on {ids.length === 1 ? hostsPreview[0] : `${ids.length} hosts`}</strong>

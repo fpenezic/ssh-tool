@@ -538,6 +538,7 @@
     const open = (tool: FleetTool) => () => fleet.show({ tool, ids: hostIds, label, folderId });
     return [
       { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },
+      ...(hostIds.length >= 2 ? [{ label: "Check all logins…", iconComponent: IconKeyRoundFleet, onSelect: open("logins") }] : []),
       { label: "Gather facts…", iconComponent: IconTable, onSelect: open("facts") },
       { label: "Check TLS certificates…", iconComponent: IconShieldCheck, onSelect: open("tls") },
       ...(hostIds.length >= 2 ? [{ label: "Compare file…", iconComponent: IconCompare, onSelect: open("compare") }] : []),
@@ -564,6 +565,7 @@
     };
     return [
       { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },
+      { label: "Check all logins…", iconComponent: IconKeyRoundFleet, onSelect: open("logins") },
       { label: "Gather facts…", iconComponent: IconTable, onSelect: open("facts") },
       { label: "Check TLS certificates…", iconComponent: IconShieldCheck, onSelect: open("tls") },
       { label: "Compare file…", iconComponent: IconCompare, onSelect: open("compare") },

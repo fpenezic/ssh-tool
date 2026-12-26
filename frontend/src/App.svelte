@@ -50,6 +50,7 @@
   import HostKeyModal from "./lib/HostKeyModal.svelte";
   import AuthPromptModal from "./lib/AuthPromptModal.svelte";
   import OpenAskModal from "./lib/OpenAskModal.svelte";
+  import { shellOffers } from "./lib/shellReach.svelte";
   import McpApprovalModal from "./lib/McpApprovalModal.svelte";
   import McpPlanApprovalModal, { type PlanPreview } from "./lib/McpPlanApprovalModal.svelte";
   import McpFactsApprovalModal, { type FactsApprovalRequest } from "./lib/McpFactsApprovalModal.svelte";
@@ -610,9 +611,7 @@
       });
       paneTabs.addTab(res.session_id, res.display);
       view.setTab("terminal");
-      if (await api.shellSshOffer().catch(() => false)) {
-        toast.info("ssh, scp and git in this shell can use your connections by name. Click to set it up.", 9000, () => view.setTabSettingsSection("shells"));
-      }
+      if (await api.shellSshOffer().catch(() => false)) shellOffers[res.session_id] = true;
     } catch (e: any) {
       toast.err(`Failed to open local shell: ${e?.message ?? String(e)}`);
     }
@@ -640,6 +639,7 @@
   const FLEET_ACTIONS: [FleetTool, string, ...string[]][] = [
     ["run", "Run command", "batch", "exec"],
     ["compare", "Compare file", "diff", "config"],
+    ["logins", "Check all logins", "password", "credential", "key"],
     ["facts", "Gather facts", "inventory", "report"],
     ["tls", "Check TLS certificates", "ssl", "expiry"],
     ["download", "Download files", "sftp", "scp", "copy"],
@@ -947,9 +947,9 @@
   // Something needs a VPN whose profile says to ask first.
   EventsOn("vpn_prompt", (data: any) => {
     api.requestAttention().catch(() => {});
-    api.sendPromptNotification("prompt", `Connect VPN ${data.name}?`, `${data.on_its_own ? "A tab or a program" : "A connection"} needs it.`).catch(() => {});
+    api.sendPromptNotification("prompt", `Connect VPN ${data.name}?`, `${data.on_its_own ? "A tab or a program" : data.wanted_by || "A connection"} needs it.`).catch(() => {});
     authPromptStore.enqueue({
-      promptId: data.prompt_id, kind: "vpn", label: "", host: "", port: 0,
+      promptId: data.prompt_id, kind: "vpn", label: data.wanted_by ?? "", fromShell: !!data.shell, host: "", port: 0,
       name: data.name ?? "", onItsOwn: !!data.on_its_own, questions: [],
     });
   });
@@ -1885,7 +1885,8 @@
       {@const p = authPromptStore.pending}
       <OpenAskModal
         title={`Connect VPN ${p.name ?? ""}?`}
-        text={p.onItsOwn ? "A tab that reconnects, or a program that uses the app's proxy, needs it." : "What you are opening goes through it."}
+        text={p.onItsOwn ? "A tab that reconnects, or a program that uses the app's proxy, needs it." : !p.label ? "What you are opening goes through it."
+          : p.fromShell ? `A command in a local shell wants to go to ${p.label}, which is reached through it.` : `${p.label} is reached through it.`}
         note={p.onItsOwn ? "With Not now nothing of that kind asks again until you connect the VPN or open something that uses it." : ""}
         okLabel="Connect"
         unasked={!!p.onItsOwn}

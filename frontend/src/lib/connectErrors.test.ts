@@ -156,3 +156,9 @@ describe("isTransientConnectError", () => {
     expect(isTransientConnectError(auto("login refused: wrong password"))).toBe(false);
   });
 });
+
+it("a jump host whose name nobody knows is named itself", () => {
+  const f = explain("jump prod-bastion: dial: lookup prod-bastion.example.com: no such host");
+  expect(f.summary).toBe("The name of the jump host prod-bastion could not be resolved");
+  expect(explain("target app1.example.com: dial: lookup app1.example.com: no such host").summary).toBe("Hostname could not be resolved at target host (app1.example.com)");
+});
