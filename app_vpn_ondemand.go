@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -24,19 +26,85 @@ const (
 )
 
 var (
-	// errVPNByHand and errVPNDeclined end the connect that needed the VPN.
-	errVPNByHand   error = vpnByHandErr{}
-	errVPNDeclined       = errors.New("was not connected: you chose Not now")
-	errVPNNoAnswer       = errors.New("was not connected: the question was not answered")
+	errVPNByHand   = errors.New("connects only by hand")
+	errVPNDeclined = errors.New("was not connected: you chose Not now")
+	errVPNNoAnswer = errors.New("was not connected: the question was not answered")
 )
 
-type vpnByHandErr struct{}
+// vpnLeftDown ends a connect that needed a VPN which is not to be connected
+// for it; why is one of the errors above.
+type vpnLeftDown struct {
+	name string
+	why  error
+	held bool
+}
 
-func (vpnByHandErr) Error() string { return "connects only by hand" }
+func (e *vpnLeftDown) Error() string { return fmt.Sprintf("VPN %q %v", e.name, e.why) }
+func (e *vpnLeftDown) Unwrap() error { return e.why }
 
-// Is: for whatever comes back on its own it is a VPN on hold (no log line for
-// every try, a retry later is fine).
-func (vpnByHandErr) Is(target error) bool { return target == errLoginHeld }
+// Is: for what comes back on its own it is a VPN on hold, so there is no log
+// line for every try and a kept-up tunnel waits for the VPN instead of ending.
+func (e *vpnLeftDown) Is(target error) bool { return e.held && target == errLoginHeld }
+
+// vpnStaysDown is the reason to end a terminal's reconnects: the VPN it needs
+// stays down until the user does something, so more tries change nothing.
+func vpnStaysDown(err error) (string, bool) {
+	var e *vpnLeftDown
+	if errors.As(err, &e) {
+		return e.Error(), true
+	}
+	return errStoppedByUser.Error(), errors.Is(err, errStoppedByUser)
+}
+
+type askOnceKey struct{}
+
+// withAskOnce marks a start on behalf of something that cannot say whether the
+// user is waiting (a password read from Bitwarden or Infisical): after Not now
+// it does not ask again.
+func withAskOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, askOnceKey{}, true)
+}
+
+// secretStoreDialer is wgDialerFor for a password server behind a VPN.
+func (a *App) secretStoreDialer(profileID string) (sshlayer.ContextDialer, error) {
+	d, err := a.wgDialerForCtx(withAskOnce(context.Background()), profileID)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return d(withAskOnce(ctx), network, addr)
+	}, nil
+}
+
+// settleVPN puts the question, when there is one, before a request whose own
+// timeout would run out while it is read. baseURL is where the request goes.
+func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
+	if profileID == "" || !a.vpnNeedsAnswer(profileID) {
+		return nil
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return err
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+		if u.Scheme == "http" {
+			port = "80"
+		}
+	}
+	d, err := a.wgDialerForCtx(ctx, profileID)
+	if err != nil {
+		return fmt.Errorf("network profile: %w", err)
+	}
+	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	c, err := d(dctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
 
 // NetworkProfileSetOnDemand sets what happens when something needs the
 // profile's VPN while it is down: "", "ask" or "manual".
@@ -127,6 +195,9 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 	if err := a.vpnByHand(row); err != nil {
 		return err
 	}
+	if ctx.Value(askOnceKey{}) != nil && vpnDeclined(row.ID) {
+		return errStoppedByUser
+	}
 	return a.askVPN(ctx, row)
 }
 
@@ -136,7 +207,7 @@ func (a *App) vpnByHand(row *store.NetworkProfile) error {
 		return nil
 	}
 	if now, err := a.db.GetNetworkProfile(row.ID); err == nil && now != nil && parsePolicy(now.ConfigJSON).OnDemand == onDemandManual {
-		return fmt.Errorf("VPN %q %w", row.Name, errVPNByHand)
+		return &vpnLeftDown{name: row.Name, why: errVPNByHand, held: true}
 	}
 	return nil
 }
@@ -177,9 +248,12 @@ func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 	}()
 	select {
 	case <-q.done:
-		return q.err
+		if q.err == nil {
+			return nil
+		}
+		return &vpnLeftDown{name: row.Name, why: q.err, held: comesBackOnItsOwn(ctx)}
 	case <-cancelled(ctx):
-		return ctx.Err()
+		return context.Canceled
 	}
 }
 
@@ -235,15 +309,15 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 	case ctx.Err() == nil && wctx.Err() != nil && !r.cancelled:
 		// Up, coming up or paused by now: no longer a question.
 	case r.cancelled:
-		q.err = fmt.Errorf("VPN %q %w", row.Name, errVPNDeclined)
+		q.err = errVPNDeclined
 	default:
-		q.err = fmt.Errorf("VPN %q %w", row.Name, errVPNNoAnswer)
+		q.err = errVPNNoAnswer
 	}
 	if q.err != nil && ctx.Err() == nil {
 		// Whatever comes back on its own does not ask again, as after a
 		// Disconnect; something the user opens does.
-		holdStopped(row.ID)
-		log.Printf("network: %v", q.err)
+		holdDeclined(row.ID)
+		log.Printf("network: VPN %q %v", row.Name, q.err)
 	}
 	vpnAsks.Lock()
 	if vpnAsks.m[row.ID] == q {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/store"
+	"ssh-tool/internal/wg"
 )
 
 // NetBird peers folder: a dynamic folder (provider "netbird") fed by the
@@ -209,8 +211,22 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 		// and starting one would defeat the pause.
 		return nil, nil
 	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	if parsePolicy(row.ConfigJSON).Mode == wg.ModeAuto && a.vpnNeedsAnswer(row.ID) {
+		// Reached directly and no token needed: nothing to ask about.
+		dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
+		line := sshVersionLine(dctx, &net.Dialer{}, addr)
+		cancel()
+		if line != "" && !strings.Contains(line, netbirdJWTMarker) {
+			return nil, nil
+		}
+	}
 	t, err := a.ensureTunnelCtx(ctx, row)
 	if err != nil {
+		var down *vpnLeftDown
+		if errors.As(err, &down) {
+			return nil, err // the connect's own dial would ask the same again
+		}
 		return nil, nil // the connect's own dial reports it
 	}
 	// Hold the tunnel for the probe and the login: ensureTunnel's touch
@@ -218,7 +234,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 	hold := fmt.Sprintf("netbird-ssh-login:%s:%d", row.ID, time.Now().UnixNano())
 	a.wgAcquire(row.ID, hold)
 	defer a.wgRelease(hold)
-	if !strings.Contains(sshVersionLine(ctx, t, net.JoinHostPort(host, strconv.Itoa(port))), netbirdJWTMarker) {
+	if !strings.Contains(sshVersionLine(ctx, t, addr), netbirdJWTMarker) {
 		return nil, nil
 	}
 	p := a.nbman.Get(row.ID)
