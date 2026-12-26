@@ -3722,6 +3722,10 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	}
 	if waits {
 		a.syncNotifiedGen = meta.Generation // the window asks right away, and once
+		// Pulled again at the same version: it is not done either until then.
+		if a.syncGenerationFor(cfg.Transport) >= meta.Generation {
+			_ = a.setSyncGenerationFor(cfg.Transport, meta.Generation-1)
+		}
 	} else {
 		_ = a.setSyncGenerationFor(cfg.Transport, meta.Generation)
 		a.syncNotifiedGen = 0
