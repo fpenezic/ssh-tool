@@ -763,7 +763,7 @@
       <button onclick={viewSelected} disabled={selected.size !== 1} title="Quick view (Enter / double click)">View</button>
       <button onclick={downloadSelected} disabled={selected.size !== 1} title="Download selected (folder = recursive)">⬇ Download</button>
       <button onclick={copySelected} disabled={selected.size === 0} title="Copy the selected files and folders to another server you have open. Dragging them into its file browser does the same.">Copy to server…</button>
-      <button onclick={mkdir} title="New folder">＋ Folder</button>
+      <button onclick={mkdir} title="New folder">+ Folder</button>
       <button onclick={renameSelected} disabled={selected.size !== 1}>Rename</button>
       <button class="danger" onclick={deleteSelected} disabled={selected.size === 0}>Delete</button>
       <div class="view-menu">

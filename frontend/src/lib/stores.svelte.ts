@@ -1991,13 +1991,17 @@ class PaneTreeStore {
   }
 
   // Split the given pane along `direction`. The new pane starts with
-  // `newSessionId`. `side` controls whether the new pane is placed as `a`
-  // (left/top) or `b` (right/bottom, default).
-  splitPane(tabId: string, paneId: string, direction: "horizontal" | "vertical", newSessionId: string, side: "a" | "b" = "b") {
+  // `added`: a session, or the panes of a tab as they are, with what each
+  // shows (database, files) and their own splits. `side` controls whether it
+  // is placed as `a` (left/top) or `b` (right/bottom, default); `active` is
+  // the pane of an added tab that keeps the focus. False: that pane is gone.
+  splitPane(tabId: string, paneId: string, direction: "horizontal" | "vertical", added: string | PaneNode, side: "a" | "b" = "b", active = ""): boolean {
+    const tab = this.tabs.find((t) => t.tabId === tabId);
+    if (!tab || !findLeaf(tab.root, paneId)) return false;
     this.tabs = this.tabs.map((t) => {
       if (t.tabId !== tabId) return t;
-      const newLeafId = genId("pane");
-      const newLeaf: PaneLeaf = { kind: "pane", id: newLeafId, sessionId: newSessionId };
+      const newLeaf: PaneNode = typeof added === "string" ? { kind: "pane", id: genId("pane"), sessionId: added } : added;
+      const newLeafId = active || (firstLeafIn(newLeaf)?.id ?? "");
       const newRoot = replaceLeaf(t.root, paneId, (leaf) => ({
         kind: "split",
         id: genId("split"),
@@ -2008,10 +2012,12 @@ class PaneTreeStore {
       }));
       // Re-divide evenly-sized rows so N panes end up 1/N each instead of
       // halving whichever pane was dropped on. Hand-resized rows are left
-      // exactly as the user set them - see rebalanceEven.
-      return { ...t, root: rebalanceEven(newRoot), activePaneId: newLeafId };
+      // exactly as the user set them - see rebalanceEven. A split tab gets half
+      // of the pane it lands on, on any side, and keeps its own proportions.
+      return { ...t, root: newLeaf.kind === "split" ? newRoot : rebalanceEven(newRoot), activePaneId: newLeafId };
     });
     this.bumpLayout();
+    return true;
   }
 
   // Remove a pane from the tree. If the pane is the last one in the tab,

@@ -2418,9 +2418,7 @@ side; they open a link and see your terminal.
    **stop all sharing** in one click. Closing the shared session (or the
    whole tab) ends the share and disconnects the guest.
 
-**Live layout.** Splitting a shared tab, switching tabs, or adding a tab
-to a share all follow through to the guest; the guest can follow your
-active tab or click around on their own ("Follow host" re-syncs).
+**Live layout.** Splitting a shared tab, switching tabs, or adding a tab to a share all follow through to the guest; the guest can follow your active tab or click around on their own ("Follow host" re-syncs). Dragging another tab into a shared one, or merging it into a grid with one, asks first and names the sessions its guests will see.
 
 **Security model.** The connection is encrypted with a self-signed certificate. Two checks authenticate it, and the browser's certificate warning is neither: the guest compares the certificate's SHA-256 in their browser with the fingerprint you sent them (this detects someone intercepting the connection), and you allow only the request whose join code the guest reads to you (this tells your guest apart from anyone else holding the link). The words and codes shown on the guest page arrive over the connection itself, so on their own they cannot prove it is not intercepted. Read-only is enforced on the backend, not just hidden in the UI. Both machines must be able to reach each other: use it on a LAN or over your existing WireGuard / NetBird / Tailscale profile. There is no cloud relay. Local shells are shareable too, not just SSH sessions. Optionally, guest keystrokes can be recorded to the audit log (off by default - the audit log is plaintext and a controlling guest's keystrokes can include passwords).
 

@@ -8,6 +8,7 @@
   import VncPane from "./VncPane.svelte";
   import PaneNodeSelf from "./PaneNode.svelte";
   import { paneTabs, sessions, drag, tree, view, mcpShared, mcpBridge, type PaneNode } from "./stores.svelte";
+  import { showConfirm } from "./confirmModal.svelte.ts";
   import { fleet, TLS_WARN_DAYS } from "./fleetStore.svelte";
   import { reopenLike } from "./treeSessions.svelte";
   import { api, dbEngineInfo, type ServerStats } from "./api";
@@ -40,7 +41,8 @@
   import LocalShellOffer from "./LocalShellOffer.svelte";
   import { shellOffers } from "./shellReach.svelte";
   import DbPane from "./DbPane.svelte";
-  import { dbTabs } from "./dbState.svelte";
+  import { dbTableEdits, dbTabs } from "./dbState.svelte";
+  import { askShareMove } from "./shareAsk";
 
   interface Props {
     tabId: string;
@@ -159,6 +161,7 @@
     // Don't allow a tab to drop onto its own pane.
     if (drag.tabId) {
       const srcTab = paneTabs.tabs.find((t) => t.tabId === drag.tabId);
+      if (srcTab?.locked) return; // a VNC console owns its tab
       if (srcTab && paneTabs.findTabForSession(node.sessionId)?.tabId === srcTab.tabId) return;
     }
     const zone = getDropZone(e);
@@ -172,6 +175,12 @@
     }
   }
 
+  // Cells edited in the database tables of these panes, not in a script yet.
+  function unsentCells(n: PaneNode): number {
+    if (n.kind === "split") return unsentCells(n.a) + unsentCells(n.b);
+    return Object.entries(dbTableEdits).reduce((sum, [k, v]) => sum + (n.view === "db" && k.startsWith(n.sessionId + "\0") ? v : 0), 0);
+  }
+
   async function onDrop(e: DragEvent) {
     e.preventDefault();
     const zone = dropZone;
@@ -183,18 +192,26 @@
     // Tab-drag (existing session): move into the target pane.
     if (drag.tabId) {
       const sourceTabId = drag.tabId;
-      const srcTab = paneTabs.tabs.find((t) => t.tabId === sourceTabId);
+      let srcTab = paneTabs.tabs.find((t) => t.tabId === sourceTabId);
+      if (srcTab?.locked) { drag.end(); return; }
       // Mark the drag consumed: the tab bar restores pre-drag focus only
       // when a drag ends WITHOUT a drop, and the source tab is removed
       // below anyway.
       drag.end(true);
       if (!srcTab) return;
-      const srcLeaf = paneTabs.activePane(sourceTabId);
-      if (!srcLeaf) return;
-      const movedSessionId = srcLeaf.sessionId;
+      const target = node.id;
+      if (unsentCells(srcTab.root) && !(await showConfirm({
+        title: "Unsent changes",
+        message: "Edited cells in this database tab are not in a script yet. Moving the tab drops them.",
+        okLabel: "Move and drop",
+        danger: true,
+      }))) return;
+      if (!(await askShareMove(tabId, [sourceTabId]))) return;
+      srcTab = paneTabs.tabs.find((t) => t.tabId === sourceTabId); // it can have closed meanwhile
+      if (!srcTab) return;
       const direction = (zone === "left" || zone === "right") ? "horizontal" : "vertical";
       const side = (zone === "right" || zone === "bottom") ? "b" : "a";
-      paneTabs.splitPane(tabId, node.id, direction, movedSessionId, side);
+      if (!paneTabs.splitPane(tabId, target, direction, srcTab.root, side, srcTab.activePaneId)) return;
       paneTabs.removeTab(sourceTabId);
       if (paneTabs.tabs.length === 0) view.setTab("connections");
       return;

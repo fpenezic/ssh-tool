@@ -8,6 +8,7 @@
   import PaneNode from "./PaneNode.svelte";
   import ShareDialog from "./ShareDialog.svelte";
   import { projectTabs, realSessionIds } from "./shareProject";
+  import { askShareMove } from "./shareAsk";
   import TcpdumpModal from "./TcpdumpModal.svelte";
   import LogTailModal from "./LogTailModal.svelte";
   import { tcpdump } from "./tcpdumpStore.svelte";
@@ -624,10 +625,13 @@
     gridPickerIds = ids;
   }
 
-  function applyGridMerge(cols: number, rows: number) {
+  async function applyGridMerge(cols: number, rows: number) {
     const ids = gridPickerIds;
     gridPickerIds = null;
     if (!ids) return;
+    // The first one keeps its tab, and with it its guests.
+    const keep = ids.find((id) => paneTabs.tabs.some((t) => t.tabId === id && !t.locked));
+    if (keep && !(await askShareMove(keep, ids))) return;
     tabSelection.clear();
     paneTabs.mergeTabsIntoGrid(ids, cols, rows);
   }

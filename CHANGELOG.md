@@ -56,6 +56,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Run command works on one server and on a folder** too, from the right-click menu; before, only on two or more selected servers. A refused login says what was tried and for which user: "ops-key (from production) was refused for user root (set on app1)".
 - **The quick palette (Ctrl+K) finds the tools for several servers**: Run command, Compare file, Gather facts, certificates, transfers and Copy SSH key, for what is selected in the tree.
 - **Close all tabs** and **Close other tabs** in a tab's menu. When sessions are open they ask first; hidden tabs stay.
+- **A tab dragged into another one comes with everything in it.** A Database, Kafka or SFTP tab dropped on a pane became an empty terminal, and of a split tab only one pane came along. Now all its panes move, each still a terminal, database, Kafka tab or file browser (which starts in the home folder again). Dropped on a tab you share with guests, or merged with it into a grid, it asks first and names what they will see.
 
 ### Production
 
