@@ -1292,7 +1292,7 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 	if err != nil {
 		return nil, err
 	}
-	updated, err := a.db.UpdateNetworkProfile(id, name, carryIdleStop(row.ConfigJSON, string(b)))
+	updated, err := a.saveProfileForm(id, name, string(b))
 	if err != nil {
 		return nil, err
 	}
@@ -1357,7 +1357,7 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 	if err != nil {
 		return nil, err
 	}
-	updated, err := a.db.UpdateNetworkProfile(id, name, carryIdleStop(row.ConfigJSON, string(b)))
+	updated, err := a.saveProfileForm(id, name, string(b))
 	if err != nil {
 		return nil, err
 	}
@@ -1410,7 +1410,7 @@ func (a *App) NetworkProfileUpdate(id, name, confText string) (*NetworkProfileIn
 			return nil, err
 		}
 	}
-	updated, err := a.db.UpdateNetworkProfile(id, name, carryIdleStop(row.ConfigJSON, cfg))
+	updated, err := a.saveProfileForm(id, name, cfg)
 	if err != nil {
 		return nil, err
 	}

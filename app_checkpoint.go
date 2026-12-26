@@ -151,7 +151,7 @@ func (a *App) NetworkProfileUpdateCheckpoint(id string, in CheckpointProfileInpu
 	if err != nil {
 		return nil, err
 	}
-	updated, err := a.db.UpdateNetworkProfile(id, in.Name, carryIdleStop(row.ConfigJSON, string(b)))
+	updated, err := a.saveProfileForm(id, in.Name, string(b))
 	if err != nil {
 		return nil, err
 	}

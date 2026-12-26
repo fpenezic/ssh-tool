@@ -444,6 +444,17 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 	connID := connectionID
 	sessionID := "vnc:" + uuid.New().String()
 
+	// The console dials when its page is up, which can be after the others opened
+	// with it are through: the first dial began with this call.
+	began := askedFor(context.Background(), connID)
+	var dialled atomic.Bool
+	asOpened := func(ctx context.Context) context.Context {
+		if dialled.Swap(true) {
+			return askedNow(ctx) // Reconnect
+		}
+		at, _ := sshlayer.AskedAt(began)
+		return sshlayer.AskedSince(ctx, at)
+	}
 	if settings.VncUseTunnel {
 		// Dial the RFB port on the remote's loopback through SSH. Open a
 		// dedicated session the console owns - we don't reuse a terminal
@@ -481,7 +492,7 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 			}
 			sink := vncNullSink{}
 			// ctx: a websocket that goes away cancels a pending connect.
-			sess, e := sshlayer.Connect(ctx, a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0, nil)
+			sess, e := sshlayer.Connect(asOpened(ctx), a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0, nil)
 			if e != nil {
 				err := fmt.Errorf("vnc ssh tunnel connect: %w", e)
 				a.setVncError(sessionID, err)
@@ -516,7 +527,7 @@ func (a *App) VncOpenConnection(connectionID string) (*VncSession, error) {
 				a.setVncError(sessionID, err)
 				return nil, err
 			}
-			ctx = askedFor(ctx, connID)
+			ctx = asOpened(ctx)
 			// The user opened this console: a jump host may ask for its login.
 			jumpClient, jumpCleanup, _, jerr := sshlayer.BuildJumpChainVia(sshlayer.WithPrompts(ctx),
 				a.db, a.vault, settings, a.makeHostKeyCallback(), a.makeAlgoLookup(), 0)

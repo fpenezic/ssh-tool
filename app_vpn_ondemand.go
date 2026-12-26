@@ -208,9 +208,13 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string, proxied 
 	}
 	port := u.Port()
 	if port == "" {
-		port = "443"
-		if u.Scheme == "http" {
+		switch u.Scheme {
+		case "http":
 			port = "80"
+		case "socks5", "socks5h":
+			port = "1080"
+		default:
+			port = "443"
 		}
 	}
 	if ctx.Done() != nil && ctx.Value(sshlayer.ConnectCtxKey{}) == nil {
@@ -290,6 +294,21 @@ func (a *App) editProfileConfig(id string, edit func(m map[string]json.RawMessag
 		return nil, err
 	}
 	return a.db.UpdateNetworkProfile(id, row.Name, string(out))
+}
+
+// saveProfileForm stores what a profile's form gives, with the single settings
+// the form does not show as they are now.
+func (a *App) saveProfileForm(id, name, config string) (*store.NetworkProfile, error) {
+	profileEdits.Lock()
+	defer profileEdits.Unlock()
+	row, err := a.db.GetNetworkProfile(id)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, fmt.Errorf("network profile %s not found", id)
+	}
+	return a.db.UpdateNetworkProfile(id, name, carryIdleStop(row.ConfigJSON, config))
 }
 
 // NetworkProfileSetOnDemand sets what happens when something needs the

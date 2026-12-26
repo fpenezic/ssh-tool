@@ -270,7 +270,7 @@ func (a *App) NetworkProfileUpdateOpenVPN(id string, in OpenVPNProfileInput) (*N
 		cfg.AuthUserPass, cfg.StaticChallenge, cfg.StaticKey = old.AuthUserPass, old.StaticChallenge, old.StaticKey
 	}
 	b, _ := json.Marshal(cfg)
-	updated, err := a.db.UpdateNetworkProfile(id, in.Name, carryIdleStop(row.ConfigJSON, string(b)))
+	updated, err := a.saveProfileForm(id, in.Name, string(b))
 	if err != nil {
 		return nil, err
 	}
