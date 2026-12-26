@@ -3442,7 +3442,8 @@ func (a *App) syncPush(ctx context.Context, force bool, still func() bool) (*syn
 	if pending() { // before a VPN or a login is asked for
 		return nil, errPullPending
 	}
-	dav, phrase, err := a.syncClientFor(ctx, a.SyncConfigGet())
+	cfg := a.SyncConfigGet() // another transport can be selected while this runs
+	dav, phrase, err := a.syncClientFor(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -3450,7 +3451,7 @@ func (a *App) syncPush(ctx context.Context, force bool, still func() bool) (*syn
 	// Not in the middle of a pull: it brings the secrets first and then says
 	// which generation is here.
 	a.syncPullMu.Lock()
-	prevGen, refused, reason := a.syncGeneration(), pending(), still == nil || still()
+	prevGen, refused, reason := a.syncGenerationFor(cfg.Transport), pending(), still == nil || still()
 	a.syncPullMu.Unlock()
 	if refused {
 		return nil, errPullPending
@@ -3461,10 +3462,10 @@ func (a *App) syncPush(ctx context.Context, force bool, still func() bool) (*syn
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
 		func(gen int64) error {
-			return a.setSyncGeneration(gen)
+			return a.setSyncGenerationFor(cfg.Transport, gen)
 		})
 	if err != nil {
-		_ = a.setSyncGeneration(prevGen)
+		_ = a.setSyncGenerationFor(cfg.Transport, prevGen)
 		return nil, err
 	}
 	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
