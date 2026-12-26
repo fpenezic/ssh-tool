@@ -155,7 +155,7 @@ func vpnStaysDown(err error) (string, bool) {
 // A question comes before the request to serverURL, whose 30 seconds would run
 // out while it is read.
 func (a *App) secretStoreDialer(connect context.Context, profileID, serverURL string) (sshlayer.ContextDialer, error) {
-	if err := a.settleVPN(connect, profileID, serverURL); err != nil {
+	if err := a.settleVPN(connect, profileID, serverURL, true); err != nil {
 		return nil, err
 	}
 	d, err := a.wgDialerForCtx(connect, profileID)
@@ -190,8 +190,9 @@ func sameAsker(ctx, from context.Context) context.Context {
 }
 
 // settleVPN puts the question, when there is one, before a request whose own
-// timeout would run out while it is read. baseURL is where the request goes.
-func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
+// timeout would run out while it is read. baseURL is where the request goes,
+// proxied whether it honours the proxy settings of the environment.
+func (a *App) settleVPN(ctx context.Context, profileID, baseURL string, proxied bool) error {
 	if profileID == "" || !a.vpnNeedsAnswer(profileID) {
 		return nil
 	}
@@ -200,8 +201,10 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
 		return err
 	}
 	// Through a proxy the request dials that, not the server.
-	if p, err := http.ProxyFromEnvironment(&http.Request{URL: u}); err == nil && p != nil {
-		u = p
+	if proxied {
+		if p, err := http.ProxyFromEnvironment(&http.Request{URL: u}); err == nil && p != nil {
+			u = p
+		}
 	}
 	port := u.Port()
 	if port == "" {
@@ -224,14 +227,31 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
 	// Not on the caller's deadline, which may be over by the answer.
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
+	stopped := cancelled(ctx)
+	go func() {
+		select {
+		case <-stopped:
+			cancel()
+		case <-dctx.Done():
+		}
+	}()
 	c, err := d(dctx, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err == nil {
 		return c.Close()
 	}
+	select {
+	case <-stopped:
+		return context.Canceled
+	default:
+	}
 	if vpnRefused(err) || errors.Is(err, context.Canceled) {
 		return err
 	}
-	return nil // allowed; whether the server answers is the request's to find out
+	var start *vpnStartError
+	if errors.As(err, &start) {
+		return err // the request would ask, and start it, a second time
+	}
+	return nil // it is up; whether the server answers is the request's to find out
 }
 
 // vpnRefused is vpnStaysDown for any mode: the VPN was not allowed to start.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -292,5 +293,42 @@ func TestQuitDoesNotWaitForAnAnswer(t *testing.T) {
 	}
 	if err := a.mayStartVPN(askedNow(context.Background()), row); !errors.Is(err, errVPNNoAnswer) {
 		t.Fatalf("asked while quitting: %v", err)
+	}
+}
+
+// The way to a password server is settled before the request: a refusal and a
+// Cancel end it, an answer of the server is the request's to get.
+func TestSettleVPN(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	if _, err := a.NetworkProfileSetPolicy(row.ID, wg.ModeAuto, false); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := "http://" + ln.Addr().String()
+	if err := a.settleVPN(askedNow(context.Background()), row.ID, direct, false); err != nil {
+		t.Fatalf("reached directly: %v", err)
+	}
+	_ = ln.Close() // now only the VPN is left
+	settle := func(ctx context.Context) <-chan error {
+		ch := make(chan error, 1)
+		go func() { ch <- a.settleVPN(ctx, row.ID, direct, false) }()
+		return ch
+	}
+	no := settle(askedNow(context.Background()))
+	if err := a.SshRespondAuthPrompt(question(t, a), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := soon(t, no); !errors.Is(err, errVPNDeclined) {
+		t.Fatalf("Not now: %v", err)
+	}
+	connect, cancel := context.WithCancel(askedNow(context.Background()))
+	gone := settle(connect)
+	question(t, a)
+	cancel()
+	if err := soon(t, gone); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Cancel: %v", err)
 	}
 }

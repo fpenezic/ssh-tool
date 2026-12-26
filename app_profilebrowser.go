@@ -120,6 +120,10 @@ var browserProxies = struct {
 // NetworkProfileOpenBrowser opens url ("" = a blank page) in the
 // profile's isolated browser.
 func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, error) {
+	return a.openProfileBrowser(askedNow(context.Background()), id, url)
+}
+
+func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserLaunchResult, error) {
 	asked := time.Now()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil || row == nil {
@@ -137,7 +141,7 @@ func (a *App) NetworkProfileOpenBrowser(id, url string) (*BrowserLaunchResult, e
 	// The browser's pages dial on their own, where nobody would see why they
 	// fail, or be asked as the one who opened it.
 	if a.vpnNeedsAnswer(id) {
-		if _, err := a.ensureTunnelCtx(askedNow(context.Background()), row); err != nil {
+		if _, err := a.ensureTunnelCtx(ctx, row); err != nil {
 			return nil, err
 		}
 	}
@@ -442,7 +446,7 @@ func (a *App) ConnectionOpenWeb(id string) error {
 	folders, _ := a.db.ListFolders()
 	rs := resolver.ResolveWith(*c, folders)
 	if rs.NetworkProfileID != nil && *rs.NetworkProfileID != "" {
-		_, err := a.NetworkProfileOpenBrowser(*rs.NetworkProfileID, url)
+		_, err := a.openProfileBrowser(askedFor(context.Background(), id), *rs.NetworkProfileID, url)
 		return err
 	}
 	return BrowserOpenURL(url)
