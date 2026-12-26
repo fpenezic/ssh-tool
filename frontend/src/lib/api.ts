@@ -2435,8 +2435,8 @@ export const api = {
     G.KafkaTopics(clusterId, includeInternal) as unknown as Promise<KafkaTopicSummary[] | null>,
   kafkaTopicDetail: (clusterId: string, topic: string) =>
     nn(G.KafkaTopicDetail(clusterId, topic)) as Promise<KafkaTopicDetail>,
-  kafkaTopicMetrics: (clusterId: string, topic: string) =>
-    nn(G.KafkaTopicMetrics(clusterId, topic)) as Promise<KafkaTopicMetrics>,
+  kafkaTopicMetrics: (clusterId: string, topic: string, onTimer: boolean) =>
+    nn(G.KafkaTopicMetrics(clusterId, topic, onTimer)) as Promise<KafkaTopicMetrics>,
   kafkaConsumeStart: (clusterId: string, req: KafkaConsumeRequest) =>
     G.KafkaConsumeStart(clusterId, req as any) as unknown as Promise<string>,
   kafkaConsumeSnapshot: (consumerId: string, after: number, max: number) =>

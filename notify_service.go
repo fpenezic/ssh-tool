@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"log"
-	"runtime"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,9 +24,6 @@ func (notifyService) ServiceName() string { return notifier.ServiceName() }
 func (notifyService) ServiceStartup(ctx context.Context, o application.ServiceOptions) error {
 	if err := notifier.ServiceStartup(ctx, o); err != nil {
 		log.Printf("notifications: off, %v", err)
-		if runtime.GOOS == "linux" {
-			_ = notifier.ServiceShutdown() // it may have got its connection and failed later
-		}
 		return nil
 	}
 	notifyReady.Store(true)

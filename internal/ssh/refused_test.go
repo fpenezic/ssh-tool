@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -72,4 +73,17 @@ type errAuth string
 
 func (e errAuth) Error() string {
 	return "ssh: unable to authenticate, attempted methods " + string(e) + ", no supported methods remain"
+}
+
+// The server takes only questions of its own and asks again after a wrong
+// answer.
+func TestRefusedPasswordAskedAgain(t *testing.T) {
+	err := errors.New(`server asked "Password: " and nobody can answer`)
+	fill := &kiAutofill{pwUsed: true}
+	if got := refusedOf(nil, refusedLogin(err, &hopLogin{fill: fill}, "ops", nil, true), "c1"); got == nil || !got.RefusedPassword {
+		t.Fatalf("%+v", got)
+	}
+	if got := refusedOf(nil, refusedLogin(err, &hopLogin{fill: fill, unanswered: true}, "ops", nil, true), "c1"); got != nil {
+		t.Fatalf("a question nothing is saved for: %+v", got)
+	}
 }

@@ -3481,10 +3481,11 @@ export function KafkaTopicDetail(clusterID, topic) {
  * KafkaTopicMetrics samples a topic's offsets and on-disk size.
  * @param {string} clusterID
  * @param {string} topic
+ * @param {boolean} onTimer
  * @returns {$CancellablePromise<kafka$0.TopicMetrics | null>}
  */
-export function KafkaTopicMetrics(clusterID, topic) {
-    return $Call.ByID(2128252869, clusterID, topic).then(/** @type {($result: any) => any} */(($result) => {
+export function KafkaTopicMetrics(clusterID, topic, onTimer) {
+    return $Call.ByID(2128252869, clusterID, topic, onTimer).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType210($result);
     }));
 }
