@@ -2486,6 +2486,15 @@ func (a *App) VaultLock(forgetSidecar bool) {
 // lockVault also takes back the copy of this machine's secrets a pulled vault
 // waits with, when auto-unlock goes: it opens without the passphrase too.
 func (a *App) lockVault(forgetSidecar bool) {
+	if forgetSidecar && backup.PendingVaultOnly(store.DefaultPath()) && !backup.StagedVaultWaits(store.DefaultPath()) {
+		// While the vault is open, as something goes into it. What fails here
+		// takes the stage back below.
+		a.stagedOwnMu.Lock()
+		if err := a.holdStagedVault(); err != nil {
+			log.Printf("sync: the pending vault: %v", err)
+		}
+		a.stagedOwnMu.Unlock()
+	}
 	a.vault.Lock(forgetSidecar)
 	if forgetSidecar {
 		a.refreshStagedOwn()
@@ -3689,6 +3698,9 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		if !waits {
 			own, err = a.vault.SealOwnAccounts()
 		}
+		if waits {
+			err = a.vault.PutUntold(creds.StagedPhraseAccount, phrase)
+		}
 		if err != nil {
 			// Locked meanwhile, say. An earlier pull's pending vault is
 			// older than the store just applied.
@@ -3766,7 +3778,7 @@ func (a *App) refreshStagedOwnLocked() bool {
 	var own []byte
 	var err error
 	if !a.vault.MaySealOwn() { // auto-unlock was switched off since
-		err = backup.HoldStagedVault(store.DefaultPath())
+		err = a.holdStagedVault()
 	} else if own, err = a.vault.SealOwnAccounts(); err == nil {
 		err = backup.UpdateStagedOwn(store.DefaultPath(), own)
 	}
@@ -3784,6 +3796,21 @@ func (a *App) refreshStagedOwnLocked() bool {
 		}
 	}
 	return false
+}
+
+// holdStagedVault makes a pending vault wait for its passphrase. The snapshot's
+// own moves into the vault here.
+func (a *App) holdStagedVault() error {
+	phrase, err := backup.StagedPassphrase(store.DefaultPath())
+	if err != nil {
+		return err
+	}
+	if phrase != "" {
+		if err := a.vault.PutUntold(creds.StagedPhraseAccount, phrase); err != nil {
+			return err
+		}
+	}
+	return backup.HoldStagedVault(store.DefaultPath())
 }
 
 // SyncAdoptVault applies the vault a pull left waiting, given the passphrase
@@ -3849,14 +3876,11 @@ func (a *App) adoptWaitingVault(passphrase string) {
 
 // was: see creds.AdoptSnapshotVault.
 func (a *App) syncAdoptVaultLocked(passphrase, was string) (string, error) {
-	phrase, _, err := a.vault.Get(syncVaultPassphraseKey)
+	phrase, _, err := a.vault.Get(creds.StagedPhraseAccount)
 	if err != nil {
 		return "", err
 	}
 	path, err := backup.StagedVault(store.DefaultPath(), phrase)
-	if backup.StagedVaultWaits(store.DefaultPath()) && err != nil {
-		return "", fmt.Errorf("%w. If the sync passphrase was changed since that pull, pull again", err)
-	}
 	if err != nil {
 		return "", err
 	}
@@ -3870,6 +3894,9 @@ func (a *App) syncAdoptVaultLocked(passphrase, was string) (string, error) {
 	warning := ""
 	if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
 		warning = fmt.Sprintf("The passwords and keys are applied, but: %v. Pull again before you restart the app.", err)
+	}
+	if err := a.vault.DeleteStored(creds.StagedPhraseAccount); err != nil {
+		log.Printf("sync: the passphrase of the applied pull stays in the vault: %v", err)
 	}
 	// The vault as written is the synced one; a save since then is an edit.
 	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)

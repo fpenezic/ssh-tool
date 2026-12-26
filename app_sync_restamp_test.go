@@ -180,8 +180,12 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 					t.Errorf("%s is left: %v", p, err)
 				}
 			}
-			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(sealed), "READY")); err != nil || strings.Contains(string(raw), "sealed_passphrase") {
+			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(sealed), "WAITS")); err != nil || strings.Contains(string(raw), "sealed_passphrase") {
 				t.Errorf("the sync passphrase is left: %s %v", raw, err)
+			}
+			// An older version looks for this one, and would not start with it.
+			if _, err := os.Stat(filepath.Join(filepath.Dir(sealed), "READY")); !os.IsNotExist(err) {
+				t.Errorf("READY is there: %v", err)
 			}
 			if done, err := backup.ApplyPending(store.DefaultPath(), creds.DefaultPath()); done || err != nil {
 				t.Fatalf("the start applied it: %v %v", done, err)
@@ -190,6 +194,10 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := v.Put("keepass:x", "newer"); err != nil {
+				t.Fatal(err)
+			}
+			// The snapshot's passphrase is the one of the pull.
+			if err := v.Put(syncVaultPassphraseKey, "changed since"); err != nil {
 				t.Fatal(err)
 			}
 			if err := v.Put("sync:onedrive_refresh_token", "renewed by itself"); err != nil {
@@ -222,7 +230,7 @@ func TestPulledVaultWaitsWithoutAutoUnlock(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for k, want := range map[string]string{"cred:x": "pulled", "keepass:x": "newer"} {
+			for k, want := range map[string]string{"cred:x": "pulled", "keepass:x": "newer", syncVaultPassphraseKey: "changed since", creds.StagedPhraseAccount: ""} {
 				if got, _, _ := v.Get(k); got != want {
 					t.Errorf("%s = %q, want %q", k, got, want)
 				}

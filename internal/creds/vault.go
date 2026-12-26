@@ -260,7 +260,13 @@ func (v *Vault) wipeMemory() {
 // into a credential form would live only in process memory, vanish on
 // the next restart, and silently leak the user's expectation that
 // "saved" means "persisted on disk".
-func (v *Vault) Put(account, secret string) error {
+func (v *Vault) Put(account, secret string) error { return v.put(account, secret, true) }
+
+// PutUntold is Put without telling OnOwnChange, for what goes with a pending
+// vault itself.
+func (v *Vault) PutUntold(account, secret string) error { return v.put(account, secret, false) }
+
+func (v *Vault) put(account, secret string, tell bool) error {
 	v.mu.Lock()
 	file := v.file
 	v.mu.Unlock()
@@ -278,11 +284,13 @@ func (v *Vault) Put(account, secret string) error {
 	v.mu.Unlock()
 	if err := file.Put(account, secret); err != nil {
 		if errors.Is(err, errRetired) && v.replaced(file) {
-			return v.Put(account, secret)
+			return v.put(account, secret, tell)
 		}
 		return err
 	}
-	defer v.tellOwnChange(account)
+	if tell {
+		defer v.tellOwnChange(account)
+	}
 	v.mu.Lock()
 	// Taken over by a pulled vault, or locked (or relocked), while the file write ran: Lock wiped the
 	// mirror, and a locked vault must not hold plaintext.
@@ -532,12 +540,16 @@ func isVaultMachineLocalAccount(account string) bool {
 	return isFingerprintLocalAccount(account)
 }
 
+// StagedPhraseAccount is the passphrase of a pulled snapshot whose vault waits:
+// the sync passphrase may be another one by the time it is applied.
+const StagedPhraseAccount = "sync:staged_passphrase"
+
 // isFingerprintLocalAccount are the accounts the change signal leaves out. Its
 // own, older list: widening it would make every synced profile look changed
 // after an update.
 func isFingerprintLocalAccount(account string) bool {
 	switch account {
-	case "sync:webdav_password", "sync:passphrase":
+	case "sync:webdav_password", "sync:passphrase", StagedPhraseAccount: // the last one is new, so nothing changes for it
 		return true
 	}
 	for _, p := range machineLocalPrefixes {
