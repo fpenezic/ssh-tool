@@ -15,6 +15,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 - **Your connections by name.** `ssh app1`, `scp file app1:/tmp/`, `sftp` and `git clone app1:/srv/repo.git` in a local shell of the app go through the app: with its VPN, jump hosts and saved login. Passwords and keys stay in the app, your `~/.ssh/config` stays as it is, and names that are not in the tree go the usual way. PowerShell, cmd, WSL, macOS and Linux.
 - **The Tab key offers the names**: `ssh app<Tab>`, in bash, zsh, fish and PowerShell.
+- **Hosts others have named** (an inventory, a shared catalog) are typed with their folder when the name has a dot or is an IP address and is not the host's own address: `db.example.com.vms`.
 - **Off until you switch it on** in Settings > Shells. Only the app's own local shells can use it, not other terminals. Folders and connections marked **Sensitive** are left out until you switch them on with **Use in the local shell**, and **Ask before opening** asks here too.
 - **A name that does not work says why**: "app1 is marked Sensitive in ssh-tool, so this shell does not use it", above the "Could not resolve hostname" of ssh. The hint that all this exists is a line at the top of a local shell now, and stays until you close it.
 
@@ -91,6 +92,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
 - **A VPN that stops answering later** turns yellow too and says "not answering", with the time it was last heard.
 - **Connect & start starts that one forward**, without a terminal and without the connection's other forwards. It ends with **Stop**.
+- **A bookmark opens web addresses only**, `http` and `https`.
 
 ### Databases and Kafka
 
@@ -109,6 +111,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Follow shell** is written on its button, which had only arrows that looked like a transfer.
 - **An upload that broke off** no longer risks a gap in the file when it is resumed.
 - **Copy to server** picks no server for you, and says how to get one into the list. A finished copy stays visible longer.
+- **An upload starts a new partial file** when something else than a partial file has its name on the server.
 
 ### Editor and display
 
@@ -135,6 +138,9 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A Proxmox guest you disable** can no longer be opened again with Reconnect in its open console.
 - **A refused VNC console says why**, in the server's own words.
 - A search in the terminal no longer replaces what you copied.
+- **The saved password answers sudo only on the server it belongs to.** After you point a connection at another server, a log tail, packet capture or service action in a session that is still on the old one asks for the password.
+- **Cancelled at the pull, the new vault passphrase is asked for at the next unlock** when auto-unlock is off, and your own logins stay until then.
+- **The host key question ignores a click in its first moment**, which may have been meant for the question before it.
 
 ### Shared catalogs
 
@@ -147,6 +153,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Publish to catalog** is in a folder's menu before you have a catalog and leads to adding one. Where you may not publish, the dialog says whom to ask. **Manage access** opens that folder's or connection's page.
 - Placeholders are explained where they appear, and a catalog without any no longer claims it "asks for nothing".
 - The "syncing" badge no longer stays on after a publish.
+- **Settings from a catalog count only under their exact names.**
 
 ### Dynamic inventory
 

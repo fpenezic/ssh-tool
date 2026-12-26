@@ -2449,6 +2449,7 @@ func (a *App) VaultUnlock(passphrase string, rememberOnMachine bool) error {
 		return err
 	}
 	a.recordAudit("vault.unlock", "", map[string]string{"sidecar": boolStr(rememberOnMachine)})
+	a.adoptWaitingVault(passphrase)
 	a.inventory.VaultUnlocked()
 	a.catalogVaultUnlocked()
 	a.ciRunnerAutoStart()
@@ -2463,6 +2464,7 @@ func (a *App) VaultAutoUnlock() (bool, error) {
 	}
 	if ok {
 		a.recordAudit("vault.auto_unlock", "", nil)
+		a.adoptWaitingVault("")
 		a.inventory.VaultUnlocked()
 		a.catalogVaultUnlocked()
 		a.ciRunnerAutoStart()
@@ -2471,13 +2473,27 @@ func (a *App) VaultAutoUnlock() (bool, error) {
 }
 
 func (a *App) VaultLock(forgetSidecar bool) {
-	a.vault.Lock(forgetSidecar)
+	a.lockVault(forgetSidecar)
 	a.catalogVaultLocked()
 	a.ciRunnerStopOnLock()
 	a.forgetKeepass()
 	a.forgetBitwarden()
 	a.forgetInfisical()
 	a.recordAudit("vault.lock", "", map[string]string{"forget_sidecar": boolStr(forgetSidecar)})
+}
+
+// lockVault also takes back the copy of this machine's secrets a pulled vault
+// waits with, when auto-unlock goes: it opens without the passphrase too.
+func (a *App) lockVault(forgetSidecar bool) {
+	a.vault.Lock(forgetSidecar)
+	if !forgetSidecar {
+		return
+	}
+	a.stagedOwnMu.Lock()
+	defer a.stagedOwnMu.Unlock()
+	if err := backup.HoldStagedVault(store.DefaultPath()); err != nil {
+		log.Printf("sync: the pending vault: %v", err)
+	}
 }
 
 func boolStr(b bool) string {
@@ -3647,7 +3663,11 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		// on restart, undo what changed here meanwhile (an edit, a link)
 		// and bring back rows the live mirror left out (an unstamped late
 		// table from an older app).
-		own, err := a.vault.SealOwnAccounts()
+		var own []byte
+		waits := !a.vault.MaySealOwn()
+		if !waits {
+			own, err = a.vault.SealOwnAccounts()
+		}
 		if err != nil {
 			// Locked meanwhile, say. An earlier pull's pending vault is
 			// older than the store just applied.
@@ -3656,7 +3676,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 			}
 			return nil, fmt.Errorf("keep this machine's own secrets: %w (pull again)", err)
 		}
-		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
+		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own, waits); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
 	}
@@ -3718,8 +3738,15 @@ func (a *App) refreshStagedOwn() {
 // would put older secrets over what was just saved (a used catalog token ends
 // the sign-in). Call with stagedOwnMu held.
 func (a *App) refreshStagedOwnLocked() bool {
-	if !backup.PendingVaultOnly(store.DefaultPath()) {
+	if !backup.PendingVaultOnly(store.DefaultPath()) || backup.StagedVaultWaits(store.DefaultPath()) {
 		return true
+	}
+	if !a.vault.MaySealOwn() { // auto-unlock was switched off since
+		err := backup.HoldStagedVault(store.DefaultPath())
+		if err != nil {
+			log.Printf("sync: the pending vault: %v", err)
+		}
+		return err == nil
 	}
 	own, err := a.vault.SealOwnAccounts()
 	if err == nil {
@@ -3751,6 +3778,33 @@ func (a *App) refreshStagedOwnLocked() bool {
 func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
+	return a.syncAdoptVaultLocked(passphrase)
+}
+
+// adoptWaitingVault applies a pulled vault that waited for its passphrase, now
+// that this one is unlocked: with the passphrase just typed ("" for none), and
+// where that does not open it the window asks for the right one.
+func (a *App) adoptWaitingVault(passphrase string) {
+	if !backup.StagedVaultWaits(store.DefaultPath()) {
+		return
+	}
+	if passphrase != "" && a.syncPullMu.TryLock() { // a pull under way brings its own
+		warning, err := a.syncAdoptVaultLocked(passphrase)
+		a.syncPullMu.Unlock()
+		if err == nil {
+			if warning != "" {
+				log.Printf("sync: %s", warning)
+			}
+			return
+		}
+		if !errors.Is(err, creds.ErrWrongPassphrase) {
+			log.Printf("sync: the vault pulled earlier: %v", err)
+		}
+	}
+	EventsEmit("sync_vault_waits", 0)
+}
+
+func (a *App) syncAdoptVaultLocked(passphrase string) (string, error) {
 	path, err := backup.StagedVault(store.DefaultPath())
 	if err != nil {
 		return "", err
@@ -6211,7 +6265,10 @@ func (a *App) SshLaunchBrowser(forwardID, url string) (*BrowserLaunchResult, err
 		// configured with port 0 is assigned one by the OS at start, and
 		// a bookmark saved with a literal port would point at a stale
 		// one on the next run.
-		url = expandForwardURL(url, s.LocalAddr, s.LocalPort)
+		url, err := forwardPageURL(expandForwardURL(url, s.LocalAddr, s.LocalPort))
+		if err != nil {
+			return nil, err
+		}
 
 		mode := a.forwardBrowserMode(forwardID)
 		if mode == "" {
@@ -6256,6 +6313,24 @@ func (a *App) SshLaunchBrowser(forwardID, url string) (*BrowserLaunchResult, err
 		return &BrowserLaunchResult{PID: pid}, nil
 	}
 	return nil, fmt.Errorf("forward %s is not active", forwardID)
+}
+
+// forwardPageURL is a bookmark's address as a browser gets it. Bookmarks come
+// from catalogs and imports too, and anything but a web address would be a
+// program to start or an option of the browser.
+func forwardPageURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil // a blank page
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := neturl.Parse(s)
+	if err != nil || u.Hostname() == "" || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return "", errors.New("only http and https addresses can be opened")
+	}
+	return s, nil
 }
 
 // expandForwardURL substitutes the placeholders a saved bookmark may
@@ -9442,7 +9517,28 @@ type TcpdumpProbeResult struct {
 // session's connection. Tries the per-connection password override
 // first, then the resolved password-kind credential. Returns "" if
 // neither is set.
+//
+// Only while the connection still leads where the session is: edited to be
+// another host's, its password must not go to the server this one is on.
 func (a *App) resolveSudoCandidate(sessionID string) string {
+	a.metaMu.Lock()
+	at := a.sessionMeta[sessionID].endpoint
+	a.metaMu.Unlock()
+	here := func() bool {
+		now := a.savedEndpoint(sessionID)
+		return at != "" && now != "" && sameLogin(at, now)
+	}
+	if !here() {
+		return ""
+	}
+	pass := a.savedSudoPassword(sessionID)
+	if !here() { // edited while it was read
+		return ""
+	}
+	return pass
+}
+
+func (a *App) savedSudoPassword(sessionID string) string {
 	// Under metaMu like every other reader: connects and closes write the
 	// map, and an unlocked read racing them is a fatal runtime error.
 	a.metaMu.Lock()
@@ -9879,19 +9975,8 @@ func (a *App) LogTailStart(in LogTailStartInput) (string, error) {
 	var savedPwd func() string
 	if in.UseSavedPassword {
 		// Asked for only when sudo wants it (it may come from a remote
-		// secret store), and only for the host this tail started on: the
-		// connection may have been edited to be another one's by then.
-		at := a.savedEndpoint(sid)
-		savedPwd = func() string {
-			if at == "" || a.savedEndpoint(sid) != at {
-				return ""
-			}
-			pass := a.resolveSudoCandidate(sid)
-			if a.savedEndpoint(sid) != at { // edited while it was read
-				return ""
-			}
-			return pass
-		}
+		// secret store).
+		savedPwd = func() string { return a.resolveSudoCandidate(sid) }
 	}
 	pump = newLogTailPump(func(b LogTailLineBatch) { EventsEmit("logtail_line_batch:"+tailID, b) })
 	h, err := sshlayer.StartLogTail(target, in.RootUser, in.SudoNoPwd, opts, savedPwd, onLifecycle)

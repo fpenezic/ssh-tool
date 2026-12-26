@@ -233,6 +233,9 @@ func uploadOneHost(
 		},
 		after: func(fi os.FileInfo, remote string) error {
 			if chmod {
+				if now, err := cli.Lstat(remote); err != nil || !now.Mode().IsRegular() {
+					return fmt.Errorf("chmod: %s is not the file that was written", remote)
+				}
 				if err := cli.Chmod(remote, mode); err != nil {
 					return fmt.Errorf("chmod: %w", err)
 				}

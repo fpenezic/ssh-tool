@@ -44,6 +44,7 @@ type browserProxy struct {
 	lastUsed time.Time
 	conns    map[net.Conn]bool
 	closed   bool
+	held     bool // see closeBrowserProxyIf
 }
 
 // browserEnded is for one that ensureBrowserProxy gave the port to: ran is how
@@ -74,7 +75,7 @@ func browserEnded(id string, ran time.Duration) {
 func (p *browserProxy) add(c net.Conn) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed {
+	if p.closed || p.held {
 		return false
 	}
 	if p.conns == nil {
@@ -153,6 +154,7 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 	// it. One that a later click has by now stays.
 	if stoppedSince(id, asked) {
 		browserEnded(id, 0)
+		closeBrowserProxy(id) // held again for one that still runs
 		return nil, errStoppedByUser
 	}
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
@@ -179,7 +181,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 	defer browserProxies.Unlock()
 	if p := browserProxies.m[row.ID]; p != nil {
 		p.mu.Lock()
-		p.lastUsed = time.Now()
+		p.lastUsed, p.held = time.Now(), false
 		p.mu.Unlock()
 		browserProxies.running[row.ID]++
 		return p.port, nil
@@ -247,7 +249,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 
 // idle is for one that holds p.mu.
 func (p *browserProxy) idle() bool {
-	return p.active == 0 && time.Since(p.lastUsed) > browserProxyIdle
+	return !p.held && p.active == 0 && time.Since(p.lastUsed) > browserProxyIdle
 }
 
 // closeBrowserProxy stops listening for a profile's browser. The next Browser on
@@ -267,6 +269,19 @@ func closeBrowserProxyIf(id string, only *browserProxy) bool {
 	if only != nil && !p.idle() {
 		p.mu.Unlock()
 		browserProxies.Unlock()
+		return false
+	}
+	if browserProxies.running[id] > 0 || browserProxies.window[id] {
+		// The browser goes on sending its pages to this port, cookies
+		// included: let go, any program here could take it. It stays ours and
+		// answers nothing until the browser ends or is opened again.
+		p.held = true
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+		browserProxies.Unlock()
+		EventsEmit("tunnels_changed", id)
 		return false
 	}
 	p.closed = true // no connection gets in from here on
@@ -292,6 +307,10 @@ func (a *App) BrowserProxiesList() []BrowserProxy {
 	out := []BrowserProxy{}
 	for id, p := range browserProxies.m {
 		p.mu.Lock()
+		if p.held {
+			p.mu.Unlock()
+			continue
+		}
 		out = append(out, BrowserProxy{ProfileID: id, Name: a.networkProfileName(&id), Port: p.port, Active: p.active})
 		p.mu.Unlock()
 	}

@@ -843,6 +843,7 @@
       () => syncState.quickPull(),
     );
   });
+  if (isMainWindow) EventsOn("sync_vault_waits", () => { void syncState.askVaultPassphrase("", true); });
   EventsOn("sync_auto_pushed", (gen: any) => {
     toast.info(`Synced (generation ${gen})`, 2000);
   });
@@ -1889,7 +1890,7 @@
           : p.fromShell ? `A command in a local shell wants to go to ${p.label}, which is reached through it.` : `${p.label} is reached through it.`}
         note={p.onItsOwn ? "With Not now nothing of that kind asks again until you connect the VPN or open something that uses it." : ""}
         okLabel="Connect"
-        unasked={!!p.onItsOwn}
+        unasked={!!p.onItsOwn || !!p.fromShell}
         onRespond={answerAuthPrompt}
       />
     {:else if authPromptStore.pending.kind === "shell"}

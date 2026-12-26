@@ -45,7 +45,7 @@ func TestVaultSwapKeepsOwnSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(snap, "sync phrase", db2, v2, own); err != nil {
+	if err := StageVaultOnly(snap, "sync phrase", db2, v2, own, false); err != nil {
 		t.Fatal(err)
 	}
 	// A change after the stage reaches the waiting copy.

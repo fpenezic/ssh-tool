@@ -106,6 +106,9 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 	}
 	c.sc, c.dc = sc, dc
 	for _, src := range srcs {
+		if err := c.nameFits(path.Base(src), dstDir); err != nil {
+			return err
+		}
 		dst := path.Join(dstDir, path.Base(src))
 		fi, err := sc.Stat(src)
 		if err != nil {
@@ -148,6 +151,20 @@ func (c *copier) copy(from *Session, srcs []string, to *Session, dstDir string, 
 		}
 	}
 	return c.run()
+}
+
+// nameFits refuses a name that a Windows server would take for a path: there a
+// backslash parts folders and a colon ends a drive. Elsewhere both are plain
+// signs (systemd has "dev-disk\x2d1.device"), but "..\x" is no name anybody
+// needs, and the server may be Windows without telling.
+func (c *copier) nameFits(name, dir string) error {
+	// OpenSSH for Windows says /C:/Users/x.
+	d := strings.TrimPrefix(dir, "/")
+	windows := len(d) > 1 && d[1] == ':'
+	if windows && strings.ContainsAny(name, `\:`) || strings.Contains(name, `\`) && slices.Contains(strings.FieldsFunc(name, func(r rune) bool { return r == '\\' || r == '/' }), "..") {
+		return fmt.Errorf("refusing %q: the target server could take the name for a path", name)
+	}
+	return nil
 }
 
 // underRemote reports p strictly below root, both clean.
@@ -199,7 +216,7 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 		return 0, errors.New("target: this file is being copied there already")
 	}
 	defer writing.Delete(key)
-	dst, err := dc.OpenFile(part, os.O_RDWR|os.O_CREATE)
+	dst, err := openPart(dc, part)
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}
@@ -216,8 +233,8 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 	// Before any content is in it, group first: a private file must not be
 	// readable to others while it is on its way. Writable, so that it can be
 	// resumed.
-	lost := !keepOwner(dc, part, pi, old)
-	kept, err := setMode(dc, part, pi.Mode(), mode|0o200)
+	lost := !keepOwner(dst, pi, old)
+	kept, err := setMode(dst.Chmod, part, pi.Mode(), mode|0o200)
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}
@@ -285,6 +302,13 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 		dropAfterHole(dc, dst)
 		return off + n, err
 	}
+	// On the open file, as all of it: whoever may write to the directory can
+	// put a link to another file under this name.
+	if mode&0o200 == 0 && kept {
+		if kept, err = setMode(dst.Chmod, part, mode|0o200, mode); err != nil {
+			return off + n, fmt.Errorf("target: %w", err)
+		}
+	}
 	closed = true
 	if err := dst.Close(); err != nil {
 		return off + n, fmt.Errorf("target: %w", err)
@@ -294,17 +318,11 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 			return off + n, err
 		}
 	}
-	if mode&0o200 == 0 && kept {
-		if kept, err = setMode(dc, part, mode|0o200, mode); err != nil {
-			return off + n, fmt.Errorf("target: %w", err)
-		}
-	}
 	publish := renameReplacing
 	if fresh { // the plain rename refuses a name that is taken
 		publish = (*sftp.Client).Rename
 	}
 	if err := publish(dc, part, dstPath); err != nil {
-		_ = dc.Chmod(part, mode|0o200) // the next try opens it again
 		return off + n, fmt.Errorf("target: %w", err)
 	}
 	if !kept {
@@ -332,25 +350,25 @@ func errAppeared(p string) error {
 // keepOwner gives a file the owner and group of the one it replaces, or the
 // group alone, which is all a user other than root may do. False when the
 // group could not be kept.
-func keepOwner(cli *sftp.Client, p string, now os.FileInfo, old *sftp.FileStat) bool {
+func keepOwner(f *sftp.File, now os.FileInfo, old *sftp.FileStat) bool {
 	cur, ok := now.Sys().(*sftp.FileStat)
 	if old == nil || !ok || (cur.UID == old.UID && cur.GID == old.GID) {
 		return true
 	}
-	if cli.Chown(p, int(old.UID), int(old.GID)) == nil {
+	if f.Chown(int(old.UID), int(old.GID)) == nil {
 		return true
 	}
-	return cur.GID == old.GID || cli.Chown(p, int(cur.UID), int(old.GID)) == nil
+	return cur.GID == old.GID || f.Chown(int(cur.UID), int(old.GID)) == nil
 }
 
 // setMode sets permission bits, and leaves a setgid bit the parent directory
 // gave and a sticky one. False when the server did not set them. That is an error when it could
 // have, and the file would be open to more people than it should be.
-func setMode(cli *sftp.Client, p string, have, want os.FileMode) (set bool, err error) {
+func setMode(chmod func(os.FileMode) error, p string, have, want os.FileMode) (set bool, err error) {
 	if have.Perm() == want {
 		return true, nil
 	}
-	err = cli.Chmod(p, want|have&(os.ModeSetgid|os.ModeSticky))
+	err = chmod(want | have&(os.ModeSetgid|os.ModeSticky))
 	if err == nil {
 		return true, nil
 	}
@@ -389,6 +407,9 @@ func (c *copier) addTree(srcRoot, dstRoot string, fresh bool) error {
 			return fmt.Errorf("refusing %q: outside the copied folder", p)
 		}
 		sub := strings.TrimPrefix(strings.TrimPrefix(p, srcRoot), "/")
+		if err := c.nameFits(sub, dstRoot); err != nil {
+			return err
+		}
 		fi := walker.Stat()
 		it := copyItem{src: p, dst: path.Join(dstRoot, sub), rel: path.Join(path.Base(srcRoot), sub), size: fi.Size(), mode: fi.Mode().Perm(), fresh: fresh}
 		switch {
@@ -448,9 +469,12 @@ func (c *copier) run() (err error) {
 				continue
 			}
 			set := false
-			fi, cerr := dc.Stat(d.dst)
+			fi, cerr := dc.Lstat(d.dst)
+			if cerr == nil && !fi.IsDir() {
+				cerr = fmt.Errorf("%s is not the folder it was", d.dst)
+			}
 			if cerr == nil {
-				set, cerr = setMode(dc, d.dst, fi.Mode(), d.mode)
+				set, cerr = setMode(func(m os.FileMode) error { return dc.Chmod(d.dst, m) }, d.dst, fi.Mode(), d.mode)
 			}
 			if cerr != nil {
 				err = fmt.Errorf("target: %w", cerr)
@@ -482,11 +506,14 @@ func (c *copier) run() (err error) {
 		if err := dc.Mkdir(d.dst); err != nil {
 			return fmt.Errorf("target: create %s: %w", d.dst, err)
 		}
-		fi, err := dc.Stat(d.dst)
+		fi, err := dc.Lstat(d.dst)
+		if err == nil && !fi.IsDir() {
+			err = fmt.Errorf("%s is not the folder it was", d.dst)
+		}
 		if err != nil {
 			return fmt.Errorf("target: %w", err)
 		}
-		set, err := setMode(dc, d.dst, fi.Mode(), d.mode|0o700)
+		set, err := setMode(func(m os.FileMode) error { return dc.Chmod(d.dst, m) }, d.dst, fi.Mode(), d.mode|0o700)
 		if err != nil {
 			return fmt.Errorf("target: %w", err)
 		}

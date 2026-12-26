@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -621,10 +622,21 @@ func (a *ahead) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// plain takes the signs out that a terminal acts on: names and what a server
+// says come from others.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // refuse says why where the command prints its errors. ssh asks for a program
 // first and shows nothing before that.
 func refuse(ch ssh.Channel, reqs <-chan *ssh.Request, why error) {
-	text, code := "ssh-tool: "+strings.ReplaceAll(why.Error(), "\n", "\r\n")+"\r\n", uint32(255)
+	text, code := "ssh-tool: "+strings.ReplaceAll(plain(why.Error()), "\n", "\r\n")+"\r\n", uint32(255)
 	if errors.Is(why, context.Canceled) {
 		text, code = "\r\n", 130 // Ctrl+C, as a shell counts it
 	}

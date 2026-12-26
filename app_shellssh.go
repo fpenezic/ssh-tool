@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"ssh-tool/internal/creds"
+	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/local"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/shellssh"
@@ -231,7 +232,8 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 	var out []shellssh.Entry
 	for _, c := range conns {
 		if shellCould(c) {
-			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID), Why: shellLeftOut(c, folders)})
+			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID), Why: shellLeftOut(c, folders),
+				Given: c.CatalogID != nil, Address: c.Hostname})
 		}
 	}
 	dyn, err := a.db.ListDynamicFolders()
@@ -249,7 +251,8 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 			if h.Hostname == "" {
 				continue
 			}
-			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder), Why: why}
+			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder), Why: why,
+				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname} // that file is the user's own
 			if h.Disabled {
 				e.Why = shellDisabled
 			}

@@ -185,8 +185,9 @@ class SyncStateStore {
 
   // The pulled vault is locked with a passphrase this app does not have: a new
   // one, usually. Asked for right away; it is this machine's from then on.
-  // True once the secrets are in. Cancel leaves them to the next start.
-  async askVaultPassphrase(device: string): Promise<boolean> {
+  // True once the secrets are in. Cancel leaves them to the next start or
+  // unlock; again: this is one of those.
+  async askVaultPassphrase(device: string, again = false): Promise<boolean> {
     let wrong = false;
     for (;;) {
       const pass = await showPrompt(
@@ -195,6 +196,10 @@ class SyncStateStore {
         { password: true },
       );
       if (!pass) {
+        if (again) {
+          toast.info("The pulled passwords and keys are not applied yet. The app asks again at the next unlock.", 8000);
+          return false;
+        }
         await this.offerRestart(
           "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase.",
         );
