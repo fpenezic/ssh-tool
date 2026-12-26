@@ -35,20 +35,22 @@ func NewFolder(db *store.DB, id string) (*Folder, error) {
 }
 
 // Trim takes out of o what the folder gives anyway. jump names the
-// connection's jump hosts for the lists.
+// connection's jump hosts for the lists; listed puts the connection on them,
+// for once it is saved.
 //
 // Only the folder's own username counts, not one that comes with its
 // credential: a key added to the connection later replaces the credential,
 // and the username would go with it.
-func (f *Folder) Trim(name string, o *store.InheritableSettings, jump string) {
+func (f *Folder) Trim(name string, o *store.InheritableSettings, jump string) (listed func()) {
 	if !f.any {
-		return
+		return func() {}
 	}
+	var left, own []string
 	note := func(same bool, what string) bool {
 		if same {
-			f.left.Add(what, name)
+			left = append(left, what)
 		} else {
-			f.own.Add(what, name)
+			own = append(own, what)
 		}
 		return same
 	}
@@ -63,6 +65,14 @@ func (f *Folder) Trim(name string, o *store.InheritableSettings, jump string) {
 	}
 	if o.KeepaliveInterval != nil && f.set.KeepaliveInterval != nil && *f.set.KeepaliveInterval == *o.KeepaliveInterval {
 		o.KeepaliveInterval = nil
+	}
+	return func() {
+		for _, w := range left {
+			f.left.Add(w, name)
+		}
+		for _, w := range own {
+			f.own.Add(w, name)
+		}
 	}
 }
 

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"github.com/twmb/franz-go/pkg/sasl"
@@ -218,17 +219,29 @@ func (c *Cluster) Alive(ctx context.Context) error {
 	for _, b := range brokers {
 		go func() {
 			_, err := b.Request(ctx, kmsg.NewPtrApiVersionsRequest())
+			if err != nil && ctx.Err() == nil && !LoginRefused(err) {
+				// The connection kept from before may be one the broker has
+				// closed since: that is no answer yet, a new one is.
+				_, err = b.Request(ctx, kmsg.NewPtrApiVersionsRequest())
+			}
 			res <- err
 		}()
 	}
 	err := errors.New("no brokers")
 	for range brokers {
-		if err = <-res; err == nil {
+		e := <-res
+		if e == nil {
 			return nil
+		}
+		if !LoginRefused(err) {
+			err = e
 		}
 	}
 	return err
 }
+
+// LoginRefused reports that a broker answered and refused the login.
+func LoginRefused(err error) bool { return errors.Is(err, kerr.SaslAuthenticationFailed) }
 
 // Close stops every consumer and closes the client.
 func (c *Cluster) Close() {

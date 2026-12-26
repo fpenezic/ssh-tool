@@ -28,6 +28,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -80,8 +81,9 @@ type kafkaCluster struct {
 	openTopics []string
 	// stop ends kafkaWatch; down is its last error ("" = answering),
 	// guarded by App.kafkaMu.
-	stop chan struct{}
-	down string
+	stop    chan struct{}
+	down    string
+	noLogin atomic.Bool // see watchAlive
 }
 
 // errKafkaReadOnly refuses a write on a read-only cluster.
@@ -267,6 +269,7 @@ func (a *App) kafkaReady(clusterID string) (*kafkaCluster, error) {
 	if err := kc.gate.wait(context.Background()); err != nil {
 		return nil, err
 	}
+	kc.noLogin.Store(false)
 	return a.kafkaGet(clusterID) // it may be closed by now
 }
 

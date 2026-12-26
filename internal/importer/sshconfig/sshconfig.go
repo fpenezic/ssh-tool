@@ -780,7 +780,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			continue
 		}
 		o := e.overrides()
-		folder.Trim(e.Alias, &o, "")
+		listed := folder.Trim(e.Alias, &o, "")
 		in := store.NewConnection{Name: e.Alias, Hostname: e.host(), Overrides: o, Notes: buildNotes(e), Tags: e.AlsoKnownAs}
 		if rootFolderID != "" {
 			in.FolderID = strPtr(rootFolderID)
@@ -790,6 +790,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			sum.Warnings = append(sum.Warnings, fmt.Sprintf("create %s: %v", e.Alias, err))
 			continue
 		}
+		listed()
 		sum.ConnectionsCreated++
 		ids[e.Alias], created[e.Alias] = c.ID, true
 		made = append(made, c.ID)
@@ -891,10 +892,11 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		if len(hops) > 0 {
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
-			folder.Trim(e.Alias, &o, carry.HopNames(hops))
+			listed := folder.Trim(e.Alias, &o, carry.HopNames(hops))
 			if err := carry.SetRoute(db, e.Alias, ids[e.Alias], o, made); err != nil {
 				return nil, err
 			}
+			listed()
 			if linked {
 				sum.JumpLinked++
 			}

@@ -207,7 +207,8 @@ type hopLogin struct {
 	credentialID string
 	keysSent     bool // the credential had keys, and they were tried
 	keyRefused   bool
-	pwRefused    bool // a stored password was
+	pwRefused    bool        // a stored password was
+	fill         *kiAutofill // what answers the server's own questions
 	// Whether the credential is what let the hop in: by the method on its way
 	// to the server, or by one the server took and wanted more after.
 	byCred, tookCred bool
@@ -501,6 +502,11 @@ func targetAuthMethods(m *AuthMaterial, override *string, interactive bool, l *h
 	}
 	if m != nil {
 		fill.totp = m.TOTP
+	}
+	if l != nil {
+		l.mu.Lock()
+		l.fill = fill
+		l.mu.Unlock()
 	}
 	var ki ssh.AuthMethod
 	var prompt func() (string, error)

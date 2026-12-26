@@ -26,17 +26,24 @@ func refusedLogin(err error, l *hopLogin, user string, m *AuthMaterial, password
 	hop := l.hop
 	hop.User = user
 	password = password || m != nil && m.Password != ""
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	hop.CredentialID = l.credentialID
 	for _, t := range strings.Fields(tried) {
 		switch t {
 		case "publickey":
-			hop.KeyRefused = true
-		case "password", "keyboard-interactive":
+			// Also listed when there was no key to send (an empty agent).
+			hop.KeyRefused = l.keysSent
+		case "password":
 			hop.PasswordRefused = password
+		case "keyboard-interactive":
+			// It may have asked for a code only, or for one next to the
+			// password: then nobody can tell which of the two was wrong.
+			if f := l.fill; password && f != nil && f.pwUsed && !f.totpUsed {
+				hop.PasswordRefused = true
+			}
 		}
 	}
-	l.mu.Lock()
-	hop.CredentialID = l.credentialID
-	l.mu.Unlock()
 	return &loginRefused{err, hop}
 }
 

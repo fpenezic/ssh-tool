@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,8 +73,9 @@ type dbHandle struct {
 	tabState string
 	// stop ends dbWatch; down is its last ping error ("" = answering),
 	// guarded by App.dbMu.
-	stop chan struct{}
-	down string
+	stop    chan struct{}
+	down    string
+	noLogin atomic.Bool // see watchAlive
 	// waits are the runs held back by gate, with their query tab, for
 	// DbCancel. Guarded by App.dbMu.
 	waits map[*context.CancelFunc]string
@@ -325,6 +327,7 @@ func (a *App) dbReady(ctx context.Context, id string) (*dbHandle, error) {
 		}
 		return nil, err
 	}
+	dh.noLogin.Store(false)
 	return a.dbGet(id)
 }
 
