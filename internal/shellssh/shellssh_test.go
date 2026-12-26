@@ -844,6 +844,42 @@ func TestWSLEnter(t *testing.T) {
 	}
 }
 
+// ssh reads %h and the like in some paths, and which ones depends on its version.
+func TestConfigInPercentDir(t *testing.T) {
+	tool, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh")
+	}
+	var es []Entry
+	for i := range 700 {
+		es = append(es, Entry{fmt.Sprint(i), fmt.Sprintf("server-%d", i), nil})
+	}
+	f := &files{dir: filepath.Join(t.TempDir(), "a%hb"), last: map[string]string{}}
+	f.helper = filepath.Join(f.dir, "helper")
+	if err := os.MkdirAll(f.rc(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.wsl(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.writeConfigs(buildNames(es)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(f.config()); err != nil || !strings.Contains(string(b), "/a?hb/config-1") {
+		t.Errorf("the names are not spread over files: %v", err)
+	}
+	for host, ours := range map[string]bool{"server-0": true, "server-699": true, "other": false} {
+		out, err := exec.Command(tool, "-F", f.config(), "-G", host).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "user "+defaultUser+"\n") != ours || strings.Contains(string(out), f.known()) {
+			t.Errorf("%s: %v %.300s", host, err, out)
+		}
+	}
+	f.dir += `"`
+	if err := f.writeConfigs(buildNames(es)); err == nil || !strings.Contains(err.Error(), "cannot read a config") {
+		t.Errorf("a quote in the path: %v", err)
+	}
+}
+
 // The terminal is resized over and over while the app still asks something.
 func TestRequestsDoNotBlock(t *testing.T) {
 	over := make(chan struct{})

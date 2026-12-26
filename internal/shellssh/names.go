@@ -224,7 +224,8 @@ func NameFor(entries []Entry, id string) string {
 // configFor is the ssh config of the local shell. The names of the tree go to
 // the app; everything else goes on to the user's own config, whose "Host *"
 // must not reach the tree's names. proxy is the ProxyCommand up to the name,
-// knownHosts "" for a shell whose paths are not known here (WSL).
+// knownHosts "" for a shell whose paths are not known here (WSL)
+// or a path ssh cannot be given.
 //
 // Match originalhost and not Host: with "Match final" somewhere in the user's
 // config ssh reads it all twice, the second time with the HostName a name stands

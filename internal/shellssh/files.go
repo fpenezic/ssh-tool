@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -290,6 +291,9 @@ func (f *files) writeHostKey(k ssh.PublicKey) error {
 // writeConfigs writes the config for the names, and the names for the Tab key,
 // when they changed.
 func (f *files) writeConfigs(n *names) error {
+	if strings.ContainsAny(f.dir, "\"\r\n") {
+		return errors.New("ssh cannot read a config in this directory: " + strconv.Quote(f.dir))
+	}
 	patterns, offer := n.patterns, n.offer()
 	sum := sha256.Sum256([]byte(strings.Join(offer, "\n")))
 	list, hosts := strings.Join(offer, "\n"), "# "+hex.EncodeToString(sum[:6])+"\n"
@@ -304,7 +308,14 @@ func (f *files) writeConfigs(n *names) error {
 	}
 	proxy := proxyPath(filepath.ToSlash(f.helper)) + " " + client.ProxyFlag
 	part := func(n int) string { return filepath.Join(f.dir, "config-"+strconv.Itoa(n)) }
-	conf, more := configFor(patterns, proxy, filepath.ToSlash(f.known()), userConfigs(), func(n int) string { return filepath.ToSlash(part(n)) })
+	known, partPath := filepath.ToSlash(f.known()), func(n int) string { return filepath.ToSlash(part(n)) }
+	if strings.Contains(f.dir, "%") {
+		// New versions of ssh look for %h and the like in these paths and old
+		// ones do not: neither % nor %% is right for both. All of them take
+		// wildcards after Include, and do without the known hosts.
+		known, partPath = "", func(n int) string { return strings.ReplaceAll(filepath.ToSlash(part(n)), "%", "?") }
+	}
+	conf, more := configFor(patterns, proxy, known, userConfigs(), partPath)
 	for i, s := range more {
 		if err := f.write(part(i+1), s); err != nil {
 			return err
@@ -364,7 +375,9 @@ func userConfigs() []string {
 			out = append(out, "/"+strings.ToLower(p[:1])+p[2:])
 		}
 	}
-	if h, err := os.UserHomeDir(); err == nil {
+	if h, err := os.UserHomeDir(); err == nil && strings.Contains(h, "%") {
+		out = append(out, unixConfigs[0]) // see writeConfigs
+	} else if err == nil {
 		add(filepath.Join(h, ".ssh", "config"))
 	}
 	if d := os.Getenv("ProgramData"); d != "" {
