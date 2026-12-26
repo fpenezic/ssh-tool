@@ -317,6 +317,24 @@ func (a *App) dbGet(id string) (*dbHandle, error) {
 // dbReady is dbGet for a call to the server: it returns once the way there
 // stands.
 func (a *App) dbReady(ctx context.Context, id string) (*dbHandle, error) {
+	dh, err := a.dbReadyKeepHold(ctx, id)
+	if err == nil {
+		dh.noLogin.Store(false) // the user asks: a refused login is tried again
+	}
+	return dh, err
+}
+
+// dbReadyOnTimer is dbReady for what a tab reads by itself: it does not try a
+// login the server refused.
+func (a *App) dbReadyOnTimer(ctx context.Context, id string) (*dbHandle, error) {
+	dh, err := a.dbReadyKeepHold(ctx, id)
+	if err == nil && dh.noLogin.Load() {
+		return nil, errLoginRefused
+	}
+	return dh, err
+}
+
+func (a *App) dbReadyKeepHold(ctx context.Context, id string) (*dbHandle, error) {
 	dh, err := a.dbGet(id)
 	if err != nil {
 		return nil, err
@@ -327,7 +345,6 @@ func (a *App) dbReady(ctx context.Context, id string) (*dbHandle, error) {
 		}
 		return nil, err
 	}
-	dh.noLogin.Store(false)
 	return a.dbGet(id)
 }
 
@@ -475,12 +492,12 @@ func (a *App) DbSchemaGraph(id, database, schema string) (*dbx.SchemaGraph, erro
 
 // DbActivity lists the server's sessions (who runs what, waits on what,
 // is blocked by whom).
-func (a *App) DbActivity(id string) (*dbx.Result, error) {
-	// Read on a timer, so it does not try a refused login again.
-	if dh, err := a.dbGet(id); err == nil && dh.noLogin.Load() {
-		return nil, errLoginRefused
+func (a *App) DbActivity(id string, onTimer bool) (*dbx.Result, error) {
+	ready := a.dbReady
+	if onTimer {
+		ready = a.dbReadyOnTimer
 	}
-	dh, err := a.dbReady(context.Background(), id)
+	dh, err := ready(context.Background(), id)
 	if err != nil {
 		return nil, err
 	}

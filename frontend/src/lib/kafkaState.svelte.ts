@@ -64,6 +64,11 @@ class KafkaStore {
   }
   forget(sessionId: string) {
     delete this.infos[sessionId];
+    this.letGo(sessionId);
+  }
+  // The tab went to another window: the handle lives on, and with it the row
+  // in the tree.
+  letGo(sessionId: string) {
     delete this.topics[sessionId];
     delete this.openTopics[sessionId];
     delete this.activeView[sessionId];

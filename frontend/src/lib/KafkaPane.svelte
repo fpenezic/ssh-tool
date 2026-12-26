@@ -179,6 +179,9 @@
       setTabStatus("error", loadErr);
     } finally {
       loading = false;
+      // The brokers came back while this load was failing: no other event
+      // follows that would load again.
+      if (loadErr && (aliveDuringLoad as { ok: boolean } | null)?.ok) setTimeout(() => void loadTopics(), 0);
       refreshInfo();
     }
   }
@@ -212,7 +215,7 @@
     // adopts the consumers from the backend): let go of the local state. A
     // remount here (split, tab move) finds the session in a tab again.
     setTimeout(() => {
-      if (!paneTabs.findTabForSession(sessionId)) kafkaTabs.forget(sessionId);
+      if (!paneTabs.findTabForSession(sessionId)) kafkaTabs.letGo(sessionId);
     }, 2000);
   });
 

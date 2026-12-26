@@ -962,7 +962,7 @@
             <PasswordInput bind:value={newPassword} autocomplete="new-password" />
           </label>
           <PasswordStrengthMeter password={newPassword} />
-          <p class="rotate-note">Changes only the password saved in ssh-tool. The servers keep the old one until you change it there.</p>
+          <p class="rotate-note">Changes only the password saved in ssh-tool, not the one on the servers.</p>
           {#if pwRotateErr}<div class="err">{pwRotateErr}</div>{/if}
           <div class="row-btns">
             <button class="primary" disabled={pwRotating || !newPassword} onclick={doRotatePassword}>

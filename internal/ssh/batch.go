@@ -441,7 +441,7 @@ func dialChainFrom(
 		// target reached this way never prompts (see targetAuthMethods).
 		if isLastHop {
 			material = applyOTPRef(db, settings, material)
-			methods = targetAuthMethods(material, settings.PasswordOverride, false, nil)
+			methods = targetAuthMethods(material, settings.PasswordOverride, false, login)
 		}
 		// A password of the host's own, next to the credential's.
 		stored := isLastHop && settings.PasswordOverride != nil && *settings.PasswordOverride != "" || !isLastHop && hopHasPassword(h, vault)

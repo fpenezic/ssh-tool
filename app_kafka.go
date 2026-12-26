@@ -262,6 +262,14 @@ func (a *App) KafkaStatus(clusterID string) (*KafkaClusterInfo, error) {
 // kafkaReady is kafkaGet for a call to the brokers: it returns once the way
 // there stands.
 func (a *App) kafkaReady(clusterID string) (*kafkaCluster, error) {
+	kc, err := a.kafkaReadyKeepHold(clusterID)
+	if err == nil {
+		kc.noLogin.Store(false) // the user asks: a refused login is tried again
+	}
+	return kc, err
+}
+
+func (a *App) kafkaReadyKeepHold(clusterID string) (*kafkaCluster, error) {
 	kc, err := a.kafkaGet(clusterID)
 	if err != nil {
 		return nil, err
@@ -269,7 +277,6 @@ func (a *App) kafkaReady(clusterID string) (*kafkaCluster, error) {
 	if err := kc.gate.wait(context.Background()); err != nil {
 		return nil, err
 	}
-	kc.noLogin.Store(false)
 	return a.kafkaGet(clusterID) // it may be closed by now
 }
 
@@ -525,13 +532,13 @@ func (a *App) KafkaList() []KafkaClusterInfo {
 
 // KafkaTopicMetrics samples a topic's offsets and on-disk size.
 func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, error) {
-	// Read on a timer, so it does not try a refused login again.
-	if kc, err := a.kafkaGet(clusterID); err == nil && kc.noLogin.Load() {
-		return nil, errLoginRefused
-	}
-	kc, err := a.kafkaReady(clusterID)
+	kc, err := a.kafkaReadyKeepHold(clusterID)
 	if err != nil {
 		return nil, err
+	}
+	// Read on a timer, so it does not try a refused login again.
+	if kc.noLogin.Load() {
+		return nil, errLoginRefused
 	}
 	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()

@@ -1828,10 +1828,11 @@ export function CredentialsUsage(id) {
  * DbActivity lists the server's sessions (who runs what, waits on what,
  * is blocked by whom).
  * @param {string} id
+ * @param {boolean} onTimer
  * @returns {$CancellablePromise<dbx$0.Result | null>}
  */
-export function DbActivity(id) {
-    return $Call.ByID(490496882, id).then(/** @type {($result: any) => any} */(($result) => {
+export function DbActivity(id, onTimer) {
+    return $Call.ByID(490496882, id, onTimer).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType110($result);
     }));
 }

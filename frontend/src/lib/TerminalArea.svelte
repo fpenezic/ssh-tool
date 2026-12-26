@@ -241,6 +241,10 @@
       else { collect(node.a); collect(node.b); }
     }
     collect(root);
+    // A session shown in another tab too (panes split into tabs) goes on there.
+    for (const t of paneTabs.tabs) {
+      if (t.tabId !== tabId) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
+    }
     // Snapshot reopenable connections before we kill anything. Only
     // SSH sessions are reopenable - local shells lose their identity
     // (PID) on disconnect. Order follows tree-walk so reopen recreates
@@ -681,7 +685,8 @@
     const ids = visTabs.map((t) => t.tabId).filter((id) => id !== keep);
     if (!ids.length) return;
     const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
-    const live = [...new Set(ids.flatMap(tabSessionIdArr))].filter((sid) => {
+    const staying = new Set(paneTabs.tabs.filter((t) => !ids.includes(t.tabId)).flatMap((t) => tabSessionIdArr(t.tabId)));
+    const live = [...new Set(ids.flatMap(tabSessionIdArr))].filter((sid) => !staying.has(sid)).filter((sid) => {
       const s = sessions.tabs.find((x) => x.sessionId === sid);
       // A Kafka or Database tab in red still holds its consumers and queries.
       return !!s && s.status !== "disconnected" && (s.status !== "error" || s.kind === "kafka" || s.kind === "db");
@@ -702,7 +707,10 @@
     tabSelection.clear();
     // A whole workspace closes as one: its tabs going one by one would count
     // as changes to it.
-    for (const w of whole) await workspaces.close(w.id, closeTab);
+    for (const w of whole) {
+      // One that got another tab while the question stood is no longer whole.
+      if (workspaces.tabsOf(w.id).every((t) => ids.includes(t.tabId))) await workspaces.close(w.id, closeTab);
+    }
     for (const id of ids) await closeTab(id);
   }
   onMount(() => {

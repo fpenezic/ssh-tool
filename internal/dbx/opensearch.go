@@ -160,6 +160,13 @@ func (e *osEngine) call(ctx context.Context, method, path string, body any, out 
 // osError is the server's error: type and reason (OpenSearch SQL adds
 // details), or the body itself.
 func osError(r *osResp) error {
+	if r.status == http.StatusUnauthorized { // the body alone may not say so (LoginRefused)
+		return fmt.Errorf("HTTP 401: %w", osBodyError(r))
+	}
+	return osBodyError(r)
+}
+
+func osBodyError(r *osResp) error {
 	var v struct {
 		Error json.RawMessage `json:"error"`
 	}
