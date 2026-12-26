@@ -476,6 +476,10 @@ func (a *App) DbSchemaGraph(id, database, schema string) (*dbx.SchemaGraph, erro
 // DbActivity lists the server's sessions (who runs what, waits on what,
 // is blocked by whom).
 func (a *App) DbActivity(id string) (*dbx.Result, error) {
+	// Read on a timer, so it does not try a refused login again.
+	if dh, err := a.dbGet(id); err == nil && dh.noLogin.Load() {
+		return nil, errLoginRefused
+	}
 	dh, err := a.dbReady(context.Background(), id)
 	if err != nil {
 		return nil, err

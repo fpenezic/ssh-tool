@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,9 @@ func (a *App) kafkaWatch(id string, kc *kafkaCluster) {
 		},
 		func(msg string) { EventsEmit("kafka_alive", DbAlive{ID: id, OK: msg == "", Error: msg}) })
 }
+
+// errLoginRefused answers what a tab reads on a timer while noLogin is set.
+var errLoginRefused = errors.New("the server refused the login; reload the tab to try it again")
 
 // watchAlive pings until stop: every answer goes to note ("" = alive), the
 // first one and every change to changed. After a login the server refused it

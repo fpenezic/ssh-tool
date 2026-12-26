@@ -525,6 +525,10 @@ func (a *App) KafkaList() []KafkaClusterInfo {
 
 // KafkaTopicMetrics samples a topic's offsets and on-disk size.
 func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, error) {
+	// Read on a timer, so it does not try a refused login again.
+	if kc, err := a.kafkaGet(clusterID); err == nil && kc.noLogin.Load() {
+		return nil, errLoginRefused
+	}
 	kc, err := a.kafkaReady(clusterID)
 	if err != nil {
 		return nil, err

@@ -381,7 +381,7 @@ func (h *Handle) Ping(ctx context.Context) error {
 }
 
 // loginRefusedRe: how the engines say that the login is wrong or locked.
-var loginRefusedRe = regexp.MustCompile(`SQLSTATE 28|Error 1045\b|ORA-(01017|28000|28001)\b|\bLogin failed for user|WRONGPASS|SQL30082N|(?i:authentication.failed|failed to authenticate)|\b401 Unauthorized|HTTP 401\b`)
+var loginRefusedRe = regexp.MustCompile(`SQLSTATE 28|Error (1045|3118)\b|ORA-(01017|28000|28001)\b|\bLogin failed for user|WRONGPASS|SQL30082N|(?i:authentication.failed|failed to authenticate)|\b401 Unauthorized|HTTP 401\b`)
 
 // LoginRefused reports that the server answered and refused the login: asking
 // again with the same one only locks the account.

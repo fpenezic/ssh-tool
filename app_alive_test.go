@@ -43,23 +43,32 @@ func TestWatchAliveTellsChanges(t *testing.T) {
 // A refused login is not tried again until the user asks for something.
 func TestWatchAliveStopsAtARefusedLogin(t *testing.T) {
 	stop, done := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(stop); <-done })
 	wrong := errors.New("wrong password")
 	var noLogin atomic.Bool
-	var tries atomic.Int32
+	tried := make(chan struct{}, 100)
 	go func() {
 		defer close(done)
 		watchAlive(stop, time.Millisecond, nil, &noLogin, func(err error) bool { return err == wrong },
-			func(context.Context) error { tries.Add(1); return wrong }, func(string) {}, func(string) {})
+			func(context.Context) error { tried <- struct{}{}; return wrong }, func(string) {}, func(string) {})
 	}()
-	time.Sleep(50 * time.Millisecond)
-	if n := tries.Load(); n != 1 {
-		t.Fatalf("%d tries", n)
-	}
-	noLogin.Store(false)
-	time.Sleep(50 * time.Millisecond)
-	close(stop)
-	<-done
-	if n := tries.Load(); n != 2 {
-		t.Fatalf("%d tries after the user asked again", n)
+	for _, when := range []string{"at first", "after the user asked again"} {
+		select {
+		case <-tried:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("not tried %s", when)
+		}
+		for i := 0; !noLogin.Load(); i++ {
+			if i == 1000 {
+				t.Fatalf("not held %s", when)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		select {
+		case <-tried:
+			t.Fatalf("tried again on its own %s", when)
+		case <-time.After(30 * time.Millisecond):
+		}
+		noLogin.Store(false)
 	}
 }
