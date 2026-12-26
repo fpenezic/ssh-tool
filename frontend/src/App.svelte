@@ -926,6 +926,12 @@
     });
   });
 
+  // A Kafka or Database tab was closed, in whichever window.
+  EventsOn("tab_handle_closed", (id: any) => {
+    kafkaTabs.forget(id);
+    dbTabs.forget(id);
+  });
+
   // The connect behind a prompt was cancelled or the prompt timed out.
   EventsOn("auth_prompt_gone", (data: any) => {
     if (data?.prompt_id) authPromptStore.remove(data.prompt_id);

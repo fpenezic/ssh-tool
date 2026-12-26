@@ -126,9 +126,12 @@
     sessions.setStatus(sessionId, s, hint);
   }
 
+  let gone = false;
   async function refreshInfo() {
     try {
-      info = await api.kafkaStatus(sessionId);
+      const now = await api.kafkaStatus(sessionId);
+      if (gone) return; // closed meanwhile: do not bring its tree row back
+      info = now;
       kafkaTabs.set(info);
     } catch (e) {
       loadErr = tabErr(e);
@@ -209,6 +212,7 @@
     refreshInfo();
   }, 1500);
   onDestroy(() => {
+    gone = true;
     if (statusTimer) clearInterval(statusTimer);
     statusTimer = null;
     // Unmounted for good in this window (the tab went to another one, which

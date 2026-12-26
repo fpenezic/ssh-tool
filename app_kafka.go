@@ -299,6 +299,7 @@ func (a *App) KafkaClose(clusterID string) {
 	if kc.stop != nil {
 		close(kc.stop)
 	}
+	EventsEmit("tab_handle_closed", clusterID) // every window shows the handle in its tree
 	if kc.gate != nil {
 		kc.gate.close()
 	}
@@ -542,7 +543,11 @@ func (a *App) KafkaTopicMetrics(clusterID, topic string) (*kafka.TopicMetrics, e
 	}
 	ctx, cancel := kc.lazy.Guard(kafkaCallTimeout)
 	defer cancel()
-	return overSSH(kc.cluster.TopicMetrics(ctx, topic))(ctx, kc.lazy)
+	m, err := overSSH(kc.cluster.TopicMetrics(ctx, topic))(ctx, kc.lazy)
+	if kafka.LoginRefused(err) {
+		kc.noLogin.Store(true) // before the timer asks again
+	}
+	return m, err
 }
 
 // KafkaGroups lists the consumer groups with their lag.

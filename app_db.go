@@ -393,6 +393,7 @@ func (a *App) DbClose(id string) {
 	if dh.stop != nil {
 		close(dh.stop)
 	}
+	EventsEmit("tab_handle_closed", id) // every window shows the handle in its tree
 	if dh.gate != nil {
 		dh.gate.close()
 	}
@@ -503,7 +504,11 @@ func (a *App) DbActivity(id string, onTimer bool) (*dbx.Result, error) {
 	}
 	ctx, cancel := dh.lazy.Guard(dbCallTimeout)
 	defer cancel()
-	return overSSH(dh.h.Activity(ctx))(ctx, dh.lazy)
+	r, err := overSSH(dh.h.Activity(ctx))(ctx, dh.lazy)
+	if dbx.LoginRefused(err) {
+		dh.noLogin.Store(true) // before the timer asks again
+	}
+	return r, err
 }
 
 // DbKill stops what a server session runs, or ends the session (session
