@@ -21,7 +21,7 @@ func TestWatchAliveTellsChanges(t *testing.T) {
 	notes, n := 0, 0
 	go func() {
 		defer close(done)
-		watchAlive(stop, time.Millisecond, nil, &noLogin, func(err error) bool { return err == wrong }, func(context.Context) error {
+		watchAlive(stop, nil, time.Millisecond, nil, &noLogin, func(err error) bool { return err == wrong }, func(context.Context) error {
 			if n == len(answers) {
 				close(stop)
 				return errors.New("closed while asking")
@@ -49,7 +49,7 @@ func TestWatchAliveStopsAtARefusedLogin(t *testing.T) {
 	tried := make(chan struct{}, 100)
 	go func() {
 		defer close(done)
-		watchAlive(stop, time.Millisecond, nil, &noLogin, func(err error) bool { return err == wrong },
+		watchAlive(stop, nil, time.Millisecond, nil, &noLogin, func(err error) bool { return err == wrong },
 			func(context.Context) error { tried <- struct{}{}; return wrong }, func(string) {}, func(string) {})
 	}()
 	for _, when := range []string{"at first", "after the user asked again"} {
@@ -70,5 +70,27 @@ func TestWatchAliveStopsAtARefusedLogin(t *testing.T) {
 		case <-time.After(30 * time.Millisecond):
 		}
 		noLogin.Store(false)
+	}
+}
+
+func TestCheckNowDoesNotWaitForTheTimer(t *testing.T) {
+	stop, done, check := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+	t.Cleanup(func() { close(stop); <-done })
+	var noLogin atomic.Bool
+	said := make(chan string, 1)
+	go func() {
+		defer close(done)
+		watchAlive(stop, check, time.Hour, nil, &noLogin, func(error) bool { return true },
+			func(context.Context) error { return errors.New("wrong password") }, func(string) {}, func(m string) { said <- m })
+	}()
+	checkNow(check)
+	checkNow(check) // a second one meanwhile does not block
+	select {
+	case m := <-said:
+		if m != "wrong password" || !noLogin.Load() {
+			t.Fatalf("%q, held %v", m, noLogin.Load())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no check")
 	}
 }

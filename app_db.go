@@ -75,7 +75,8 @@ type dbHandle struct {
 	// guarded by App.dbMu.
 	stop    chan struct{}
 	down    string
-	noLogin atomic.Bool // see watchAlive
+	noLogin atomic.Bool   // see watchAlive
+	check   chan struct{} // see checkNow
 	// waits are the runs held back by gate, with their query tab, for
 	// DbCancel. Guarded by App.dbMu.
 	waits map[*context.CancelFunc]string
@@ -242,7 +243,7 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 	}
 	dh.h = h
 
-	dh.stop = make(chan struct{})
+	dh.stop, dh.check = make(chan struct{}), make(chan struct{}, 1)
 	a.dbMu.Lock()
 	a.dbHandles[dh.info.ID] = dh
 	a.dbMu.Unlock()
@@ -506,7 +507,7 @@ func (a *App) DbActivity(id string, onTimer bool) (*dbx.Result, error) {
 	defer cancel()
 	r, err := overSSH(dh.h.Activity(ctx))(ctx, dh.lazy)
 	if dbx.LoginRefused(err) {
-		dh.noLogin.Store(true) // before the timer asks again
+		checkNow(dh.check) // it stops the timer, and the tab says why
 	}
 	return r, err
 }
