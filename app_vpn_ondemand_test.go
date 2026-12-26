@@ -211,3 +211,16 @@ func TestBrowserOfAVPNByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Cancel on the connect takes away the question its password server caused.
+func TestCancelEndsAPasswordServersQuestion(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	connect, cancel := context.WithCancel(sshlayer.AskedNow(context.Background()))
+	ch := make(chan error, 1)
+	go func() { ch <- a.mayStartVPN(sameAsker(context.Background(), connect), row) }()
+	question(t, a)
+	cancel()
+	if err := soon(t, ch); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

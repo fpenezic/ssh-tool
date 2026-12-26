@@ -95,6 +95,11 @@ func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshl
 // sameAsker marks ctx as from is marked: opened by the user, or on its own, and
 // begun when that connect was.
 func sameAsker(ctx, from context.Context) context.Context {
+	outer := from
+	if o, ok := from.Value(sshlayer.ConnectCtxKey{}).(context.Context); ok && o != nil {
+		outer = o
+	}
+	ctx = context.WithValue(ctx, sshlayer.ConnectCtxKey{}, outer) // its Cancel ends a question
 	if began, ok := sshlayer.AskedAt(from); ok {
 		ctx = sshlayer.AskedSince(ctx, began)
 	}
@@ -148,6 +153,9 @@ func (a *App) NetworkProfileSetOnDemand(id, what string) (*NetworkProfileInfo, e
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
+	}
+	if row == nil {
+		return nil, fmt.Errorf("network profile %s not found", id)
 	}
 	m := map[string]json.RawMessage{}
 	if strings.TrimSpace(row.ConfigJSON) != "" {

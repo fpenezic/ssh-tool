@@ -422,8 +422,8 @@ func dialChainFrom(
 			// interactive paths where an opkssh login isn't user-cancelable.
 			// Background ctx: the opkssh 5-min timeout still bounds it.
 			// Its values stay: who started this decides whether a VPN on the
-			// way to a password server may ask.
-			auth, err := ResolveAuth(context.WithoutCancel(ctx), cred, vault, nil)
+			// way to a password server may ask, and a Cancel ends the question.
+			auth, err := ResolveAuth(context.WithValue(context.WithoutCancel(ctx), ConnectCtxKey{}, ctx), cred, vault, nil)
 			if err != nil {
 				// A stored password covers a credential that does not
 				// resolve: the target's override, a bastion's own.
