@@ -141,7 +141,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A refused VNC console says why**, in the server's own words.
 - A search in the terminal no longer replaces what you copied.
 - **The saved password answers sudo only on the server it belongs to.** After you point a connection at another server, a log tail, packet capture or service action in a session that is still on the old one asks for the password.
-- **A pull is done only with its passwords.** With auto-unlock off, and another vault passphrase on the machine that pushed, cancelling that question leaves the pull open: the app keeps nothing on the disk for later, says that the remote is newer, and you pull again. With auto-unlock on they come with the next start, and Settings > Sync says so for as long as they wait, with a note that they replace what you save until then.
+- **A pull is done only with its passwords.** With auto-unlock off, and another vault passphrase on the machine that pushed, cancelling that question leaves the pull open: the app keeps nothing on the disk for later, says that the remote is newer, and you pull again. On a computer with auto-unlock on they come with the next start, and Settings > Sync says so for as long as they wait, with a note that they replace what you save until then.
 - **The host key question ignores a click in its first moment**, which may have been meant for the question before it.
 - **Push waits for the passwords of the last pull.** While they are to come with the next start, a push is refused and says so.
 
