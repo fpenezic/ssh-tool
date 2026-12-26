@@ -19,6 +19,9 @@ func OnShare(path, home string) error {
 	if parts[0] == "wsl.localhost" || parts[0] == "wsl$" {
 		return nil
 	}
+	if parts[0] == "?" || parts[0] == "." { // a device path, which can lead anywhere
+		return fmt.Errorf("%s is not a plain path", path)
+	}
 	if h := strings.Split(strings.ToLower(strings.ReplaceAll(home, "/", `\`)), `\`); len(h) > 3 && h[0] == "" && h[1] == "" && len(parts) > 1 && parts[0] == h[2] && parts[1] == h[3] {
 		return nil
 	}

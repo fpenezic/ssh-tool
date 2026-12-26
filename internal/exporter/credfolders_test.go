@@ -680,3 +680,55 @@ func TestDryRunCountsForwardsOfNewConnections(t *testing.T) {
 		t.Fatalf("dry run wrote %d connections", len(conns))
 	}
 }
+
+// A file on another computer that an archive names is not taken over, and the
+// preview says so too.
+func TestPathsOnOtherComputersAreCleared(t *testing.T) {
+	src := openTestDB(t)
+	key, err := src.CreateCredential(store.NewCredential{Name: "k", Kind: store.CredKey, StorageMode: store.StorageFileRef,
+		Config: map[string]any{"key_path": `\\host.example.com\share\id`, "comment": "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"there": "//host.example.com/share/hosts.ini", "here": "/srv/hosts.ini"} {
+		f, err := src.CreateFolder(store.NewFolder{Name: name, Settings: store.InheritableSettings{AuthRef: &key.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := src.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "ansible", Config: map[string]any{"path": path}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	arc, err := Build(src, nil, nil, Options{IncludeCredentials: true, Passphrase: "pw"}, noSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := openTestDB(t)
+	for _, dry := range []bool{true, false} {
+		sum, err := Apply(dst, arc, ImportOptions{DryRun: dry}, rejectSecrets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, w := range sum.Warnings {
+			if strings.Contains(w, "another computer") {
+				n++
+			}
+		}
+		if n != 2 {
+			t.Errorf("dry run %v: %d warnings in %q", dry, n, sum.Warnings)
+		}
+	}
+	dyns, _ := dst.ListDynamicFolders()
+	paths := map[any]int{}
+	for _, d := range dyns {
+		paths[d.Config["path"]]++
+	}
+	if len(dyns) != 2 || paths["/srv/hosts.ini"] != 1 || paths[nil] != 1 {
+		t.Errorf("paths: %v", paths)
+	}
+	creds, _ := dst.ListCredentials()
+	if len(creds) != 1 || creds[0].Config["key_path"] != nil || creds[0].Config["comment"] != "c" {
+		t.Errorf("credential: %+v", creds)
+	}
+}
