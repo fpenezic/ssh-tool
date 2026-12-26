@@ -87,14 +87,13 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once. The question names what you open.
 - **A VPN login that was refused or cancelled is not tried a second time** on a profile in Auto mode.
 - **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
-- **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window, on Disconnect and on Pause, and is listed under Tunnels while it is open.
+- **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window. Disconnect and Pause stop what goes through it, and the port itself stays taken until you close the browser, so nothing else on this computer gets its pages: open the browser again to go on. It is listed under Tunnels while it works.
 - **Tunnels shows the way of a running tunnel** too, through VPN and jump hosts.
 - **Bulk edit can set the network profile**, or remove it, for all selected connections. A click on the VPN in the status bar opens that VPN's page.
 - **Web pages through this tunnel** is now the heading above a forward's bookmarks, and a page opened with Open URL can be saved with one click.
 - **A VPN that stops answering later** turns yellow too and says "not answering", with the time it was last heard.
 - **Connect & start starts that one forward**, without a terminal and without the connection's other forwards. It ends with **Stop**.
 - **A bookmark opens web addresses only**, `http` and `https`.
-- **After Disconnect the browser of a VPN keeps its port** until you close it, so nothing else on this computer gets its pages. They load again once you open the browser anew.
 
 ### Databases and Kafka
 
