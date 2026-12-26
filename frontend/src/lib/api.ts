@@ -401,6 +401,8 @@ export interface KafkaClusterInfo {
   // | error | closed; "" for the others.
   state: string;
   error?: string;
+  // Why the brokers stopped answering the last check (absent = answering).
+  down?: string;
   read_only: boolean;
   sensitive: boolean;
   security: string;
@@ -2980,6 +2982,10 @@ export interface SshConfigImportSummary {
   jump_unresolved: NotCarried[];
   forwards_created: number;
   not_carried: NotCarried[];
+  /** Values left out because the target folder gives the same. */
+  from_folder: NotCarried[];
+  /** Values set on the connections, with the connections. */
+  own_values: NotCarried[];
   identity_files_noted: number;
   identity_keys: IdentityKey[];
   warnings: string[];
@@ -3001,6 +3007,10 @@ export interface PuttyImportSummary {
   forwards_created: number;
   key_files_noted: number;
   not_carried: NotCarried[];
+  /** Values left out because the target folder gives the same. */
+  from_folder: NotCarried[];
+  /** Values set on the connections, with the connections. */
+  own_values: NotCarried[];
   warnings: string[];
 }
 
@@ -3391,6 +3401,8 @@ export interface BatchHostResult {
   exit_code: number;
   duration_ms: number;
   error?: string;
+  // The server took no login: what was tried, as at the password prompt.
+  refused?: { user: string; connection_id?: string; jump?: string; refused_key?: string; refused_key_id?: string; refused_password?: boolean };
 }
 
 export interface AppVersionInfo {

@@ -23,13 +23,14 @@
   onMount(() => {
     void collapsedDbs.load();
     dbTabs.watchAlive();
+    kafkaTabs.watchAlive();
   });
   const rows = $derived(collapsedDbs.isExpanded(connId) ? [] : dbTreeRows(tree.connectionById(connId)));
   const kafka = $derived(collapsedDbs.isExpanded(connId) ? null : kafkaTreeRow(tree.connectionById(connId)));
   // The Kafka tab's state, as for the databases below.
   const kafkaStatus = $derived.by(() => {
     const all = Object.values(kafkaTabs.infos).filter((i) => i.connection_id === connId)
-      .map((i) => sessions.tabs.find((t) => t.sessionId === i.id)?.status ?? "connected");
+      .map((i) => sessions.tabs.find((t) => t.sessionId === i.id)?.status ?? (i.down ? "error" : "connected"));
     return all.includes("connected") ? "live" : all.some((s) => s === "error" || s === "disconnected") ? "down" : "";
   });
   // Under a disabled connection the rows look disabled too; opening one

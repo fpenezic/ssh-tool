@@ -52,7 +52,7 @@
   import McpApprovalModal from "./lib/McpApprovalModal.svelte";
   import McpPlanApprovalModal, { type PlanPreview } from "./lib/McpPlanApprovalModal.svelte";
   import McpFactsApprovalModal, { type FactsApprovalRequest } from "./lib/McpFactsApprovalModal.svelte";
-  import { fleet } from "./lib/fleetStore.svelte";
+  import { fleet, fleetOnSelection, type FleetTool } from "./lib/fleetStore.svelte";
   import ShareApprovalModal from "./lib/ShareApprovalModal.svelte";
   import ContextMenu from "./lib/ContextMenu.svelte";
   import FleetModals from "./lib/FleetModals.svelte";
@@ -633,6 +633,16 @@
 
   // App commands for the quick palette (">" prefix or fuzzy match).
   // Workspace-open rows are built inside the palette itself.
+  const FLEET_ACTIONS: [FleetTool, string, ...string[]][] = [
+    ["run", "Run command", "batch", "exec"],
+    ["compare", "Compare file", "diff", "config"],
+    ["facts", "Gather facts", "inventory", "report"],
+    ["tls", "Check TLS certificates", "ssl", "expiry"],
+    ["download", "Download files", "sftp", "scp", "copy"],
+    ["upload", "Upload file", "sftp", "scp", "copy"],
+    ["copykey", "Copy SSH key", "authorized_keys", "ssh-copy-id"],
+  ];
+
   const paletteActions: PaletteAction[] = [
     {
       id: "open-settings",
@@ -647,6 +657,22 @@
       hint: "open",
       keywords: ["shell", "terminal", "local", "cmd", "powershell", "bash"],
       run: () => openLocalShell(),
+    },
+    // On what is selected in the tree: without these a search for "compare"
+    // found nothing, though the tool is in the menus.
+    ...FLEET_ACTIONS.map(([tool, title, ...keywords]): PaletteAction => ({
+      id: "fleet:" + tool,
+      title: `${title}…`,
+      hint: "open",
+      keywords: ["fleet", ...keywords],
+      run: () => fleetOnSelection(tool, title),
+    })),
+    {
+      id: "close-all-tabs",
+      title: "Close all tabs…",
+      hint: "close",
+      keywords: ["tabs", "disconnect", "close"],
+      run: () => (newTabActions.closeAll ? newTabActions.closeAll() : toast.info("No tabs are open")),
     },
     {
       id: "lock-vault",

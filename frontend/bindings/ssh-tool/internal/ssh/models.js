@@ -79,6 +79,14 @@ export class BatchHostResult {
              */
             this["error"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Refused says who was refused when the server took no login.
+             * @member
+             * @type {RefusedLogin | null | undefined}
+             */
+            this["refused"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -89,7 +97,11 @@ export class BatchHostResult {
      * @returns {BatchHostResult}
      */
     static createFrom($$source = {}) {
+        const $$createField9_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("refused" in $$parsedSource) {
+            $$parsedSource["refused"] = $$createField9_0($$parsedSource["refused"]);
+        }
         return new BatchHostResult(/** @type {Partial<BatchHostResult>} */($$parsedSource));
     }
 }
@@ -445,7 +457,7 @@ export class DiskTopResult {
      * @returns {DiskTopResult}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType1;
+        const $$createField0_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("dirs" in $$parsedSource) {
             $$parsedSource["dirs"] = $$createField0_0($$parsedSource["dirs"]);
@@ -541,7 +553,7 @@ export class FactPreset {
      * @returns {FactPreset}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField2_0($$parsedSource["facts"]);
@@ -1195,13 +1207,13 @@ export class HostFacts {
      * @returns {HostFacts}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType4;
-        const $$createField5_0 = $$createType6;
-        const $$createField17_0 = $$createType8;
-        const $$createField18_0 = $$createType2;
-        const $$createField24_0 = $$createType2;
-        const $$createField26_0 = $$createType2;
-        const $$createField27_0 = $$createType9;
+        const $$createField4_0 = $$createType6;
+        const $$createField5_0 = $$createType8;
+        const $$createField17_0 = $$createType10;
+        const $$createField18_0 = $$createType4;
+        const $$createField24_0 = $$createType4;
+        const $$createField26_0 = $$createType4;
+        const $$createField27_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("disks" in $$parsedSource) {
             $$parsedSource["disks"] = $$createField4_0($$parsedSource["disks"]);
@@ -1351,7 +1363,7 @@ export class PacketDecode {
      * @returns {PacketDecode}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType10;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField2_0($$parsedSource["fields"]);
@@ -1485,7 +1497,7 @@ export class ParsedPacket {
      * @returns {ParsedPacket}
      */
     static createFrom($$source = {}) {
-        const $$createField10_0 = $$createType12;
+        const $$createField10_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("decoded" in $$parsedSource) {
             $$parsedSource["decoded"] = $$createField10_0($$parsedSource["decoded"]);
@@ -1550,6 +1562,75 @@ export class ProcInfo {
     static createFrom($$source = {}) {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ProcInfo(/** @type {Partial<ProcInfo>} */($$parsedSource));
+    }
+}
+
+/**
+ * RefusedLogin is what a run that asks nobody tried at a server that did
+ * not let it in: the same fields the password prompt gets, for the same sentence.
+ */
+export class RefusedLogin {
+    /**
+     * Creates a new RefusedLogin instance.
+     * @param {Partial<RefusedLogin>} [$$source = {}] - The source object to create the RefusedLogin.
+     */
+    constructor($$source = {}) {
+        if (!("user" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["user"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * ConnectionID is the connection the login belongs to, a jump host's own
+             * one when that refused it; Jump is then its name.
+             * @member
+             * @type {string | undefined}
+             */
+            this["connection_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["jump"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["refused_key_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["refused_key"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["refused_password"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefusedLogin instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {RefusedLogin}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RefusedLogin(/** @type {Partial<RefusedLogin>} */($$parsedSource));
     }
 }
 
@@ -1816,9 +1897,9 @@ export class ServerStats {
      * @returns {ServerStats}
      */
     static createFrom($$source = {}) {
-        const $$createField15_0 = $$createType2;
-        const $$createField16_0 = $$createType14;
-        const $$createField20_0 = $$createType2;
+        const $$createField15_0 = $$createType4;
+        const $$createField16_0 = $$createType16;
+        const $$createField20_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("user_names" in $$parsedSource) {
             $$parsedSource["user_names"] = $$createField15_0($$parsedSource["user_names"]);
@@ -2044,7 +2125,7 @@ export class TransferProgress {
      * @returns {TransferProgress}
      */
     static createFrom($$source = {}) {
-        const $$createField8_0 = $$createType2;
+        const $$createField8_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("notes" in $$parsedSource) {
             $$parsedSource["notes"] = $$createField8_0($$parsedSource["notes"]);
@@ -2113,18 +2194,20 @@ export class UnitInfo {
 }
 
 // Private type creation functions
-const $$createType0 = DirUsage.createFrom;
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = DiskSize.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = MountPct.createFrom;
+const $$createType0 = RefusedLogin.createFrom;
+const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = DirUsage.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $Create.Array($Create.Any);
+const $$createType5 = DiskSize.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Container.createFrom;
+const $$createType7 = MountPct.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = $Create.Array($Create.Any);
-const $$createType10 = $Create.Map($Create.Any, $Create.Any);
-const $$createType11 = PacketDecode.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = DiskPart.createFrom;
-const $$createType14 = $Create.Array($$createType13);
+const $$createType9 = Container.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $Create.Array($Create.Any);
+const $$createType12 = $Create.Map($Create.Any, $Create.Any);
+const $$createType13 = PacketDecode.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = DiskPart.createFrom;
+const $$createType16 = $Create.Array($$createType15);

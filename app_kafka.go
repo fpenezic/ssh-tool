@@ -64,6 +64,9 @@ type KafkaClusterInfo struct {
 	ReadOnly  bool   `json:"read_only"`
 	Sensitive bool   `json:"sensitive"`
 	Security  string `json:"security"`
+	// Down is why the brokers stopped answering the last check ("" = they
+	// answer, or not checked yet; see kafkaWatch).
+	Down string `json:"down,omitempty"`
 }
 
 type kafkaCluster struct {
@@ -75,6 +78,10 @@ type kafkaCluster struct {
 	// window that did not open them (detach, redock, reload) shows the same
 	// tabs and adopts their consumers. Guarded by App.kafkaMu.
 	openTopics []string
+	// stop ends kafkaWatch; down is its last error ("" = answering),
+	// guarded by App.kafkaMu.
+	stop chan struct{}
+	down string
 }
 
 // errKafkaReadOnly refuses a write on a read-only cluster.
@@ -162,10 +169,12 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 		return nil, err
 	}
 	kc.cluster = cluster
+	kc.stop = make(chan struct{})
 
 	a.kafkaMu.Lock()
 	a.kafkaClusters[kc.info.ID] = kc
 	a.kafkaMu.Unlock()
+	go a.kafkaWatch(kc.info.ID, kc)
 
 	if kc.lazy != nil {
 		// Warm the session up while the tab renders; the first data call
@@ -242,6 +251,9 @@ func (a *App) KafkaStatus(clusterID string) (*KafkaClusterInfo, error) {
 		return nil, err
 	}
 	info := kc.status()
+	a.kafkaMu.Lock()
+	info.Down = kc.down
+	a.kafkaMu.Unlock()
 	return &info, nil
 }
 
@@ -273,6 +285,9 @@ func (a *App) KafkaClose(clusterID string) {
 	a.kafkaMu.Unlock()
 	if !ok {
 		return
+	}
+	if kc.stop != nil {
+		close(kc.stop)
 	}
 	if kc.gate != nil {
 		kc.gate.close()
@@ -498,7 +513,9 @@ func (a *App) KafkaList() []KafkaClusterInfo {
 	defer a.kafkaMu.Unlock()
 	out := make([]KafkaClusterInfo, 0, len(a.kafkaClusters))
 	for _, kc := range a.kafkaClusters {
-		out = append(out, kc.status())
+		info := kc.status()
+		info.Down = kc.down
+		out = append(out, info)
 	}
 	return out
 }

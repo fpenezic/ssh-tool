@@ -299,6 +299,7 @@ their own, but not ones that only inherit their folder's.
     connections; per-stream output capped at 1 MiB; default
     per-host timeout 60 s. Save the command as a snippet straight
     from the modal so the next run is one click.
+    Also in the right-click menu of a single server or a folder.
 
 ### Fleet tools
 
@@ -1080,7 +1081,9 @@ on a suggestion forgets it.
 - Right-click on a tab: **Duplicate tab**, **Detach to new window**,
   **Record session** (or **Stop recording**), **Add to broadcast**
   (or **Remove from broadcast** / **Add remaining panes to
-  broadcast**), **Ungroup tabs** (when grouped), **Close tab**.
+  broadcast**), **Ungroup tabs** (when grouped), **Close tab**,
+  **Close other tabs**, **Close all tabs** (also in the quick palette).
+  The last two ask first when sessions are open, and leave hidden tabs.
 - With several tabs selected (Ctrl/Cmd+click, Shift+click), right-click
   one of them for actions on all of them, among them **Upload file to N
   tabs...**, **Download files from N tabs...** and **Reconnect N tabs**.
@@ -1528,6 +1531,8 @@ host with Kafka on), or the default action as above. A second open of the
 same connection brings its tab forward. The SSH session opens with the
 first request, with the usual host-key and password prompts; the tab says
 where it is waiting. If the session drops, the next request reconnects it.
+
+The app asks the brokers every 20 seconds whether they answer; the tab and its tree row turn red when none does.
 
 The Kafka tab is a normal tab: it detaches to its own window and back,
 splits (a split opens a terminal on the same host - watch a topic, tail the
@@ -3425,6 +3430,7 @@ Catalog connections travel with profile sync and backups so your other machines 
 
 - ↑ / ↓ - navigate matches.
 - **Enter** - context-sensitive: connect to a connection, open a session row (back in its tab when it is already open), start / stop a tunnel, open a bookmark.
+- The tools for several servers (**Run command**, **Compare file**, **Gather facts** and the others) are listed too; they work on the folder or servers selected in the tree.
 - **Ctrl+Enter** or **Ctrl+click** - mark a connection without
   connecting. See below.
 - **Esc** - clear the query; with nothing typed, close.
@@ -3909,6 +3915,7 @@ To follow the file instead of copying it once, make a [dynamic folder](#dynamic-
 Paste an OpenSSH client config (`~/.ssh/config`). Every host name in it becomes a connection with everything that applies to it, worked out as ssh does: from the top, every block that matches, the first value wins. `Host *` and `Host web-*` are not connections, but what they set reaches the hosts they match.
 
 - `HostName`, `User`, `Port` and `ServerAliveInterval` (keepalive) land on the connection.
+- A username, port, keepalive or jump host that the target folder already gives is left to the folder, so a later change there reaches these connections. The summary lists them, and the values written on several connections because the folder gives none or another.
 - `ProxyJump`, and the older `ProxyCommand ssh -W %h:%p <host>`, become the jump host. A bastion from the same config is linked to its connection, so a VPN or a password you set there counts for every host behind it. One that is not in the config is linked to a connection you already have by that name, when there is exactly one and its user and port are not others than the line asks for; the summary names these. Any other name is used as the address.
 - `LocalForward`, `RemoteForward` and `DynamicForward` become port forwards that start with the connection.
 - Two names on one `Host` line that lead to the same `HostName` are one connection; the second name becomes a tag.

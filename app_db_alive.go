@@ -29,24 +29,47 @@ type DbAlive struct {
 }
 
 func (a *App) dbWatch(id string, dh *dbHandle) {
-	t := time.NewTicker(dbAliveEvery)
+	watchAlive(dh.stop, dbAliveEvery, dh.gate, func(ctx context.Context) error { return dh.lazy.Explain(dh.h.Ping(ctx)) },
+		func(msg string) {
+			a.dbMu.Lock()
+			dh.down = msg
+			a.dbMu.Unlock()
+		},
+		func(msg string) { EventsEmit("db_alive", DbAlive{ID: id, OK: msg == "", Error: msg}) })
+}
+
+// kafkaWatch is dbWatch for a Kafka tab ("kafka_alive").
+func (a *App) kafkaWatch(id string, kc *kafkaCluster) {
+	watchAlive(kc.stop, dbAliveEvery, kc.gate, func(ctx context.Context) error { return kc.lazy.Explain(kc.cluster.Alive(ctx)) },
+		func(msg string) {
+			a.kafkaMu.Lock()
+			kc.down = msg
+			a.kafkaMu.Unlock()
+		},
+		func(msg string) { EventsEmit("kafka_alive", DbAlive{ID: id, OK: msg == "", Error: msg}) })
+}
+
+// watchAlive pings until stop: every answer goes to note ("" = alive), the
+// first one and every change to changed.
+func watchAlive(stop <-chan struct{}, every time.Duration, gate *transportGate, ping func(context.Context) error, note, changed func(msg string)) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	last := ""
 	first := true
 	for {
 		select {
-		case <-dh.stop:
+		case <-stop:
 			return
 		case <-t.C:
 		}
-		if dh.gate.waiting() {
+		if gate.waiting() {
 			continue // still on the way there, maybe asking the user
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), dbAliveTimeout)
-		err := dh.lazy.Explain(dh.h.Ping(ctx))
+		err := ping(ctx)
 		cancel()
 		select {
-		case <-dh.stop:
+		case <-stop:
 			return // closed while asking: not a server problem
 		default:
 		}
@@ -54,11 +77,9 @@ func (a *App) dbWatch(id string, dh *dbHandle) {
 		if err != nil {
 			msg = err.Error()
 		}
-		a.dbMu.Lock()
-		dh.down = msg
-		a.dbMu.Unlock()
+		note(msg)
 		if first || (msg == "") != (last == "") {
-			EventsEmit("db_alive", DbAlive{ID: id, OK: msg == "", Error: msg})
+			changed(msg)
 		}
 		first, last = false, msg
 	}

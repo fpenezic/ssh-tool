@@ -9,7 +9,7 @@
   import { askOpen } from "./askOpen";
   import { splitHostInput } from "./hostInput";
   import { fleet, folderHostIds, folderHostIdsLoaded, unloadedDynamicUnder, TLS_WARN_DAYS, type FleetTool } from "./fleetStore.svelte";
-  import { IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
+  import { IconAction, IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
   import { dynRef } from "./jumpRefs";
   import { tree, selection, drag, sessions, paneTabs, view, jumpChainHostnames, liveTree } from "./stores.svelte";
   import { errMsg } from "./connectErrors";
@@ -532,12 +532,12 @@
     selection.selectFolderById(folder.id);
   }
 
-  // The Fleet tools as menu entries; the same four the right pane's Fleet
-  // bar shows. Compare needs two hosts, so it only appears from there on.
+  // Run command and the Fleet tools as menu entries. Compare needs two hosts, so it only appears from there on.
   function fleetItems(hostIds: string[], label: string, folderId?: string) {
     if (hostIds.length === 0) return [];
     const open = (tool: FleetTool) => () => fleet.show({ tool, ids: hostIds, label, folderId });
     return [
+      { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },
       { label: "Gather facts…", iconComponent: IconTable, onSelect: open("facts") },
       { label: "Check TLS certificates…", iconComponent: IconShieldCheck, onSelect: open("tls") },
       ...(hostIds.length >= 2 ? [{ label: "Compare file…", iconComponent: IconCompare, onSelect: open("compare") }] : []),
@@ -561,6 +561,7 @@
       fleet.show({ tool, ids, label, folderId });
     };
     return [
+      { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },
       { label: "Gather facts…", iconComponent: IconTable, onSelect: open("facts") },
       { label: "Check TLS certificates…", iconComponent: IconShieldCheck, onSelect: open("tls") },
       { label: "Compare file…", iconComponent: IconCompare, onSelect: open("compare") },

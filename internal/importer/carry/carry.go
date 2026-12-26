@@ -28,6 +28,7 @@ type Forward struct {
 // spelled out.
 type Hop struct {
 	ID   string
+	Name string // the linked connection's, for lists
 	Host string
 	User string
 	Port uint16

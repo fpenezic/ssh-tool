@@ -26,6 +26,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"github.com/twmb/franz-go/pkg/sasl"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
 	"github.com/twmb/franz-go/pkg/sasl/scram"
@@ -204,6 +205,29 @@ func clientOpts(cfg Config, extra ...kgo.Opt) []kgo.Opt {
 		opts = append(opts, kgo.SASL(cfg.SASL))
 	}
 	return append(opts, extra...)
+}
+
+// Alive asks every known broker at once whether it answers; one is enough.
+// Not one after the other as kgo's Ping does: the first ones being down
+// would use up ctx.
+func (c *Cluster) Alive(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	brokers := append(c.cl.DiscoveredBrokers(), c.cl.SeedBrokers()...)
+	res := make(chan error, len(brokers))
+	for _, b := range brokers {
+		go func() {
+			_, err := b.Request(ctx, kmsg.NewPtrApiVersionsRequest())
+			res <- err
+		}()
+	}
+	err := errors.New("no brokers")
+	for range brokers {
+		if err = <-res; err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // Close stops every consumer and closes the client.

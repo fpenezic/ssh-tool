@@ -704,6 +704,8 @@ type Summary struct {
 	IdentityFilesNoted int                `json:"identity_files_noted"`
 	IdentityKeys       []IdentityKey      `json:"identity_keys"` // every IdentityFile, with its hosts
 	NotCarried         []carry.NotCarried `json:"not_carried"`
+	FromFolder         []carry.NotCarried `json:"from_folder"` // left out, the folder gives the same
+	OwnValues          []carry.NotCarried `json:"own_values"`  // set on the connection, the folder gives none or another
 	Warnings           []string           `json:"warnings"`
 }
 
@@ -752,6 +754,10 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		}
 		return c.ID
 	}
+	folder, err := carry.NewFolder(db, rootFolderID)
+	if err != nil {
+		return nil, err
+	}
 	fromBefore := map[string]bool{}
 
 	byAlias := map[string]Entry{}
@@ -773,7 +779,9 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			alias(e, ids[e.Alias], ids)
 			continue
 		}
-		in := store.NewConnection{Name: e.Alias, Hostname: e.host(), Overrides: e.overrides(), Notes: buildNotes(e), Tags: e.AlsoKnownAs}
+		o := e.overrides()
+		folder.Trim(e.Alias, &o, "")
+		in := store.NewConnection{Name: e.Alias, Hostname: e.host(), Overrides: o, Notes: buildNotes(e), Tags: e.AlsoKnownAs}
 		if rootFolderID != "" {
 			in.FolderID = strPtr(rootFolderID)
 		}
@@ -808,7 +816,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 				sameUser := user == "" || user == j.User
 				samePort := port == 0 || int(port) == j.Port || (port == 22 && j.Port == 0 && carry.Port(db, ids[host]) == 22)
 				if id := ids[host]; id != "" && sameUser && samePort {
-					hop.ID, linked = id, true
+					hop.ID, hop.Name, linked = id, host, true
 				} else {
 					if hop.User == "" {
 						hop.User = j.User
@@ -823,7 +831,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 					}
 				}
 			} else if id := before(user, host, port); id != "" {
-				hop.ID, linked = id, true
+				hop.ID, hop.Name, linked = id, host, true
 				if !fromBefore[h] {
 					fromBefore[h] = true
 					sum.JumpExisting = append(sum.JumpExisting, h)
@@ -883,6 +891,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 		if len(hops) > 0 {
 			o := e.overrides()
 			o.JumpHost = carry.Chain(hops)
+			folder.Trim(e.Alias, &o, carry.HopNames(hops))
 			if err := carry.SetRoute(db, e.Alias, ids[e.Alias], o, made); err != nil {
 				return nil, err
 			}
@@ -896,7 +905,7 @@ func Apply(db *store.DB, cfg *Parsed, rootFolderID string) (*Summary, error) {
 			sum.Warnings = append(sum.Warnings, e.Alias+": "+m)
 		}
 	}
-	sum.NotCarried = left.List()
+	sum.NotCarried, sum.FromFolder, sum.OwnValues = left.List(), folder.Left(), folder.Own()
 	return sum, nil
 }
 

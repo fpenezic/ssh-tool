@@ -675,6 +675,41 @@
     for (const id of ids) await closeTab(id);
   }
 
+  // Every shown tab, or all but one. Hidden ones stay: hiding means "keep it
+  // running".
+  async function closeAllTabs(keep?: string) {
+    const ids = visTabs.map((t) => t.tabId).filter((id) => id !== keep);
+    if (!ids.length) return;
+    const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
+    const live = [...new Set(ids.flatMap(tabSessionIdArr))].filter((sid) => {
+      const st = sessions.tabs.find((s) => s.sessionId === sid)?.status;
+      return st && st !== "disconnected" && st !== "error";
+    }).length;
+    const whole = workspaces.list.filter((w) => {
+      const own = workspaces.tabsOf(w.id);
+      return own.length > 0 && own.every((t) => ids.includes(t.tabId));
+    });
+    const unsaved = whole.filter((w) => workspaces.dirty[w.id]);
+    if (live || unsaved.length) {
+      const parts: string[] = [];
+      if (live) parts.push(`${n(live, "open session")} will be ended.`);
+      if (unsaved.length) parts.push(`Changes not saved in ${unsaved.map((w) => `"${w.name}"`).join(", ")} are lost.`);
+      if (paneTabs.hiddenCount) parts.push(`${n(paneTabs.hiddenCount, "hidden tab")} will stay open.`);
+      const r = await confirmModal.show({ title: `Close ${n(ids.length, "tab")}?`, message: parts.join(" "), okLabel: "Close" });
+      if (!r.ok) return;
+    }
+    tabSelection.clear();
+    // A whole workspace closes as one: its tabs going one by one would count
+    // as changes to it.
+    for (const w of whole) await workspaces.close(w.id, closeTab);
+    for (const id of ids) await closeTab(id);
+  }
+  onMount(() => {
+    const mine = () => void closeAllTabs();
+    newTabActions.closeAll = mine;
+    return () => { if (newTabActions.closeAll === mine) newTabActions.closeAll = null; };
+  });
+
   async function bulkShareLlm(tabId: string, level: McpGrantLevel) {
     const sids = ctxTargetSessions(tabId);
     tabSelection.clear();
@@ -1905,6 +1940,14 @@
       <button class="danger" onclick={() => { closeTab(ctxMenu!.tabId); closeCtxMenu(); }}>
         <IconX size={13} /> Close tab
       </button>
+      {#if visTabs.length > 1}
+        <button class="danger" onclick={() => { const id = ctxMenu!.tabId; closeCtxMenu(); void closeAllTabs(id); }}>
+          <IconX size={13} /> Close other tabs
+        </button>
+        <button class="danger" onclick={() => { closeCtxMenu(); void closeAllTabs(); }}>
+          <IconX size={13} /> Close all tabs
+        </button>
+      {/if}
     </div>
   {/if}
 

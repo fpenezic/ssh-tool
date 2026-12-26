@@ -1,7 +1,8 @@
 <script lang="ts">
   // Mounted once in App: whichever fleet dialog is open, over its hosts.
   import { onMount } from "svelte";
-  import { fleet } from "./fleetStore.svelte";
+  import { fleet, fleetHostName } from "./fleetStore.svelte";
+  import BatchExecModal from "./BatchExecModal.svelte";
   import FactsModal from "./FactsModal.svelte";
   import TlsModal from "./TlsModal.svelte";
   import CompareModal from "./CompareModal.svelte";
@@ -26,7 +27,9 @@
 
 {#if fleet.open}
   {#key fleet.open}
-    {#if fleet.open.tool === "facts"}
+    {#if fleet.open.tool === "run"}
+      <BatchExecModal onClose={() => fleet.close()} hostsOverride={fleet.open.ids.map((id) => ({ connection_id: id, name: fleetHostName(id), hostname: "" }))} />
+    {:else if fleet.open.tool === "facts"}
       <FactsModal scope={fleet.open} />
     {:else if fleet.open.tool === "tls"}
       <TlsModal scope={fleet.open} />

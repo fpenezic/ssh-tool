@@ -217,6 +217,22 @@ export class Summary {
              */
             this["not_carried"] = [];
         }
+        if (!("from_folder" in $$source)) {
+            /**
+             * left out, the folder gives the same
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["from_folder"] = [];
+        }
+        if (!("own_values" in $$source)) {
+            /**
+             * set on the connection, the folder gives none or another
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["own_values"] = [];
+        }
         if (!("warnings" in $$source)) {
             /**
              * @member
@@ -238,7 +254,9 @@ export class Summary {
         const $$createField5_0 = $$createType0;
         const $$createField8_0 = $$createType4;
         const $$createField9_0 = $$createType2;
-        const $$createField10_0 = $$createType0;
+        const $$createField10_0 = $$createType2;
+        const $$createField11_0 = $$createType2;
+        const $$createField12_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_unresolved" in $$parsedSource) {
             $$parsedSource["jump_unresolved"] = $$createField4_0($$parsedSource["jump_unresolved"]);
@@ -252,8 +270,14 @@ export class Summary {
         if ("not_carried" in $$parsedSource) {
             $$parsedSource["not_carried"] = $$createField9_0($$parsedSource["not_carried"]);
         }
+        if ("from_folder" in $$parsedSource) {
+            $$parsedSource["from_folder"] = $$createField10_0($$parsedSource["from_folder"]);
+        }
+        if ("own_values" in $$parsedSource) {
+            $$parsedSource["own_values"] = $$createField11_0($$parsedSource["own_values"]);
+        }
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField10_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField12_0($$parsedSource["warnings"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }

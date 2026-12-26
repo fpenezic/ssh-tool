@@ -10,6 +10,7 @@ import { vncSessions } from "./vncState.svelte.ts";
 import { api, type Connection, type KafkaClusterInfo } from "./api";
 import { tree, paneTabs, view } from "./stores.svelte";
 import { formatCount } from "./kafkaFormat";
+import { EventsOn } from "./wailsRuntime";
 import { dbTabs } from "./dbState.svelte";
 
 export interface ListenState {
@@ -42,6 +43,18 @@ class KafkaStore {
   // A request from the quick palette for a tab to select a topic; the tab
   // with that sessionId consumes it.
   pendingTopic = $state<{ sessionId: string; topic: string } | null>(null);
+
+  // The backend's broker checks keep each handle's down current in every
+  // window, for the tree row of a tab that lives in another one.
+  private watching = false;
+  watchAlive() {
+    if (this.watching) return;
+    this.watching = true;
+    EventsOn<{ id: string; ok: boolean; error?: string }>("kafka_alive", (p) => {
+      const i = this.infos[p.id];
+      if (i) this.infos[p.id] = { ...i, down: p.ok ? undefined : p.error || "not answering" };
+    });
+  }
 
   set(info: KafkaClusterInfo) {
     this.infos[info.id] = info;

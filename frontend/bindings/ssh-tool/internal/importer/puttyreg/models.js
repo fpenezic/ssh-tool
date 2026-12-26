@@ -75,6 +75,22 @@ export class Summary {
              */
             this["not_carried"] = [];
         }
+        if (!("from_folder" in $$source)) {
+            /**
+             * left out, the folder gives the same
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["from_folder"] = [];
+        }
+        if (!("own_values" in $$source)) {
+            /**
+             * set on the connection, the folder gives none or another
+             * @member
+             * @type {carry$0.NotCarried[]}
+             */
+            this["own_values"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -87,12 +103,20 @@ export class Summary {
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType0;
         const $$createField7_0 = $$createType2;
+        const $$createField8_0 = $$createType2;
+        const $$createField9_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
             $$parsedSource["warnings"] = $$createField6_0($$parsedSource["warnings"]);
         }
         if ("not_carried" in $$parsedSource) {
             $$parsedSource["not_carried"] = $$createField7_0($$parsedSource["not_carried"]);
+        }
+        if ("from_folder" in $$parsedSource) {
+            $$parsedSource["from_folder"] = $$createField8_0($$parsedSource["from_folder"]);
+        }
+        if ("own_values" in $$parsedSource) {
+            $$parsedSource["own_values"] = $$createField9_0($$parsedSource["own_values"]);
         }
         return new Summary(/** @type {Partial<Summary>} */($$parsedSource));
     }

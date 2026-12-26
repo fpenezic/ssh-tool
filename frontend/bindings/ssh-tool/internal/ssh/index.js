@@ -24,6 +24,7 @@ export {
     PacketDecode,
     ParsedPacket,
     ProcInfo,
+    RefusedLogin,
     RouteResult,
     ServerStats,
     SftpEntry,

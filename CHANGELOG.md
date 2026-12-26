@@ -44,6 +44,9 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 - **Batch edit shows what it does before it does it**: a list of connection, value now and value after. "Inherit" alone did not say what it takes away, nor what the folder puts there.
 - **Add to workspace** says that the workspace is not saved yet, and a click saves it.
+- **Run command works on one server and on a folder** too, from the right-click menu; before, only on two or more selected servers. A refused login says what was tried and for which user: "ops-key (from production) was refused for user root (set on app1)".
+- **The quick palette (Ctrl+K) finds the tools for several servers**: Run command, Compare file, Gather facts, certificates, transfers and Copy SSH key, for what is selected in the tree.
+- **Close all tabs** and **Close other tabs** in a tab's menu. When sessions are open they ask first; hidden tabs stay.
 
 ### Production
 
@@ -55,6 +58,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Imported jump hosts are linked** to the bastion's own connection. A VPN or a password you set on the bastion counts for every host behind it. That goes for a bastion you already had, when a second config names it the same.
 - **PuTTY sessions keep their SSH proxy and tunnels**, as a jump host and port forwards.
 - **What was not taken over is listed** after a `~/.ssh/config` or PuTTY import, by setting and connection. The import itself reads no keys; their paths are in the Notes. A jump host that matches none of your connections is listed with the connections that use it, a `ProxyCommand` with its whole line.
+- **An import leaves to the folder what the folder already gives.** A `~/.ssh/config` or PuTTY import into a folder with a username, port or jump host no longer writes the same value on every connection, where a later change on the folder would not reach it. The summary lists what was left to the folder and what is written on the connections.
 - **Add the keys after a `~/.ssh/config` import.** The summary lists each key file with the servers that use it; **Add key** puts it into the vault as one credential and sets it on those servers that have no login yet. It asks for the passphrase when the key has one.
 
 ### Log tail
@@ -81,6 +85,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Add database...** in a connection's right-click menu opens its Services tab with the database switched on.
 - **Kafka has its row in the tree**, under its connection next to the databases, and opens on a double-click. The badge that folds the databases away covers it too. To leave it out, set **In the tree** to Hidden in the Kafka settings of the connection or its folder.
 - **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.
+- **A Kafka tab turns red when its brokers stop answering**, as a database tab does, and green again when they are back. After a VPN disconnect it stayed green until you reloaded it.
 - **Estimated row counts are marked** with "~" in the table list, a Redis sample with "+". **Count rows** in the menu gives the exact number.
 
 ### Files (SFTP)
@@ -106,6 +111,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Secrets and consoles
 
+- **Rotate password says what it changes**: only the password saved in ssh-tool, not the one on the servers.
 - **A new vault passphrase arrives with sync.** When the vault passphrase was changed on another machine, a pull asks for the new one and applies the passwords and keys right away, instead of asking for a restart. It is this machine's vault passphrase from then on.
 - **A pull leaves this machine's own logins alone.** The SFTP password or key typed into the sync settings and the Dropbox, OneDrive or Google Drive sign-in were replaced by, or deleted for, those of the machine that pushed. With different vault passphrases the sync passphrase, catalog sign-ins and the KeePass and Bitwarden master passwords went the same way.
 - **Removing a saved secret says when it failed.** Forgetting a password, deleting a credential or disconnecting cloud sync used to report success even when the vault file could not be written, or was locked, and the secret came back at the next unlock. Now it is kept and you are told. A sync pull that cannot remove a secret fails the same way and tries again on the next pull.
@@ -134,6 +140,10 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **Converting a folder to static keeps the way through it.** A pinned host, a connection or another folder that used one of its hosts as a jump host now points at the connection made from it; before, it failed with "the inventory folder of the jump host was deleted" or "not in the inventory".
 - **An Ansible inventory's changed user, port or jump host** arrives with the timed refresh. Before, it took a refresh by hand unless something else about the host changed too.
 - **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.
+
+### Linux
+
+- **Starts without a D-Bus session bus**, for example in a container or a minimal desktop. The app ended right away there; now only the desktop notifications are off.
 
 ## [1.7.1] - Vaultwarden 1.38 works again
 

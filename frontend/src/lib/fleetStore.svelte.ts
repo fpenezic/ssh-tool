@@ -5,9 +5,10 @@
 // their own.
 
 import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type TLSCertResult } from "./api";
-import { tree, sessions } from "./stores.svelte";
+import { tree, selection, sessions } from "./stores.svelte";
+import { toast } from "./toast.svelte.ts";
 
-export type FleetTool = "facts" | "tls" | "compare" | "copykey" | "upload" | "download";
+export type FleetTool = "run" | "facts" | "tls" | "compare" | "copykey" | "upload" | "download";
 
 export interface FleetOpen {
   tool: FleetTool;
@@ -312,6 +313,21 @@ export async function folderHostIdsLoaded(folderIds: string[]): Promise<string[]
   const missing = [...new Set(folderIds.flatMap(unloadedDynamicUnder))];
   await Promise.all(missing.map((fid) => tree.loadDynamicEntries(fid)));
   return [...new Set(folderIds.flatMap(folderHostIds))];
+}
+
+// A fleet tool over what is selected in the tree, for the quick palette.
+export async function fleetOnSelection(tool: FleetTool, name: string) {
+  const folders = selection.selectedFolderIds();
+  const ids = folders.length ? await folderHostIdsLoaded(folders) : selection.fleetHostIds();
+  const need = tool === "compare" ? 2 : 1;
+  if (ids.length < need) {
+    toast.info(`${name}: select a folder or ${need > 1 ? "at least two servers" : "a server"} in the tree first`, 5000);
+    return;
+  }
+  const label = folders.length === 1 ? (tree.folderById(folders[0])?.name ?? "folder")
+    : folders.length ? `${folders.length} folders`
+    : ids.length === 1 ? fleetHostName(ids[0]) : `${ids.length} selected hosts`;
+  fleet.show({ tool, ids, label, folderId: folders.length === 1 ? folders[0] : undefined });
 }
 
 // Every SSH host under a folder, subfolders included: saved connections

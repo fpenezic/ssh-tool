@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"fmt"
 	"maps"
 	"path/filepath"
 	"strconv"
@@ -571,5 +572,51 @@ func TestJumpHostFromPatterns(t *testing.T) {
 	}
 	if j := cs[0].Overrides.JumpHost.Chain; j.Hostname != "jump1.example.com" || *j.Username != "gate" || *j.Port != 2222 {
 		t.Errorf("%+v", j)
+	}
+}
+
+// A value the target folder already gives is left to the folder: a later
+// change there reaches the hosts. Others stay on them, and both are listed.
+func TestApplyLeavesTheFoldersValues(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	gate, err := db.CreateConnection(store.NewConnection{Name: "gate", Hostname: "gate.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, port := "ivan", uint16(2222)
+	f, err := db.CreateFolder(store.NewFolder{Name: "Birch", Settings: store.InheritableSettings{Username: &user, Port: &port,
+		JumpHost: &store.JumpHostOverride{Kind: "chain", Chain: &store.JumpHostSpec{ConnectionID: &gate.ID}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse("Host a b\n  User ivan\n  Port 2222\n  ProxyJump gate.example.com\n\nHost c\n  User root\n  Port 2222\n  ProxyJump gate\n\nHost gate\n  HostName gate.example.com\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Apply(db, cfg, f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns, err := db.ListConnections(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range conns {
+		if c.Name == "c" {
+			if c.Overrides.Username == nil || *c.Overrides.Username != "root" || c.Overrides.Port != nil || c.Overrides.JumpHost != nil {
+				t.Errorf("c: %+v", c.Overrides)
+			}
+		}
+	}
+	if got := fmt.Sprint(sum.FromFolder); got != "[{user ivan [a b] false} {port 2222 [a b c] false} {jump host gate [c] false}]" {
+		t.Errorf("left to the folder: %s", got)
+	}
+	// The address is not the connection: that way in stays written out.
+	if got := fmt.Sprint(sum.OwnValues); got != "[{user root [c] false} {jump host gate.example.com [a b] false}]" {
+		t.Errorf("on the connections: %s", got)
 	}
 }
