@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
 
@@ -185,6 +186,11 @@ func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 // cancelled is ctx.Done without its deadline: a connect timeout does not run
 // out on somebody reading a question.
 func cancelled(ctx context.Context) <-chan struct{} {
+	// The connect's own context, under the timeout of one dial: a Cancel after
+	// that timeout still counts.
+	if outer, ok := ctx.Value(sshlayer.ConnectCtxKey{}).(context.Context); ok && outer != nil {
+		ctx = outer
+	}
 	ch := make(chan struct{})
 	context.AfterFunc(ctx, func() {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -198,7 +204,6 @@ func cancelled(ctx context.Context) <-chan struct{} {
 // up (or be paused) another way.
 func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfile, onItsOwn bool) {
 	id, ch := a.registerPrompt()
-	defer a.unregisterPrompt(id)
 	defer q.cancel()
 	EventsEmit("vpn_prompt", map[string]any{"prompt_id": id, "name": row.Name, "on_its_own": onItsOwn})
 	a.RequestAttention()
@@ -221,6 +226,7 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 		}
 	}()
 	r, err := a.waitPrompt(wctx, id, ch)
+	a.unregisterPrompt(id) // before anybody goes on
 	switch {
 	case err == nil:
 		vpnAsks.Lock()

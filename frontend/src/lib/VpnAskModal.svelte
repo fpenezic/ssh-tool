@@ -15,7 +15,7 @@
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); no(); }
     // Asked by nobody here: Enter is most likely for the terminal.
-    else if (e.key === "Enter" && !onItsOwn) { e.preventDefault(); yes(); }
+    else if (e.key === "Enter" && !onItsOwn && e.target === box) { e.preventDefault(); yes(); }
   }
   let box: HTMLDivElement | undefined = $state();
   $effect(() => box?.focus());

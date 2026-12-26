@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/tunnelhelper"
 	"ssh-tool/internal/wg"
@@ -119,10 +120,13 @@ func TestVPNAsksOnce(t *testing.T) {
 	if _, err := a.ensureTunnelCtx(withBackgroundStart(context.Background()), row); !errors.Is(err, errStoppedByUser) {
 		t.Fatalf("background after Not now: %v", err)
 	}
-	ctx, stop := context.WithCancel(context.Background())
+	outer, stop := context.WithCancel(context.Background())
+	ctx, cancel2 := context.WithTimeout(context.WithValue(outer, sshlayer.ConnectCtxKey{}, outer), 10*time.Millisecond)
+	defer cancel2()
 	again := ask(ctx)
 	question(t, a)
-	stop() // the connect is cancelled: the question goes
+	<-ctx.Done() // the dial's own timeout, which alone changes nothing
+	stop()       // the connect is cancelled: the question goes
 	if err := soon(t, again); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
