@@ -33,8 +33,7 @@ func (a *App) SendPromptNotification(kind, title, body string) {
 	if a.windowFocused.Load() || !a.notificationsEnabled(kind) {
 		return
 	}
-	if notifier == nil {
-		log.Printf("notification: no notifier on this platform")
+	if !notifyReady.Load() {
 		return
 	}
 	// Windows requires a non-empty notification ID. A per-call unique id is
@@ -58,7 +57,7 @@ func (a *App) SendUpdateNotification(title, body string) {
 	if !a.notificationsEnabled(notifyUpdates) {
 		return
 	}
-	if notifier == nil {
+	if !notifyReady.Load() {
 		return
 	}
 	if err := notifier.SendNotification(notifications.NotificationOptions{

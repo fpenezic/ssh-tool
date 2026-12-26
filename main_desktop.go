@@ -160,7 +160,7 @@ func buildApp(appInst *App) *application.App {
 		Server: application.ServerOptions{WriteTimeout: 15 * time.Minute},
 		Services: []application.Service{
 			application.NewService(appInst),
-			application.NewService(notifier),
+			application.NewService(&notifyService{}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
