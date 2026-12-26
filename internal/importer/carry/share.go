@@ -12,6 +12,9 @@ import (
 // all right, and so are WSL and the share the home folder is on.
 func OnShare(path, home string) error {
 	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(path), "/", `\`))
+	if strings.HasPrefix(p, `\??\`) {
+		return fmt.Errorf("%s is not a plain path", path)
+	}
 	if !strings.HasPrefix(p, `\\`) {
 		return nil
 	}
