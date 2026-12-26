@@ -6,6 +6,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { EventsOn } from "./wailsRuntime";
   import { errMsg } from "./connectErrors";
+  import { shellSshSetting } from "./shellReach.svelte";
   import { withTakeover } from "./connectionActions.svelte";
   import { desktopAlerts } from "./desktopAlerts.svelte";
   import { isMobile } from "./platform";
@@ -64,14 +65,17 @@
   let shellSsh = $state(false);
   let shellSshSaved: boolean | null = null; // null until read or first saved
   let shellSshSaves = Promise.resolve();
+  let shellSshRev = 0;
   function saveShellSsh(on: boolean) {
+    const rev = ++shellSshRev;
     shellSsh = on;
     shellSshSaves = shellSshSaves.then(async () => {
       try {
         await api.settingsSet("shell_ssh", on ? "true" : "false");
         shellSshSaved = on;
+        shellSshSetting.changes++;
       } catch (e) {
-        if (shellSsh === on) shellSsh = shellSshSaved ?? !on;
+        if (rev === shellSshRev) shellSsh = shellSshSaved ?? !on;
         toast.err(`Not saved: ${errMsg(e)}`);
       }
     });
@@ -549,7 +553,7 @@
       browserPersistent = (await api.settingsGet("browser_persistent_profile")) === "true";
       localShellDir = (await api.settingsGet("local_shell_dir")) ?? "";
       const viaApp = (await api.settingsGet("shell_ssh")) === "true";
-      if (shellSshSaved === null && !shellSsh) shellSsh = shellSshSaved = viaApp;
+      if (shellSshRev === 0) shellSsh = shellSshSaved = viaApp;
     } catch (e) {
       console.warn("settings load:", e);
     }

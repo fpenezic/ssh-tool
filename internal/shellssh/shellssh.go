@@ -52,17 +52,25 @@ const (
 type Backend interface {
 	// Entries lists the connections a local shell may reach now.
 	Entries() ([]Entry, error)
-	// Allow is the last word before a command goes to e: switched on, vault
-	// open, the user's yes where the connection asks for one. It may wait.
-	Allow(ctx context.Context, sh *Shell, e Entry) error
-	// Route tells apart what e resolves to: a kept connection is used again
-	// only while it stays the same.
-	Route(e Entry) (string, error)
-	// Dial signs in to e, as user and at port when they were typed.
-	Dial(ctx context.Context, e Entry, user string, port uint16) (Conn, error)
+	// Check says why a command may not go to e now: switched off, vault locked.
+	Check(e Entry) error
+	// Route resolves e. The question to the user, the connection kept for the
+	// next command and the login are all about this one Route.
+	Route(e Entry) (Route, error)
+	// Ask gets the user's yes where the connection wants one. waited: it had
+	// to, and what was looked at before may be old.
+	Ask(ctx context.Context, sh *Shell, e Entry, r Route) (waited bool, err error)
+	// Dial signs in, as user and at port when they were typed.
+	Dial(ctx context.Context, e Entry, r Route, user string, port uint16) (Conn, error)
 	// Ran records what was started: a command, LoginShell, or where a forward
 	// goes.
 	Ran(sh *Shell, e Entry, user, command string)
+}
+
+// Route is what an entry resolved to at one moment.
+type Route struct {
+	Key      string // the same for the same
+	Settings any    // the backend's
 }
 
 // Shell is one local shell that may use the connections.
@@ -277,37 +285,56 @@ func (m *Manager) isClosed() bool {
 type request struct {
 	host, user string
 	port       uint16
+
+	// The connection the first channel went to. A forward that stays open must
+	// not end up at another one that got the name meanwhile.
+	mu    sync.Mutex
+	entry *Entry
+}
+
+// target is the connection the name stands for.
+func (r *request) target(find func(string) (Entry, error)) (Entry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entry == nil {
+		e, err := find(r.host)
+		if err != nil {
+			return Entry{}, err
+		}
+		r.entry = &e
+	}
+	return *r.entry, nil
 }
 
 var errShellGone = errors.New("this shell no longer belongs to the app, open a new local shell")
 
 // greeted reads who calls. It says no in one sentence for the terminal.
-func (m *Manager) greeted(c net.Conn) (*Shell, request, error) {
+func (m *Manager) greeted(c net.Conn) (*Shell, *request, error) {
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	line, err := client.ReadLine(c)
 	if err != nil {
-		return nil, request{}, err
+		return nil, nil, err
 	}
 	f := strings.Split(line, " ")
 	if len(f) != 4 || f[0] != client.Hello {
-		return nil, request{}, errors.New("this shell belongs to another version of ssh-tool, open a new one")
+		return nil, nil, errors.New("this shell belongs to another version of ssh-tool, open a new one")
 	}
 	m.mu.Lock()
 	sh := m.shells[f[1]]
 	m.mu.Unlock()
 	if sh == nil {
-		return nil, request{}, errShellGone
+		return nil, nil, errShellGone
 	}
 	pid, err := peerPID(c)
 	if err != nil {
 		log.Printf("local shell ssh: the caller could not be told: %v", err)
-		return nil, request{}, errors.New("the app could not tell which program asks")
+		return nil, nil, errors.New("the app could not tell which program asks")
 	}
 	if !sh.owns(pid) {
 		log.Printf("local shell ssh: refused process %d, which is not of the shell whose token it has", pid)
-		return nil, request{}, errors.New("this works only in the local shell itself, not from another terminal")
+		return nil, nil, errors.New("this works only in the local shell itself, not from another terminal")
 	}
-	r := request{host: f[2]}
+	r := &request{host: f[2]}
 	if p, err := strconv.ParseUint(f[3], 10, 16); err == nil && p != defaultPort {
 		r.port = uint16(p)
 	}
@@ -361,7 +388,7 @@ func (m *Manager) serve(c net.Conn) {
 	wg.Wait()
 }
 
-func (m *Manager) session(ctx context.Context, sh *Shell, to request, ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (m *Manager) session(ctx context.Context, sh *Shell, to *request, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer ch.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -385,7 +412,7 @@ func (m *Manager) session(ctx context.Context, sh *Shell, to request, ch ssh.Cha
 }
 
 // forward joins a connection to something behind the server.
-func (m *Manager) forward(ctx context.Context, sh *Shell, to request, nc ssh.NewChannel) {
+func (m *Manager) forward(ctx context.Context, sh *Shell, to *request, nc ssh.NewChannel) {
 	var target struct {
 		Host  string
 		Port  uint32
@@ -417,26 +444,51 @@ func (m *Manager) forward(ctx context.Context, sh *Shell, to request, nc ssh.New
 	both.Wait()
 }
 
-func (m *Manager) open(ctx context.Context, sh *Shell, to request, kind string, extra []byte) (Entry, ssh.Channel, <-chan *ssh.Request, func(), error) {
-	m.mu.Lock()
-	e, err := m.names.find(to.host)
-	if m.shells[sh.token] != sh { // ssh -D goes on after its shell
-		err = errShellGone
-	}
-	m.mu.Unlock()
-	if err == nil {
-		err = m.backend.Allow(ctx, sh, e)
-	}
-	route := ""
-	if err == nil {
-		route, err = m.backend.Route(e)
-	}
+func (m *Manager) open(ctx context.Context, sh *Shell, to *request, kind string, extra []byte) (Entry, ssh.Channel, <-chan *ssh.Request, func(), error) {
+	e, err := to.target(func(host string) (Entry, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.names.find(host)
+	})
 	if err != nil {
 		return e, nil, nil, nil, err
 	}
-	ch, reqs, release, err := m.pool.channel(ctx, strings.Join([]string{e.ID, route, to.user, strconv.Itoa(int(to.port))}, "\x00"), kind, extra, func(ctx context.Context) (Conn, error) {
-		return m.backend.Dial(ctx, e, to.user, to.port)
+	// ssh -D goes on after its shell, and the app may be locked meanwhile.
+	check := func() error {
+		m.mu.Lock()
+		gone := m.shells[sh.token] != sh
+		m.mu.Unlock()
+		if gone {
+			return errShellGone
+		}
+		return m.backend.Check(e)
+	}
+	var r Route
+	for waited := true; waited; {
+		if err := check(); err != nil {
+			return e, nil, nil, nil, err
+		}
+		if r, err = m.backend.Route(e); err != nil {
+			return e, nil, nil, nil, err
+		}
+		// A yes is for what was asked about: look again after the wait.
+		if waited, err = m.backend.Ask(ctx, sh, e, r); err != nil {
+			return e, nil, nil, nil, err
+		}
+	}
+	key := strings.Join([]string{e.ID, r.Key, to.user, strconv.Itoa(int(to.port))}, "\x00")
+	ch, reqs, release, err := m.pool.channel(ctx, key, kind, extra, func(ctx context.Context) (Conn, error) {
+		return m.backend.Dial(ctx, e, r, to.user, to.port)
 	})
+	if err == nil {
+		// The login may have taken minutes.
+		if err = check(); err != nil {
+			go ssh.DiscardRequests(reqs)
+			_ = ch.Close()
+			release()
+			return e, nil, nil, nil, err
+		}
+	}
 	return e, ch, reqs, release, err
 }
 

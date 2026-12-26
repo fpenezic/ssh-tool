@@ -282,9 +282,9 @@ func (b *shellBackend) connection(id string) (store.Connection, error) {
 	return *c, nil
 }
 
-// Allow looks at everything again: the names a shell sees may be a few seconds
+// Check looks at everything again: the names a shell sees may be a few seconds
 // old, and a connection that is kept open must not outlast a No.
-func (b *shellBackend) Allow(ctx context.Context, sh *shellssh.Shell, e shellssh.Entry) error {
+func (b *shellBackend) Check(e shellssh.Entry) error {
 	a := b.self()
 	if !a.shellSSHOn() {
 		return errors.New("connections in the local shell are switched off (Settings > Shells)")
@@ -304,16 +304,21 @@ func (b *shellBackend) Allow(ctx context.Context, sh *shellssh.Shell, e shellssh
 	if !shellReaches(c, folders) {
 		return fmt.Errorf("%s is not switched on for the local shell", e.Name)
 	}
-	if !resolver.ResolveWith(c, folders).ConfirmOpen {
-		return nil
-	}
-	return a.shellAsk(ctx, sh.ID, e)
+	return nil
 }
 
-// shellAsk is "Ask before opening" for the local shell: once per shell and
-// connection. Commands that come meanwhile wait for the same answer.
-func (a *App) shellAsk(ctx context.Context, shellID string, e shellssh.Entry) error {
-	key := shellID + "\x00" + e.ID
+// Ask is "Ask before opening" for the local shell: once per shell and
+// connection as it is now. Commands that come meanwhile wait for the same
+// answer.
+func (b *shellBackend) Ask(ctx context.Context, sh *shellssh.Shell, e shellssh.Entry, r shellssh.Route) (bool, error) {
+	if !r.Settings.(*store.ResolvedSettings).ConfirmOpen {
+		return false, nil
+	}
+	return b.self().shellAsk(ctx, sh.ID, e, r.Key)
+}
+
+func (a *App) shellAsk(ctx context.Context, shellID string, e shellssh.Entry, route string) (waited bool, err error) {
+	key := shellID + "\x00" + e.ID + "\x00" + route
 	st := &a.shellSSH
 	st.mu.Lock()
 	q := st.asks[key]
@@ -324,9 +329,11 @@ func (a *App) shellAsk(ctx context.Context, shellID string, e shellssh.Entry) er
 				q = nil
 			}
 		default:
+			waited = true
 		}
 	}
 	if q == nil {
+		waited = true
 		qctx, cancel := context.WithCancel(context.Background())
 		q = &shellAsk{done: make(chan struct{}), cancel: cancel}
 		st.asks[key] = q
@@ -351,12 +358,12 @@ func (a *App) shellAsk(ctx context.Context, shellID string, e shellssh.Entry) er
 	}
 	st.mu.Unlock()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return waited, ctx.Err()
 	}
 	if !q.ok {
-		return fmt.Errorf("%s was not opened: the question in ssh-tool was not answered with Open", e.Name)
+		return waited, fmt.Errorf("%s was not opened: the question in ssh-tool was not answered with Open", e.Name)
 	}
-	return nil
+	return waited, nil
 }
 
 func (a *App) runShellAsk(ctx context.Context, q *shellAsk, e shellssh.Entry) {
@@ -374,11 +381,11 @@ func (a *App) runShellAsk(ctx context.Context, q *shellAsk, e shellssh.Entry) {
 
 // Route is what e resolves to now. A connection kept open is for this server,
 // this way and this login: after an edit the next command signs in anew.
-func (b *shellBackend) Route(e shellssh.Entry) (string, error) {
+func (b *shellBackend) Route(e shellssh.Entry) (shellssh.Route, error) {
 	a := b.self()
 	s, err := a.resolveAnyConnection(e.ID)
 	if err != nil {
-		return "", err
+		return shellssh.Route{}, err
 	}
 	type login struct {
 		Ref     string
@@ -408,22 +415,20 @@ func (b *shellBackend) Route(e shellssh.Entry) (string, error) {
 	}
 	j, err := json.Marshal(route)
 	if err != nil {
-		return "", err
+		return shellssh.Route{}, err
 	}
 	sum := sha256.Sum256(j)
-	return hex.EncodeToString(sum[:]), nil
+	return shellssh.Route{Key: hex.EncodeToString(sum[:]), Settings: s}, nil
 }
 
 // Dial signs in as a terminal of the connection would. With another user typed
 // (ssh root@app1) only a key goes with it: the saved password is that of the
 // saved user. The same with another port, where another server may listen. What
 // the key does not open, the app asks a password for.
-func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, user string, port uint16) (shellssh.Conn, error) {
+func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Route, user string, port uint16) (shellssh.Conn, error) {
 	a := b.self()
-	settings, err := a.resolveAnyConnection(e.ID)
-	if err != nil {
-		return shellssh.Conn{}, err
-	}
+	own := *r.Settings.(*store.ResolvedSettings) // others may dial by it too
+	settings := &own
 	if err := disabledRefusal(settings); err != nil {
 		return shellssh.Conn{}, err
 	}
@@ -432,6 +437,7 @@ func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, user string, 
 	}
 	settings.TunnelOnly = true
 	var cred *store.CredentialRef
+	var err error
 	if settings.AuthRef != nil {
 		if cred, err = a.db.GetCredential(*settings.AuthRef); err != nil {
 			return shellssh.Conn{}, err
