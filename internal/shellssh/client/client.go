@@ -67,7 +67,7 @@ func Shim(name, ownDir string) int {
 	if cmd.ProcessState != nil {
 		code := cmd.ProcessState.ExitCode()
 		if code == 255 || code != 0 && name != "ssh" { // ssh: also the command's own
-			leftOut(os.Args[1:], ownDir)
+			leftOut(targets(name, os.Args[1:]), ownDir)
 		}
 		return code
 	}
@@ -77,7 +77,7 @@ func Shim(name, ownDir string) int {
 
 // leftOut says why a name of the tree that was typed does not work here, when
 // nothing else knows the name either.
-func leftOut(args []string, ownDir string) {
+func leftOut(typed []string, ownDir string) {
 	b, err := os.ReadFile(filepath.Join(os.Getenv(EnvDir), LeftOutFile))
 	if err != nil {
 		return
@@ -88,7 +88,7 @@ func leftOut(args []string, ownDir string) {
 			why[n] = w
 		}
 	}
-	for _, a := range args {
+	for _, a := range typed {
 		if n := typedHost(a); why[strings.ToLower(n)] != "" && !known(n, ownDir) {
 			fmt.Fprintf(os.Stderr, "ssh-tool: %s %s\n", n, why[strings.ToLower(n)])
 			return
@@ -96,11 +96,31 @@ func leftOut(args []string, ownDir string) {
 	}
 }
 
+// targets are the arguments of a call to name that can be a server: not what
+// belongs to an option, nor the command ssh is to run there.
+func targets(name string, args []string) []string {
+	const takesOne = "BbcDEeFIiJLlmOoPpQRSWwX"
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if len(a) > 1 && a[0] == '-' {
+			if at := strings.IndexAny(a[1:], takesOne); a != "--" && at == len(a)-2 {
+				i++ // its value is the next one
+			}
+			continue
+		}
+		if name == "scp" && !strings.Contains(a, ":") {
+			continue // a file here
+		}
+		if out = append(out, a); name != "scp" {
+			break
+		}
+	}
+	return out
+}
+
 // typedHost is the server in user@server, server:/path and the like.
 func typedHost(arg string) string {
-	if strings.HasPrefix(arg, "-") {
-		return ""
-	}
 	for _, scheme := range []string{"ssh://", "scp://", "sftp://"} {
 		arg = strings.TrimPrefix(arg, scheme)
 	}

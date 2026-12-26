@@ -6,6 +6,7 @@
   import { untrack } from "svelte";
   import { checkLogin, connectionsWith, keyFilesBeside, lastChecks, type LoginResult } from "./credentialLogins";
   import { askOpen } from "./askOpen";
+  import { openTogether } from "./openTogether";
   import LoginResults from "./LoginResults.svelte";
 
   // changed counts the replacements of the secret on this page.
@@ -63,16 +64,19 @@
     total = list.length;
     at = new Date().toLocaleTimeString();
     lastChecks.set(credId, { at, total, results });
-    for (const c of list) {
-      if (stopped) break;
-      run = crypto.randomUUID();
-      const r = await checkLogin(c, run);
-      if (stopped) break;
-      // Cleared meanwhile: a pull may have brought another secret.
-      if (!lastChecks.has(credId)) { results = []; break; }
-      results = [...results, r];
-      lastChecks.set(credId, { at, total, results });
-    }
+    // One answer about a VPN counts for all of them.
+    await openTogether(list.map((c) => c.id), async () => {
+      for (const c of list) {
+        if (stopped) break;
+        run = crypto.randomUUID();
+        const r = await checkLogin(c, run);
+        if (stopped) break;
+        // Cleared meanwhile: a pull may have brought another secret.
+        if (!lastChecks.has(credId)) { results = []; break; }
+        results = [...results, r];
+        lastChecks.set(credId, { at, total, results });
+      }
+    });
     running = false;
   }
   function stop() {

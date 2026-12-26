@@ -8,6 +8,7 @@
   import { fleet, fleetHostName, type FleetOpen } from "./fleetStore.svelte";
   import FleetShell from "./FleetShell.svelte";
   import { tree } from "./stores.svelte";
+  import { openTogether } from "./openTogether";
   import LoginResults from "./LoginResults.svelte";
 
   let { scope }: { scope: FleetOpen } = $props();
@@ -30,13 +31,16 @@
     try {
       if (!(await askOpen(ids))) return;
       results = [];
-      for (const id of ids) {
-        if (stopped) break;
-        run = crypto.randomUUID();
-        const r = await checkLogin({ id, name: fleetHostName(id) }, run);
-        if (stopped) break;
-        results = [...results, r];
-      }
+      // One answer about a VPN counts for all of them.
+      await openTogether([...ids], async () => {
+        for (const id of ids) {
+          if (stopped) break;
+          run = crypto.randomUUID();
+          const r = await checkLogin({ id, name: fleetHostName(id) }, run);
+          if (stopped) break;
+          results = [...results, r];
+        }
+      });
     } finally {
       running = false;
     }

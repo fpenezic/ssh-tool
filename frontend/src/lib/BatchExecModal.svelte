@@ -107,10 +107,12 @@
 
   onMount(() => {
     setTimeout(() => cmdEl?.focus(), 0);
+    return () => { gone = true; };
   });
 
   let allowed = false;
   let asking = false;
+  let gone = false;
   async function run() {
     if (!command.trim()) return;
     if (running || asking) return;
@@ -121,7 +123,7 @@
       try { allowed = await askOpen(ids, true); }
       // The click that answers is outside of this dialog, and does not close it.
       finally { setTimeout(() => { asking = false; }, 0); }
-      if (!allowed) return;
+      if (!allowed || gone) return;
     }
     errorMsg = null;
     running = true;
