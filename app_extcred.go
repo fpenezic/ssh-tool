@@ -10,6 +10,7 @@ package main
 // the issues panel and the login prompt.
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -149,7 +150,7 @@ func (a *App) totpCodeOrNote(credID string) (code, note string) {
 	if err != nil || cred == nil {
 		return "", a.credentialReadNote(what, credID, err)
 	}
-	secret, err := a.externalTOTPSecretErr(cred)
+	secret, err := a.externalTOTPSecretErr(context.Background(), cred)
 	if err != nil {
 		return "", a.credentialReadNote(what, credID, err)
 	}

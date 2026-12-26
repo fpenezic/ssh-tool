@@ -14,6 +14,7 @@ package main
 // acceptable.
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -295,7 +296,7 @@ func (a *App) autoSyncTick() {
 	// never content).
 	log.Printf("auto-sync: changed since the last push: %s",
 		fingerprintChanges(a.syncPushedFingerprint(), fp))
-	if res, err := a.SyncPush(false); err != nil {
+	if res, err := a.syncPush(withBackgroundStart(context.Background()), false); err != nil {
 		// Generation guard = both sides changed; surface it as a
 		// remote-ahead situation for the user to resolve. Other
 		// errors (network, server) just log - next tick retries.
@@ -316,7 +317,7 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.syncLastRemoteCheck = time.Now()
-	dav, _, err := a.syncClient()
+	dav, _, err := a.syncClientOnItsOwn()
 	if err != nil {
 		return
 	}
@@ -366,7 +367,7 @@ func (a *App) syncFlushOnQuit() {
 	if !a.syncDirty() {
 		return // clean - nothing to flush
 	}
-	dav, phrase, err := a.syncClient()
+	dav, phrase, err := a.syncClientOnItsOwn()
 	if err != nil {
 		return
 	}

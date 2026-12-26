@@ -42,6 +42,9 @@ type vpnLeftDown struct {
 func (e *vpnLeftDown) Error() string { return fmt.Sprintf("VPN %q %v", e.name, e.why) }
 func (e *vpnLeftDown) Unwrap() error { return e.why }
 
+// NotTried: see internal/bitwarden's notTried.
+func (e *vpnLeftDown) NotTried() bool { return true }
+
 // Is: for what comes back on its own it is a VPN on hold, so there is no log
 // line for every try and a kept-up tunnel waits for the VPN instead of ending.
 func (e *vpnLeftDown) Is(target error) bool { return e.held && target == errLoginHeld }
@@ -89,8 +92,10 @@ func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshl
 	}, nil
 }
 
-// sameAsker marks ctx as from is marked: opened by the user, or on its own.
+// sameAsker marks ctx as from is marked: opened by the user, or on its own, and
+// with what that connect was answered.
 func sameAsker(ctx, from context.Context) context.Context {
+	ctx = sshlayer.SameAnswers(ctx, from)
 	if isBackgroundStart(from) {
 		return withBackgroundStart(ctx)
 	}
@@ -184,19 +189,7 @@ var vpnAsks = struct {
 	// there is nothing left to ask.
 	starting map[string]int
 	yes      map[string]time.Time
-	// no is when it was last answered with Not now.
-	no map[string]time.Time
-}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}, no: map[string]time.Time{}}
-
-// vpnNoHolds: one connect can need the same VPN twice (for a password kept on
-// a server behind it, then for the host) and gets one answer.
-const vpnNoHolds = 2 * time.Second
-
-func vpnJustDeclined(id string) bool {
-	vpnAsks.Lock()
-	defer vpnAsks.Unlock()
-	return time.Since(vpnAsks.no[id]) < vpnNoHolds
-}
+}{m: map[string]*vpnAsk{}, starting: map[string]int{}, yes: map[string]time.Time{}}
 
 // vpnYesHolds covers the moment between the answer and the start.
 const vpnYesHolds = 5 * time.Second
@@ -231,10 +224,18 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 	if err := a.vpnByHand(row); err != nil {
 		return err
 	}
-	if vpnJustDeclined(row.ID) {
-		return &vpnLeftDown{name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
+	answers := sshlayer.AnswersOf(ctx)
+	key := "vpn:" + row.ID
+	if answers != nil {
+		if no, ok := answers.Load(key); ok {
+			return no.(error)
+		}
 	}
-	return a.askVPN(ctx, row)
+	err := a.askVPN(ctx, row)
+	if answers != nil && err != nil {
+		answers.Store(key, err)
+	}
+	return err
 }
 
 // vpnByHand refuses a VPN that is down and left to its Connect button.
@@ -353,11 +354,6 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 		// Whatever comes back on its own does not ask again, as after a
 		// Disconnect; something the user opens does.
 		holdStopped(row.ID)
-		if errors.Is(q.err, errVPNDeclined) {
-			vpnAsks.Lock()
-			vpnAsks.no[row.ID] = time.Now()
-			vpnAsks.Unlock()
-		}
 		log.Printf("network: VPN %q %v", row.Name, q.err)
 	}
 	vpnAsks.Lock()

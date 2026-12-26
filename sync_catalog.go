@@ -14,6 +14,7 @@ package main
 //     has moved on, so it can never cause a push conflict.
 
 import (
+	"context"
 	"log"
 
 	"ssh-tool/internal/backup"
@@ -73,7 +74,7 @@ func (a *App) catalogRepushTick() bool {
 		return false
 	}
 	remoteGen := int64(-1)
-	if dav, _, err := a.syncClient(); err == nil {
+	if dav, _, err := a.syncClientOnItsOwn(); err == nil {
 		if meta, err := syncer.FetchMeta(dav); err == nil {
 			a.noteRemoteMeta(meta)
 			remoteGen = meta.Generation
@@ -90,7 +91,7 @@ func (a *App) catalogRepushTick() bool {
 	if !push {
 		return false
 	}
-	res, err := a.SyncPush(false)
+	res, err := a.syncPush(withBackgroundStart(context.Background()), false)
 	if err != nil {
 		log.Printf("auto-sync: catalog repush: %v", err)
 		if syncer.IsGenerationConflict(err) {

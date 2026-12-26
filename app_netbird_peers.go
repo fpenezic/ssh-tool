@@ -225,6 +225,9 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 	if err != nil {
 		var down *vpnLeftDown
 		if errors.As(err, &down) {
+			if parsePolicy(row.ConfigJSON).Mode == wg.ModeAuto {
+				err = &vpnStartError{err} // the direct way was tried too
+			}
 			return nil, fmt.Errorf("network profile: %w", err) // the connect's own dial would say the same
 		}
 		return nil, nil // the connect's own dial reports it

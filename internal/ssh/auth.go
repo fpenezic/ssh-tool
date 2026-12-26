@@ -780,7 +780,7 @@ var InfisicalResolveHook func(ctx context.Context, cred *store.CredentialRef) (s
 // external item (Bitwarden / KeePass) a credential points at, or "" when it
 // has none. Errors are swallowed by the host: a missing code only means the
 // user is asked for it.
-var TOTPSecretHook func(cred *store.CredentialRef) string
+var TOTPSecretHook func(ctx context.Context, cred *store.CredentialRef) string
 
 // ResolveAuth turns a credential reference into AuthMaterial. Side-effecting
 // for `opkssh` (may run the OIDC login) and `agent` (opens UDS connection).
@@ -796,7 +796,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 			return nil, err
 		}
 		if handled {
-			return withTOTP(externalAuthMaterial(cred, secret))(cred)
+			return withTOTP(ctx, cred)(externalAuthMaterial(cred, secret))
 		}
 	}
 	// A credential carrying a Bitwarden reference resolves the same way, from the
@@ -807,7 +807,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 			return nil, err
 		}
 		if handled {
-			return withTOTP(externalAuthMaterial(cred, secret))(cred)
+			return withTOTP(ctx, cred)(externalAuthMaterial(cred, secret))
 		}
 	}
 	// A credential carrying an Infisical reference resolves the same way, from a
@@ -818,7 +818,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 			return nil, err
 		}
 		if handled {
-			return withTOTP(externalAuthMaterial(cred, secret))(cred)
+			return withTOTP(ctx, cred)(externalAuthMaterial(cred, secret))
 		}
 	}
 	switch cred.Kind {
@@ -840,7 +840,7 @@ func ResolveAuth(ctx context.Context, cred *store.CredentialRef, vault *creds.Va
 // applyOTPRef points the target hop's TOTP at the settings' otp_ref
 // credential, which wins over the auth credential's own item. A missing or
 // unreadable source leaves the code to the user.
-func applyOTPRef(db *store.DB, settings *store.ResolvedSettings, m *AuthMaterial) *AuthMaterial {
+func applyOTPRef(ctx context.Context, db *store.DB, settings *store.ResolvedSettings, m *AuthMaterial) *AuthMaterial {
 	if settings == nil || settings.OTPRef == nil || TOTPSecretHook == nil || db == nil {
 		return m
 	}
@@ -860,7 +860,7 @@ func applyOTPRef(db *store.DB, settings *store.ResolvedSettings, m *AuthMaterial
 		log.Printf("ssh: one-time code credential %s: %v", *settings.OTPRef, err)
 		return m
 	}
-	secret := TOTPSecretHook(cred)
+	secret := TOTPSecretHook(ctx, cred)
 	if secret == "" {
 		log.Printf("ssh: one-time code credential %s has no TOTP", cred.Name)
 		return m
@@ -873,10 +873,10 @@ func applyOTPRef(db *store.DB, settings *store.ResolvedSettings, m *AuthMaterial
 }
 
 // withTOTP attaches the external item's TOTP secret to resolved material.
-func withTOTP(m *AuthMaterial, err error) func(*store.CredentialRef) (*AuthMaterial, error) {
-	return func(cred *store.CredentialRef) (*AuthMaterial, error) {
+func withTOTP(ctx context.Context, cred *store.CredentialRef) func(*AuthMaterial, error) (*AuthMaterial, error) {
+	return func(m *AuthMaterial, err error) (*AuthMaterial, error) {
 		if err == nil && m != nil && TOTPSecretHook != nil {
-			m.TOTP = TOTPSecretHook(cred)
+			m.TOTP = TOTPSecretHook(ctx, cred)
 		}
 		return m, err
 	}

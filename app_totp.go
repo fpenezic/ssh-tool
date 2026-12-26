@@ -6,6 +6,7 @@ package main
 // question itself (internal/ssh kiAutofill).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -19,22 +20,22 @@ import (
 // externalTOTPSecret backs sshlayer.TOTPSecretHook. "" when the credential
 // is not external, the item has no TOTP, or the backend cannot be read: the
 // user is then asked for the code as before.
-func (a *App) externalTOTPSecret(cred *store.CredentialRef) string {
-	s, _ := a.externalTOTPSecretErr(cred)
+func (a *App) externalTOTPSecret(ctx context.Context, cred *store.CredentialRef) string {
+	s, _ := a.externalTOTPSecretErr(ctx, cred)
 	return s
 }
 
 // externalTOTPSecretErr is externalTOTPSecret with the reason the item
 // could not be read (store not registered, out of reach, item gone), for a
 // login prompt to show. An item that is read but has no TOTP is "", nil.
-func (a *App) externalTOTPSecretErr(cred *store.CredentialRef) (string, error) {
+func (a *App) externalTOTPSecretErr(ctx context.Context, cred *store.CredentialRef) (string, error) {
 	if cred == nil {
 		return "", nil
 	}
 	if ref := store.ParseBitwardenRef(cred.Config); ref != nil && a.bitwarden != nil {
 		r := *ref
 		r.Field = bitwarden.FieldTotp
-		s, _, err := a.bitwarden.Resolve(r)
+		s, _, err := a.bitwarden.ResolveCtx(ctx, r)
 		if errors.Is(err, bitwarden.ErrFieldEmpty) {
 			return "", nil
 		}
@@ -82,7 +83,7 @@ func (a *App) CredentialsTotpCode(id string) (*TotpCode, error) {
 	if err != nil {
 		return nil, err
 	}
-	secret := a.externalTOTPSecret(cred)
+	secret := a.externalTOTPSecret(context.Background(), cred)
 	if secret == "" {
 		return nil, fmt.Errorf("this item has no one-time code (TOTP) set")
 	}

@@ -3,6 +3,7 @@ package bitwarden
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -380,5 +381,27 @@ func TestManagerUnsavedVaultOutlivesOldFile(t *testing.T) {
 	ref := store.BitwardenRef{ServerID: srv.ID, CipherID: fx.personalCID, Field: FieldPassword}
 	if sec, _, err := m.Resolve(ref); err != nil || sec != "personal-pass" {
 		t.Fatalf("%q, %v", sec, err)
+	}
+}
+
+type refusedDial struct{}
+
+func (refusedDial) Error() string  { return "the VPN stays down" }
+func (refusedDial) NotTried() bool { return true }
+
+func TestNotTried(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("sync: %w", refusedDial{}), true},
+		{fmt.Errorf("sync: %w", context.Canceled), true},
+		{context.DeadlineExceeded, false},
+		{errors.New("HTTP 502"), false},
+		{nil, false},
+	} {
+		if got := notTried(c.err); got != c.want {
+			t.Errorf("%v: %v", c.err, got)
+		}
 	}
 }

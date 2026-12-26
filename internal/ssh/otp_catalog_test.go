@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -16,10 +17,10 @@ func TestApplyOTPRefCatalogMarkerDropsBorrowedCode(t *testing.T) {
 	}
 	defer db.Close()
 	old := TOTPSecretHook
-	TOTPSecretHook = func(*store.CredentialRef) string { return "from-hook" }
+	TOTPSecretHook = func(context.Context, *store.CredentialRef) string { return "from-hook" }
 	defer func() { TOTPSecretHook = old }()
 	ref := store.CatalogUnboundRef("cat", "otp-slot")
-	m := applyOTPRef(db, &store.ResolvedSettings{OTPRef: &ref}, &AuthMaterial{TOTP: "auth-credential-item"})
+	m := applyOTPRef(context.Background(), db, &store.ResolvedSettings{OTPRef: &ref}, &AuthMaterial{TOTP: "auth-credential-item"})
 	if m.TOTP != "" {
 		t.Fatalf("borrowed one-time code kept: %q", m.TOTP)
 	}

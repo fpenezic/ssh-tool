@@ -1521,7 +1521,8 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	// as sshConnectWith applies them for a saved connection's rows.
 	settings.TmuxSession = launch.tmux
 	applyLauncher(&settings, launch.row)
-	a.prepareBecome(&settings, connectionID)
+	ctx = sshlayer.WithAnswers(ctx) // the Become password is part of this connect
+	a.prepareBecome(ctx, &settings, connectionID)
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, &settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
 		err = a.withMTUAdvice(err, &settings)
@@ -3016,17 +3017,22 @@ func (a *App) SyncSftpConfigSet(in SyncSftpConfigInput) error {
 // Returns a syncer.Transport interface so Push/Pull/FetchMeta are
 // transport-agnostic. Errors are user-actionable ("set X first").
 func (a *App) syncClient() (syncer.Transport, string, error) {
-	return a.syncClientFor(a.SyncConfigGet())
+	return a.syncClientFor(context.Background(), a.SyncConfigGet())
 }
 
-func (a *App) syncClientFor(cfg SyncConfig) (syncer.Transport, string, error) {
+// syncClientOnItsOwn is syncClient for a sync nobody pressed a button for.
+func (a *App) syncClientOnItsOwn() (syncer.Transport, string, error) {
+	return a.syncClientFor(withBackgroundStart(context.Background()), a.SyncConfigGet())
+}
+
+func (a *App) syncClientFor(ctx context.Context, cfg SyncConfig) (syncer.Transport, string, error) {
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, "", fmt.Errorf("unlock the vault first - sync credentials live in it")
 	}
 	phrase, _, _ := a.vault.Get(syncVaultPassphraseKey)
 
 	if cfg.Transport == "sftp" {
-		t, err := a.sftpSyncTransport(cfg)
+		t, err := a.sftpSyncTransport(ctx, cfg)
 		if err != nil {
 			return nil, "", err
 		}
@@ -3075,7 +3081,7 @@ func (a *App) syncClientFor(cfg SyncConfig) (syncer.Transport, string, error) {
 // resolving the chosen vault credential into SSH auth methods and reusing
 // the connection layer's known-hosts callback + algo pinning so a sync host
 // is trusted exactly like any other host in the tree.
-func (a *App) sftpSyncTransport(cfg SyncConfig) (*syncer.SFTP, error) {
+func (a *App) sftpSyncTransport(ctx context.Context, cfg SyncConfig) (*syncer.SFTP, error) {
 	// release ends what the credential holds open (an agent connection)
 	// when the transport closes.
 	var release func()
@@ -3109,7 +3115,7 @@ func (a *App) sftpSyncTransport(cfg SyncConfig) (*syncer.SFTP, error) {
 		if err != nil {
 			return nil, fmt.Errorf("SFTP credential: %w", err)
 		}
-		auth, err := sshlayer.ResolveAuth(context.Background(), cred, a.vault, nil)
+		auth, err := sshlayer.ResolveAuth(ctx, cred, a.vault, nil)
 		if err != nil {
 			return nil, fmt.Errorf("SFTP credential: %w", err)
 		}
@@ -3405,7 +3411,12 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 // machine that pulls it comes up in-sync); on failure it's rolled
 // back so the next attempt's guard math stays right.
 func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
-	dav, phrase, err := a.syncClient()
+	return a.syncPush(context.Background(), force)
+}
+
+// syncPush: ctx says whether somebody pressed the button.
+func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, error) {
+	dav, phrase, err := a.syncClientFor(ctx, a.SyncConfigGet())
 	if err != nil {
 		return nil, err
 	}
@@ -3514,7 +3525,7 @@ func (a *App) SyncPullLive() (*SyncPullLiveResult, error) {
 	// Which transport this pull is for is settled here: another can be
 	// selected while it runs.
 	cfg := a.SyncConfigGet()
-	dav, phrase, err := a.syncClientFor(cfg)
+	dav, phrase, err := a.syncClientFor(context.Background(), cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -4012,10 +4023,11 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	deregister := a.registerConnectCancel(cancelKey, cancel)
 	defer deregister()
 	defer cancel()
+	ctx = sshlayer.WithAnswers(ctx) // the Become password is part of this connect
 	if !tunnel {
 		settings.TmuxSession = launch.tmux
 		applyLauncher(settings, launch.row)
-		a.prepareBecome(settings, connectionID)
+		a.prepareBecome(ctx, settings, connectionID)
 	}
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sink, a.makeHostKeyCallback(), a.makeAlgoLookup(), ct, progress)
 	if err != nil {
@@ -8568,12 +8580,12 @@ func (a *App) connectionRevealPassword(connectionID string) (string, error) {
 	if s.AuthRef == nil || *s.AuthRef == "" {
 		return "", fmt.Errorf("this connection has no credential set - nothing to copy")
 	}
-	return a.credentialPassword(*s.AuthRef)
+	return a.credentialPassword(context.Background(), *s.AuthRef)
 }
 
 // credentialPassword returns the password of a password-kind credential,
 // from the vault or its external backend (KeePass / Bitwarden / Infisical).
-func (a *App) credentialPassword(credentialID string) (string, error) {
+func (a *App) credentialPassword(ctx context.Context, credentialID string) (string, error) {
 	c, err := a.db.GetCredential(credentialID)
 	if err != nil {
 		return "", err
@@ -8593,14 +8605,14 @@ func (a *App) credentialPassword(credentialID string) (string, error) {
 		return secret, nil
 	}
 	if ref := store.ParseBitwardenRef(c.Config); ref != nil && a.bitwarden != nil {
-		secret, _, err := a.bitwarden.Resolve(*ref)
+		secret, _, err := a.bitwarden.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", err
 		}
 		return secret, nil
 	}
 	if ref := store.ParseInfisicalRef(c.Config); ref != nil && a.infisical != nil {
-		secret, _, err := a.infisical.Resolve(*ref)
+		secret, _, err := a.infisical.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", err
 		}
