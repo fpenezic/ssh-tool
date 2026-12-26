@@ -10,7 +10,7 @@ import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
 import { IconAction } from "./iconMap";
 
-export type FleetTool = "run" | "facts" | "tls" | "compare" | "copykey" | "upload" | "download";
+export type FleetTool = "run" | "logins" | "facts" | "tls" | "compare" | "copykey" | "upload" | "download";
 
 export interface FleetOpen {
   tool: FleetTool;

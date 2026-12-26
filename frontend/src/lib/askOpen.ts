@@ -62,18 +62,19 @@ export function askingIds(ids: string[]): string[] {
   });
 }
 
-/** Asks when any of the connections wants it. False: open nothing. */
-export async function askOpen(ids: string[]): Promise<boolean> {
+/** Asks when any of the connections wants it. False: open nothing. With run it
+ *  is about a command that goes to them. */
+export async function askOpen(ids: string[], run = false): Promise<boolean> {
   const all = askingIds(ids).map((id) => openTarget(id)!);
   if (all.length === 0) return true;
   if (all.length === 1 && new Set(ids).size === 1) {
-    return showConfirm({ title: `Open ${all[0].name}?`, message: `${label(all[0])}\n\nThis connection asks before it is opened.`, okLabel: "Open", focusCancel: true });
+    return showConfirm({ title: run ? `Run on ${all[0].name}?` : `Open ${all[0].name}?`, message: `${label(all[0])}\n\nThis connection asks before it is opened.`, okLabel: run ? "Run" : "Open", focusCancel: true });
   }
   const total = new Set(ids).size;
   return showConfirm({
-    title: `Open ${total} connections?`,
+    title: run ? `Run on ${total} connections?` : `Open ${total} connections?`,
     message: `${all.length === total ? "They ask" : `${all.length} of them ask${all.length === 1 ? "s" : ""}`} before being opened:\n\n${listed(all.map(label))}`,
-    okLabel: `Open ${total}`,
+    okLabel: run ? `Run on ${total}` : `Open ${total}`,
     focusCancel: true,
   });
 }

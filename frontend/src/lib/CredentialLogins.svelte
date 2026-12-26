@@ -2,13 +2,11 @@
   // Under a credential's "Used by": checks every connection that signs in with
   // it, and after a change of the secret says what still runs on the old one.
   import { api, type CredentialRef, type CredentialSession } from "./api";
-  import { sessions, tree, view } from "./stores.svelte";
+  import { sessions, tree } from "./stores.svelte";
   import { untrack } from "svelte";
-  import { connectionsWith, keyFilesBeside, lastChecks, type LoginResult } from "./credentialLogins";
-  import { checkSummary, connectionCheck } from "./connectionCheck.svelte";
-  import { IconAlertTriangle, IconCheck, IconX } from "./iconMap";
+  import { checkLogin, connectionsWith, keyFilesBeside, lastChecks, type LoginResult } from "./credentialLogins";
   import { askOpen } from "./askOpen";
-  import { errMsg, explain } from "./connectErrors";
+  import LoginResults from "./LoginResults.svelte";
 
   // changed counts the replacements of the secret on this page.
   let { cred, changed }: { cred: CredentialRef; changed: number } = $props();
@@ -68,16 +66,7 @@
     for (const c of list) {
       if (stopped) break;
       run = crypto.randomUUID();
-      let r: LoginResult;
-      try {
-        const steps = await api.connectionCheck(c.id, run);
-        const s = checkSummary(steps);
-        const failed = steps.find((x) => x.state === "failed")?.error;
-        const why = failed ? explain(failed) : null;
-        r = { ...c, tone: s?.tone ?? "warn", text: (s?.text ?? "No answer to go by.") + (why ? ` ${why.summary}.` : ""), why: why?.hint };
-      } catch (e) {
-        r = { ...c, tone: "err", text: errMsg(e) };
-      }
+      const r = await checkLogin(c, run);
       if (stopped) break;
       // Cleared meanwhile: a pull may have brought another secret.
       if (!lastChecks.has(credId)) { results = []; break; }
@@ -138,16 +127,7 @@
   </div>
   {#if results.length}
     <p class="muted">{running ? "" : results.length < total ? `Stopped after ${results.length} of ${total}, started ` : "Checked "}{running ? "" : at}</p>
-    <ul>
-      {#each results as r (r.id)}
-        <li>
-          <span class="mark {r.tone}" aria-hidden="true">{#if r.tone === "ok"}<IconCheck size={13} />{:else if r.tone === "warn"}<IconAlertTriangle size={13} />{:else}<IconX size={13} />{/if}</span>
-          <button type="button" class="link" title="Check it again, step by step" onclick={() => void connectionCheck.open(r.id)}>{r.name}</button>
-          <span class="muted">{r.text}{#if r.why}<br />{r.why}{/if}</span>
-          <button type="button" class="link show" onclick={() => view.reveal("connection", r.id)}>Show in tree</button>
-        </li>
-      {/each}
-    </ul>
+    <LoginResults {results} />
   {/if}
 {/if}
 
@@ -165,13 +145,4 @@
   }
   button:hover:not(:disabled) { background: var(--surface1); }
   button:disabled { opacity: 0.6; cursor: default; }
-  .link { background: none; padding: 0; font-weight: 600; }
-  .link:hover:not(:disabled) { background: none; text-decoration: underline; }
-  ul { list-style: none; margin: 0.4rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-  .show { margin-left: auto; font-weight: 400; font-size: var(--fs-xs); color: var(--subtext0); white-space: nowrap; }
-  li { display: flex; gap: 0.5rem; align-items: baseline; font-size: var(--fs-sm); }
-  .mark { width: 1rem; display: inline-flex; justify-content: center; align-self: center; }
-  .ok { color: var(--green-text, var(--green)); }
-  .warn { color: var(--yellow-text); }
-  .err { color: var(--red-text); }
 </style>

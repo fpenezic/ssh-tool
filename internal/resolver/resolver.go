@@ -71,7 +71,7 @@ func EffectiveOverrides(conn store.Connection, folders []store.Folder) store.Inh
 	if merged.ShellSSH != nil {
 		// Its folders decide it together with Sensitive (see ShellSSH), which
 		// one value next to the other no longer tells.
-		reach := ShellSSH(conn, folders)
+		reach, _ := ShellSSH(conn, folders)
 		merged.ShellSSH = &reach
 	}
 	return merged
@@ -467,7 +467,7 @@ func EffectiveFolderSettings(folderID string, folders []store.Folder) store.Inhe
 		merged = mergeSettings(merged, f.Settings)
 	}
 	if merged.ShellSSH != nil { // as in EffectiveOverrides
-		reach := ShellSSH(store.Connection{FolderID: &id}, folders)
+		reach, _ := ShellSSH(store.Connection{FolderID: &id}, folders)
 		merged.ShellSSH = &reach
 	}
 	// mergeSettings keeps the connection-only fields from the lower level

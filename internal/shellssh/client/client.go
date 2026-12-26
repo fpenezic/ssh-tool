@@ -5,6 +5,7 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +36,11 @@ const (
 	// Marker is a file in every directory of ours that stands in front of a
 	// PATH: what is in there is never the real program, whichever app put it.
 	Marker = ".ssh-tool-shell"
+	// LeftOutFile, in EnvDir, has a line for each name of the tree that this
+	// shell may not use: the name, a space, and why.
+	LeftOutFile = "left-out"
+	// LeftOut is the script that reads it where ssh is not started by Shim.
+	LeftOut = "ssh-tool-left-out"
 	// MaxLine bounds either side's first line.
 	MaxLine = 4096
 )
@@ -59,10 +65,74 @@ func Shim(name, ownDir string) int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err := cmd.Run()
 	if cmd.ProcessState != nil {
-		return cmd.ProcessState.ExitCode()
+		code := cmd.ProcessState.ExitCode()
+		if code == 255 || code != 0 && name != "ssh" { // ssh: also the command's own
+			leftOut(os.Args[1:], ownDir)
+		}
+		return code
 	}
 	fmt.Fprintf(os.Stderr, "ssh-tool: %s could not be started: %v\n", real, err)
 	return 126
+}
+
+// leftOut says why a name of the tree that was typed does not work here, when
+// nothing else knows the name either.
+func leftOut(args []string, ownDir string) {
+	b, err := os.ReadFile(filepath.Join(os.Getenv(EnvDir), LeftOutFile))
+	if err != nil {
+		return
+	}
+	why := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if n, w, ok := strings.Cut(l, " "); ok {
+			why[n] = w
+		}
+	}
+	for _, a := range args {
+		if n := typedHost(a); why[strings.ToLower(n)] != "" && !known(n, ownDir) {
+			fmt.Fprintf(os.Stderr, "ssh-tool: %s %s\n", n, why[strings.ToLower(n)])
+			return
+		}
+	}
+}
+
+// typedHost is the server in user@server, server:/path and the like.
+func typedHost(arg string) string {
+	if strings.HasPrefix(arg, "-") {
+		return ""
+	}
+	for _, scheme := range []string{"ssh://", "scp://", "sftp://"} {
+		arg = strings.TrimPrefix(arg, scheme)
+	}
+	arg, _, _ = strings.Cut(arg, ":")
+	arg, _, _ = strings.Cut(arg, "/")
+	return arg[strings.LastIndexByte(arg, '@')+1:]
+}
+
+// known: the user's own config gives the host an address that exists, or a way
+// in on which another machine looks the name up.
+func known(host, ownDir string) bool {
+	real := findReal("ssh", ownDir)
+	if real == "" {
+		return true
+	}
+	out, err := exec.Command(real, "-F", os.Getenv(EnvConfig), "-G", host).Output()
+	if err != nil {
+		return true
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
+		switch k {
+		case "proxyjump", "proxycommand":
+			return true
+		case "hostname":
+			host = v
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err = net.DefaultResolver.LookupHost(ctx, host)
+	return err == nil
 }
 
 func findReal(name, ownDir string) string {

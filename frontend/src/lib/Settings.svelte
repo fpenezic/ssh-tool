@@ -20,7 +20,7 @@
   import { windowChrome } from "./windowChrome.svelte";
   import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type IdentityKey, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
-  import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
+  import { networkProfiles, vpnDownText, vpnSilent, vpnState } from "./networkProfiles.svelte";
   import { tree, credentials, paneTabs, view, sessions } from "./stores.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import type { Folder, ClaudeDesktopInfo, CIRunnerConfig, CIRunnerStatus } from "./api";
@@ -84,6 +84,7 @@
       try {
         await api.settingsSet("shell_ssh", on ? "true" : "false");
         shellSshSaved = on;
+        shellSshSetting.on = on;
         shellSshSetting.changes++;
       } catch (e) {
         if (rev === shellSshRev) shellSsh = !!shellSshSaved;
@@ -1387,7 +1388,7 @@
   let puttyInputEl: HTMLInputElement | undefined = $state();
   let puttyBusy = $state(false);
   let puttyError = $state<string | null>(null);
-  let puttySummary = $state<PuttyImportSummary | null>(null);
+  let puttySummary = $state<(PuttyImportSummary & { folderId: string }) | null>(null);
   let puttyTargetFolderID = $state(""); // "" = root
 
   async function onPuttyFile(e: Event) {
@@ -1398,7 +1399,8 @@
     puttySummary = null;
     try {
       const text = await readImportFile(f);
-      puttySummary = await api.puttyRegImport(text, puttyTargetFolderID || undefined);
+      const folderId = puttyTargetFolderID;
+      puttySummary = { ...(await api.puttyRegImport(text, folderId || undefined)), folderId };
       await tree.load();
     } catch (err) {
       puttyError = errMsg(err);
@@ -1543,7 +1545,7 @@
   let sshConfigTargetFolderID = $state("");
   let sshConfigBusy = $state(false);
   let sshConfigErr = $state<string | null>(null);
-  let sshConfigSummary = $state<SshConfigImportSummary | null>(null);
+  let sshConfigSummary = $state<(SshConfigImportSummary & { folderId: string }) | null>(null);
 
   // A key named by the imported config, added on a click. Its passphrase is
   // asked for when it has one.
@@ -1576,7 +1578,8 @@
     sshConfigErr = null;
     sshConfigSummary = null;
     try {
-      sshConfigSummary = await api.sshConfigImport(sshConfigText, sshConfigTargetFolderID || undefined);
+      const folderId = sshConfigTargetFolderID;
+      sshConfigSummary = { ...(await api.sshConfigImport(sshConfigText, folderId || undefined)), folderId };
       await tree.load();
     } catch (e: any) {
       sshConfigErr = errMsg(e);
@@ -3300,7 +3303,7 @@
     if (ro) return `Up on ${ro.machine_name}.`;
     if (vpnSilent(np.kind, np.status)) return vpnState(np).title;
     if (np.status.running) return "Up on this machine. It stops by itself after the idle time without sessions.";
-    return "Down. Comes up with the first connection through it.";
+    return `Down. ${vpnDownText(np)}.`;
   }
   // WireGuard / NetBird / Tailscale details (OpenConnect, OpenVPN and
   // Check Point ask the plugin for theirs).
@@ -4341,8 +4344,8 @@
     </p>
 
     <div class="np-h3 np-sp-head">
-      <Switch checked={shellSsh} disabled={shellSshSaved === null} label="Connections in the local shell" onchange={saveShellSsh} />
-      <h3>Connections in the local shell</h3>
+      <Switch id="shell-ssh-switch" checked={shellSsh} disabled={shellSshSaved === null} label="Connections in the local shell" onchange={saveShellSsh} />
+      <h3><label for="shell-ssh-switch">Connections in the local shell</label></h3>
     </div>
     {#if shellSshFailed}
       <p class="hint">
@@ -5616,8 +5619,8 @@
           </fieldset>
 
           <div class="np-h3 np-sp-head">
-            <Switch checked={sp.enabled} label="App proxy" onchange={(on) => { sp.enabled = on; void spSave(); }} />
-            <h3>App proxy</h3>
+            <Switch id="app-proxy-switch" checked={sp.enabled} label="App proxy" onchange={(on) => { sp.enabled = on; void spSave(); }} />
+            <h3><label for="app-proxy-switch">App proxy</label></h3>
             {#if sp.enabled}
               <span class="hint inline" class:warn={!sp.listening}>{sp.listening ? `listening on ${sp.bind}:${sp.port}` : "not listening - port taken?"}</span>
             {/if}
@@ -7410,7 +7413,7 @@
           {#if sshConfigSummary.jump_existing.length}
             <li>Jump hosts linked to connections you already had: {sshConfigSummary.jump_existing.join(", ")}</li>
           {/if}
-          <ImportFolderValues from={sshConfigSummary.from_folder} own={sshConfigSummary.own_values} />
+          <ImportFolderValues from={sshConfigSummary.from_folder} own={sshConfigSummary.own_values} folderId={sshConfigSummary.folderId} />
           <li>Port forwards created: {sshConfigSummary.forwards_created}</li>
           {#if sshConfigSummary.jump_unresolved.length}
             <li class="warn">Jump hosts that match no single connection of yours (by name, user and port):
@@ -7546,7 +7549,7 @@
           <li>Skipped, a connection of that name was there already: {puttySummary.connections_skipped}</li>
           <li>Skipped (not SSH): {puttySummary.skipped_non_ssh}</li>
           <li>Connections with a linked jump host: {puttySummary.jump_linked}</li>
-          <ImportFolderValues from={puttySummary.from_folder} own={puttySummary.own_values} />
+          <ImportFolderValues from={puttySummary.from_folder} own={puttySummary.own_values} folderId={puttySummary.folderId} />
           <li>Port forwards created: {puttySummary.forwards_created}</li>
           <li>Key files recorded in notes: {puttySummary.key_files_noted}</li>
           {#if puttySummary.warnings.length}
@@ -8671,6 +8674,7 @@
   .np-name { margin: 0; }
   .np-sp-head { display: flex; align-items: center; gap: 0.8rem; }
   .np-sp-head h3 { margin: 0; }
+  .np-sp-head h3 label { display: inline; margin: 0; font: inherit; color: inherit; cursor: pointer; }
   .np-sp-form { margin-top: 0.4rem; }
   .np-prio { margin-top: 0.6rem; }
   .np-prio .hint { margin: 0.2rem 0 0.4rem; }

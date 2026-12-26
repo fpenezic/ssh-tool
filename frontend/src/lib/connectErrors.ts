@@ -179,8 +179,11 @@ const RULES: Rule[] = [
     match: "no such host",
     to: (raw) => {
       const vpn = viaVpn(raw);
+      const jump = /^(?:shared bastion:\s*)?jump\s+(.+?):\s/is.exec(raw)?.[1];
       return {
-        summary: "Hostname could not be resolved",
+        // "at jump host X" would read as if X did not know the name behind it.
+        summary: jump ? `The name of the jump host ${jump} could not be resolved` : "Hostname could not be resolved",
+        whole: !!jump,
         hint: vpn
           ? `The VPN ${vpn} is up, but its DNS does not know this name. A typo, or a DNS server missing in the profile?`
           : "DNS lookup failed. Typo in the hostname, missing /etc/hosts entry, or a VPN that is not set for this host?",

@@ -37,6 +37,8 @@
   import { reopenLocalShell } from "./sessionSpec";
   import { endSession, kafkaTabs } from "./kafkaState.svelte";
   import KafkaPane from "./KafkaPane.svelte";
+  import LocalShellOffer from "./LocalShellOffer.svelte";
+  import { shellOffers } from "./shellReach.svelte";
   import DbPane from "./DbPane.svelte";
   import { dbTabs } from "./dbState.svelte";
 
@@ -944,7 +946,7 @@
     <!-- data-session lets a sibling pane (the SFTP browser's "cd here")
          find this session's terminal to focus it; the view attribute keeps
          it from targeting an SFTP or VNC pane sharing the same session. -->
-    <div class="term-wrap" data-session={node.sessionId} data-view={node.view ?? "term"}>
+    <div class="term-wrap" class:offers={shellOffers[node.sessionId]} data-session={node.sessionId} data-view={node.view ?? "term"}>
       {#if node.view === "sftp"}
         <SftpPane sessionId={node.sessionId} />
       {:else if node.view === "kafka"}
@@ -960,7 +962,8 @@
           onControls={(c) => (vncCtl = c)}
         />
       {:else}
-        <Terminal sessionId={node.sessionId} active={paneTabs.activeTabId === tabId} />
+        {#if shellOffers[node.sessionId]}<LocalShellOffer sessionId={node.sessionId} />{/if}
+        <div class="term-room"><Terminal sessionId={node.sessionId} active={paneTabs.activeTabId === tabId} /></div>
       {/if}
     </div>
     {#if dropZone}
@@ -1263,6 +1266,9 @@
     overflow: hidden;
     min-height: 0;
   }
+  .term-room { height: 100%; }
+  .term-wrap.offers { display: flex; flex-direction: column; }
+  .term-wrap.offers .term-room { flex: 1 1 0; min-height: 0; }
 
   .drop-indicator {
     position: absolute;

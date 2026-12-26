@@ -227,16 +227,16 @@
   // Exported so the modal wrapper reuses this check rather than
   // reimplementing it.
   export async function requestClose() {
-    if (dirty) {
-      const ok = await showConfirm({
-        title: "Discard changes",
-        message: `Discard your unsaved changes to ${name}?`,
-        okLabel: "Discard",
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    onClose();
+    if (await mayLeave()) onClose();
+  }
+  /** False when there are unsaved changes and the user keeps them. */
+  export async function mayLeave(): Promise<boolean> {
+    return !dirty || showConfirm({
+      title: "Discard changes",
+      message: `Discard your unsaved changes to ${name}?`,
+      okLabel: "Discard",
+      danger: true,
+    });
   }
 
   let hlEl = $state<HTMLDivElement | null>(null);
@@ -245,16 +245,7 @@
    *  path), so an unsaved draft would vanish without a word. Same confirm
    *  as closing, for the same reason. */
   async function requestSwitch(go: () => void) {
-    if (dirty) {
-      const ok = await showConfirm({
-        title: "Discard changes",
-        message: `Discard your unsaved changes to ${name}?`,
-        okLabel: "Discard",
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    go();
+    if (await mayLeave()) go();
   }
 
   // The highlight layer scrolls with the textarea. Driven from the

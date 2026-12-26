@@ -15,9 +15,16 @@ export function vpnSilent(kind: string, st: VpnStatus): boolean {
   return kind === "wireguard" && st.running && (!st.last_handshake || !!st.silent);
 }
 
+/** What a VPN that is down waits for, by the profile's own choice. */
+export function vpnDownText(np: Pick<NetworkProfileInfo, "on_demand">): string {
+  if (np.on_demand === "ask") return "Asks before it connects, when something needs it";
+  if (np.on_demand === "manual") return "Stays down until you press Connect";
+  return "Comes up with the first connection through it";
+}
+
 export function vpnState(np: NetworkProfileInfo): { text: string; tone: "ok" | "warn" | "off"; title: string } {
   if (np.paused) return { text: "paused", tone: "warn", title: "Paused: connections dial directly" };
-  if (!np.status.running) return { text: "down", tone: "off", title: "Comes up with the first connection through it" };
+  if (!np.status.running) return { text: "down", tone: "off", title: vpnDownText(np) };
   if (np.status.silent && np.status.last_handshake) {
     const since = new Date(np.status.last_handshake * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return { text: "not answering", tone: "warn", title: `The VPN server stopped answering, last heard from about ${since}. What goes through it does not work until it is back.` };

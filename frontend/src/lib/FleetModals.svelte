@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { fleet, fleetHostName } from "./fleetStore.svelte";
   import BatchExecModal from "./BatchExecModal.svelte";
+  import LoginsModal from "./LoginsModal.svelte";
   import FactsModal from "./FactsModal.svelte";
   import TlsModal from "./TlsModal.svelte";
   import CompareModal from "./CompareModal.svelte";
@@ -29,6 +30,8 @@
   {#key fleet.open}
     {#if fleet.open.tool === "run"}
       <BatchExecModal onClose={() => fleet.close()} hostsOverride={fleet.open.ids.map((id) => ({ connection_id: id, name: fleetHostName(id), hostname: "" }))} />
+    {:else if fleet.open.tool === "logins"}
+      <LoginsModal scope={fleet.open} />
     {:else if fleet.open.tool === "facts"}
       <FactsModal scope={fleet.open} />
     {:else if fleet.open.tool === "tls"}

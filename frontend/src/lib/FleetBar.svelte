@@ -3,7 +3,7 @@
   // tools that act on many hosts at once, in plain sight instead of behind
   // a right-click. Read-only tools first; the one that writes stands apart.
   import { fleet, type FleetTool } from "./fleetStore.svelte";
-  import { IconTable, IconShieldCheck, IconCompare, IconKeyRound, IconUpload, IconDownload } from "./iconMap";
+  import { IconCheck, IconTable, IconShieldCheck, IconCompare, IconKeyRound, IconUpload, IconDownload } from "./iconMap";
 
   interface Props {
     ids: string[];
@@ -22,6 +22,7 @@
   <span class="what">Tools that work on {ids.length > 1 ? `all ${ids.length} hosts` : "every host"} here at once</span>
   <button disabled={ids.length === 0} title="Reads system, hardware, disk and update details from each host into one table. Read-only." onclick={() => open("facts")}><IconTable size={13} />Gather facts…</button>
   <button disabled={ids.length === 0} onclick={() => open("tls")}><IconShieldCheck size={13} />Check TLS certificates…</button>
+  <button disabled={ids.length === 0} title="Signs in on each with what is saved, one after another. Opens no shell." onclick={() => open("logins")}><IconCheck size={13} />Check all logins…</button>
   <button disabled={ids.length < 2} title={ids.length < 2 ? "Needs two or more hosts" : ""} onclick={() => open("compare")}><IconCompare size={13} />Compare file…</button>
   <span class="sep"></span>
   <button disabled={ids.length === 0} onclick={() => open("download")}><IconDownload size={13} />Download files…</button>

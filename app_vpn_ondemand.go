@@ -130,7 +130,39 @@ func askedFor(ctx context.Context, connectionID string) context.Context {
 		}
 	}
 	together.Unlock()
-	return sshlayer.AskedNow(sshlayer.AskedSince(ctx, since))
+	return withWants(sshlayer.AskedNow(sshlayer.AskedSince(ctx, since)), vpnWants{id: connectionID})
+}
+
+// vpnWants is what the user opens that needs a VPN, for the question about it.
+type vpnWants struct {
+	id    string
+	shell bool // by a command in a local shell
+}
+
+type vpnWantsKey struct{}
+
+// withWants keeps what ctx has: the outermost is what the user opened.
+func withWants(ctx context.Context, w vpnWants) context.Context {
+	if ctx.Value(vpnWantsKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, vpnWantsKey{}, w)
+}
+
+// vpnWantedBy is the name of what ctx opens, "" when that is not known.
+func (a *App) vpnWantedBy(ctx context.Context) (name string, shell bool) {
+	w, ok := ctx.Value(vpnWantsKey{}).(vpnWants)
+	if !ok {
+		return "", false
+	}
+	if id, dyn := strings.CutPrefix(w.id, "dyn:"); dyn {
+		if e, err := a.db.GetDynamicEntry(id); err == nil && e != nil {
+			name = e.Name
+		}
+	} else if c, err := a.db.GetConnection(w.id); err == nil {
+		name = c.Name
+	}
+	return name, w.shell
 }
 
 // vpnStaysDown is the reason to end a terminal's reconnects: the VPN it needs
@@ -179,6 +211,9 @@ func sameAsker(ctx, from context.Context) context.Context {
 	}
 	if began, ok := sshlayer.AskedAt(from); ok {
 		ctx = sshlayer.AskedSince(ctx, began)
+	}
+	if w, ok := from.Value(vpnWantsKey{}).(vpnWants); ok {
+		ctx = withWants(ctx, w)
 	}
 	if isBackgroundStart(from) {
 		return withBackgroundStart(ctx)
@@ -457,10 +492,12 @@ func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 		qctx, cancel := context.WithCancel(context.Background())
 		q = &vpnAsk{done: make(chan struct{}), cancel: cancel}
 		vpnAsks.m[row.ID] = q
-		go a.runVPNAsk(qctx, q, row, comesBackOnItsOwn(ctx))
+		name, shell := a.vpnWantedBy(ctx)
+		go a.runVPNAsk(qctx, q, row, map[string]any{"on_its_own": comesBackOnItsOwn(ctx), "wanted_by": name, "shell": shell})
 	}
 	q.waiting++
 	vpnAsks.Unlock()
+	sshlayer.ReportProgress(ctx, vpnAskStage)
 	defer func() {
 		vpnAsks.Lock()
 		defer vpnAsks.Unlock()
@@ -474,6 +511,7 @@ func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 	select {
 	case <-q.done:
 		if q.err == nil {
+			sshlayer.ReportProgress(ctx, "Starting VPN "+row.Name)
 			return nil
 		}
 		return &vpnLeftDown{id: row.ID, name: row.Name, why: q.err, held: comesBackOnItsOwn(ctx)}
@@ -499,12 +537,16 @@ func cancelled(ctx context.Context) <-chan struct{} {
 	return ch
 }
 
+// vpnAskStage is what a connect says while the question stands.
+const vpnAskStage = "Waiting for your answer"
+
 // runVPNAsk puts the question and waits for the answer, or for the VPN to come
 // up (or be paused) another way.
-func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfile, onItsOwn bool) {
+func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfile, about map[string]any) {
 	id, ch := a.registerPrompt()
 	defer q.cancel()
-	EventsEmit("vpn_prompt", map[string]any{"prompt_id": id, "name": row.Name, "on_its_own": onItsOwn})
+	about["prompt_id"], about["name"] = id, row.Name
+	EventsEmit("vpn_prompt", about)
 	a.RequestAttention()
 
 	wctx, settled := context.WithCancel(ctx)

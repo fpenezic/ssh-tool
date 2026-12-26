@@ -231,10 +231,10 @@ func newRig(t *testing.T, maxSessions int) *rig {
 		}
 	}
 	a := &fakeApp{t: newTarget(t, maxSessions), entries: []Entry{
-		{"1", "app1", []string{"customers", "Alder"}},
-		{"2", "Web 1", []string{"customers", "Alder"}},
-		{"3", "db", []string{"Alder"}},
-		{"4", "db", []string{"Birch"}},
+		{ID: "1", Name: "app1", Folders: []string{"customers", "Alder"}},
+		{ID: "2", Name: "Web 1", Folders: []string{"customers", "Alder"}},
+		{ID: "3", Name: "db", Folders: []string{"Alder"}},
+		{ID: "4", Name: "db", Folders: []string{"Birch"}},
 	}}
 	self, err := os.Executable()
 	if err != nil {
@@ -438,11 +438,49 @@ func TestNamesFollowTheTree(t *testing.T) {
 	r := newRig(t, 10)
 	r.want(r.sh("ssh app1 'echo a'"), "a\n", 0)
 	r.app.mu.Lock()
-	r.app.entries = []Entry{{"9", "fresh", nil}}
+	r.app.entries = []Entry{{ID: "9", Name: "fresh", Folders: nil}}
 	r.app.mu.Unlock()
 	r.want(r.sh("ssh fresh 'echo b'"), "b\n", 0)
 	if n := len(buildNames(nil).patterns); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+// A name that is left out stays what it is to ssh, and the shell says why it
+// does not work, unless the user's own config makes something of it.
+func TestLeftOut(t *testing.T) {
+	r := newRig(t, 10)
+	why := "is kept out."
+	r.app.mu.Lock()
+	r.app.entries = append(r.app.entries, Entry{ID: "8", Name: "Secret 1", Folders: []string{"Prod"}, Why: why},
+		Entry{ID: "9", Name: "app1", Folders: []string{"Prod"}, Why: why})
+	r.app.mu.Unlock()
+	want := "ssh-tool: Secret-1 is kept out.\n"
+	got := r.sh("ssh Secret-1 true")
+	if !strings.Contains(got.err, want) || !strings.Contains(got.err, "Could not resolve") || got.code != 255 {
+		t.Errorf("%+v", got)
+	}
+	if got := r.sh("touch x; scp x secret-1.prod:/tmp/"); !strings.Contains(got.err, "ssh-tool: secret-1.prod is kept out.\n") {
+		t.Errorf("scp: %+v", got)
+	}
+	r.want(r.sh("ssh app1 'echo mine'"), "mine\n", 0) // the other app1 is not left out
+	if n := NameFor(r.app.entries, "8"); n != "" {
+		t.Errorf("offered: %s", n)
+	}
+	if got := r.sh("ssh nobody.invalid true"); strings.Contains(got.err, "ssh-tool:") {
+		t.Errorf("a name the tree does not have: %+v", got)
+	}
+	n := buildNames(r.app.entries)
+	mine := filepath.Join(r.dir, "mine")
+	if err := os.WriteFile(mine, []byte("Host secret-1\n  HostName 127.0.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf := first(configFor(n.patterns, "x", "/k", []string{mine}, nil)) + leftOutFor(n.outNames())
+	if err := os.WriteFile(filepath.Join(r.dir, "cfg"), []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.sh("SSH_TOOL_SHELL_CONFIG='" + filepath.Join(r.dir, "cfg") + "' ssh -G secret-1"); !strings.Contains(got.out, "hostname 127.0.0.1") || strings.Contains(got.err, "ssh-tool:") {
+		t.Errorf("with an address in the user's config: %+v", got)
 	}
 }
 
@@ -620,7 +658,7 @@ func TestCtrlCWhileConnecting(t *testing.T) {
 }
 
 func TestTypedAsWritten(t *testing.T) {
-	es := []Entry{{"1", "db - old", nil}, {"2", "web (prod)", []string{"Customers", "Big Shop"}}, {"3", "()", nil}}
+	es := []Entry{{ID: "1", Name: "db - old", Folders: nil}, {ID: "2", Name: "web (prod)", Folders: []string{"Customers", "Big Shop"}}, {ID: "3", Name: "()", Folders: nil}}
 	n := buildNames(es)
 	for typed, want := range map[string]string{"db-old": "1", "db---old": "1", "web-prod": "2", "web--prod": "2", "web-prod.big-shop": "2"} {
 		if e, err := n.find(typed); err != nil || e.ID != want {
@@ -633,15 +671,15 @@ func TestTypedAsWritten(t *testing.T) {
 }
 
 func TestSameNames(t *testing.T) {
-	n := buildNames([]Entry{{"root", "db", nil}, {"a", "db", []string{"Alder"}},
-		{"w1", "web", []string{"Alder"}}, {"w2", "web", []string{"Customers", "Alder"}},
-		{"t1", "twin", []string{"Alder"}}, {"t2", "twin", []string{"Alder"}}})
+	n := buildNames([]Entry{{ID: "root", Name: "db", Folders: nil}, {ID: "a", Name: "db", Folders: []string{"Alder"}},
+		{ID: "w1", Name: "web", Folders: []string{"Alder"}}, {ID: "w2", Name: "web", Folders: []string{"Customers", "Alder"}},
+		{ID: "t1", Name: "twin", Folders: []string{"Alder"}}, {ID: "t2", Name: "twin", Folders: []string{"Alder"}}})
 	for typed, want := range map[string]string{"db.": "root", "db.alder": "a", "web.alder.": "w1", "web.alder.customers": "w2"} {
 		if e, err := n.find(typed); err != nil || e.ID != want {
 			t.Errorf("%s: %q %v", typed, e.ID, err)
 		}
 	}
-	num := buildNames([]Entry{{"1", "123", nil}, {"2", "0.0.0.123", nil}})
+	num := buildNames([]Entry{{ID: "1", Name: "123", Folders: nil}, {ID: "2", Name: "0.0.0.123", Folders: nil}})
 	if a := num.unique(num.entries["1"]); a != "123." {
 		t.Errorf("a number that is another's address: %s", a)
 	}
@@ -656,7 +694,7 @@ func TestSameNames(t *testing.T) {
 func TestManyNames(t *testing.T) {
 	var es []Entry
 	for i := range 700 {
-		es = append(es, Entry{fmt.Sprint(i), fmt.Sprintf("server-%d", i), []string{fmt.Sprintf("customer-%d", i%30)}})
+		es = append(es, Entry{ID: fmt.Sprint(i), Name: fmt.Sprintf("server-%d", i), Folders: []string{fmt.Sprintf("customer-%d", i%30)}})
 	}
 	dir := t.TempDir()
 	user := filepath.Join(dir, "user")
@@ -741,7 +779,7 @@ func TestTypedPort(t *testing.T) {
 
 func TestNumberNames(t *testing.T) {
 	r := newRig(t, 10)
-	r.app.entries = []Entry{{"1", "123", nil}, {"2", "10.1", nil}}
+	r.app.entries = []Entry{{ID: "1", Name: "123", Folders: nil}, {ID: "2", Name: "10.1", Folders: nil}}
 	r.want(r.sh("ssh 123 'echo a'; ssh 10.1 'echo b'"), "a\nb\n", 0)
 	for in, want := range map[string]string{"123": "0.0.0.123", "10.1": "10.0.0.1", "1.2.3.4": "1.2.3.4", "010.1": "8.0.0.1", "256.1": "", "app1": "", "1.2.3.4.5": "", "": ""} {
 		if got := asAddress(in); got != want {
@@ -828,7 +866,7 @@ func TestWSLEnter(t *testing.T) {
 	if err := f.installRC(); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.writeConfigs(buildNames([]Entry{{"1", "web (prod)", nil}, {"2", "db", []string{"Alder"}}, {"3", "db", []string{"Birch"}}})); err != nil {
+	if err := f.writeConfigs(buildNames([]Entry{{ID: "1", Name: "web (prod)", Folders: nil}, {ID: "2", Name: "db", Folders: []string{"Alder"}}, {ID: "3", Name: "db", Folders: []string{"Birch"}}})); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PATH=/usr/bin:/bin\nalias hi='echo from-alias'\ncase $- in *i*) SEEN=yes ;; esac\n"), 0o600); err != nil {
@@ -852,7 +890,7 @@ func TestConfigInPercentDir(t *testing.T) {
 	}
 	var es []Entry
 	for i := range 700 {
-		es = append(es, Entry{fmt.Sprint(i), fmt.Sprintf("server-%d", i), nil})
+		es = append(es, Entry{ID: fmt.Sprint(i), Name: fmt.Sprintf("server-%d", i), Folders: nil})
 	}
 	f := &files{dir: filepath.Join(t.TempDir(), "a%hb"), last: map[string]string{}}
 	f.helper = filepath.Join(f.dir, "helper")

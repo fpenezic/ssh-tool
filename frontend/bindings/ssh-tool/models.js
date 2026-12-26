@@ -5944,6 +5944,79 @@ export class FleetUploadInput {
 }
 
 /**
+ * FolderJumpOffer is a jump host that several connections of a folder have each
+ * on their own, and that the folder could give them instead. An import leaves
+ * it so: the jump host comes with the same file, so the folder cannot have it
+ * yet.
+ */
+export class FolderJumpOffer {
+    /**
+     * Creates a new FolderJumpOffer instance.
+     * @param {Partial<FolderJumpOffer>} [$$source = {}] - The source object to create the FolderJumpOffer.
+     */
+    constructor($$source = {}) {
+        if (!("folder_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["folder_id"] = "";
+        }
+        if (!("folder_name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["folder_name"] = "";
+        }
+        if (!("jump" in $$source)) {
+            /**
+             * as text, first dialled first
+             * @member
+             * @type {string}
+             */
+            this["jump"] = "";
+        }
+        if (!("count" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["count"] = 0;
+        }
+        if (!("keep" in $$source)) {
+            /**
+             * Keep is how many others in the folder go without a jump host. They get
+             * "none" of their own, so nothing changes for them.
+             * @member
+             * @type {number}
+             */
+            this["keep"] = 0;
+        }
+        if (!("key" in $$source)) {
+            /**
+             * Key stands for all of this: taking the offer is refused once it changed.
+             * @member
+             * @type {string}
+             */
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderJumpOffer instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {FolderJumpOffer}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FolderJumpOffer(/** @type {Partial<FolderJumpOffer>} */($$parsedSource));
+    }
+}
+
+/**
  * FoldersCreateInput keeps the IPC signature flat (Wails generator handles
  * nested types via JSON but flat shape is simpler to call from TS).
  */
