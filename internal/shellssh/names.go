@@ -1,0 +1,290 @@
+package shellssh
+
+import (
+	"fmt"
+	"net/netip"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// Entry is a connection the local shell may reach.
+type Entry struct {
+	ID      string
+	Name    string
+	Folders []string // outermost first
+}
+
+// names maps what is typed (lower case) to the connections it can mean.
+type names struct {
+	ids      map[string][]string
+	entries  map[string]Entry
+	patterns []string // the same for the config, sorted
+}
+
+// slug is a name as it can be typed after ssh: letters, digits, "._-";
+// anything else becomes a dash.
+func slug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range s {
+		if r == '.' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+		} else {
+			dash = true
+		}
+	}
+	return strings.Trim(b.String(), ".")
+}
+
+// aliases of an entry: its name, then with each folder above it, nearest
+// first: app1, app1.alder, app1.alder.customers. A dot and not a slash: scp
+// takes "alder/app1:/tmp" for a file here.
+func aliases(e Entry) []string {
+	n := slug(e.Name)
+	if n == "" {
+		return nil
+	}
+	out := []string{n}
+	for i := len(e.Folders) - 1; i >= 0; i-- {
+		f := slug(e.Folders[i])
+		if f == "" {
+			continue
+		}
+		n += "." + f
+		out = append(out, n)
+	}
+	return out
+}
+
+// asAddress is what ssh makes of a name that is a number or a short address:
+// 123 is 0.0.0.123 and 10.1 is 10.0.0.1. "" for a real name.
+func asAddress(s string) string {
+	parts := strings.Split(s, ".")
+	if len(parts) > 4 {
+		return ""
+	}
+	var ip uint64
+	for i, p := range parts {
+		v, err := strconv.ParseUint(p, 0, 32)
+		bits := 8
+		if i == len(parts)-1 {
+			bits = 8 * (5 - len(parts))
+		}
+		if err != nil || strings.ContainsRune(p, '_') || v >= 1<<bits {
+			return ""
+		}
+		ip = ip<<bits | v
+	}
+	return netip.AddrFrom4([4]byte{byte(ip >> 24), byte(ip >> 16), byte(ip >> 8), byte(ip)}).String()
+}
+
+// loose is the name with a dash for each sign that is none: "db - old" is
+// db-old, and whoever types db---old means it too.
+func loose(s string) string {
+	return strings.Trim(strings.Map(func(r rune) rune {
+		if r == '.' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '-'
+	}, s), "-.")
+}
+
+func buildNames(entries []Entry) *names {
+	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		n.entries[e.ID] = e
+		all := aliases(e)
+		if l := loose(e.Name); len(all) > 0 && l != all[0] {
+			all = append(all, l)
+		}
+		for _, a := range all {
+			low := strings.ToLower(a)
+			if ids := n.ids[low]; len(ids) == 0 || ids[len(ids)-1] != e.ID {
+				n.ids[low] = append(ids, e.ID)
+			}
+			// ssh writes a number out as an address before it asks for it.
+			if ip := asAddress(low); ip != "" && ip != low && !slices.Contains(n.ids[ip], e.ID) {
+				n.ids[ip] = append(n.ids[ip], e.ID)
+			}
+			if !seen[low] {
+				seen[low] = true
+				n.patterns = append(n.patterns, low)
+			}
+		}
+	}
+	// Two with one name of which one has no folder more to add (db, and db in
+	// Alder): a dot at the end says that the name is complete, as in DNS.
+	for _, e := range entries {
+		all := aliases(e)
+		if len(all) == 0 || n.one(all) != "" {
+			continue
+		}
+		full := strings.ToLower(all[len(all)-1]) + "."
+		n.ids[full] = append(n.ids[full], e.ID)
+		if !seen[full] {
+			seen[full] = true
+			n.patterns = append(n.patterns, full)
+		}
+	}
+	sort.Strings(n.patterns)
+	return n
+}
+
+// one is the shortest of the names that means a single entry, "" for none.
+func (n *names) one(all []string) string {
+	for _, a := range all {
+		a = strings.ToLower(a)
+		asked := a
+		if ip := asAddress(a); ip != "" {
+			asked = ip // what ssh makes of it
+		}
+		if len(n.ids[a]) == 1 && len(n.ids[asked]) == 1 {
+			return a
+		}
+	}
+	return ""
+}
+
+// find gives the connection a typed name stands for.
+func (n *names) find(host string) (Entry, error) {
+	ids := n.ids[strings.ToLower(host)]
+	switch len(ids) {
+	case 0:
+		return Entry{}, fmt.Errorf("%s is no longer in the tree, or not switched on for the local shell", host)
+	case 1:
+		return n.entries[ids[0]], nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d connections are called %s. Use one of:", len(ids), host)
+	for _, id := range ids {
+		b.WriteString("\n  " + n.unique(n.entries[id]))
+	}
+	return Entry{}, fmt.Errorf("%s", b.String())
+}
+
+// unique is what to type for this entry and no other.
+func (n *names) unique(e Entry) string {
+	all := aliases(e)
+	full := strings.ToLower(all[len(all)-1]) + "."
+	if a := n.one(append(all, full)); a != "" {
+		return a
+	}
+	return full + "   (another one has the same name in the same folder: rename one)"
+}
+
+// lineMax keeps a line of the config within what OpenSSH up to 7.7 reads (4096
+// bytes), which Windows Server 2019 has.
+const lineMax = 3500
+
+// lines splits patterns so that each part fits on a line.
+func lines(patterns []string) [][]string {
+	out, size := [][]string{nil}, 0
+	for _, p := range patterns {
+		if size += len(p) + 2; size > lineMax && len(out[len(out)-1]) > 0 {
+			out, size = append(out, nil), len(p)+2
+		}
+		out[len(out)-1] = append(out[len(out)-1], p)
+	}
+	return out
+}
+
+// offer is what the Tab key shows: for each entry the name that means it.
+func (n *names) offer() []string {
+	var out []string
+	for _, e := range n.entries {
+		if all := aliases(e); len(all) > 0 {
+			if a := n.one(append(all, strings.ToLower(all[len(all)-1])+".")); a != "" {
+				out = append(out, a)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NameFor is what to type for the entry with this id, "" when it is not among
+// them.
+func NameFor(entries []Entry, id string) string {
+	n := buildNames(entries)
+	e, ok := n.entries[id]
+	if !ok || len(aliases(e)) == 0 {
+		return ""
+	}
+	return n.unique(e)
+}
+
+// configFor is the ssh config of the local shell. The names of the tree go to
+// the app; everything else goes on to the user's own config, whose "Host *"
+// must not reach the tree's names. proxy is the ProxyCommand up to the name,
+// knownHosts "" for a shell whose paths are not known here (WSL).
+//
+// Match originalhost and not Host: with "Match final" somewhere in the user's
+// config ssh reads it all twice, the second time with the HostName a name stands
+// for, which may be a name of the tree. It also takes upper for lower case.
+//
+// "None of these names" is one line in ssh. With part it is spread over files
+// that include each other: part(n) is the path of the n-th, and more holds
+// their content. nil leaves it on one line.
+func configFor(patterns []string, proxy, knownHosts string, includes []string, part func(int) string) (conf string, more []string) {
+	const deepest = 14 // ssh follows 16
+	var b strings.Builder
+	b.WriteString("# Written by ssh-tool for its local shell. Changes here are lost.\n")
+	parts := lines(patterns)
+	for _, names := range parts {
+		if len(names) == 0 {
+			break
+		}
+		b.WriteString("Match originalhost " + strings.Join(names, ",") + "\n")
+		b.WriteString("  ProxyCommand " + proxy + " %h %p\n")
+		b.WriteString("  Port " + strconv.Itoa(defaultPort) + "\n")
+		b.WriteString("  User " + defaultUser + "\n")
+		b.WriteString("  HostKeyAlias " + hostKeyAlias + "\n")
+		if knownHosts != "" {
+			b.WriteString("  UserKnownHostsFile " + quote(knownHosts) + "\n  StrictHostKeyChecking yes\n")
+		} else {
+			// The other end is the app over a pipe only this user can open;
+			// the servers' own keys are checked by the app.
+			b.WriteString("  UserKnownHostsFile /dev/null\n  StrictHostKeyChecking no\n  LogLevel ERROR\n")
+		}
+		b.WriteString("  PubkeyAuthentication no\n  PasswordAuthentication no\n")
+	}
+	if part == nil || len(parts) > deepest {
+		parts = [][]string{patterns}
+	}
+	for n, names := range parts {
+		if n > 0 {
+			more = append(more, "")
+			if n == 1 {
+				b.WriteString("  Include " + quote(part(1)) + "\n")
+			}
+		}
+		text := "Match originalhost *"
+		for _, p := range names {
+			text += ",!" + p
+		}
+		text += "\n"
+		if n == len(parts)-1 {
+			for _, i := range includes {
+				text += "  Include " + quote(i) + "\n"
+			}
+		} else if n > 0 {
+			text += "  Include " + quote(part(n+1)) + "\n"
+		}
+		if n == 0 {
+			b.WriteString(text)
+		} else {
+			more[n-1] = text
+		}
+	}
+	return b.String(), more
+}
+
+func quote(p string) string { return `"` + p + `"` }

@@ -108,6 +108,14 @@ type SpawnRequest struct {
 	// replaces the shell work: "sudo su - user" hands the terminal to a new
 	// shell, and the follow-up lines have to wait for it.
 	InitialCommandLineDelayMs uint32
+
+	// Env, PathDir and WSLDir are the way to the app's connections
+	// (internal/shellssh): variables for the shell, and a directory in front
+	// of its PATH. WSL gets neither PATH nor plain paths from Windows, so
+	// there a script from WSLDir starts the shell instead. RCDir has the start
+	// files that read the user's and add the names for the Tab key.
+	Env                    map[string]string
+	PathDir, WSLDir, RCDir string
 }
 
 // Spawn creates a new Session and starts the child. The caller is
@@ -137,6 +145,11 @@ func Spawn(req SpawnRequest) (*Session, error) {
 
 	dir, dirArgs := resolveStartDir(kind, req.Dir)
 	args = append(args, dirArgs...)
+	if kind == "wsl" && req.WSLDir != "" {
+		args = append(args, wslEnter()...)
+	} else if req.RCDir != "" {
+		args = append(args, startFiles(name, req.RCDir)...)
+	}
 
 	// With cmd.Dir set, a relative executable name is resolved against
 	// that directory instead of PATH (documented os/exec semantics that
@@ -153,7 +166,7 @@ func Spawn(req SpawnRequest) (*Session, error) {
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(shellEnv(os.Environ(), kind, name, req),
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
 	)
@@ -174,6 +187,9 @@ func Spawn(req SpawnRequest) (*Session, error) {
 	}
 	return sess, nil
 }
+
+// Pid is the shell's process.
+func (s *Session) Pid() int { return s.cmd.Process.Pid }
 
 // Start kicks off the output pump goroutine. Call after SetOutputSink
 // + SetOnClose so the first byte isn't dropped on the floor.

@@ -22,6 +22,11 @@ tasks:
   build:
     summary: Builds the application for Linux
     cmds:
+      - task: common:build:shellhelper
+        # As the build below it: Docker builds amd64 unless told otherwise.
+        vars:
+          HELPER_OS: linux
+          ARCH: '{{if .ARCH}}{{.ARCH}}{{else if or (ne OS "linux") (ne .HAS_CC "true")}}amd64{{else}}{{ARCH}}{{end}}'
       # Linux requires CGO - use Docker when:
       # 1. Cross-compiling from non-Linux, OR
       # 2. No C compiler is available, OR

@@ -11,6 +11,12 @@ while Wails v3 was a prerelease upstream.
 
 Taking over connections a colleague shared now works without instructions: Connect asks for whatever login is missing, on every jump host too, and publishing no longer hands out your own username unnoticed.
 
+### ssh, scp and git in the local shell
+
+- **Your connections by name.** `ssh app1`, `scp file app1:/tmp/`, `sftp` and `git clone app1:/srv/repo.git` in a local shell of the app go through the app: with its VPN, jump hosts and saved login. Passwords and keys stay in the app, your `~/.ssh/config` stays as it is, and names that are not in the tree go the usual way. PowerShell, cmd, WSL, macOS and Linux.
+- **The Tab key offers the names**: `ssh app<Tab>`, in bash, zsh, fish and PowerShell.
+- **Off until you switch it on** in Settings > Shells. Only the app's own local shells can use it, not other terminals. Folders and connections marked **Sensitive** are left out until you switch them on with **Use in the local shell**, and **Ask before opening** asks here too.
+
 ### Connecting
 
 - **Jump hosts ask for their login.** A bastion without a username, a credential or a working password used to end the connect with an error ("no username", "no credential assigned"). Now Connect asks, hop by hop, and says which one it is ("Jump host 1 of 2: edge-1"). A bastion can have a different login than the host behind it. **Save** keeps it on the bastion's own connection, for every host behind it. Batch runs and fleet checks still never ask.
@@ -84,6 +90,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Databases and Kafka
 
+- **A VPN stays up under an open Database or Kafka tab.** With no terminal open through it, it was stopped as idle after two and a half minutes and the tab lost its server.
 - **Add database...** in a connection's right-click menu opens its Services tab with the database switched on.
 - **Kafka has its row in the tree**, under its connection next to the databases, and opens on a double-click. The badge that folds the databases away covers it too. To leave it out, set **In the tree** to Hidden in the Kafka settings of the connection or its folder.
 - **A database or Kafka tab waits for your answer.** The time limit no longer runs while a host key or login question is on the screen; before, the tab gave up with "context deadline exceeded" after about 20 seconds.

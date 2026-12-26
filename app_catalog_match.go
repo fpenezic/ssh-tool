@@ -123,7 +123,7 @@ type CatalogMatchUndoResult struct {
 var matchPersonal = map[string]bool{
 	"username": true, "auth_ref": true, "otp_ref": true, "network_profile_id": true,
 	"jump_host": true, "kafka_credential_ref": true, "db_credential_ref": true, "become_auth_ref": true,
-	"broadcast_group_id": true, "tunnel_autostart": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true,
+	"broadcast_group_id": true, "tunnel_autostart": true, "disabled": true, "confirm_open": true, "kafka_in_tree": true, "shell_ssh": true,
 }
 
 // fields that are the match key, never moved.
@@ -138,7 +138,7 @@ var matchSlotType = map[string]string{
 var matchFieldLabel = map[string]string{
 	"username": "User", "auth_ref": "Credential", "otp_ref": "One-time code", "network_profile_id": "Network",
 	"jump_host": "Jump host", "kafka_credential_ref": "Kafka login", "db_credential_ref": "Database login", "become_auth_ref": "Become password",
-	"broadcast_group_id": "Broadcast group", "tunnel_autostart": "Start tunnels on launch", "disabled": "Disabled", "confirm_open": "Ask before opening", "kafka_in_tree": "Kafka in the tree",
+	"broadcast_group_id": "Broadcast group", "tunnel_autostart": "Start tunnels on launch", "disabled": "Disabled", "confirm_open": "Ask before opening", "kafka_in_tree": "Kafka in the tree", "shell_ssh": "Use in the local shell",
 	"ssh_options": "SSH options", "env_vars": "Environment", "initial_command": "Initial command",
 	"db_targets": "Databases",
 }
@@ -798,7 +798,9 @@ func (m *matchCtx) plan(pairs [][2]string, a *App) *matchOps {
 		}
 		fex := layerKeys(m.layers[deref(f.RemoteUUID)])
 		for k, v := range o.connLayer[ids[0]] {
-			if fex[k] {
+			// shell_ssh and Sensitive weigh against each other by which is
+			// nearer (resolver.ShellSSH): neither moves up past the other.
+			if fex[k] || k == "shell_ssh" || k == "sensitive" && fex["shell_ssh"] {
 				continue
 			}
 			same := true

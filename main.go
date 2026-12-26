@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"time"
 
+	shellclient "ssh-tool/internal/shellssh/client"
 	"ssh-tool/internal/store"
 )
 
@@ -57,6 +58,13 @@ func main() {
 	// has no use for the relaunch handshake or the GTK env fixups.
 	if len(os.Args) > 1 && os.Args[1] == "--mcp-bridge" {
 		os.Exit(runMcpBridge())
+	}
+
+	// `ssh-tool --shell-proxy <name> <port>`: the way from ssh in the local shell to
+	// the app, in a build without the helper program (internal/shellssh).
+	// Before the pre-flight for the same reason as the bridge.
+	if len(os.Args) > 1 && os.Args[1] == shellclient.ProxyFlag {
+		os.Exit(shellclient.ProxyArgs(os.Args[2:]))
 	}
 
 	// `ssh-tool --print-version` prints the build version and exits.

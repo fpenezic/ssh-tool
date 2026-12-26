@@ -1,0 +1,490 @@
+//go:build !android && !ios
+
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"ssh-tool/internal/creds"
+	"ssh-tool/internal/local"
+	"ssh-tool/internal/resolver"
+	"ssh-tool/internal/shellssh"
+	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
+)
+
+// ssh, scp, sftp and git in the app's local shell go to the connections of the
+// tree through the app (internal/shellssh). Off until switched on in Settings >
+// Shells ("shell_ssh", per machine).
+
+const (
+	shellSSHKey        = "shell_ssh"
+	shellSSHOfferedKey = "shell_ssh_offered"
+	shellSSHOffers     = 3 // new shells that say it exists
+	// shellNoHolds: after a No, what else the same script starts there is
+	// refused without asking.
+	shellNoHolds = 30 * time.Second
+)
+
+type shellSSHState struct {
+	mu   sync.Mutex
+	mgr  *shellssh.Manager
+	asks map[string]*shellAsk // by shell and connection
+}
+
+type shellAsk struct {
+	done    chan struct{}
+	ok      bool
+	at      time.Time
+	waiting int
+	cancel  context.CancelFunc
+}
+
+func (a *App) shellSSHOn() bool {
+	v, _ := a.localSettingGet(shellSSHKey)
+	return v == "true"
+}
+
+func (a *App) shellSSHManager() (*shellssh.Manager, error) {
+	a.shellSSH.mu.Lock()
+	defer a.shellSSH.mu.Unlock()
+	if a.shellSSH.mgr == nil {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		m, err := shellssh.New(filepath.Join(store.DataDir(), "shell"), self, (*shellBackend)(a))
+		if err != nil {
+			return nil, err
+		}
+		a.shellSSH.mgr, a.shellSSH.asks = m, map[string]*shellAsk{}
+	}
+	return a.shellSSH.mgr, nil
+}
+
+// spawnShell starts a local shell, with the way to the connections when that
+// is switched on. The func ends that way, with the shell.
+func (a *App) spawnShell(id string, req local.SpawnRequest) (*local.Session, func(), error) {
+	t := a.shellSSHPrepare(id, &req)
+	sess, err := local.Spawn(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sess, a.shellSSHAttach(t, sess.Pid()), nil
+}
+
+// shellSSHPrepare gives a local shell about to start the way to the
+// connections. nil when it gets none: the shell opens all the same.
+func (a *App) shellSSHPrepare(id string, req *local.SpawnRequest) *shellssh.Ticket {
+	if !a.shellSSHOn() || a.quitting() {
+		return nil
+	}
+	m, err := a.shellSSHManager()
+	var t *shellssh.Ticket
+	if err == nil {
+		t, err = m.Prepare(id)
+	}
+	if err != nil {
+		a.shellSSHFailed(err)
+		return nil
+	}
+	req.Env, req.PathDir, req.WSLDir, req.RCDir = t.Env, t.BinDir, t.WSLDir, t.RCDir
+	return t
+}
+
+// shellSSHAttach lets the started shell in; the returned func ends it.
+func (a *App) shellSSHAttach(t *shellssh.Ticket, pid int) func() {
+	if t == nil {
+		return func() {}
+	}
+	sh, err := t.Attach(pid)
+	if err != nil {
+		a.shellSSHFailed(err)
+		return func() {}
+	}
+	return func() {
+		a.shellSSH.mu.Lock()
+		m := a.shellSSH.mgr
+		for k := range a.shellSSH.asks {
+			if strings.HasPrefix(k, sh.ID+"\x00") {
+				delete(a.shellSSH.asks, k)
+			}
+		}
+		a.shellSSH.mu.Unlock()
+		m.Detach(sh)
+	}
+}
+
+func (a *App) shellSSHFailed(err error) {
+	log.Printf("local shell ssh: %v", err)
+	EventsEmit("shell_ssh_failed", err.Error())
+}
+
+// shellSSHClose ends it with the app.
+func (a *App) shellSSHClose() {
+	a.shellSSH.mu.Lock()
+	m := a.shellSSH.mgr
+	a.shellSSH.mu.Unlock()
+	if m != nil {
+		m.Close()
+	}
+}
+
+// shellSSHSettingChanged closes what is kept open when it is switched off.
+func (a *App) shellSSHSettingChanged() {
+	a.shellSSH.mu.Lock()
+	m := a.shellSSH.mgr
+	a.shellSSH.mu.Unlock()
+	if m != nil && !a.shellSSHOn() {
+		m.Drop()
+	}
+}
+
+// ShellSSHOffer: a new shell says that this exists, a few times, until the
+// user has decided either way. Each call that says yes counts as one.
+func (a *App) ShellSSHOffer() bool {
+	if _, decided := a.localSettingGet(shellSSHKey); decided {
+		return false
+	}
+	v, _ := a.localSettingGet(shellSSHOfferedKey)
+	n, _ := strconv.Atoi(v)
+	if n >= shellSSHOffers {
+		return false
+	}
+	if e, err := (*shellBackend)(a).entries(); err != nil || len(e) == 0 {
+		return false
+	}
+	if err := a.localSettingSet(shellSSHOfferedKey, strconv.Itoa(n+1)); err != nil {
+		return false
+	}
+	return true
+}
+
+// ShellSSHName is what to type after ssh in the local shell for a connection
+// or an inventory host ("dyn:<id>"), "" when it cannot be reached there.
+func (a *App) ShellSSHName(id string) (string, error) {
+	e, err := (*shellBackend)(a).Entries()
+	if err != nil {
+		return "", err
+	}
+	return shellssh.NameFor(e, id), nil
+}
+
+// shellBackend is the App as internal/shellssh sees it.
+type shellBackend App
+
+func (b *shellBackend) self() *App { return (*App)(b) }
+
+// Entries is what a local shell may reach: none once it is switched off, and
+// the names go to the user's own ssh config again.
+func (b *shellBackend) Entries() ([]shellssh.Entry, error) {
+	if !b.self().shellSSHOn() {
+		return nil, nil
+	}
+	return b.entries()
+}
+
+func (b *shellBackend) entries() ([]shellssh.Entry, error) {
+	a := b.self()
+	if a.db == nil {
+		return nil, errors.New("store not ready")
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]store.Folder, len(folders))
+	for _, f := range folders {
+		byID[f.ID] = f
+	}
+	path := func(id *string) []string {
+		var up []string
+		for i := 0; id != nil && i < 1000; i++ {
+			f, ok := byID[*id]
+			if !ok {
+				break
+			}
+			up = append([]string{f.Name}, up...)
+			id = f.ParentID
+		}
+		return up
+	}
+	conns, err := a.db.ListConnections(nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []shellssh.Entry
+	for _, c := range conns {
+		if shellReaches(c, folders) {
+			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID)})
+		}
+	}
+	dyn, err := a.db.ListDynamicFolders()
+	if err != nil {
+		return nil, err
+	}
+	for _, df := range dyn {
+		folder := df.FolderID
+		if !shellReaches(store.Connection{FolderID: &folder, Protocol: "ssh", Hostname: "any"}, folders) {
+			continue
+		}
+		hosts, err := a.db.ListDynamicEntries(folder)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range hosts {
+			if h.Disabled || h.Hostname == "" {
+				continue
+			}
+			out = append(out, shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder)})
+		}
+	}
+	return out, nil
+}
+
+// shellReaches: an SSH host, in use, and not kept from the local shell.
+func shellReaches(c store.Connection, folders []store.Folder) bool {
+	if c.Protocol != "ssh" && c.Protocol != "" {
+		return false
+	}
+	return c.Hostname != "" && !resolver.ResolveWith(c, folders).Disabled && resolver.ShellSSH(c, folders)
+}
+
+// connection is the entry's row, for an inventory host the one made of it.
+func (b *shellBackend) connection(id string) (store.Connection, error) {
+	a := b.self()
+	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
+		h, err := a.db.GetDynamicEntry(entryID)
+		if err != nil {
+			return store.Connection{}, err
+		}
+		if h == nil {
+			return store.Connection{}, errors.New("the host is gone from the inventory")
+		}
+		return a.dynamicConnectionFor(h, ""), nil
+	}
+	c, err := a.db.GetConnection(id)
+	if err != nil {
+		return store.Connection{}, err
+	}
+	return *c, nil
+}
+
+// Check looks at everything again: the names a shell sees may be a few seconds
+// old, and a connection that is kept open must not outlast a No.
+func (b *shellBackend) Check(e shellssh.Entry) error {
+	a := b.self()
+	if !a.shellSSHOn() {
+		return errors.New("connections in the local shell are switched off (Settings > Shells)")
+	}
+	if a.vault.Status().Kind == creds.StatusLocked {
+		a.RequestAttention()
+		return errors.New("the vault is locked, unlock it in the app and run the command again")
+	}
+	c, err := b.connection(e.ID)
+	if err != nil {
+		return err
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return err
+	}
+	if !shellReaches(c, folders) {
+		return fmt.Errorf("%s is not switched on for the local shell", e.Name)
+	}
+	return nil
+}
+
+// Ask is "Ask before opening" for the local shell: once per shell and
+// connection as it is now. Commands that come meanwhile wait for the same
+// answer.
+func (b *shellBackend) Ask(ctx context.Context, sh *shellssh.Shell, e shellssh.Entry, r shellssh.Route) (bool, error) {
+	if !r.Settings.(*store.ResolvedSettings).ConfirmOpen {
+		return false, nil
+	}
+	return b.self().shellAsk(ctx, sh.ID, e, r.Key)
+}
+
+func (a *App) shellAsk(ctx context.Context, shellID string, e shellssh.Entry, route string) (waited bool, err error) {
+	key := shellID + "\x00" + e.ID + "\x00" + route
+	st := &a.shellSSH
+	st.mu.Lock()
+	q := st.asks[key]
+	if q != nil {
+		select {
+		case <-q.done:
+			if !q.ok && time.Since(q.at) > shellNoHolds {
+				q = nil
+			}
+		default:
+			waited = true
+		}
+	}
+	if q == nil {
+		waited = true
+		qctx, cancel := context.WithCancel(context.Background())
+		q = &shellAsk{done: make(chan struct{}), cancel: cancel}
+		st.asks[key] = q
+		go a.runShellAsk(qctx, q, e)
+	}
+	q.waiting++
+	st.mu.Unlock()
+	select {
+	case <-q.done:
+	case <-ctx.Done():
+	}
+	st.mu.Lock()
+	if q.waiting--; q.waiting == 0 {
+		select {
+		case <-q.done:
+		default: // Ctrl+C: nobody needs the answer any more
+			q.cancel()
+			if st.asks[key] == q {
+				delete(st.asks, key)
+			}
+		}
+	}
+	st.mu.Unlock()
+	if ctx.Err() != nil {
+		return waited, ctx.Err()
+	}
+	if !q.ok {
+		return waited, fmt.Errorf("%s was not opened: the question in ssh-tool was not answered with Open", e.Name)
+	}
+	return waited, nil
+}
+
+func (a *App) runShellAsk(ctx context.Context, q *shellAsk, e shellssh.Entry) {
+	defer q.cancel()
+	id, ch := a.registerPrompt()
+	EventsEmit("shell_ssh_prompt", map[string]any{"prompt_id": id, "name": e.Name, "path": strings.Join(append(append([]string{}, e.Folders...), e.Name), " / ")})
+	a.RequestAttention()
+	_, err := a.waitPrompt(ctx, id, ch)
+	a.unregisterPrompt(id)
+	a.shellSSH.mu.Lock()
+	q.ok, q.at = err == nil, time.Now()
+	a.shellSSH.mu.Unlock()
+	close(q.done)
+}
+
+// Route is what e resolves to now. A connection kept open is for this server,
+// this way and this login: after an edit the next command signs in anew.
+func (b *shellBackend) Route(e shellssh.Entry) (shellssh.Route, error) {
+	a := b.self()
+	s, err := a.resolveAnyConnection(e.ID)
+	if err != nil {
+		return shellssh.Route{}, err
+	}
+	type login struct {
+		Ref     string
+		Changed int64
+	}
+	route := struct {
+		Settings *store.ResolvedSettings
+		Logins   []login
+		VPN      int64
+	}{Settings: s}
+	refs := []*string{s.AuthRef, s.OTPRef}
+	for j := s.JumpHost; j != nil; j = j.Via {
+		refs = append(refs, j.AuthRef)
+	}
+	for _, r := range refs {
+		if r == nil {
+			continue
+		}
+		if c, err := a.db.GetCredential(*r); err == nil && c != nil {
+			route.Logins = append(route.Logins, login{*r, c.UpdatedAt})
+		}
+	}
+	if s.NetworkProfileID != nil {
+		if p, err := a.db.GetNetworkProfile(*s.NetworkProfileID); err == nil && p != nil {
+			route.VPN = p.UpdatedAt
+		}
+	}
+	j, err := json.Marshal(route)
+	if err != nil {
+		return shellssh.Route{}, err
+	}
+	sum := sha256.Sum256(j)
+	return shellssh.Route{Key: hex.EncodeToString(sum[:]), Settings: s}, nil
+}
+
+// Dial signs in as a terminal of the connection would. With another user typed
+// (ssh root@app1) only a key goes with it: the saved password is that of the
+// saved user. The same with another port, where another server may listen. What
+// the key does not open, the app asks a password for.
+func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Route, user string, port uint16) (shellssh.Conn, error) {
+	a := b.self()
+	own := *r.Settings.(*store.ResolvedSettings) // others may dial by it too
+	settings := &own
+	if err := disabledRefusal(settings); err != nil {
+		return shellssh.Conn{}, err
+	}
+	if settings.Hostname == "" {
+		return shellssh.Conn{}, errors.New("the connection has no hostname")
+	}
+	settings.TunnelOnly = true
+	var cred *store.CredentialRef
+	var err error
+	if settings.AuthRef != nil {
+		if cred, err = a.db.GetCredential(*settings.AuthRef); err != nil {
+			return shellssh.Conn{}, err
+		}
+	}
+	if settings.Username == nil && cred != nil {
+		settings.Username = cred.DefaultUsername
+	}
+	other := port != 0 && port != settings.Port
+	if other {
+		settings.Port = port
+	}
+	if user != "" && (settings.Username == nil || *settings.Username != user) {
+		settings.TargetUser, other = &user, true
+	}
+	if other {
+		settings.PasswordOverride, settings.OTPRef, settings.TargetNoOTP = nil, nil, true
+		settings.TargetNoCred = cred != nil && cred.Kind != store.CredKey && cred.Kind != store.CredAgent && cred.Kind != store.CredOpkssh
+	} else if p := a.savedLoginPassword(e.ID); p != "" {
+		settings.PasswordOverride = &p
+	}
+	ctx = askedFor(ctx, e.ID)
+	// Every connect registers, or the prompt of this one takes the offer to
+	// save from a terminal that connects to the same host just now.
+	endPrompt := beginPromptTarget(settings.Hostname, &promptTarget{name: e.Name})
+	defer func() { _, _ = endPrompt() }()
+	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sshChanNullSink{},
+		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
+	if err != nil {
+		err = a.withMTUAdvice(err, settings)
+		log.Printf("local shell ssh: %s (%s): %v", e.ID, settings.Hostname, err)
+		return shellssh.Conn{}, err
+	}
+	c := sess.TargetClient()
+	if c == nil {
+		sess.Disconnect()
+		return shellssh.Conn{}, errors.New("no live ssh client")
+	}
+	sess.SetOnClose(a.wgRelease)
+	a.wgHoldFor(sess, settings)
+	return shellssh.Conn{Client: c, Close: sess.Disconnect}, nil
+}
+
+func (b *shellBackend) Ran(sh *shellssh.Shell, e shellssh.Entry, user, command string) {
+	meta := map[string]string{"name": e.Name, "shell_id": sh.ID, "command": clip(command, 300)}
+	if user != "" {
+		meta["user"] = user
+	}
+	b.self().recordAudit("shell.ssh", e.ID, meta)
+}

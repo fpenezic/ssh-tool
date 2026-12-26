@@ -24,6 +24,9 @@ import (
 // checking many hosts behind one bastion opens one connection to it. The
 // returned cleanup closes the connection and releases the bastion; call it
 // exactly once.
+//
+// A *string under DialedViaKey in ctx is set to how the way there starts:
+// "tunnel" when it goes over the network profile's VPN.
 func DialVia(
 	ctx context.Context,
 	db *store.DB,
@@ -38,10 +41,11 @@ func DialVia(
 		timeout = 10 * time.Second
 	}
 	if len(buildHopChain(settings)) <= 1 {
-		conn, _, err := firstHopDial(ctx, settings, addr, timeout)
+		conn, via, err := firstHopDial(ctx, settings, addr, timeout)
 		if err != nil {
 			return nil, func() {}, err
 		}
+		dialedVia(ctx, via)
 		return conn, func() { _ = conn.Close() }, nil
 	}
 	c, done, err := dialViaJump(ctx, db, vault, settings, addr, hostKeyCB, algoLookup, timeout)
@@ -49,6 +53,15 @@ func DialVia(
 		c, done, err = dialViaJump(ctx, db, vault, settings, addr, hostKeyCB, algoLookup, timeout)
 	}
 	return c, done, err
+}
+
+// DialedViaKey: see DialVia.
+type DialedViaKey struct{}
+
+func dialedVia(ctx context.Context, via string) {
+	if p, ok := ctx.Value(DialedViaKey{}).(*string); ok && p != nil {
+		*p = via
+	}
 }
 
 func dialViaJump(
@@ -65,18 +78,19 @@ func dialViaJump(
 		client  *ssh.Client
 		release func()
 		shared  bool
+		via     string
 	)
 	if JumpPrefixHook != nil {
-		c, rel, _, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
+		c, rel, v, err := JumpPrefixHook(ctx, settings, JumpPrefixDeps{
 			DB: db, Vault: vault, HostKeyCB: hostKeyCB, AlgoLookup: algoLookup, ConnectTimeout: timeout,
 		})
 		if err != nil {
 			return nil, func() {}, fmt.Errorf("jump host: %w", err)
 		}
-		client, release, shared = c, rel, c != nil
+		client, release, shared, via = c, rel, c != nil, v
 	}
 	if client == nil {
-		c, cleanup, _, err := BuildJumpChainVia(ctx, db, vault, settings, hostKeyCB, algoLookup, timeout)
+		c, cleanup, v, err := BuildJumpChainVia(ctx, db, vault, settings, hostKeyCB, algoLookup, timeout)
 		if err != nil {
 			return nil, func() {}, fmt.Errorf("jump host: %w", err)
 		}
@@ -84,7 +98,7 @@ func dialViaJump(
 			cleanup()
 			return nil, func() {}, fmt.Errorf("jump host: chain resolved to nothing")
 		}
-		client, release = c, cleanup
+		client, release, via = c, cleanup, v
 	}
 
 	c, err := dialThroughCtx(ctx, client, addr, timeout)
@@ -96,6 +110,7 @@ func dialViaJump(
 		}
 		return nil, func() {}, fmt.Errorf("dial %s from the jump host: %w", addr, err)
 	}
+	dialedVia(ctx, via)
 	return c, func() { _ = c.Close(); release() }, nil
 }
 

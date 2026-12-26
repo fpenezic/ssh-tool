@@ -423,6 +423,8 @@ var machineLocalSettings = []string{
 	"app_log_tail_enabled",
 	"local_shell_dir",
 	"local_shell_kind",
+	"shell_ssh",
+	"shell_ssh_offered",
 	"ci_runner",
 	"ci_runner_machine",
 	"network_shared_proxy_listen",

@@ -252,6 +252,7 @@ ssh-tool/
 │  ├─ importer/       RDM, ssh_config, MobaXterm, PuTTY, SuperPuTTY, kafka-tool
 │  ├─ kafka/          Kafka tab (franz-go over the connection's SSH session)
 │  ├─ dbx/            Database tab (PostgreSQL ... Redis), read-only guards
+│  ├─ shellssh/       ssh / scp / git in the local shell through the app
 │  ├─ sshchan/        a tab's TCP connections as channels on one SSH session
 │  ├─ wg/             userspace WireGuard network profiles
 │  ├─ tunnelhelper/   VPN plugin manager (NetBird, Tailscale, OpenConnect, OpenVPN, Check Point)

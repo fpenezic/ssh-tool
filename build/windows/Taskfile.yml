@@ -18,6 +18,11 @@ tasks:
   build:
     summary: Builds the application for Windows
     cmds:
+      - task: common:build:shellhelper
+        # As the build below it: Docker builds amd64 unless told otherwise.
+        vars:
+          HELPER_OS: windows
+          ARCH: '{{if .ARCH}}{{.ARCH}}{{else if and (ne OS "windows") (eq .CGO_ENABLED "1")}}amd64{{else}}{{ARCH}}{{end}}'
       # Auto-detect CGO: if CGO_ENABLED=1, use Docker; otherwise use native Go cross-compile
       - task: '{{if and (ne OS "windows") (eq .CGO_ENABLED "1")}}build:docker{{else}}build:native{{end}}'
         vars:
