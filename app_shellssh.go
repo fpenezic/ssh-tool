@@ -213,17 +213,19 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 	for _, f := range folders {
 		byID[f.ID] = f
 	}
-	path := func(id *string) []string {
-		var up []string
+	path := func(id *string) (up []string, given int) {
 		for i := 0; id != nil && i < 1000; i++ {
 			f, ok := byID[*id]
 			if !ok {
 				break
 			}
 			up = append([]string{f.Name}, up...)
+			if f.RemoteUUID != nil { // a catalog's folder; its root has the name it got here
+				given++
+			}
 			id = f.ParentID
 		}
-		return up
+		return up, given
 	}
 	conns, err := a.db.ListConnections(nil)
 	if err != nil {
@@ -232,7 +234,8 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 	var out []shellssh.Entry
 	for _, c := range conns {
 		if shellCould(c) {
-			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: path(c.FolderID), Why: shellLeftOut(c, folders),
+			up, given := path(c.FolderID)
+			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: up, GivenFolders: given, Why: shellLeftOut(c, folders),
 				Given: c.CatalogID != nil, Address: c.Hostname})
 		}
 	}
@@ -247,11 +250,12 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		if err != nil {
 			return nil, err
 		}
+		up, _ := path(&folder)
 		for _, h := range hosts {
 			if h.Hostname == "" {
 				continue
 			}
-			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: path(&folder), Why: why,
+			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: up, Why: why,
 				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname} // that file is the user's own
 			if h.Disabled {
 				e.Why = shellDisabled

@@ -20,8 +20,10 @@ type Entry struct {
 	Folders []string // outermost first
 	// Given: somebody else may choose the name (an inventory, a catalog).
 	// Address is where such an entry leads.
-	Given   bool
-	Address string
+	// GivenFolders of its folders, the innermost ones, are named by them too.
+	Given        bool
+	GivenFolders int
+	Address      string
 	// Why it is left out of the local shell; "" for one that may be used.
 	// Goes after its name: "app1 <Why>".
 	Why string
@@ -54,7 +56,8 @@ const aliasMax = 255
 
 // takes: e may have the name. Whoever names a host elsewhere must not decide
 // where github.com, 10.1.2.3 or a name that is left out leads here: such a name
-// counts only when it is the entry's address, and with its folder.
+// counts only when it is the entry's address, and with a folder the user named.
+// bare: there is none in it.
 func (n *names) takes(e Entry, name string, bare bool) bool {
 	if name == "" || len(name) > aliasMax {
 		return false
@@ -68,11 +71,22 @@ func (n *names) takes(e Entry, name string, bare bool) bool {
 	return !bare || !strings.Contains(name, ".") && asAddress(name) == "" || strings.EqualFold(name, e.Address)
 }
 
+// givenParts is how many folder names at the front of an alias others chose.
+func (e Entry) givenParts() int {
+	k := 0
+	for i := len(e.Folders) - 1; i >= max(0, len(e.Folders)-e.GivenFolders); i-- {
+		if slug(e.Folders[i]) != "" { // others are not in an alias
+			k++
+		}
+	}
+	return k
+}
+
 // aliases are those of the entry that it may have.
 func (n *names) aliases(e Entry) []string {
 	var out []string
 	for i, a := range aliases(e) {
-		if n.takes(e, a, i == 0) {
+		if n.takes(e, a, i <= e.givenParts()) {
 			out = append(out, a)
 		}
 	}
@@ -265,6 +279,9 @@ func (n *names) find(host string) (Entry, error) {
 // unique is what to type for this entry and no other.
 func (n *names) unique(e Entry) string {
 	all := n.aliases(e)
+	if len(all) == 0 { // found by loose only
+		return strings.ToLower(loose(e.Name)) + "   (another one has this name: rename one)"
+	}
 	full := strings.ToLower(all[len(all)-1]) + "."
 	if a := n.one(append(all, full)); a != "" {
 		return a

@@ -102,6 +102,41 @@ func TestCopyLeavesLinkedFilesAlone(t *testing.T) {
 	}
 }
 
+// The name of an upload's partial file may be somebody's own file.
+func TestUploadLeavesOtherPartsAlone(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("permission bits")
+	}
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	writeRandom(t, src, 100)
+	cli, err := sftpOverLatency(t, 0).SFTPClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst+PartSuffix, []byte("mine"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uploadFile(cli, src, dst, func(int64, int64) {}, nil); err == nil {
+		t.Error("a read-only file was no obstacle")
+	}
+	if b, _ := os.ReadFile(dst + PartSuffix); string(b) != "mine" {
+		t.Errorf("the file is %q", b)
+	}
+	if err := os.Remove(dst + PartSuffix); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dst+PartSuffix, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uploadFile(cli, src, dst, func(int64, int64) {}, nil); err == nil {
+		t.Error("a folder was no obstacle")
+	}
+	if fi, err := os.Stat(dst + PartSuffix); err != nil || !fi.IsDir() {
+		t.Error("the folder is gone")
+	}
+}
+
 func TestCopyNamesThatArePaths(t *testing.T) {
 	c := &copier{}
 	for _, x := range []struct {

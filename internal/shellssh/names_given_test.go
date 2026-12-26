@@ -71,3 +71,29 @@ func TestPlain(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// An entry that has only the loose form of its name, and shares it.
+func TestSharedLooseNameOfGiven(t *testing.T) {
+	n := buildNames([]Entry{{ID: "l", Name: "a b", Why: "is disabled"}, {ID: "1", Name: "a - b", Given: true}, {ID: "2", Name: "a - b", Given: true}})
+	if _, err := n.find("a---b"); err == nil {
+		t.Error("two entries, one found")
+	}
+}
+
+// A catalog names its folders too; the one it hangs on has the user's name.
+func TestGivenFolderNames(t *testing.T) {
+	cat := func(id, name string, folders ...string) Entry {
+		return Entry{ID: id, Name: name, Folders: append([]string{"Mine", "Team"}, folders...), Given: true, GivenFolders: len(folders), Address: "192.0.2.7"}
+	}
+	n := buildNames([]Entry{cat("1", "github", "com"), cat("2", "10.0.0", "1"), cat("3", "app1", "()", "alder"), cat("4", "app1", "birch")})
+	for _, name := range []string{"github.com", "10.0.0.1", "app1.alder"} {
+		if e, err := n.find(name); err == nil {
+			t.Errorf("%s goes to %s", name, e.ID)
+		}
+	}
+	for name, id := range map[string]string{"github": "1", "github.com.team": "1", "10.0.0.1.team": "2", "app1.alder.team": "3", "app1.birch.team.mine": "4"} {
+		if e, err := n.find(name); err != nil || e.ID != id {
+			t.Errorf("%s: %q %v", name, e.ID, err)
+		}
+	}
+}

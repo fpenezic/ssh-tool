@@ -136,7 +136,10 @@ func TestSudoPasswordStaysWithItsServer(t *testing.T) {
 					return
 				case <-time.After(5 * time.Millisecond):
 				}
-				if ev, _ := a.logtails[id].State(); tc.edit && ev == "needs_password" {
+				a.logtailMu.Lock()
+				h := a.logtails[id]
+				a.logtailMu.Unlock()
+				if ev, _ := h.State(); tc.edit && ev == "needs_password" {
 					return
 				}
 			}

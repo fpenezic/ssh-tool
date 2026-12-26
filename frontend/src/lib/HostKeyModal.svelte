@@ -28,8 +28,9 @@
   // A VPN gateway certificate (OpenConnect profile) rides the same dialog.
   // One question can take the place of another at any moment: a click meant for
   // the one before does not answer it.
-  let since = 0;
-  $effect.pre(() => { void challengeId; since = Date.now(); });
+  let since = 0, shown = "";
+  // The queue grows under an open question: only another id starts anew.
+  $effect.pre(() => { if (challengeId !== shown) { shown = challengeId; since = Date.now(); } });
   const meant = () => Date.now() - since > 600;
   const respond = (accept: boolean, remember: boolean) => { if (meant()) onRespond(accept, remember); };
   const isCert = $derived(keyType.startsWith("TLS certificate"));

@@ -552,7 +552,7 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	}
 
 	part := remotePath + PartSuffix
-	dst, err := openPart(cli, part)
+	dst, err := openPart(cli, part, false)
 	if err != nil {
 		return 0, err
 	}
@@ -588,15 +588,16 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	return off + n, renameReplacing(cli, part, remotePath)
 }
 
-// openPart opens a partial file to go on with it, or makes a new one. Whatever
-// else has the name goes: a link there would lead the content to another file.
+// openPart opens a partial file to go on with it, or makes a new one. A link
+// under the name goes, it would lead the content to another file. ours: the
+// name is one only this app gives, so a file left read-only there goes too.
 // SFTP cannot open without following links, so a swap between the look and the
 // open is still possible for one that is resumed.
-func openPart(cli *sftp.Client, part string) (*sftp.File, error) {
+func openPart(cli *sftp.Client, part string, ours bool) (*sftp.File, error) {
 	if fi, err := cli.Lstat(part); err == nil {
-		if fi.Mode().IsRegular() {
+		if fi.Mode()&os.ModeSymlink == 0 {
 			f, err := cli.OpenFile(part, os.O_RDWR)
-			if !errors.Is(err, os.ErrPermission) { // one left read-only starts again
+			if !ours || !fi.Mode().IsRegular() || !errors.Is(err, os.ErrPermission) {
 				return f, err
 			}
 		}

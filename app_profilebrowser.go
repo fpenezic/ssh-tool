@@ -45,6 +45,7 @@ type browserProxy struct {
 	conns    map[net.Conn]bool
 	closed   bool
 	held     bool // see closeBrowserProxyIf
+	given    int  // how often the port was given to a browser
 }
 
 // browserEnded is for one that ensureBrowserProxy gave the port to: ran is how
@@ -150,11 +151,14 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 	if err != nil {
 		return nil, err
 	}
+	given := browserProxyGiven(id)
 	// Disconnect came first and may have closed the port before this one opened
 	// it. One that a later click has by now stays.
 	if stoppedSince(id, asked) {
 		browserEnded(id, 0)
-		closeBrowserProxy(id) // held again for one that still runs
+		if browserProxyGiven(id) == given { // no later click has it
+			closeBrowserProxy(id) // held again for one that still runs
+		}
 		return nil, errStoppedByUser
 	}
 	preferred, _, _ := a.db.GetSetting("preferred_browser_path")
@@ -174,6 +178,18 @@ func (a *App) openProfileBrowser(ctx context.Context, id, url string) (*BrowserL
 	return &BrowserLaunchResult{PID: pid}, nil
 }
 
+func browserProxyGiven(id string) int {
+	browserProxies.Lock()
+	defer browserProxies.Unlock()
+	p := browserProxies.m[id]
+	if p == nil {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.given
+}
+
 // ensureBrowserProxy gives a browser the port of its profile, opened if need
 // be; browserEnded gives it back.
 func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
@@ -182,6 +198,7 @@ func (a *App) ensureBrowserProxy(row *store.NetworkProfile) (int, error) {
 	if p := browserProxies.m[row.ID]; p != nil {
 		p.mu.Lock()
 		p.lastUsed, p.held = time.Now(), false
+		p.given++
 		p.mu.Unlock()
 		browserProxies.running[row.ID]++
 		return p.port, nil

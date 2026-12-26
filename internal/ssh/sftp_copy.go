@@ -216,7 +216,7 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 		return 0, errors.New("target: this file is being copied there already")
 	}
 	defer writing.Delete(key)
-	dst, err := openPart(dc, part)
+	dst, err := openPart(dc, part, true)
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}

@@ -909,6 +909,7 @@
   let syncErr = $state<string | null>(null);
   let syncStatusRes = $state<SyncStatusResult | null>(null);
   let syncPulled = $state(false);
+  let syncPullWaits = $state(false); // only the passphrase applies the rest
 
   let syncAuto = $state(false);
   let syncAutoApply = $state(false);
@@ -1313,7 +1314,8 @@
       await syncCheckStatus();
       if (res.vault_restart_needed) {
         // Declined, the banner stays for the secrets.
-        syncPulled = !(await syncState.askVaultPassphrase(res.device));
+        syncPullWaits = res.vault_waits;
+        syncPulled = !(await syncState.askVaultPassphrase(res.device, { waits: syncPullWaits }));
       } else {
         syncPulled = false;
         toast.ok(`Pulled from ${res.device} - applied`, 4000);
@@ -7175,10 +7177,11 @@
       <div class="import-summary ok">
         <strong>Pulled - the passwords and keys are not applied yet.</strong>
         The connections are already live. The vault that came with them is
-        locked; type its passphrase now, or at the next start.
+        locked; type its passphrase now, or at the next {syncPullWaits ? "unlock" : "start"}.
         <div style="margin-top:0.4rem">
-          <button class="primary" onclick={async () => { if (await syncState.askVaultPassphrase("")) { syncPulled = false; await syncCheckStatus(); } }}>Enter the passphrase</button>
+          <button class="primary" onclick={async () => { if (await syncState.askVaultPassphrase("", { waits: syncPullWaits })) { syncPulled = false; await syncCheckStatus(); } }}>Enter the passphrase</button>
         </div>
+        {#if !syncPullWaits}
         <div style="margin-top:0.4rem">
           {#if isMobile}
             <span class="field-hint">
@@ -7191,6 +7194,7 @@
             </button>
           {/if}
         </div>
+        {/if}
       </div>
     {/if}
   </div>

@@ -843,7 +843,7 @@
       () => syncState.quickPull(),
     );
   });
-  if (isMainWindow) EventsOn("sync_vault_waits", () => { void syncState.askVaultPassphrase("", true); });
+  if (isMainWindow) EventsOn("sync_vault_waits", (changed: any) => { void syncState.askVaultPassphrase("", { again: true, changed: changed === true }); });
   EventsOn("sync_auto_pushed", (gen: any) => {
     toast.info(`Synced (generation ${gen})`, 2000);
   });

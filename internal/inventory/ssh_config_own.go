@@ -60,9 +60,6 @@ func sshConfigPaths(cfg map[string]any) (sshConfigFiles, error) {
 	if !filepath.IsAbs(path) {
 		return sshConfigFiles{}, fmt.Errorf("ssh config: %q is not a full path", path)
 	}
-	if err := carry.OnShare(path, home); err != nil {
-		return sshConfigFiles{}, fmt.Errorf("ssh config: %w", err)
-	}
 	f := sshConfigFiles{home: home, config: filepath.Clean(path), own: expandHome(OwnSSHConfig, home)}
 	if f.known(f.config, nil) == f.own { // a link to it
 		f.config = f.own

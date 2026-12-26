@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -2486,13 +2487,8 @@ func (a *App) VaultLock(forgetSidecar bool) {
 // waits with, when auto-unlock goes: it opens without the passphrase too.
 func (a *App) lockVault(forgetSidecar bool) {
 	a.vault.Lock(forgetSidecar)
-	if !forgetSidecar {
-		return
-	}
-	a.stagedOwnMu.Lock()
-	defer a.stagedOwnMu.Unlock()
-	if err := backup.HoldStagedVault(store.DefaultPath()); err != nil {
-		log.Printf("sync: the pending vault: %v", err)
+	if forgetSidecar {
+		a.refreshStagedOwn()
 	}
 }
 
@@ -3525,6 +3521,9 @@ type SyncPullLiveResult struct {
 	// passphrase (SyncAdoptVault), or for a restart that swaps the vault
 	// file and asks for it then. False = fully applied.
 	VaultRestartNeeded bool `json:"vault_restart_needed"`
+	// VaultWaits: no restart applies the secrets, only their passphrase does
+	// (auto-unlock is off).
+	VaultWaits bool `json:"vault_waits"`
 }
 
 // SyncPullLive applies a pulled profile WITHOUT a restart: the store is
@@ -3721,6 +3720,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		Device:             meta.Device,
 		UpdatedAt:          meta.UpdatedAt,
 		VaultRestartNeeded: restartNeeded,
+		VaultWaits:         restartNeeded && backup.StagedVaultWaits(store.DefaultPath()),
 	}, nil
 }
 
@@ -3741,15 +3741,11 @@ func (a *App) refreshStagedOwnLocked() bool {
 	if !backup.PendingVaultOnly(store.DefaultPath()) || backup.StagedVaultWaits(store.DefaultPath()) {
 		return true
 	}
+	var own []byte
+	var err error
 	if !a.vault.MaySealOwn() { // auto-unlock was switched off since
-		err := backup.HoldStagedVault(store.DefaultPath())
-		if err != nil {
-			log.Printf("sync: the pending vault: %v", err)
-		}
-		return err == nil
-	}
-	own, err := a.vault.SealOwnAccounts()
-	if err == nil {
+		err = backup.HoldStagedVault(store.DefaultPath())
+	} else if own, err = a.vault.SealOwnAccounts(); err == nil {
 		err = backup.UpdateStagedOwn(store.DefaultPath(), own)
 	}
 	if err == nil {
@@ -3788,7 +3784,8 @@ func (a *App) adoptWaitingVault(passphrase string) {
 	if !backup.StagedVaultWaits(store.DefaultPath()) {
 		return
 	}
-	if passphrase != "" && a.syncPullMu.TryLock() { // a pull under way brings its own
+	changed := backup.StagedVaultStale(store.DefaultPath(), creds.DefaultPath())
+	if passphrase != "" && !changed && a.syncPullMu.TryLock() { // a pull under way brings its own
 		warning, err := a.syncAdoptVaultLocked(passphrase)
 		a.syncPullMu.Unlock()
 		if err == nil {
@@ -3801,7 +3798,7 @@ func (a *App) adoptWaitingVault(passphrase string) {
 			log.Printf("sync: the vault pulled earlier: %v", err)
 		}
 	}
-	EventsEmit("sync_vault_waits", 0)
+	EventsEmit("sync_vault_waits", changed)
 }
 
 func (a *App) syncAdoptVaultLocked(passphrase string) (string, error) {
@@ -6315,6 +6312,8 @@ func (a *App) SshLaunchBrowser(forwardID, url string) (*BrowserLaunchResult, err
 	return nil, fmt.Errorf("forward %s is not active", forwardID)
 }
 
+var urlSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
 // forwardPageURL is a bookmark's address as a browser gets it. Bookmarks come
 // from catalogs and imports too, and anything but a web address would be a
 // program to start or an option of the browser.
@@ -6323,7 +6322,7 @@ func forwardPageURL(raw string) (string, error) {
 	if s == "" {
 		return "", nil // a blank page
 	}
-	if !strings.Contains(s, "://") {
+	if !urlSchemeRe.MatchString(s) {
 		s = "http://" + s
 	}
 	u, err := neturl.Parse(s)
