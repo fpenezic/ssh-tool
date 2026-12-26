@@ -7182,6 +7182,7 @@
         <strong>Pulled - the passwords and keys are not applied yet.</strong>
         The connections are already live. The vault that came with them is
         locked; type its passphrase now, or at the next {syncPending.state === "waits" ? "unlock" : "start"}.
+        {#if syncPending.changed}<strong>Passwords and keys you saved here since that pull are replaced then.</strong>{/if}
         <div style="margin-top:0.4rem">
           <button class="primary" onclick={async () => { await syncLoadPending(); if (syncPending.state && await syncState.askVaultPassphrase("", { waits: syncPending.state === "waits", changed: syncPending.changed })) await syncCheckStatus(); await syncLoadPending(); }}>Enter the passphrase</button>
         </div>

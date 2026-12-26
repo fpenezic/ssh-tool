@@ -3427,11 +3427,21 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 // machine that pulls it comes up in-sync); on failure it's rolled
 // back so the next attempt's guard math stays right.
 func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
-	return a.syncPush(askedNow(context.Background()), force)
+	return a.syncPush(askedNow(context.Background()), force, nil)
 }
 
-// syncPush: ctx says whether somebody pressed the button.
-func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, error) {
+var (
+	errPullPending   = errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
+	errNothingToPush = errors.New("a pull brought another state meanwhile, there is nothing left to push")
+)
+
+// syncPush: ctx says whether somebody pressed the button. still, if not nil, is
+// asked once more when no pull is under way: is there a reason to push?
+func (a *App) syncPush(ctx context.Context, force bool, still func() bool) (*syncer.PushResult, error) {
+	pending := func() bool { return !force && a.SyncVaultPending().State != "" }
+	if pending() { // before a VPN or a login is asked for
+		return nil, errPullPending
+	}
 	dav, phrase, err := a.syncClientFor(ctx, a.SyncConfigGet())
 	if err != nil {
 		return nil, err
@@ -3440,10 +3450,13 @@ func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, err
 	// Not in the middle of a pull: it brings the secrets first and then says
 	// which generation is here.
 	a.syncPullMu.Lock()
-	prevGen, pending := a.syncGeneration(), a.SyncVaultPending().State != ""
+	prevGen, refused, reason := a.syncGeneration(), pending(), still == nil || still()
 	a.syncPullMu.Unlock()
-	if pending && !force {
-		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
+	if refused {
+		return nil, errPullPending
+	}
+	if !reason {
+		return nil, errNothingToPush
 	}
 	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
 		appVersion, syncer.DefaultDevice(), prevGen, force,
@@ -3565,7 +3578,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	if a.vault.Status().Kind != creds.StatusUnlocked {
 		return nil, fmt.Errorf("unlock the vault first")
 	}
-	vaultWas := creds.SyncFingerprint(creds.DefaultPath())
+	vaultWas := creds.SharedFingerprint(creds.DefaultPath())
 
 	meta, err := syncer.FetchMeta(dav)
 	if err == syncer.ErrNotFound {
@@ -3803,7 +3816,7 @@ func (a *App) SyncVaultPending() PendingVault {
 	case backup.StagedVaultWaits(store.DefaultPath()):
 		p.State = "waits"
 	}
-	p.Changed = backup.StagedVaultWas(store.DefaultPath()) != creds.SyncFingerprint(creds.DefaultPath())
+	p.Changed = backup.StagedVaultWas(store.DefaultPath()) != creds.SharedFingerprint(creds.DefaultPath())
 	return p
 }
 
@@ -3815,7 +3828,7 @@ func (a *App) adoptWaitingVault(passphrase string) {
 		return
 	}
 	was := backup.StagedVaultWas(store.DefaultPath())
-	changed := was != creds.SyncFingerprint(creds.DefaultPath())
+	changed := was != creds.SharedFingerprint(creds.DefaultPath())
 	if passphrase != "" && !changed && a.syncPullMu.TryLock() { // a pull under way brings its own
 		warning, err := a.syncAdoptVaultLocked(passphrase, was)
 		a.syncPullMu.Unlock()

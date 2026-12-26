@@ -203,7 +203,8 @@ class SyncStateStore {
           return false;
         }
         await this.offerRestart(
-          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase.",
+          "The connections are up to date, the passwords and keys are not applied yet. They come with the next start, which asks for that passphrase." +
+            (changed ? " Passwords and keys you saved here since that pull are replaced then." : ""),
         );
         return false;
       }
