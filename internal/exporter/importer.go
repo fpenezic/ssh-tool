@@ -494,6 +494,15 @@ func Apply(
 			continue
 		}
 		sum.CredsCreated = append(sum.CredsCreated, c.Name)
+		if p, _ := c.Config["key_path"].(string); p != "" {
+			home, _ := os.UserHomeDir()
+			if err := carry.OnShare(p, home); err != nil {
+				cfg := maps.Clone(c.Config)
+				delete(cfg, "key_path")
+				c.Config = cfg
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("cred %s: the key file %v - cleared, set it in the credential", c.Name, err))
+			}
+		}
 		if opts.DryRun {
 			// Pretend the id stays so dry-run reporting (auth_ref
 			// resolution) doesn't claim everything is unresolved.
@@ -508,15 +517,6 @@ func Apply(
 		if c.FolderID != nil {
 			if mapped, ok := credFolderIDMap[*c.FolderID]; ok {
 				credFolderID = &mapped
-			}
-		}
-		if p, _ := c.Config["key_path"].(string); p != "" {
-			home, _ := os.UserHomeDir()
-			if err := carry.OnShare(p, home); err != nil {
-				cfg := maps.Clone(c.Config)
-				delete(cfg, "key_path")
-				c.Config = cfg
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("cred %s: the key file %v - cleared, set it in the credential", c.Name, err))
 			}
 		}
 		newCred, err := db.CreateCredential(store.NewCredential{
@@ -676,6 +676,9 @@ func Apply(
 		settings, droppedF := remapAuthRefInSettings(f.Settings, resolveAuthRef)
 		noteDropped(droppedF)
 		if opts.DryRun {
+			if f.Dynamic != nil { // for its warnings
+				remapDynCredRefs(f.Dynamic.Config, resolveAuthRef, sum, f.Name)
+			}
 			folderIDMap[f.ID] = f.ID // synthetic so children remap cleanly
 			continue
 		}
