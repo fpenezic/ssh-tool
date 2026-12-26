@@ -4439,6 +4439,17 @@ export function OpenNativeTerminal(kind) {
 }
 
 /**
+ * OpenTogether tells that the window starts (or is through with) opening
+ * several connections, one after the other: an answer given meanwhile is about
+ * all of them.
+ * @param {boolean} begin
+ * @returns {$CancellablePromise<void>}
+ */
+export function OpenTogether(begin) {
+    return $Call.ByID(1556909915, begin);
+}
+
+/**
  * OpenURL routes a URL to the system browser. Used by the xterm web-links
  * addon when the user clicks a URL in the terminal, and by any UI element
  * linking out.

@@ -34,6 +34,7 @@ var (
 // vpnLeftDown ends a connect that needed a VPN which is not to be connected
 // for it; why is one of the errors above.
 type vpnLeftDown struct {
+	id   string // of the profile
 	name string
 	why  error
 	held bool
@@ -42,8 +43,8 @@ type vpnLeftDown struct {
 func (e *vpnLeftDown) Error() string { return fmt.Sprintf("VPN %q %v", e.name, e.why) }
 func (e *vpnLeftDown) Unwrap() error { return e.why }
 
-// NotTried: see internal/bitwarden's notTried.
-func (e *vpnLeftDown) NotTried() bool { return true }
+// RetryAfter: see internal/bitwarden's notTried.
+func (e *vpnLeftDown) RetryAfter() (time.Duration, bool) { return 0, true }
 
 // Is: for what comes back on its own it is a VPN on hold, so there is no log
 // line for every try and a kept-up tunnel waits for the VPN instead of ending.
@@ -63,6 +64,56 @@ type heldVPN struct{ error }
 
 func (e *heldVPN) Unwrap() error        { return e.error }
 func (e *heldVPN) Is(target error) bool { return target == errLoginHeld }
+
+// mayAskItself: err is the No given to somebody else's try, and ctx began after
+// that answer.
+func mayAskItself(ctx context.Context, err error) bool {
+	var e *vpnLeftDown
+	if !errors.As(err, &e) || errors.Is(err, errVPNByHand) || comesBackOnItsOwn(ctx) {
+		return false
+	}
+	_, marked := sshlayer.AskedAt(ctx)
+	return marked && !vpnDeclinedFor(ctx, e.id)
+}
+
+// together is when the opening of several connections at once began, while any
+// is under way (OpenTogether).
+var together struct {
+	sync.Mutex
+	n     int
+	since time.Time
+}
+
+// OpenTogether tells that the window starts (or is through with) opening
+// several connections, one after the other: an answer given meanwhile is about
+// all of them.
+func (a *App) OpenTogether(begin bool) {
+	together.Lock()
+	defer together.Unlock()
+	switch {
+	case begin && (together.n == 0 || time.Since(together.since) > togetherAtMost):
+		together.n, together.since = 1, time.Now()
+	case begin:
+		together.n++
+	case together.n > 0:
+		together.n--
+	}
+}
+
+// togetherAtMost: a window that was closed meanwhile never says it is through.
+const togetherAtMost = 10 * time.Minute
+
+// askedNow marks ctx as something the user opens now, or with the others of an
+// OpenTogether.
+func askedNow(ctx context.Context) context.Context {
+	together.Lock()
+	n, since := together.n, together.since
+	together.Unlock()
+	if n > 0 && time.Since(since) <= togetherAtMost {
+		return sshlayer.AskedSince(ctx, since)
+	}
+	return sshlayer.AskedNow(ctx)
+}
 
 // vpnStaysDown is the reason to end a terminal's reconnects: the VPN it needs
 // stays down until the user does something, so more tries change nothing. Not
@@ -95,11 +146,13 @@ func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshl
 // sameAsker marks ctx as from is marked: opened by the user, or on its own, and
 // begun when that connect was.
 func sameAsker(ctx, from context.Context) context.Context {
-	outer := from
-	if o, ok := from.Value(sshlayer.ConnectCtxKey{}).(context.Context); ok && o != nil {
-		outer = o
+	outer, _ := from.Value(sshlayer.ConnectCtxKey{}).(context.Context)
+	if outer == nil && from.Done() != nil {
+		outer = from
 	}
-	ctx = context.WithValue(ctx, sshlayer.ConnectCtxKey{}, outer) // its Cancel ends a question
+	if outer != nil { // its Cancel ends a question; without one ctx's own does
+		ctx = context.WithValue(ctx, sshlayer.ConnectCtxKey{}, outer)
+	}
 	if began, ok := sshlayer.AskedAt(from); ok {
 		ctx = sshlayer.AskedSince(ctx, began)
 	}
@@ -237,7 +290,7 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 		return err
 	}
 	if vpnDeclinedFor(ctx, row.ID) {
-		return &vpnLeftDown{name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
+		return &vpnLeftDown{id: row.ID, name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
 	}
 	return a.askVPN(ctx, row)
 }
@@ -268,7 +321,7 @@ func (a *App) vpnByHand(row *store.NetworkProfile) error {
 		return nil
 	}
 	if now, err := a.db.GetNetworkProfile(row.ID); err == nil && now != nil && parsePolicy(now.ConfigJSON).OnDemand == onDemandManual {
-		return &vpnLeftDown{name: row.Name, why: errVPNByHand, held: true}
+		return &vpnLeftDown{id: row.ID, name: row.Name, why: errVPNByHand, held: true}
 	}
 	return nil
 }
@@ -312,7 +365,7 @@ func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 		if q.err == nil {
 			return nil
 		}
-		return &vpnLeftDown{name: row.Name, why: q.err, held: comesBackOnItsOwn(ctx)}
+		return &vpnLeftDown{id: row.ID, name: row.Name, why: q.err, held: comesBackOnItsOwn(ctx)}
 	case <-cancelled(ctx):
 		return context.Canceled
 	}

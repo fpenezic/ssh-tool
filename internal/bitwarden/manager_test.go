@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 )
@@ -386,8 +387,8 @@ func TestManagerUnsavedVaultOutlivesOldFile(t *testing.T) {
 
 type refusedDial struct{}
 
-func (refusedDial) Error() string  { return "the VPN stays down" }
-func (refusedDial) NotTried() bool { return true }
+func (refusedDial) Error() string                     { return "the VPN stays down" }
+func (refusedDial) RetryAfter() (time.Duration, bool) { return time.Minute, true }
 
 func TestNotTried(t *testing.T) {
 	for _, c := range []struct {
@@ -400,8 +401,21 @@ func TestNotTried(t *testing.T) {
 		{errors.New("HTTP 502"), false},
 		{nil, false},
 	} {
-		if got := notTried(c.err); got != c.want {
+		if _, got := notTried(c.err); got != c.want {
 			t.Errorf("%v: %v", c.err, got)
 		}
+	}
+}
+
+func TestLookedAt(t *testing.T) {
+	left := func(err error) time.Duration { return staleAfter - time.Since(lookedAt(err)) }
+	if d := left(refusedDial{}); d > time.Minute || d < 50*time.Second {
+		t.Errorf("not allowed: next look in %v", d)
+	}
+	if d := left(context.Canceled); d > 0 {
+		t.Errorf("cancelled: next look in %v", d)
+	}
+	if d := left(errors.New("HTTP 502")); d < staleAfter-time.Second {
+		t.Errorf("no answer: next look in %v", d)
 	}
 }

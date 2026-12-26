@@ -3,6 +3,7 @@
 // keyboard shortcut later). Each `open*` function tells App.svelte which
 // modal to render; the modals close themselves through these same flags.
 
+import { openTogether } from "./openTogether";
 import { askOpen } from "./askOpen";
 import { api, type Connection, type InheritableSettings } from "./api";
 import { treeSessions, terminalSessionRow } from "./treeSessions.svelte";
@@ -927,7 +928,10 @@ class ConnectionActionsStore {
 
   // Connect to many connections. Pushes a tab per success; failures
   // land in lastConnectError keyed by connectionID.
-  async connectMany(ids: string[]) {
+  connectMany(ids: string[]) {
+    return openTogether(() => this.connectAll(ids));
+  }
+  private async connectAll(ids: string[]) {
     // Disabled connections in the selection are skipped, with one note.
     const off = ids.filter((id) => tree.isConnectionDisabled(id));
     if (off.length > 0) {
@@ -1036,7 +1040,10 @@ class ConnectionActionsStore {
   // multi-select + Enter on a dynamic folder row). Same parallel
   // Promise.allSettled shape as connectMany so partial failures
   // don't block the rest.
-  async connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
+  connectDynamicMany(targets: Array<{ folderId: string; entryId: string }>) {
+    return openTogether(() => this.connectDynamicAll(targets));
+  }
+  private async connectDynamicAll(targets: Array<{ folderId: string; entryId: string }>) {
     // Disabled hosts are skipped, with one note.
     const off = targets.filter((t) => tree.isDynamicEntryDisabled(t.folderId, t.entryId));
     if (off.length > 0) {

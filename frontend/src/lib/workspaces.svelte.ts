@@ -19,6 +19,7 @@
 // The pane tree lives in paneSpec.ts and the per-session translation in
 // sessionSpec.ts, both shared with reopen-last-session.
 
+import { openTogether } from "./openTogether";
 import { askRestore } from "./askOpen";
 import { api, type Workspace } from "./api";
 import { paneTabs, sessions, view, type PaneTab } from "./stores.svelte";
@@ -342,7 +343,7 @@ class WorkspaceStore {
     try {
       // Bound for a new window: built hidden here, so they do not show up
       // in this window on the way.
-      const built = await this.restoreTabs(id, tabs, !!opts.newWindow);
+      const built = await openTogether(() => this.restoreTabs(id, tabs, !!opts.newWindow));
       if (opts.newWindow && built.length) {
         try {
           await detachTabsToWindow(built);

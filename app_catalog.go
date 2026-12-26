@@ -32,7 +32,6 @@ import (
 	"ssh-tool/internal/catalog"
 	"ssh-tool/internal/creds"
 	"ssh-tool/internal/resolver"
-	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
 
@@ -577,7 +576,7 @@ func (a *App) catalogSyncNow(id string, background bool) error {
 	a.setCatalogState(id, catStateSyncing, "")
 	rt := a.catRT()
 	rt.apply.Lock()
-	probeCtx := sshlayer.AskedNow(context.Background())
+	probeCtx := askedNow(context.Background())
 	if background {
 		probeCtx = withBackgroundStart(probeCtx)
 	}
