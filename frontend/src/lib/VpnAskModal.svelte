@@ -13,12 +13,24 @@
   const yes = () => { if (meant()) onRespond(["yes"]); };
   const no = () => { if (meant()) onRespond(null); };
   function onKey(e: KeyboardEvent) {
+    if (e.repeat && e.key !== "Tab") return; // held down since before
+    if (e.key === "Tab") { // stays between the two buttons
+      e.preventDefault();
+      const [first, last] = box ? [...box.querySelectorAll("button")] : [];
+      const at = document.activeElement;
+      (at === first || (at !== last && e.shiftKey) ? last : first)?.focus();
+      return;
+    }
     if (e.key === "Escape") { e.preventDefault(); no(); }
     // Asked by nobody here: Enter is most likely for the terminal.
     else if (e.key === "Enter" && !onItsOwn && e.target === box) { e.preventDefault(); yes(); }
   }
   let box: HTMLDivElement | undefined = $state();
-  $effect(() => box?.focus());
+  $effect(() => {
+    const was = document.activeElement as HTMLElement | null;
+    box?.focus();
+    return () => { if (was?.isConnected) was.focus(); };
+  });
 </script>
 
 <div class="overlay" role="dialog" aria-modal="true" aria-label="Connect VPN {name}?" tabindex="-1" bind:this={box} onkeydown={onKey}>

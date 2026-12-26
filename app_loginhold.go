@@ -123,6 +123,12 @@ func (a *App) ensureTunnelInBackground(ctx context.Context, row *store.NetworkPr
 	if err := a.vpnByHand(row); err != nil {
 		return nil, err
 	}
+	// The question before the lock: waiting for that has no Cancel.
+	if !onHold(row.ID) {
+		if err := a.mayStartVPN(withBackgroundStart(ctx), row); err != nil {
+			return nil, err
+		}
+	}
 	loginHolds.Lock()
 	mu := loginHolds.start[row.ID]
 	if mu == nil {
@@ -161,6 +167,13 @@ func holdStopped(id string) {
 	loginHolds.Lock()
 	defer loginHolds.Unlock()
 	loginHolds.m[id] = &loginHold{byUser: true, since: time.Now(), lastNote: time.Now()}
+}
+
+// onHold: background starts are refused, for whichever reason.
+func onHold(id string) bool {
+	loginHolds.Lock()
+	defer loginHolds.Unlock()
+	return loginHolds.m[id] != nil
 }
 
 func stoppedByUser(id string) bool {

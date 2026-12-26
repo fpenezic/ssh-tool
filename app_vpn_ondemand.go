@@ -133,7 +133,13 @@ func vpnStaysDown(err error) (string, bool) {
 // secretStoreDialer is wgDialerFor for a password server behind a VPN. connect
 // is the connect that needs the password (Background for a button in the app):
 // its requests carry a context of their own, which does not say who asked.
-func (a *App) secretStoreDialer(connect context.Context, profileID string) (sshlayer.ContextDialer, error) {
+//
+// A question comes before the request to serverURL, whose 30 seconds would run
+// out while it is read.
+func (a *App) secretStoreDialer(connect context.Context, profileID, serverURL string) (sshlayer.ContextDialer, error) {
+	if err := a.settleVPN(connect, profileID, serverURL); err != nil {
+		return nil, err
+	}
 	d, err := a.wgDialerForCtx(connect, profileID)
 	if err != nil {
 		return nil, err
@@ -195,14 +201,15 @@ func (a *App) settleVPN(ctx context.Context, profileID, baseURL string) error {
 	return c.Close()
 }
 
-// NetworkProfileSetOnDemand sets what happens when something needs the
-// profile's VPN while it is down: "", "ask" or "manual".
-func (a *App) NetworkProfileSetOnDemand(id, what string) (*NetworkProfileInfo, error) {
-	switch what {
-	case onDemandConnect, onDemandAsk, onDemandManual:
-	default:
-		return nil, fmt.Errorf("must be empty, %q or %q", onDemandAsk, onDemandManual)
-	}
+// profileEdits keeps two edits of single settings from writing back each other's
+// old value.
+var profileEdits sync.Mutex
+
+// editProfileConfig changes single keys of a profile's stored config and leaves
+// the others, kind included, as they are. edit is false when nothing changed.
+func (a *App) editProfileConfig(id string, edit func(m map[string]json.RawMessage) bool) (*store.NetworkProfile, error) {
+	profileEdits.Lock()
+	defer profileEdits.Unlock()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
@@ -216,16 +223,32 @@ func (a *App) NetworkProfileSetOnDemand(id, what string) (*NetworkProfileInfo, e
 			return nil, fmt.Errorf("bad config: %w", err)
 		}
 	}
-	if what == onDemandConnect {
-		delete(m, "on_demand")
-	} else {
-		m["on_demand"], _ = json.Marshal(what)
+	if !edit(m) {
+		return row, nil
 	}
 	out, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
-	updated, err := a.db.UpdateNetworkProfile(id, row.Name, string(out))
+	return a.db.UpdateNetworkProfile(id, row.Name, string(out))
+}
+
+// NetworkProfileSetOnDemand sets what happens when something needs the
+// profile's VPN while it is down: "", "ask" or "manual".
+func (a *App) NetworkProfileSetOnDemand(id, what string) (*NetworkProfileInfo, error) {
+	switch what {
+	case onDemandConnect, onDemandAsk, onDemandManual:
+	default:
+		return nil, fmt.Errorf("must be empty, %q or %q", onDemandAsk, onDemandManual)
+	}
+	updated, err := a.editProfileConfig(id, func(m map[string]json.RawMessage) bool {
+		if what == onDemandConnect {
+			delete(m, "on_demand")
+		} else {
+			m["on_demand"], _ = json.Marshal(what)
+		}
+		return true
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -289,8 +312,8 @@ func (a *App) mayStartVPN(ctx context.Context, row *store.NetworkProfile) error 
 	if err := a.vpnByHand(row); err != nil {
 		return err
 	}
-	if vpnDeclinedFor(ctx, row.ID) {
-		return &vpnLeftDown{id: row.ID, name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
+	if a.quitting() {
+		return &vpnLeftDown{id: row.ID, name: row.Name, why: errVPNNoAnswer, held: true}
 	}
 	return a.askVPN(ctx, row)
 }
@@ -304,6 +327,10 @@ const vpnNoHolds = 10 * time.Second
 func vpnDeclinedFor(ctx context.Context, id string) bool {
 	vpnAsks.Lock()
 	defer vpnAsks.Unlock()
+	return vpnDeclinedForLocked(ctx, id)
+}
+
+func vpnDeclinedForLocked(ctx context.Context, id string) bool {
 	no, ok := vpnAsks.no[id]
 	if !ok {
 		return false
@@ -341,6 +368,12 @@ func (a *App) vpnNeedsAnswer(id string) bool {
 
 func (a *App) askVPN(ctx context.Context, row *store.NetworkProfile) error {
 	vpnAsks.Lock()
+	// In one step with looking for the question: a No is noted before its
+	// question goes.
+	if vpnDeclinedForLocked(ctx, row.ID) {
+		vpnAsks.Unlock()
+		return &vpnLeftDown{id: row.ID, name: row.Name, why: errVPNDeclined, held: comesBackOnItsOwn(ctx)}
+	}
 	q := vpnAsks.m[row.ID]
 	if q == nil {
 		qctx, cancel := context.WithCancel(context.Background())
@@ -406,7 +439,11 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 			case <-wctx.Done():
 				return
 			case <-t.C:
-				if !a.vpnNeedsAnswer(row.ID) {
+				if a.quitting() {
+					q.cancel()
+					return
+				}
+				if !a.vpnNeedsAnswer(row.ID) || a.vpnByHand(row) != nil {
 					settled()
 					return
 				}
@@ -416,6 +453,8 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 	r, err := a.waitPrompt(wctx, id, ch)
 	a.unregisterPrompt(id) // before anybody goes on
 	switch {
+	case a.vpnByHand(row) != nil:
+		q.err = errVPNByHand // changed in the settings while the question stood
 	case err == nil:
 		vpnAsks.Lock()
 		vpnAsks.yes[row.ID] = time.Now()
@@ -427,7 +466,7 @@ func (a *App) runVPNAsk(ctx context.Context, q *vpnAsk, row *store.NetworkProfil
 	default:
 		q.err = errVPNNoAnswer
 	}
-	if q.err != nil && ctx.Err() == nil {
+	if q.err != nil && q.err != errVPNByHand && ctx.Err() == nil {
 		// Whatever comes back on its own does not ask again, as after a
 		// Disconnect; something the user opens does.
 		holdStopped(row.ID)

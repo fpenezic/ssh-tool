@@ -990,36 +990,29 @@ func (a *App) rememberGateway(id string, info json.RawMessage) {
 	if !complete && len(domains) == 0 {
 		return
 	}
-	row, err := a.db.GetNetworkProfile(id)
-	if err != nil || row == nil {
-		return
-	}
-	m := map[string]json.RawMessage{}
-	if json.Unmarshal([]byte(row.ConfigJSON), &m) != nil {
-		return
-	}
 	changed := false
-	set := func(key string, val []string) {
-		if len(val) == 0 {
-			if complete && m[key] != nil {
-				delete(m, key)
+	_, _ = a.editProfileConfig(id, func(m map[string]json.RawMessage) bool {
+		set := func(key string, val []string) {
+			if len(val) == 0 {
+				if complete && m[key] != nil {
+					delete(m, key)
+					changed = true
+				}
+				return
+			}
+			nb, _ := json.Marshal(val)
+			if string(m[key]) != string(nb) {
+				m[key] = nb
 				changed = true
 			}
-			return
 		}
-		nb, _ := json.Marshal(val)
-		if string(m[key]) != string(nb) {
-			m[key] = nb
-			changed = true
-		}
-	}
-	set("last_routes", routes)
-	set("last_domains", domains)
-	set("last_search_domains", search)
+		set("last_routes", routes)
+		set("last_domains", domains)
+		set("last_search_domains", search)
+		return changed
+	})
 	if !changed {
 		return
 	}
-	out, _ := json.Marshal(m)
-	_, _ = a.db.UpdateNetworkProfile(id, row.Name, string(out))
 	sharedRoutesInvalidate()
 }

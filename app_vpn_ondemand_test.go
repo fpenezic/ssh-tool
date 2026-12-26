@@ -266,3 +266,32 @@ func TestSameAskerKeepsTheDialsCancel(t *testing.T) {
 		t.Fatal("the closed tab's question stays")
 	}
 }
+
+// "Leave it down" chosen while the question stands is the answer.
+func TestLeaveItDownEndsTheQuestion(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	ch := make(chan error, 1)
+	go func() { ch <- a.mayStartVPN(askedNow(context.Background()), row) }()
+	id := question(t, a)
+	if _, err := a.NetworkProfileSetOnDemand(row.ID, onDemandManual); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.SshRespondAuthPrompt(id, []string{"yes"}, false) // a late click, or the question is gone
+	if err := soon(t, ch); !errors.Is(err, errVPNByHand) {
+		t.Fatal(err)
+	}
+}
+
+func TestQuitDoesNotWaitForAnAnswer(t *testing.T) {
+	a, row := vpnAskApp(t, onDemandAsk)
+	ch := make(chan error, 1)
+	go func() { ch <- a.mayStartVPN(askedNow(context.Background()), row) }()
+	question(t, a)
+	a.appClosing.Store(true)
+	if err := soon(t, ch); !errors.Is(err, errVPNNoAnswer) {
+		t.Fatal(err)
+	}
+	if err := a.mayStartVPN(askedNow(context.Background()), row); !errors.Is(err, errVPNNoAnswer) {
+		t.Fatalf("asked while quitting: %v", err)
+	}
+}
