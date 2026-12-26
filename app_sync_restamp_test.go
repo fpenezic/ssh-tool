@@ -178,6 +178,21 @@ func TestPulledVaultWithoutAutoUnlock(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// One that a stage left which failed halfway goes with auto-unlock as well.
+	if err := os.MkdirAll(pending, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pending, "own.sealed"), own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.lockVault(true)
+	if _, err := os.Stat(pending); !os.IsNotExist(err) {
+		t.Errorf("a copy is left: %v", err)
+	}
+	if err := v.Unlock("p", false); err != nil {
+		t.Fatal(err)
+	}
+
 	raw, err := os.ReadFile(other)
 	if err != nil {
 		t.Fatal(err)

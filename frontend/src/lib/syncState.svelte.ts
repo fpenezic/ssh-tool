@@ -209,7 +209,8 @@ class SyncStateStore {
       }
       try {
         const warning = await api.syncAdoptVault(pass);
-        if (waits) this.clear();
+        // Not a newer one that was announced while the question stood.
+        if (waits && !warning && (this.remoteAhead?.generation ?? 0) <= waits.generation) this.clear();
         if (warning) toast.err(warning, 15000);
         toast.ok("Passwords and keys applied. This machine's vault has the new passphrase now.", 6000);
         return true;
