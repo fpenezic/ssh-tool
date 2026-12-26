@@ -128,3 +128,23 @@ func TestProfileEditsKeepEachOther(t *testing.T) {
 		t.Fatalf("%s", now.ConfigJSON)
 	}
 }
+
+// Saving the form keeps a setting that was changed after it was opened.
+func TestProfileFormKeepsSingleSettings(t *testing.T) {
+	a := newDbTestApp(t)
+	row, err := a.db.CreateNetworkProfile("p", `{"mode":"always","on_demand":"ask"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.wgman, a.nbman = wg.NewManager(), tunnelhelper.NewManager(nil)
+	if _, err := a.NetworkProfileSetOnDemand(row.ID, onDemandManual); err != nil {
+		t.Fatal(err)
+	}
+	now, err := a.saveProfileForm(row.ID, "p2", `{"mode":"always"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsePolicy(now.ConfigJSON).OnDemand != onDemandManual || now.Name != "p2" {
+		t.Fatalf("%s %s", now.Name, now.ConfigJSON)
+	}
+}

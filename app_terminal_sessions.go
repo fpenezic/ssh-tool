@@ -744,7 +744,8 @@ func (a *App) withTargetClientLogin(ctx context.Context, connectionID string, fn
 			settings.Username = cred.DefaultUsername
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Two minutes for the connect, besides a VPN question on the way.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute+promptTimeout)
 	defer cancel()
 	sess, err := sshlayer.Connect(ctx, a.db, a.vault, settings, sshChanNullSink{},
 		a.makeHostKeyCallback(), a.makeAlgoLookup(), a.connectTimeout(), nil)
