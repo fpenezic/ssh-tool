@@ -90,7 +90,9 @@ func watchAlive(stop <-chan struct{}, refusal <-chan string, every time.Duration
 			return
 		case <-t.C:
 		case msg := <-refusal:
-			say(msg)
+			if noLogin.Load() { // else the user has asked again since
+				say(msg)
+			}
 			continue
 		}
 		if gate.waiting() || noLogin.Load() {
