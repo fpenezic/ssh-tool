@@ -73,24 +73,44 @@ func TestWatchAliveStopsAtARefusedLogin(t *testing.T) {
 	}
 }
 
-func TestCheckNowDoesNotWaitForTheTimer(t *testing.T) {
-	stop, done, check := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+// A request that was refused the login shows on the tab and stops the timers
+// without another try.
+func TestRefusedRequestIsNotTriedAgain(t *testing.T) {
+	stop, done, refusal := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 	t.Cleanup(func() { close(stop); <-done })
 	var noLogin atomic.Bool
-	said := make(chan string, 1)
+	said := make(chan string, 10)
+	pinged := make(chan struct{}, 100)
 	go func() {
 		defer close(done)
-		watchAlive(stop, check, time.Hour, nil, &noLogin, func(error) bool { return true },
-			func(context.Context) error { return errors.New("wrong password") }, func(string) {}, func(m string) { said <- m })
+		watchAlive(stop, refusal, time.Millisecond, nil, &noLogin, func(error) bool { return false },
+			func(context.Context) error { pinged <- struct{}{}; return nil }, func(string) {}, func(m string) { said <- m })
 	}()
-	checkNow(check)
-	checkNow(check) // a second one meanwhile does not block
-	select {
-	case m := <-said:
-		if m != "wrong password" || !noLogin.Load() {
-			t.Fatalf("%q, held %v", m, noLogin.Load())
+	hear := func(want string) {
+		t.Helper()
+		select {
+		case m := <-said:
+			if m != want {
+				t.Fatalf("%q, want %q", m, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("nothing said, want %q", want)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no check")
 	}
+	hear("") // the first answer
+	loginRefused(&noLogin, refusal, errors.New("wrong password"))
+	hear("wrong password")
+	time.Sleep(5 * time.Millisecond) // a ping that was under way
+	for len(pinged) > 0 {
+		<-pinged
+	}
+	select {
+	case <-pinged:
+		t.Fatal("tried again")
+	case m := <-said:
+		t.Fatalf("said %q", m)
+	case <-time.After(30 * time.Millisecond):
+	}
+	noLogin.Store(false) // the user asks again, and gets in
+	hear("")
 }

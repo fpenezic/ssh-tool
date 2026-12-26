@@ -231,9 +231,8 @@
     }
   }
 
-  const closing = new Set<string>();
   async function closeTab(tabId: string) {
-    if (closing.has(tabId)) return;
+    if (paneTabs.closing.has(tabId)) return;
     const tab = paneTabs.tabs.find((t) => t.tabId === tabId);
     if (!tab) return;
     const root = tab.root;
@@ -246,9 +245,9 @@
     const shown = [...sessionsToKill];
     // A session shown in another tab too (panes split into tabs) goes on there,
     // unless that one is on its way out as well.
-    closing.add(tabId);
+    paneTabs.closing.add(tabId);
     for (const t of paneTabs.tabs) {
-      if (!closing.has(t.tabId)) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
+      if (!paneTabs.closing.has(t.tabId)) for (const sid of tabSessionIdArr(t.tabId)) sessionsToKill.delete(sid);
     }
     // Snapshot reopenable connections before we kill anything, those that
     // go on in another tab included: Ctrl+Shift+T is about this tab. Only
@@ -289,15 +288,7 @@
       sessions.remove(sid);
     }
     paneTabs.removeTab(tabId);
-    closing.delete(tabId);
-    // Left to another tab above, whose pane was closed meanwhile.
-    for (const sid of shown) {
-      if (sessionsToKill.has(sid) || paneTabs.countLeavesForSession(sid) > 0) continue;
-      const sess = sessions.tabs.find((s) => s.sessionId === sid);
-      if (!sess) continue;
-      try { await endSession(sid, sess.kind); } catch {}
-      sessions.remove(sid);
-    }
+    paneTabs.closing.delete(tabId);
     if (paneTabs.tabs.length === 0) view.setTab("connections");
     // Focus follows the tab promoted to active (mirrors autoCloseSession).
     else focusActivePane();

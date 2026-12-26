@@ -2240,6 +2240,9 @@ class PaneTreeStore {
   // SFTP can split-share a session with the terminal pane, so closing one
   // shouldn't disconnect the underlying SSH session if any other leaf
   // still uses it.
+  // Tabs on their way out (TerminalArea's closeTab waits for their sessions to
+  // end): what they still show does not keep a session.
+  closing = new Set<string>();
   countLeavesForSession(sessionId: string): number {
     let n = 0;
     const walk = (node: PaneNode) => {
@@ -2249,7 +2252,7 @@ class PaneTreeStore {
         walk(node.a); walk(node.b);
       }
     };
-    for (const t of this.tabs) walk(t.root);
+    for (const t of this.tabs) if (!this.closing.has(t.tabId)) walk(t.root);
     return n;
   }
 
