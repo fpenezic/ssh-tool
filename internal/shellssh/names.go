@@ -141,7 +141,12 @@ func buildNames(entries []Entry) *names {
 // one is the shortest of the names that means a single entry, "" for none.
 func (n *names) one(all []string) string {
 	for _, a := range all {
-		if a = strings.ToLower(a); len(n.ids[a]) == 1 {
+		a = strings.ToLower(a)
+		asked := a
+		if ip := asAddress(a); ip != "" {
+			asked = ip // what ssh makes of it
+		}
+		if len(n.ids[a]) == 1 && len(n.ids[asked]) == 1 {
 			return a
 		}
 	}

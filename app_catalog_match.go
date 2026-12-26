@@ -798,7 +798,9 @@ func (m *matchCtx) plan(pairs [][2]string, a *App) *matchOps {
 		}
 		fex := layerKeys(m.layers[deref(f.RemoteUUID)])
 		for k, v := range o.connLayer[ids[0]] {
-			if fex[k] {
+			// shell_ssh weighs against a Sensitive nearer than itself: on the
+			// folder it would no longer count (resolver.ShellSSH).
+			if fex[k] || k == "shell_ssh" {
 				continue
 			}
 			same := true

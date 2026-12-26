@@ -153,6 +153,7 @@ type fakeApp struct {
 	ran     []string
 	ports   []uint16
 	route   string
+	ask     func(Route) bool
 	dialing func(context.Context) error
 }
 
@@ -162,14 +163,27 @@ func (f *fakeApp) Entries() ([]Entry, error) {
 	return f.entries, nil
 }
 
-func (f *fakeApp) Allow(_ context.Context, _ *Shell, e Entry) error {
-	if f.allow != nil {
-		return f.allow(e)
+func (f *fakeApp) Check(e Entry) error {
+	f.mu.Lock()
+	allow := f.allow
+	f.mu.Unlock()
+	if allow != nil {
+		return allow(e)
 	}
 	return nil
 }
 
-func (f *fakeApp) Dial(ctx context.Context, _ Entry, user string, port uint16) (Conn, error) {
+func (f *fakeApp) Ask(_ context.Context, _ *Shell, _ Entry, r Route) (bool, error) {
+	f.mu.Lock()
+	ask := f.ask
+	f.mu.Unlock()
+	if ask != nil {
+		return ask(r), nil
+	}
+	return false, nil
+}
+
+func (f *fakeApp) Dial(ctx context.Context, _ Entry, _ Route, user string, port uint16) (Conn, error) {
 	f.mu.Lock()
 	f.ports = append(f.ports, port)
 	f.mu.Unlock()
@@ -188,10 +202,10 @@ func (f *fakeApp) Dial(ctx context.Context, _ Entry, user string, port uint16) (
 	return Conn{Client: c, Close: func() { _ = c.Close() }}, nil
 }
 
-func (f *fakeApp) Route(e Entry) (string, error) {
+func (f *fakeApp) Route(Entry) (Route, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.route, nil
+	return Route{Key: f.route}, nil
 }
 
 func (f *fakeApp) Ran(_ *Shell, e Entry, user, cmd string) {
@@ -449,7 +463,7 @@ func dialer(app *fakeApp, n *atomic.Int32, wait time.Duration) dialFunc {
 		case <-ctx.Done():
 			return Conn{}, ctx.Err()
 		}
-		return app.Dial(ctx, Entry{}, "", 0)
+		return app.Dial(ctx, Entry{}, Route{}, "", 0)
 	}
 }
 
@@ -538,13 +552,26 @@ func TestPoolCancel(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _, _, _ = p.channel(ctx, "k", "session", nil, dialer(app, n, 200*time.Millisecond)) })
-	time.Sleep(50 * time.Millisecond)
+	both := func(n int) {
+		for range 200 {
+			p.mu.Lock()
+			d := p.dials["k"]
+			in := d != nil && d.waiters == n
+			p.mu.Unlock()
+			if in {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Errorf("never %d waiting", n)
+	}
+	both(1)
 	wg.Go(func() {
 		if _, _, _, err := p.channel(context.Background(), "k", "session", nil, dialer(app, n, 200*time.Millisecond)); err != nil {
 			t.Errorf("the other one: %v", err)
 		}
 	})
-	time.Sleep(50 * time.Millisecond)
+	both(2)
 	cancel()
 	wg.Wait()
 	if n.Load() != 2 {
@@ -614,6 +641,10 @@ func TestSameNames(t *testing.T) {
 			t.Errorf("%s: %q %v", typed, e.ID, err)
 		}
 	}
+	num := buildNames([]Entry{{"1", "123", nil}, {"2", "0.0.0.123", nil}})
+	if a := num.unique(num.entries["1"]); a != "123." {
+		t.Errorf("a number that is another's address: %s", a)
+	}
 	for typed, want := range map[string]string{"db": "\n  db.\n  db.alder", "web.alder": "\n  web.alder.\n  web.alder.customers", "twin": "rename one"} {
 		if _, err := n.find(typed); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", typed, err)
@@ -668,7 +699,7 @@ func TestPoolSilentConnection(t *testing.T) {
 	p.silent = 200 * time.Millisecond
 	mute := func(ctx context.Context) (Conn, error) {
 		if n.Add(1) > 1 {
-			return app.Dial(ctx, Entry{}, "", 0)
+			return app.Dial(ctx, Entry{}, Route{}, "", 0)
 		}
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -815,7 +846,9 @@ func TestWSLEnter(t *testing.T) {
 
 // The terminal is resized over and over while the app still asks something.
 func TestRequestsDoNotBlock(t *testing.T) {
-	in := &ahead{more: sync.NewCond(&sync.Mutex{}), interrupt: func() {}, over: make(chan struct{}), Channel: quiet{}}
+	over := make(chan struct{})
+	defer close(over)
+	in := &ahead{more: sync.NewCond(&sync.Mutex{}), interrupt: func() {}, over: make(chan struct{}), Channel: quiet{over: over}}
 	reqs := make(chan *ssh.Request)
 	out := in.watch(reqs)
 	reqs <- &ssh.Request{Type: "pty-req"}
@@ -841,9 +874,12 @@ func TestRequestsDoNotBlock(t *testing.T) {
 	close(reqs)
 }
 
-type quiet struct{ ssh.Channel }
+type quiet struct {
+	ssh.Channel
+	over chan struct{}
+}
 
-func (quiet) Read([]byte) (int, error) { select {} }
+func (q quiet) Read([]byte) (int, error) { <-q.over; return 0, io.EOF }
 
 // What is left unread does not stay behind in the app.
 func TestUnreadInput(t *testing.T) {
@@ -858,5 +894,68 @@ func TestUnreadInput(t *testing.T) {
 	}
 	if n := runtime.NumGoroutine(); n > before+3 {
 		t.Errorf("%d goroutines, %d before", n, before)
+	}
+}
+
+// The connection was edited, or the vault locked, while the user read the
+// question: it is asked again about what it is now, or refused.
+func TestLooksAgainAfterAsking(t *testing.T) {
+	r := newRig(t, 10)
+	var asked []string
+	yes := map[string]bool{}
+	r.app.ask = func(rt Route) bool {
+		if yes[rt.Key] {
+			return false
+		}
+		asked = append(asked, rt.Key)
+		yes[rt.Key] = true
+		r.app.mu.Lock()
+		r.app.route = "edited"
+		r.app.mu.Unlock()
+		return true
+	}
+	r.want(r.sh("ssh app1 'echo a'; ssh app1 'echo b'"), "a\nb\n", 0)
+	if fmt.Sprint(len(asked), asked) != "2 [ edited]" {
+		t.Errorf("asked about %q", asked)
+	}
+	r.app.ask = func(Route) bool {
+		r.app.mu.Lock()
+		r.app.allow = func(Entry) error { return errors.New("locked meanwhile") }
+		r.app.mu.Unlock()
+		return true
+	}
+	if got := r.sh("ssh app1 'echo c'"); got.out != "" || !strings.Contains(got.err, "locked meanwhile") {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestForwardStaysWithItsConnection(t *testing.T) {
+	to := &request{host: "app1"}
+	was := func(string) (Entry, error) { return Entry{ID: "old"}, nil }
+	now := func(string) (Entry, error) { return Entry{ID: "new"}, nil }
+	_, _ = to.target(was)
+	if e, _ := to.target(now); e.ID != "old" {
+		t.Errorf("moved to %s", e.ID)
+	}
+}
+
+func TestOddHelperPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a$HOME `b` 100%h \"q\"")
+	if onWindows {
+		t.Skip("no such path")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tool := filepath.Join(dir, "x")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho REACHED-$1 >&2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(t.TempDir(), "c")
+	if err := os.WriteFile(conf, []byte("Host h\n ProxyCommand "+proxyPath(tool)+" %h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := exec.Command("ssh", "-F", conf, "h").CombinedOutput(); !strings.Contains(string(out), "REACHED-h") {
+		t.Errorf("%s", out)
 	}
 }

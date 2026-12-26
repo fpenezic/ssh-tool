@@ -18,6 +18,7 @@
   import TagInput from "./TagInput.svelte";
   import { isMobile } from "./platform";
   import { shellReachInherited } from "./shellReach";
+  import { shellSshSetting } from "./shellReach.svelte";
   import { toast } from "./toast.svelte";
   import { tunnels } from "./tunnels.svelte.ts";
   import { writeClipboard, readClipboard } from "./clipboard";
@@ -2517,6 +2518,7 @@
     const id = conn?.id;
     void tree.connections;
     void tree.folders;
+    void shellSshSetting.changes;
     shellName = "";
     if (!id || isMobile) return;
     let stale = false; // the tree changed again meanwhile

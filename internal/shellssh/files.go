@@ -302,7 +302,7 @@ func (f *files) writeConfigs(n *names) error {
 	if err := f.write(filepath.Join(f.rc(), "hosts"), hosts); err != nil {
 		return err
 	}
-	proxy := quote(filepath.ToSlash(f.helper)) + " " + client.ProxyFlag
+	proxy := proxyPath(filepath.ToSlash(f.helper)) + " " + client.ProxyFlag
 	part := func(n int) string { return filepath.Join(f.dir, "config-"+strconv.Itoa(n)) }
 	conf, more := configFor(patterns, proxy, filepath.ToSlash(f.known()), userConfigs(), func(n int) string { return filepath.ToSlash(part(n)) })
 	for i, s := range more {
@@ -325,6 +325,15 @@ func (f *files) writeConfigs(n *names) error {
 	// the Windows disk every file looks like that to Linux.
 	conf, _ = configFor(patterns, proxy, "", unixConfigs, nil)
 	return f.write(filepath.Join(f.wsl(), "config"), conf)
+}
+
+// proxyPath is a path in a ProxyCommand: ssh looks for %h and the like in it,
+// and on Unix a shell reads it.
+func proxyPath(p string) string {
+	if !onWindows {
+		p = strings.NewReplacer(`\`, `\\`, "$", `\$`, "`", "\\`", `"`, `\"`).Replace(p)
+	}
+	return `"` + strings.ReplaceAll(p, "%", "%%") + `"`
 }
 
 func (f *files) write(path, s string) error {
