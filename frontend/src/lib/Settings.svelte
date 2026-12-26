@@ -63,7 +63,7 @@
   let localShellDir = $state("");
   // ssh, scp and git in the local shell through the app (app_shellssh.go).
   let shellSsh = $state(false);
-  let shellSshSaved: boolean | null = null; // null until read or first saved
+  let shellSshSaved = $state<boolean | null>(null); // null until read, and no switch before
   let shellSshSaves = Promise.resolve();
   let shellSshRev = 0;
   function saveShellSsh(on: boolean) {
@@ -75,7 +75,7 @@
         shellSshSaved = on;
         shellSshSetting.changes++;
       } catch (e) {
-        if (rev === shellSshRev) shellSsh = shellSshSaved ?? !on;
+        if (rev === shellSshRev) shellSsh = !!shellSshSaved;
         toast.err(`Not saved: ${errMsg(e)}`);
       }
     });
@@ -4331,7 +4331,7 @@
     </p>
 
     <div class="np-h3 np-sp-head">
-      <Switch checked={shellSsh} label="Connections in the local shell" onchange={saveShellSsh} />
+      <Switch checked={shellSsh} disabled={shellSshSaved === null} label="Connections in the local shell" onchange={saveShellSsh} />
       <h3>Connections in the local shell</h3>
     </div>
     <p class="hint">

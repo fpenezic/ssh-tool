@@ -941,8 +941,8 @@ func TestForwardStaysWithItsConnection(t *testing.T) {
 
 func TestOddHelperPath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a$HOME `b` 100%h \"q\"")
-	if onWindows {
-		t.Skip("no such path")
+	if _, err := exec.LookPath("ssh"); err != nil || onWindows {
+		t.Skip("no ssh, or no such path")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
