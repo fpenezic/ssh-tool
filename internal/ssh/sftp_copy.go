@@ -524,17 +524,18 @@ func (c *copier) run() (err error) {
 			closing = append(closing, d)
 		}
 	}
+	onProgress := perFolder(c.onProgress)
 	prog := DirProgress{FilesTotal: len(c.files), BytesTotal: c.bytes}
 	for i, it := range c.files {
 		prog.CurrentPath, prog.FilesDone = it.rel, i
-		c.onProgress(prog)
+		onProgress(prog)
 		if err := c.onlyOne(done, it.dst); err != nil {
 			return err
 		}
 		base := prog.BytesDone
 		n, err := c.file(it.src, it.dst, it.fresh, func(w, _ int64) {
 			prog.BytesDone = base + w
-			c.onProgress(prog)
+			onProgress(prog)
 		})
 		prog.BytesDone = base + n
 		if err != nil {
@@ -542,6 +543,6 @@ func (c *copier) run() (err error) {
 		}
 	}
 	prog.CurrentPath, prog.FilesDone = "", len(c.files)
-	c.onProgress(prog)
+	onProgress(prog)
 	return nil
 }

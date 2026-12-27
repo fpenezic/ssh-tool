@@ -670,6 +670,19 @@ type DirProgress struct {
 	CurrentPath string `json:"current_path"`
 }
 
+// perFolder limits what a folder reports to one every progressEvery, besides
+// the first and the one at the end: every file brings events of its own, and
+// small ones come by the hundred in a second.
+func perFolder(onProgress func(DirProgress)) func(DirProgress) {
+	var last time.Time
+	return func(p DirProgress) {
+		if now := time.Now(); now.Sub(last) >= progressEvery || p.FilesDone == p.FilesTotal {
+			last = now
+			onProgress(p)
+		}
+	}
+}
+
 // SftpDownloadDir mirrors a remote directory tree into a local one.
 // Walks the remote tree first to learn the total file count + byte
 // count for accurate progress, then downloads sequentially. Symlinks
@@ -767,6 +780,7 @@ func (s *Session) SftpDownloadDir(remoteRoot, localRoot string, onProgress func(
 		}
 	}
 
+	onProgress = perFolder(onProgress)
 	prog := DirProgress{FilesTotal: len(items), BytesTotal: totalBytes}
 	for i, it := range items {
 		select {
@@ -859,6 +873,7 @@ func uploadDir(cli *sftp.Client, localRoot, remoteRoot string, onProgress func(D
 	}
 
 	skipped := 0
+	onProgress = perFolder(onProgress)
 	prog := DirProgress{FilesTotal: len(items), BytesTotal: totalBytes}
 	for i, it := range items {
 		select {
