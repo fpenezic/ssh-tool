@@ -223,16 +223,17 @@
   }
 
   async function run() {
+    const servers = (scope.showSnapshot && snap?.picked) || picks; // the report has them all, found again or not
     running = true;
     runErr = "";
     try {
       const results = await api.gatherFacts({
-        connection_ids: scope.folderId ? await folderHostIdsLoaded([scope.folderId]) : (await resolveNow(picks)).ids,
+        connection_ids: scope.folderId ? await folderHostIdsLoaded([scope.folderId]) : (await resolveNow(servers)).ids,
         facts: pickedKeys,
         custom: custom.trim(),
         timeout_seconds: timeout,
       });
-      snap = { at: Date.now(), facts: [...pickedKeys, ...(custom.trim() ? ["custom"] : [])], results: results ?? [], picked: scope.folderId ? undefined : picks };
+      snap = { at: Date.now(), facts: [...pickedKeys, ...(custom.trim() ? ["custom"] : [])], results: results ?? [], picked: scope.folderId ? undefined : servers };
       if (snap.results.length) {
         await fleet.saveSnapshot(store, snap);
         api.settingsSet(`fleet_facts_last:${store}`, JSON.stringify({ preset, facts: pickedKeys, custom: custom.trim(), timeout })).catch(console.warn);

@@ -189,8 +189,8 @@
   // Saving under the name of a snippet that is there replaces it.
   const replaces = $derived(
     // Names are not unique: the one that was opened, under its own name.
-    saved && saved.snippet.name === snippetName.trim() && availableSnippets.find((s) => s.id === saved.snippet.id)
-    || availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
+    saved?.snippet.name === snippetName.trim() ? saved.snippet
+    : availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
 
   function serversToSave(): SnippetTargets | undefined {
     const timeout_seconds = timeoutSeconds === 60 ? undefined : timeoutSeconds || undefined;
@@ -213,6 +213,7 @@
     }
     saving = true;
     try {
+      await ensureSnippetsLoaded(); // whether the name is taken
       const old = replaces;
       const input: SnippetInput = {
         connection_id: null,

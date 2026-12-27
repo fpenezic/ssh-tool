@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
@@ -66,6 +67,8 @@ func (a *App) FactsCatalog() FactsCatalogInfo {
 
 func factsHistKey(folderID string) string { return "fleet_facts_hist:" + folderID }
 
+var factsMu sync.Mutex
+
 // factsPicked stands for hand-picked hosts where a folder id is meant. Only
 // their last run is kept.
 const factsPicked = "_"
@@ -119,6 +122,9 @@ func (a *App) FactsLatest() (map[string]FactsRun, error) {
 // FactsSaveRun appends a run to the folder's history (keeping the last
 // FactsHistoryMax) and makes it the folder's latest report.
 func (a *App) FactsSaveRun(folderID string, run FactsRun) error {
+	// History and latest are two rows: not mixed with another save's.
+	factsMu.Lock()
+	defer factsMu.Unlock()
 	hist, err := a.FactsHistory(folderID)
 	if err != nil {
 		return err
@@ -140,6 +146,8 @@ func (a *App) FactsSaveRun(folderID string, run FactsRun) error {
 // FactsDeleteRun drops one stored run (a test run, a run on the wrong
 // hosts); the latest report follows the history.
 func (a *App) FactsDeleteRun(folderID string, at int64) error {
+	factsMu.Lock()
+	defer factsMu.Unlock()
 	hist, err := a.FactsHistory(folderID)
 	if err != nil {
 		return err

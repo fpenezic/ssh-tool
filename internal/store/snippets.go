@@ -46,7 +46,7 @@ func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
 	if connectionID != nil {
 		rows, err = d.conn.Query(`
 			SELECT id, connection_id, name, body, tags_json, use_count,
-			       last_used_at, created_at, updated_at
+			       last_used_at, created_at, updated_at, `+snippetTargetsCol+`
 			FROM snippets
 			WHERE connection_id IS NULL OR connection_id = ?
 			ORDER BY (last_used_at IS NULL), last_used_at DESC, name
@@ -54,7 +54,7 @@ func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
 	} else {
 		rows, err = d.conn.Query(`
 			SELECT id, connection_id, name, body, tags_json, use_count,
-			       last_used_at, created_at, updated_at
+			       last_used_at, created_at, updated_at, ` + snippetTargetsCol + `
 			FROM snippets
 			ORDER BY (last_used_at IS NULL), last_used_at DESC, name
 		`)
@@ -67,9 +67,9 @@ func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
 	out := make([]Snippet, 0, 32)
 	for rows.Next() {
 		var s Snippet
-		var tagsJSON string
+		var tagsJSON, targets string
 		if err := rows.Scan(&s.ID, &s.ConnectionID, &s.Name, &s.Body, &tagsJSON,
-			&s.UseCount, &s.LastUsedAt, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			&s.UseCount, &s.LastUsedAt, &s.CreatedAt, &s.UpdatedAt, &targets); err != nil {
 			return nil, err
 		}
 		if tagsJSON != "" {
@@ -78,30 +78,21 @@ func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
 		if s.Tags == nil {
 			s.Tags = []string{}
 		}
+		s.Targets = parseSnippetTargets(targets)
 		out = append(out, s)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	targets, err := d.SettingsWithPrefix(snippetTargetsPrefix)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		out[i].Targets = parseSnippetTargets(targets[out[i].ID])
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (d *DB) GetSnippet(id string) (*Snippet, error) {
 	var s Snippet
-	var tagsJSON string
+	var tagsJSON, targets string
 	err := d.conn.QueryRow(`
 		SELECT id, connection_id, name, body, tags_json, use_count,
-		       last_used_at, created_at, updated_at
+		       last_used_at, created_at, updated_at, `+snippetTargetsCol+`
 		FROM snippets WHERE id = ?
 	`, id).Scan(&s.ID, &s.ConnectionID, &s.Name, &s.Body, &tagsJSON,
-		&s.UseCount, &s.LastUsedAt, &s.CreatedAt, &s.UpdatedAt)
+		&s.UseCount, &s.LastUsedAt, &s.CreatedAt, &s.UpdatedAt, &targets)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("snippet %s not found", id)
@@ -114,11 +105,7 @@ func (d *DB) GetSnippet(id string) (*Snippet, error) {
 	if s.Tags == nil {
 		s.Tags = []string{}
 	}
-	raw, _, err := d.GetSetting(snippetTargetsPrefix + id)
-	if err != nil {
-		return nil, err
-	}
-	s.Targets = parseSnippetTargets(raw)
+	s.Targets = parseSnippetTargets(targets)
 	return &s, nil
 }
 

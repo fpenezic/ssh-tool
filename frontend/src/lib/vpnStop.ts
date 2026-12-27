@@ -5,8 +5,7 @@ import { showConfirm } from "./confirmModal.svelte.ts";
  *  and asks. Nothing goes through it: true at once. */
 export async function askVpnStop(np: NetworkProfileInfo, pause = false): Promise<boolean> {
   if (!np.status.running) return true;
-  // It cannot say what is cut: no reason to refuse the Disconnect.
-  const users = await api.networkProfileUsers(np.id).catch(() => []) ?? [];
+  const users = await api.networkProfileUsers(np.id).then((u) => u ?? [], () => ["it could not be found out what"]);
   if (!users.length) return true;
   const shown = users.slice(0, 12);
   if (users.length > shown.length) shown.push(`and ${users.length - shown.length} more`);

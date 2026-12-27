@@ -18,6 +18,7 @@
     void savedCommands.load();
     // A pull brings other snippets, a match moves their servers.
     const offs = ["profile_reloaded", "catalog_changed"].map((e) => EventsOn(e, () => { void savedCommands.load(); }));
+    offs.push(EventsOn("profile_reloaded", () => fleet.forgetAllFacts()));
     return () => offs.forEach((off) => off());
   });
 </script>
