@@ -386,6 +386,7 @@
   .controls.hidden { visibility: hidden; }
   .play {
     width: 2.2rem;
+    padding-inline: 0;
     text-align: center;
   }
   .time {

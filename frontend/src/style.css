@@ -118,9 +118,9 @@ html {
 
 /* Override the on-accent contrast when the theme is light:
    buttons / pills use bright accent fills, so the label needs to
-   be white (not the light base, which would disappear). */
-html.theme-light,
-html.theme-hc {
+   be white (not the light base, which would disappear). High contrast
+   keeps the dark palette's pale fills, so it keeps the dark label too. */
+html.theme-light {
     --on-accent: #ffffff;
 }
 
@@ -344,12 +344,16 @@ html, body {
     background: var(--surface1);
 }
 :where(button:disabled) {
-    opacity: 0.5;
     cursor: default;
 }
 :where(footer > button, [class*="actions"] > button, .controls > button, button.primary, button.danger, button.plain) {
     padding: 0.35rem 0.8rem;
     border-radius: var(--r-sm);
+}
+/* Not on every disabled button: menu items and state labels grey
+   themselves, or are meant to be read while disabled. */
+:where(:is(footer > button, [class*="actions"] > button, .controls > button, button.primary, button.danger, button.plain):disabled) {
+    opacity: 0.5;
 }
 :where(button.primary) {
     background: var(--primary);

@@ -287,7 +287,7 @@
     padding: 4px 6px; padding-left: calc(6px + var(--depth, 1) * 14px);
   }
   .entry:hover { background: var(--hover, rgba(255,255,255,0.06)); }
-  .entry.sel { background: var(--accent-soft, rgba(120,150,255,0.18)); }
+  .entry.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .entry .title { font-size: var(--fs-md); }
   .entry .sub { font-size: var(--fs-sm); opacity: 0.6; }
   .field-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }

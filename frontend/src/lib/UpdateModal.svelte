@@ -435,7 +435,7 @@
   .secondary:hover { background: var(--surface1); }
   .primary { background: var(--primary); color: var(--on-accent); border-color: var(--blue); }
   .primary:hover { background: #74a8ee; }
-  .primary:disabled { background: var(--surface1); color: var(--overlay0); border-color: var(--surface1); cursor: not-allowed; }
+  .primary:disabled { background: var(--surface1); color: var(--overlay0); border-color: var(--surface1); cursor: not-allowed; opacity: 1; }
   .staged {
     padding: 0.5rem 1rem;
     font-size: var(--fs-sm);
