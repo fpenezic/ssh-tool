@@ -34,6 +34,14 @@ describe("rateBps", () => {
     expect(rateBps(s, 5000)).toBe(0);
   });
 
+  it("stays short and right when events come every millisecond", () => {
+    const pts: Array<[number, number]> = [];
+    for (let t = 0; t <= 6000; t++) pts.push([t, t * 300_000]);
+    const s = feed(pts);
+    expect(s.length).toBeLessThanOrEqual(64);
+    expect(rateBps(s, 6000)).toBeCloseTo(300_000_000, -7);
+  });
+
   it("keeps the window bounded", () => {
     const pts: Array<[number, number]> = [];
     for (let t = 0; t <= 60000; t += 100) pts.push([t, t]);

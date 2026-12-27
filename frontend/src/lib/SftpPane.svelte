@@ -48,11 +48,10 @@
   // Wall clock for the speed readout. Ticks only while a transfer is
   // running, so a stalled one decays to 0 even though no progress event
   // arrives to trigger a re-render.
-  let now = $state(Date.now());
   const isRunning = (t: ActiveTransfer) => !t.finishedAt && !t.err && !t.cancelled;
   $effect(() => {
     if (!kept.transfers.some(isRunning)) return;
-    const h = setInterval(() => { now = Date.now(); }, 500);
+    const h = setInterval(() => { kept.now = Date.now(); }, 500);
     return () => clearInterval(h);
   });
   const eventUnsubs: Array<() => void> = [];
@@ -429,7 +428,7 @@
       if (over) return;
       over = p.done;
       const at = Date.now();
-      now = at;
+      kept.now = at;
       kept.transfers = kept.transfers.map((x) =>
         x.id === transferId
           ? {
@@ -439,7 +438,7 @@
                 : { samples: pushSample(x.samples, { t: at, bytes: p.bytes }) }),
               finishedAt: p.done ? at : x.finishedAt,
               // The last event can come without the counts.
-              bytes: p.done && !p.bytes ? x.bytes : p.bytes,
+              bytes: p.done && !p.bytes ? (p.err ? x.bytes : x.total || x.bytes) : p.bytes,
               total: p.total || x.total,
               // The end of a cancelled one is no error; one that got through
               // before the cancel did, or failed otherwise, is not cancelled.
@@ -629,7 +628,7 @@
       bytes: t.bytes, total: t.total, samples: t.samples,
       running: isRunning(t), failed: !!t.err || !!t.cancelled,
     })),
-    now,
+    kept.now,
   ));
 
   function cancelAll() {
@@ -667,7 +666,7 @@
       const moved = t.bytes - (t.startBytes ?? 0);
       return secs > 0 && moved > 0 ? ` · avg ${fmtSize(moved / secs)}/s` : "";
     }
-    const bps = rateBps(t.samples, now);
+    const bps = rateBps(t.samples, kept.now);
     if (bps === null) return "";
     const eta = etaSeconds(t.bytes, t.total, bps);
     return ` · ${fmtSize(bps)}/s` + (eta !== null ? ` · ${fmtEta(eta)} left` : "");

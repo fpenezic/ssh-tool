@@ -1,7 +1,7 @@
 // Transfer speed and ETA from the sftp_progress event stream.
 //
-// The backend emits progress every 100 ms or 256 KB, whichever comes
-// first. The rate is measured over a sliding window rather than between
+// The backend emits progress every 100 ms, a folder also with every file.
+// The rate is measured over a sliding window rather than between
 // two consecutive events: SFTP writes arrive in bursts, and the gap
 // between two events swings the instantaneous figure by an order of
 // magnitude. Three seconds is long enough to be readable and short
@@ -10,6 +10,9 @@
 export type RateSample = { t: number; bytes: number };
 
 const WINDOW_MS = 3000;
+// Samples closer than this take the place of the last one: the list is copied
+// with every event.
+const MIN_GAP_MS = 50;
 // Below this span the figure is noise; show nothing rather than a
 // number that jumps on every event.
 const MIN_SPAN_MS = 500;
@@ -18,7 +21,8 @@ const MIN_SPAN_MS = 500;
 // window. The newest sample older than the window is kept as the anchor,
 // so the measured span always covers the full window once it exists.
 export function pushSample(samples: RateSample[], s: RateSample, windowMs = WINDOW_MS): RateSample[] {
-  const out = [...samples, s];
+  const close = samples.length > 1 && s.t - samples[samples.length - 2].t < MIN_GAP_MS;
+  const out = [...(close ? samples.slice(0, -1) : samples), s];
   while (out.length > 2 && out[1].t <= s.t - windowMs) out.shift();
   return out;
 }

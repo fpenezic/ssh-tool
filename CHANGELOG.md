@@ -114,6 +114,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Files (SFTP)
 
+- **Large files on a fast network no longer freeze the window.** While one was copied, the app redrew its progress over a thousand times a second, and Cancel came too late.
 - **A file browser that moves keeps its place.** Splitting a pane or dropping its tab into another one started it in the home folder again, dropped unsaved text and lost the row of a running transfer, with its Cancel.
 - **View reads the file again**, also when it is the one already shown. Before, the preview kept the old text after the file had changed on the server. Unsaved edits ask first.
 - **Copy to another server.** Select files and folders in the file browser and use **Copy to server...**, or drag them into another server's file browser. The data goes through your computer without being stored there, so the servers need no connection to each other. Files keep their permissions, and you are asked before anything is replaced. Before, such a drag did nothing and did not say so.

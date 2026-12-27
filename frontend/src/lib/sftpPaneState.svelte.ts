@@ -28,6 +28,8 @@ const leafIds = (n: PaneNode): string[] => (n.kind === "pane" ? [n.id] : [...lea
 
 export class SftpPaneState {
   transfers = $state<ActiveTransfer[]>([]);
+  // Wall clock for the speed of the transfers.
+  now = $state(Date.now());
   cwd = $state("");
   // The docked file, and how much of the pane it takes.
   viewing = $state<{ path: string; name: string; at: number } | null>(null);

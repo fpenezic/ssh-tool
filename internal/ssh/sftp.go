@@ -337,37 +337,35 @@ type TransferProgress struct {
 	Notes []string `json:"notes,omitempty"`
 }
 
-// progress throttles progress callbacks to every emitEvery or every
-// emitEveryByte, whichever comes first. Shared by the download side
+// progressEvery is the time between two progress callbacks; the tests want each.
+var progressEvery = 100 * time.Millisecond
+
+// progress throttles progress callbacks to one every progressEvery, besides the
+// first (where a resumed one starts) and the one at the end. By time only:
+// by amount as well, a fast network sent over a thousand a second and the
+// window did nothing but draw them. Shared by the download side
 // (counts bytes written locally) and the upload side (counts bytes read
 // from the local file).
 type progress struct {
-	bytes         int64
-	total         int64
-	onChunk       func(written, total int64)
-	lastEmit      time.Time
-	emitEvery     time.Duration
-	emitEveryByte int64
-	emittedAt     int64
+	bytes    int64
+	total    int64
+	onChunk  func(written, total int64)
+	lastEmit time.Time
 }
 
 func newProgress(total int64, onChunk func(written, total int64)) *progress {
 	return &progress{
-		total:         total,
-		onChunk:       onChunk,
-		emitEvery:     100 * time.Millisecond,
-		emitEveryByte: 256 * 1024,
-		lastEmit:      time.Now(),
+		total:   total,
+		onChunk: onChunk,
 	}
 }
 
 func (p *progress) add(n int) {
 	p.bytes += int64(n)
 	now := time.Now()
-	if now.Sub(p.lastEmit) >= p.emitEvery || p.bytes-p.emittedAt >= p.emitEveryByte {
+	if now.Sub(p.lastEmit) >= progressEvery || p.bytes == p.total {
 		p.onChunk(p.bytes, p.total)
 		p.lastEmit = now
-		p.emittedAt = p.bytes
 	}
 }
 
