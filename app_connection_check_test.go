@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -65,5 +66,31 @@ func TestCheckCancelledBeforeItRegistered(t *testing.T) {
 	}
 	if _, early := a.checksCancelled.Load("r2"); early {
 		t.Error("another run is cancelled with it")
+	}
+}
+
+// A key a check met is trusted by its id, never over one stored since.
+func TestHostKeysTrust(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &App{db: db, seenHostKeys: map[string]knownHostEntry{
+		"new":   {host: "new.example.com", port: 22, keyType: "ssh-ed25519", keyB64: "AAAA", fp: "SHA256:a"},
+		"moved": {host: "moved.example.com", port: 22, keyType: "ssh-ed25519", keyB64: "AAAA", fp: "SHA256:a"},
+	}}
+	if err := db.UpsertKnownHost("moved.example.com", 22, "ssh-ed25519", "BBBB", "SHA256:b"); err != nil {
+		t.Fatal(err)
+	}
+	err = a.HostKeysTrust([]string{"new", "moved", "never seen"})
+	if err == nil || !strings.Contains(err.Error(), "moved.example.com has another key") || !strings.Contains(err.Error(), "never seen") {
+		t.Fatalf("err = %v", err)
+	}
+	if k, _ := db.GetKnownHost("new.example.com", 22); k == nil || k.KeyB64 != "AAAA" {
+		t.Fatalf("new key stored as %+v", k)
+	}
+	if k, _ := db.GetKnownHost("moved.example.com", 22); k == nil || k.KeyB64 != "BBBB" {
+		t.Fatalf("a stored key was replaced: %+v", k)
 	}
 }

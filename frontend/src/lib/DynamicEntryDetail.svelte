@@ -5,6 +5,7 @@
   import { connectionActions, withTakeover } from "./connectionActions.svelte";
   import { connectionCheck } from "./connectionCheck.svelte";
   import { api } from "./api";
+  import { isMobile } from "./platform";
   import {
     IconGlobe, dynamicEntryIcon,
     IconHost, IconUser, IconLock, IconClipboardCopy, IconTerminal, IconFolder,
@@ -203,6 +204,16 @@
     return list.find((e) => e.id === entryId) ?? null;
   });
   const provider = $derived(meta?.provider ?? "");
+  // Where in the user's files the host is written. Read again with every
+  // refresh of the folder, as lines move.
+  let place = $state<{ path: string; line: number } | null>(null);
+  $effect(() => {
+    const [fid, name] = provider === "ssh_config" && entry && !ownSshHost(entry) ? [folderId, entry.external_id] : ["", ""];
+    let gone = false;
+    if (!name) place = null;
+    else api.sshConfigHostPlace(fid, name).then((p) => { if (!gone) place = p; }, () => { if (!gone) place = null; });
+    return () => { gone = true; };
+  });
   // Disabled on its own (toggled here) or through a folder above it.
   const ownOff = $derived(!!entry?.disabled);
   const folderOff = $derived(tree.isFolderDisabled(folderId));
@@ -771,9 +782,14 @@
       <span class="muted">from <code class="mono">{folder.name}</code></span>
     {/if}
     <span class="muted">·</span>
-    <span class="muted small">{ownSshHost(entry) ? "added in this app, in your ssh config" : provider === "ssh_config"
-      ? `written in ${sshConfigPath} or a file it includes - change it there, the folder follows`
+    <span class="muted small">{ownSshHost(entry) ? "added in this app, in your ssh config" : place
+      ? `written in ${place.path}, line ${place.line} - change it there, the folder follows`
+      : provider === "ssh_config" ? `written in ${sshConfigPath} or a file it includes - change it there, the folder follows`
       : "read-only - comes from the provider"}</span>
+    {#if place && !isMobile}
+      <button class="open-line" onclick={() => api.sshConfigHostOpen(folderId, entry!.external_id).catch((e) => toast.err(errMsg(e)))}
+        title="Opens the file in your text editor">Open at this line</button>
+    {/if}
   </p>
 
   <section class="facts-grid">
@@ -914,6 +930,8 @@
      the old 1.25rem gap below this row left the provider line stranded
      between two separators. Pull it up against the header. */
   .sub { color: var(--subtext0); font-size: var(--fs-sm); margin: -0.35rem 0 1rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .open-line { background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--blue-text); cursor: pointer; }
+  .open-line:hover { text-decoration: underline; }
   .sub .muted { color: var(--overlay0); }
   .sub .small { font-size: var(--fs-sm); }
   .sub code { background: var(--surface0); padding: 0.05rem 0.4rem; border-radius: var(--r-sm); color: var(--text); }

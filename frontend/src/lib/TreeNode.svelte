@@ -8,10 +8,12 @@
 <script lang="ts">
   import { askOpen } from "./askOpen";
   import { splitHostInput } from "./hostInput";
+  import { IconUser } from "./iconMap";
+  import { ownLogin, type LoginValues } from "./ownLogin";
   import { fleet, folderHostIds, folderHostIdsLoaded, unloadedDynamicUnder, TLS_WARN_DAYS, type FleetTool } from "./fleetStore.svelte";
   import { IconAction, IconTable, IconShieldCheck, IconCompare, IconKeyRound as IconKeyRoundFleet, IconBastion, IconRouted, IconUpload } from "./iconMap";
   import { dynRef } from "./jumpRefs";
-  import { tree, selection, drag, sessions, paneTabs, view, jumpChainHostnames, liveTree } from "./stores.svelte";
+  import { credentials, tree, selection, drag, sessions, paneTabs, view, jumpChainHostnames, liveTree } from "./stores.svelte";
   import { errMsg } from "./connectErrors";
   import { catalogBindGate } from "./catalogBindGate.svelte";
   import { expandedConnections } from "./treeState.svelte";
@@ -591,6 +593,17 @@
     if (jh?.kind !== "chain") return null;
     const hops = jumpChainHostnames(jh.chain);
     return hops.length ? `Through ${hops.join(" -> ")}` : null;
+  }
+
+  // Signs in differently from what its folder says.
+  function loginMark(conn: { id: string; overrides?: LoginValues | null; password_vault_key?: string | null; protocol?: string }): string | null {
+    if (!appPrefs.loginMarks || (conn.protocol || "ssh") !== "ssh") return null;
+    const own = conn.overrides ?? {};
+    if (!own.username && !own.auth_ref && !own.port && !conn.password_vault_key) return null;
+    const above = (k: keyof LoginValues) => tree.inheritedFieldForConnection(conn.id, k).value as any;
+    const lines = ownLogin(own, { username: above("username"), auth_ref: above("auth_ref"), port: above("port") }, !!conn.password_vault_key,
+      (id) => credentials.byId(id)?.name ?? "a credential");
+    return lines.join("\n") || null;
   }
 
   // A folder that sets its own jump chain (what its contents inherit), or
@@ -1551,6 +1564,9 @@
           {#if routedMark(conn)}
             <span class="jump-mark routed" title={routedMark(conn)}><IconRouted size={11} /></span>
           {/if}
+          {#if loginMark(conn)}
+            <span class="jump-mark own-login" title={loginMark(conn)}><IconUser size={11} /></span>
+          {/if}
           <TreeSessionToggle connId={conn.id} />
           <TreeDbToggle connId={conn.id} />
           <TreeBookmarkToggle connId={conn.id} />
@@ -1724,6 +1740,7 @@
     flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.15rem;
     font-size: var(--fs-xs); margin-right: 0.25rem; color: var(--overlay1);
   }
+  .jump-mark.own-login { color: var(--peach-text); }
   .jump-mark.folder-jump { color: var(--teal-text); }
   .jump-mark.bastion {
     color: var(--tint-text, var(--teal-text)); padding: 0 0.3rem; border-radius: var(--r-md);

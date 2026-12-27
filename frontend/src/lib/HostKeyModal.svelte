@@ -23,8 +23,10 @@
     // How many of the queued challenges (including this head) are "unknown"
     // - the count the Accept-all button would act on.
     unknownCount?: number;
+    // Those, this one included: what the button is about.
+    unknowns?: { hostname: string; port: number; fingerprint: string }[];
   }
-  let { challengeId, hostname, port, keyType, fingerprint, status, oldFingerprint, keyB64, onRespond, onAcceptAll, queueLength = 0, unknownCount = 0 }: Props = $props();
+  let { challengeId, hostname, port, keyType, fingerprint, status, oldFingerprint, keyB64, onRespond, onAcceptAll, queueLength = 0, unknownCount = 0, unknowns = [] }: Props = $props();
   // A VPN gateway certificate (OpenConnect profile) rides the same dialog.
   // One question can take the place of another at any moment: a click meant for
   // the one before does not answer it.
@@ -83,6 +85,11 @@
     </div>
 
     {#if status === "unknown" && onAcceptAll && unknownCount > 1}
+      <table class="all">
+        <tbody>
+          {#each unknowns as u}<tr><td>{u.hostname}:{u.port}</td><td class="fp">{u.fingerprint}</td></tr>{/each}
+        </tbody>
+      </table>
       <div class="row accept-all-row">
         <button class="accept-all" onclick={() => { if (meant()) onAcceptAll?.(); }}>
           Trust &amp; remember all {unknownCount} unknown hosts
@@ -136,6 +143,8 @@
   .fp.old { color: var(--red-text); }
   .fp.new { color: var(--green-text); }
   .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+  .all { display: block; max-height: 12rem; overflow: auto; margin-top: 0.8rem; border-collapse: collapse; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
+  .all td { padding: 0.1rem 0.8rem 0.1rem 0; font-size: var(--fs-sm); vertical-align: top; }
   .accept-all-row { margin-top: 0.5rem; }
   button.accept-all {
     background: transparent; color: var(--subtext0);

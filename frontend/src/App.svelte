@@ -1862,6 +1862,7 @@
       keyB64={hostKeyStore.pending.keyB64}
       queueLength={Math.max(0, hostKeyStore.queue.length - 1)}
       unknownCount={hostKeyStore.queue.filter((q) => q.status === "unknown").length}
+      unknowns={hostKeyStore.queue.filter((q) => q.status === "unknown")}
       onRespond={async (accept, remember) => {
         const c = hostKeyStore.pending!;
         // Shift first so the next queued challenge is rendered

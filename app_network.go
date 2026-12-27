@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1582,6 +1583,62 @@ func (a *App) wgTouch(profileID string) {
 	time.AfterFunc(30*time.Second, func() { a.wgRelease(key) })
 }
 
+// wgAcquireFor is wgAcquire for a hold that is not a tab or a tunnel: what
+// names it for the user (NetworkProfileUsers).
+func (a *App) wgAcquireFor(profileID, key, what string) {
+	a.wgAcquire(profileID, key)
+	a.wgDescribe(key, what)
+}
+
+func (a *App) wgDescribe(key, what string) {
+	a.wgSessMu.Lock()
+	defer a.wgSessMu.Unlock()
+	if _, held := a.wgSessProfile[key]; !held {
+		return
+	}
+	if a.wgSessWhat == nil {
+		a.wgSessWhat = map[string]string{}
+	}
+	a.wgSessWhat[key] = what
+}
+
+// NetworkProfileUsers names what goes through the profile's tunnel right now,
+// terminals of one server together with a count: what a Disconnect cuts.
+func (a *App) NetworkProfileUsers(id string) []string {
+	a.wgSessMu.Lock()
+	what := map[string]string{}
+	for key, pid := range a.wgSessProfile {
+		if pid == id {
+			what[key] = a.wgSessWhat[key]
+		}
+	}
+	a.wgSessMu.Unlock()
+	count := map[string]int{}
+	a.metaMu.Lock()
+	for key, w := range what {
+		if m, ok := a.sessionMeta[key]; ok && m.tunnel {
+			count[m.name+" (tunnels)"] = 1
+		} else if ok {
+			count[m.name+" (terminal)"]++
+		} else if w != "" { // else a dial or a check that is over in a moment
+			count[w] = 1 // one tab can hold several
+		}
+	}
+	a.metaMu.Unlock()
+	if browserOpen(id) {
+		count["its browser"] = 1
+	}
+	out := make([]string, 0, len(count))
+	for w, n := range count {
+		if n > 1 {
+			w = fmt.Sprintf("%s x%d", w, n)
+		}
+		out = append(out, w)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // wgAcquire marks a session as using a profile's tunnel and cancels
 // any pending idle stop.
 func (a *App) wgAcquire(profileID, sessionID string) {
@@ -1608,6 +1665,7 @@ func (a *App) wgRelease(sessionID string) {
 		return
 	}
 	delete(a.wgSessProfile, sessionID)
+	delete(a.wgSessWhat, sessionID)
 	if a.profileInUseLocked(pid) {
 		return
 	}
@@ -1698,8 +1756,10 @@ func (a *App) wgTrackSession(sess *sshlayer.Session, settings *store.ResolvedSet
 
 // wgHoldFor is wgTrackSession for a session whose close hook releases it. One
 // that has ended meanwhile ran its hook before there was a hold to release.
-func (a *App) wgHoldFor(sess *sshlayer.Session, settings *store.ResolvedSettings) {
+// what names the hold (wgAcquireFor).
+func (a *App) wgHoldFor(sess *sshlayer.Session, settings *store.ResolvedSettings, what string) {
 	a.wgTrackSession(sess, settings)
+	a.wgDescribe(sess.ID, what)
 	if sess.Ended() {
 		a.wgRelease(sess.ID)
 	}

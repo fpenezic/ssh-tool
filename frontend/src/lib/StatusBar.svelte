@@ -29,6 +29,7 @@
   import { terminalPrefs } from "./terminalPrefs.svelte";
   import type { ServerStats } from "./api";
   import { syncState } from "./syncState.svelte";
+  import { saveTabsAsWorkspace } from "./workspaceSave";
   import { workspaces } from "./workspaces.svelte";
   import { updateCheck, openPlugins } from "./updateCheck.svelte";
   import { showPrompt } from "./promptModal.svelte.ts";
@@ -195,27 +196,9 @@
     }
   }
   async function saveCurrentAs() {
-    const name = await showPrompt("Workspace name?");
-    const trimmed = name?.trim();
-    if (!trimmed) return;
     wsErr = null;
-    // Reusing an existing name means "save into that one" - the backend's
-    // unique constraint would otherwise answer a plain rename attempt with a
-    // raw SQL error, which is how this used to dead-end.
-    const existing = workspaces.findByName(trimmed);
     try {
-      if (existing) {
-        const ok = await showConfirm({
-          title: "Overwrite workspace",
-          message: `"${existing.name}" already exists. Replace it with the current tabs?`,
-          okLabel: "Overwrite",
-        });
-        if (!ok) return;
-        await workspaces.overwrite(existing.id, existing.name);
-      } else {
-        await workspaces.saveCurrentAs(trimmed);
-      }
-      wsMenuOpen = false;
+      if (await saveTabsAsWorkspace()) wsMenuOpen = false;
     } catch (e: any) {
       wsErr = errMsg(e);
     }

@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -369,5 +370,24 @@ func TestReloadLocalFilesWithoutTimer(t *testing.T) {
 	}
 	if es, err := db.ListDynamicEntries(f.ID); err != nil || len(es) != 1 || es[0].Name != "mine" {
 		t.Errorf("%+v, %v", es, err)
+	}
+}
+
+func TestSSHConfigPlaceOf(t *testing.T) {
+	home := sshHome(t, map[string]string{
+		"config":        "\ufeffInclude config.d/*\n\n# Host commented\nHost edge \"gate\"\n  HostName edge.example.com\nHost *\n  User x\n",
+		"config.d/shop": "Host shop1\r\n  Port 22\r\nHost shop2\r\n",
+	})
+	for name, want := range map[string]string{"edge": "config:4", "gate": "config:4", "shop2": "config.d/shop:3"} {
+		path, line, err := SSHConfigPlaceOf(nil, name)
+		rel, _ := filepath.Rel(filepath.Join(home, ".ssh"), path)
+		if got := fmt.Sprintf("%s:%d", filepath.ToSlash(rel), line); err != nil || got != want {
+			t.Errorf("%s: %s, %v; want %s", name, got, err, want)
+		}
+	}
+	for _, name := range []string{"commented", "gone"} {
+		if _, _, err := SSHConfigPlaceOf(nil, name); err == nil {
+			t.Errorf("%s was found", name)
+		}
 	}
 }

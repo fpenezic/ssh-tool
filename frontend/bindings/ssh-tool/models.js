@@ -7902,6 +7902,53 @@ export class LogTailStartInput {
 }
 
 /**
+ * LoginCheckResult is one of a "Check all logins".
+ */
+export class LoginCheckResult {
+    /**
+     * Creates a new LoginCheckResult instance.
+     * @param {Partial<LoginCheckResult>} [$$source = {}] - The source object to create the LoginCheckResult.
+     */
+    constructor($$source = {}) {
+        if (!("steps" in $$source)) {
+            /**
+             * @member
+             * @type {CheckStep[]}
+             */
+            this["steps"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * NewKey: the check ended there, before any login.
+             * @member
+             * @type {NewHostKey | null | undefined}
+             */
+            this["new_key"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LoginCheckResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {LoginCheckResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType59;
+        const $$createField1_0 = $$createType61;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("steps" in $$parsedSource) {
+            $$parsedSource["steps"] = $$createField0_0($$parsedSource["steps"]);
+        }
+        if ("new_key" in $$parsedSource) {
+            $$parsedSource["new_key"] = $$createField1_0($$parsedSource["new_key"]);
+        }
+        return new LoginCheckResult(/** @type {Partial<LoginCheckResult>} */($$parsedSource));
+    }
+}
+
+/**
  * McpActivity is one recorded LLM action, surfaced to the activity panel.
  */
 export class McpActivity {
@@ -8307,14 +8354,14 @@ export class NetworkProfileInfo {
      * @returns {NetworkProfileInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField6_0 = $$createType58;
-        const $$createField9_0 = $$createType59;
-        const $$createField10_0 = $$createType61;
-        const $$createField11_0 = $$createType63;
-        const $$createField12_0 = $$createType65;
-        const $$createField13_0 = $$createType67;
-        const $$createField14_0 = $$createType68;
-        const $$createField15_0 = $$createType69;
+        const $$createField6_0 = $$createType62;
+        const $$createField9_0 = $$createType63;
+        const $$createField10_0 = $$createType65;
+        const $$createField11_0 = $$createType67;
+        const $$createField12_0 = $$createType69;
+        const $$createField13_0 = $$createType71;
+        const $$createField14_0 = $$createType72;
+        const $$createField15_0 = $$createType73;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local_proxy" in $$parsedSource) {
             $$parsedSource["local_proxy"] = $$createField6_0($$parsedSource["local_proxy"]);
@@ -8381,6 +8428,65 @@ export class NetworkProfileUsage {
     static createFrom($$source = {}) {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new NetworkProfileUsage(/** @type {Partial<NetworkProfileUsage>} */($$parsedSource));
+    }
+}
+
+/**
+ * NewHostKey is an unknown host key a check met; ID is what HostKeysTrust takes.
+ */
+export class NewHostKey {
+    /**
+     * Creates a new NewHostKey instance.
+     * @param {Partial<NewHostKey>} [$$source = {}] - The source object to create the NewHostKey.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("hostname" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["hostname"] = "";
+        }
+        if (!("port" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["port"] = 0;
+        }
+        if (!("key_type" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["key_type"] = "";
+        }
+        if (!("fingerprint" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["fingerprint"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new NewHostKey instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {NewHostKey}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new NewHostKey(/** @type {Partial<NewHostKey>} */($$parsedSource));
     }
 }
 
@@ -8549,7 +8655,7 @@ export class OpenConnectConfig {
      */
     static createFrom($$source = {}) {
         const $$createField4_0 = $$createType4;
-        const $$createField5_0 = $$createType71;
+        const $$createField5_0 = $$createType75;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pins" in $$parsedSource) {
             $$parsedSource["pins"] = $$createField4_0($$parsedSource["pins"]);
@@ -8636,7 +8742,7 @@ export class OpenConnectProfileInput {
      * @returns {OpenConnectProfileInput}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType64;
+        const $$createField1_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("config" in $$parsedSource) {
             $$parsedSource["config"] = $$createField1_0($$parsedSource["config"]);
@@ -8824,7 +8930,7 @@ export class OpenVPNProfileInput {
      * @returns {OpenVPNProfileInput}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType66;
+        const $$createField2_0 = $$createType70;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("config" in $$parsedSource) {
             $$parsedSource["config"] = $$createField2_0($$parsedSource["config"]);
@@ -9622,6 +9728,44 @@ export class RemoteOwner {
 }
 
 /**
+ * SSHConfigPlace is where a host is written.
+ */
+export class SSHConfigPlace {
+    /**
+     * Creates a new SSHConfigPlace instance.
+     * @param {Partial<SSHConfigPlace>} [$$source = {}] - The source object to create the SSHConfigPlace.
+     */
+    constructor($$source = {}) {
+        if (!("path" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["path"] = "";
+        }
+        if (!("line" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["line"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SSHConfigPlace instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SSHConfigPlace}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SSHConfigPlace(/** @type {Partial<SSHConfigPlace>} */($$parsedSource));
+    }
+}
+
+/**
  * ScrollbackSnapshot pairs a base64 chunk with the cumulative-byte watermark
  * at snapshot time, so the frontend can subscribe-then-snapshot atomically
  * and discard re-delivered bytes without losing or duplicating any.
@@ -9679,7 +9823,7 @@ export class ScrollbackSnapshot {
      * @returns {ScrollbackSnapshot}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType73;
+        const $$createField3_0 = $$createType77;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("marks" in $$parsedSource) {
             $$parsedSource["marks"] = $$createField3_0($$parsedSource["marks"]);
@@ -9777,7 +9921,7 @@ export class SftpListResult {
      * @returns {SftpListResult}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType75;
+        const $$createField1_0 = $$createType79;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
@@ -9961,7 +10105,7 @@ export class ShareStartInput {
      * @returns {ShareStartInput}
      */
     static createFrom($$source = {}) {
-        const $$createField6_0 = $$createType77;
+        const $$createField6_0 = $$createType81;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sessions" in $$parsedSource) {
             $$parsedSource["sessions"] = $$createField6_0($$parsedSource["sessions"]);
@@ -10128,8 +10272,8 @@ export class SharedProxyDetails {
      */
     static createFrom($$source = {}) {
         const $$createField1_0 = $$createType4;
-        const $$createField2_0 = $$createType78;
-        const $$createField3_0 = $$createType78;
+        const $$createField2_0 = $$createType82;
+        const $$createField3_0 = $$createType82;
         const $$createField4_0 = $$createType4;
         const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -10872,7 +11016,7 @@ export class TLSInput {
      */
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType4;
-        const $$createField1_0 = $$createType79;
+        const $$createField1_0 = $$createType83;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection_ids" in $$parsedSource) {
             $$parsedSource["connection_ids"] = $$createField0_0($$parsedSource["connection_ids"]);
@@ -11237,7 +11381,7 @@ export class TcpdumpSnapshotResult {
      * @returns {TcpdumpSnapshotResult}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType81;
+        const $$createField0_0 = $$createType85;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("packets" in $$parsedSource) {
             $$parsedSource["packets"] = $$createField0_0($$parsedSource["packets"]);
@@ -11455,7 +11599,7 @@ export class TerminalSessionsStatusResult {
      * @returns {TerminalSessionsStatusResult}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType83;
+        const $$createField0_0 = $$createType87;
         const $$createField1_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("states" in $$parsedSource) {
@@ -11780,7 +11924,7 @@ export class TunnelInfo {
      * @returns {TunnelInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField11_0 = $$createType85;
+        const $$createField11_0 = $$createType89;
         const $$createField17_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("forwards" in $$parsedSource) {
@@ -12103,31 +12247,35 @@ const $$createType54 = KafkaConsumerRef.createFrom;
 const $$createType55 = $Create.Array($$createType54);
 const $$createType56 = ssh$0.LogTailLine.createFrom;
 const $$createType57 = $Create.Array($$createType56);
-const $$createType58 = LocalProxyConfig.createFrom;
-const $$createType59 = wg$0.Profile.createFrom;
-const $$createType60 = NetbirdConfig.createFrom;
+const $$createType58 = CheckStep.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = NewHostKey.createFrom;
 const $$createType61 = $Create.Nullable($$createType60);
-const $$createType62 = TailscaleConfig.createFrom;
-const $$createType63 = $Create.Nullable($$createType62);
-const $$createType64 = OpenConnectConfig.createFrom;
+const $$createType62 = LocalProxyConfig.createFrom;
+const $$createType63 = wg$0.Profile.createFrom;
+const $$createType64 = NetbirdConfig.createFrom;
 const $$createType65 = $Create.Nullable($$createType64);
-const $$createType66 = OpenVPNConfig.createFrom;
+const $$createType66 = TailscaleConfig.createFrom;
 const $$createType67 = $Create.Nullable($$createType66);
-const $$createType68 = $Create.Nullable($$createType35);
-const $$createType69 = wg$0.Status.createFrom;
-const $$createType70 = OpenConnectGateway.createFrom;
-const $$createType71 = $Create.Array($$createType70);
-const $$createType72 = cmdmarks$0.Mark.createFrom;
-const $$createType73 = $Create.Array($$createType72);
-const $$createType74 = ssh$0.SftpEntry.createFrom;
+const $$createType68 = OpenConnectConfig.createFrom;
+const $$createType69 = $Create.Nullable($$createType68);
+const $$createType70 = OpenVPNConfig.createFrom;
+const $$createType71 = $Create.Nullable($$createType70);
+const $$createType72 = $Create.Nullable($$createType35);
+const $$createType73 = wg$0.Status.createFrom;
+const $$createType74 = OpenConnectGateway.createFrom;
 const $$createType75 = $Create.Array($$createType74);
-const $$createType76 = ShareSessionInput.createFrom;
+const $$createType76 = cmdmarks$0.Mark.createFrom;
 const $$createType77 = $Create.Array($$createType76);
-const $$createType78 = $Create.Map($Create.Any, $Create.Any);
-const $$createType79 = $Create.Array($Create.Any);
-const $$createType80 = ssh$0.ParsedPacket.createFrom;
+const $$createType78 = ssh$0.SftpEntry.createFrom;
+const $$createType79 = $Create.Array($$createType78);
+const $$createType80 = ShareSessionInput.createFrom;
 const $$createType81 = $Create.Array($$createType80);
-const $$createType82 = TerminalSessionState.createFrom;
-const $$createType83 = $Create.Array($$createType82);
-const $$createType84 = TunnelForwardInfo.createFrom;
+const $$createType82 = $Create.Map($Create.Any, $Create.Any);
+const $$createType83 = $Create.Array($Create.Any);
+const $$createType84 = ssh$0.ParsedPacket.createFrom;
 const $$createType85 = $Create.Array($$createType84);
+const $$createType86 = TerminalSessionState.createFrom;
+const $$createType87 = $Create.Array($$createType86);
+const $$createType88 = TunnelForwardInfo.createFrom;
+const $$createType89 = $Create.Array($$createType88);

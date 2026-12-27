@@ -42,7 +42,7 @@
   import { shellOffers } from "./shellReach.svelte";
   import DbPane from "./DbPane.svelte";
   import { dbTableEdits, dbTabs } from "./dbState.svelte";
-  import { askShareMove } from "./shareAsk";
+  import { askShareMove, askShareOpen } from "./shareAsk";
 
   interface Props {
     tabId: string;
@@ -227,7 +227,7 @@
     const targetWasBroadcasting =
       node.kind === "pane" && broadcast.hasInAnyGroup(node.sessionId);
 
-    if (!(await askOpen([connId]))) return;
+    if (!(await askOpen([connId])) || !(await askShareOpen(tabId, conn.name))) return;
     const untrack = connectionActions.trackConnect(connId);
     try {
       const r = await api.sshConnect(connId);
@@ -965,7 +965,7 @@
          it from targeting an SFTP or VNC pane sharing the same session. -->
     <div class="term-wrap" class:offers={shellOffers[node.sessionId]} data-session={node.sessionId} data-view={node.view ?? "term"}>
       {#if node.view === "sftp"}
-        <SftpPane sessionId={node.sessionId} />
+        <SftpPane sessionId={node.sessionId} paneId={node.id} />
       {:else if node.view === "kafka"}
         <KafkaPane sessionId={node.sessionId} />
       {:else if node.view === "db"}

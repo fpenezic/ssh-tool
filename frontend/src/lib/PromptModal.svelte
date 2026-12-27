@@ -52,15 +52,37 @@
         <FolderTreePicker items={f.items} value={f.value} extra={{ value: "", path: "Top level" }} onChange={(v) => (f.value = v)} />
       </div>
     {/if}
+    {#if promptModal.pending.pick}
+      {@const k = promptModal.pending.pick}
+      <div class="pick" role="group" aria-label={k.label}>
+        <div class="pick-head">
+          <span class="msg">{k.label}</span>
+          <button type="button" class="link" onclick={() => (k.chosen = k.chosen.length === k.items.length ? [] : k.items.map((i) => i.value))}>
+            {k.chosen.length === k.items.length ? "None" : "All"}
+          </button>
+        </div>
+        <div class="pick-list">
+          {#each k.items as i (i.value)}
+            <label><input type="checkbox" value={i.value} bind:group={k.chosen} /> <span>{i.label}</span></label>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <div class="row">
       <button onclick={onCancel}>Cancel</button>
-      <button class="primary" onclick={onConfirm}>OK</button>
+      <button class="primary" onclick={onConfirm} disabled={promptModal.pending.pick?.chosen.length === 0}>OK</button>
     </div>
   </div>
 </div>
 {/if}
 
 <style>
+  .pick { margin-top: 0.7rem; }
+  .pick-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .pick-list { max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 0.15rem; }
+  .pick-list label { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); cursor: pointer; }
+  .pick-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick button.link { background: none; border: 0; padding: 0; color: var(--blue-text); font-size: var(--fs-sm); }
   .overlay {
     position: fixed; inset: 0;
     background: rgba(0,0,0,0.6);

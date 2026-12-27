@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,87 @@ type CheckStep struct {
 // result. The error is only for a check that could not begin. runID is the
 // caller's name for this one run.
 func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
+	return a.connectionCheck(connectionID, runID, nil)
+}
+
+// NewHostKey is an unknown host key a check met; ID is what HostKeysTrust takes.
+type NewHostKey struct {
+	ID          string `json:"id"`
+	Hostname    string `json:"hostname"`
+	Port        int    `json:"port"`
+	KeyType     string `json:"key_type"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// LoginCheckResult is one of a "Check all logins".
+type LoginCheckResult struct {
+	Steps []CheckStep `json:"steps"`
+	// NewKey: the check ended there, before any login.
+	NewKey *NewHostKey `json:"new_key,omitempty"`
+}
+
+// ConnectionCheckOfMany is ConnectionCheck as one of many: an unknown host key
+// ends it instead of asking, so that all of them can be shown together.
+func (a *App) ConnectionCheckOfMany(connectionID, runID string) (*LoginCheckResult, error) {
+	var mu sync.Mutex
+	var met *NewHostKey
+	steps, err := a.connectionCheck(connectionID, runID, func(k knownHostEntry) {
+		id := net.JoinHostPort(k.host, strconv.Itoa(k.port)) + " " + k.fp
+		a.pendingHostKeysMu.Lock()
+		if a.seenHostKeys == nil {
+			a.seenHostKeys = map[string]knownHostEntry{}
+		}
+		a.seenHostKeys[id] = k
+		a.pendingHostKeysMu.Unlock()
+		mu.Lock()
+		met = &NewHostKey{ID: id, Hostname: k.host, Port: k.port, KeyType: k.keyType, Fingerprint: k.fp}
+		mu.Unlock()
+	})
+	if err != nil {
+		return nil, err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	res := &LoginCheckResult{Steps: steps}
+	if slices.ContainsFunc(steps, func(s CheckStep) bool { return s.State == "failed" }) {
+		res.NewKey = met
+	}
+	return res, nil
+}
+
+// HostKeysTrust remembers keys that checks met. One whose host got another key
+// since is left alone and named in the error.
+func (a *App) HostKeysTrust(ids []string) error {
+	var errs []error
+	for _, id := range ids {
+		a.pendingHostKeysMu.Lock()
+		k, ok := a.seenHostKeys[id]
+		a.pendingHostKeysMu.Unlock()
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s: check it again", id))
+			continue
+		}
+		stored, err := a.db.GetKnownHost(k.host, k.port)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("%s: %w", k.host, err))
+			continue
+		case stored == nil:
+			if err := a.db.UpsertKnownHost(k.host, k.port, k.keyType, k.keyB64, k.fp); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", k.host, err))
+				continue
+			}
+		case stored.KeyType != k.keyType || stored.KeyB64 != k.keyB64:
+			errs = append(errs, fmt.Errorf("%s has another key by now", k.host))
+		}
+		a.pendingHostKeysMu.Lock()
+		delete(a.seenHostKeys, id)
+		a.pendingHostKeysMu.Unlock()
+	}
+	return errors.Join(errs...)
+}
+
+func (a *App) connectionCheck(connectionID, runID string, seenKey func(knownHostEntry)) ([]CheckStep, error) {
 	conn, settings, err := a.checkTarget(connectionID)
 	if err != nil {
 		return nil, err
@@ -83,7 +165,7 @@ func (a *App) ConnectionCheck(connectionID, runID string) ([]CheckStep, error) {
 		cancel()
 	}
 	sess, err := sshlayer.Connect(sshlayer.WithCheck(ctx, c.event), a.db, a.vault, settings, sshChanNullSink{},
-		a.makeHostKeyCallbackCtx(ctx), a.makeAlgoLookup(), a.connectTimeout(), nil)
+		a.makeHostKeyCallbackSeen(ctx, seenKey), a.makeAlgoLookup(), a.connectTimeout(), nil)
 	if sess != nil {
 		sess.Disconnect()
 	}

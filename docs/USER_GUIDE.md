@@ -227,6 +227,7 @@ and no host is contacted for it, except the liveness probe below.
   shows reachable (green), unreachable (red) or connected (blue);
   these rows are probed like the rows of an open folder.
 - **Workspaces** - one click opens a saved workspace.
+- **Saved commands** - commands kept with their servers; **Run** starts one. Shown once you have saved one.
 - **Network profiles** - each profile's kind, mode and state, with
   Connect / Disconnect; the name opens it in Settings.
 - **Fleet** - one line per folder that has a facts run: how many hosts
@@ -234,6 +235,7 @@ and no host is contacted for it, except the liveness probe below.
   age of the run and a Report button. The same rules as the health
   report (thresholds, grace days, expected units). TLS certificates
   checked with the TLS tool and about to expire are listed under it.
+  The last run on servers you picked by hand has a line of its own.
   **Hide** takes a folder off the list until its next facts run (on every machine of a synced profile); the report stays, and **Show hidden folders** at the bottom of the card brings it back.
 
 An empty card says how to fill it.
@@ -269,6 +271,10 @@ tree picks *Off*, *Bastions only* (default) or *Bastions and routed
 connections*; the last also marks connections with a jump chain of
 their own, but not ones that only inherit their folder's.
 
+### Marks for a login of its own
+
+A small person sign marks a connection whose user, credential or port is not what its folder sets, or that has a password of its own; point at it to see both values. A connection in a folder that sets nothing is not marked. Settings > Connection tree > **Mark connections with a login of their own** turns it off.
+
 ### Drag and drop
 
 - Drag a folder or connection between folders (drop intents:
@@ -291,7 +297,15 @@ their own, but not ones that only inherit their folder's.
 - Before you press **Apply**, a table lists what changes in the logins: connection, value now and value after, the first 100 of them, and how many stay as they are. Connections from a catalog are left out.
 - Batch panel also exposes:
   - **Connect all** - opens a terminal tab per selected connection.
-  - **▶ Run command...** - fan out a single one-off command to every selected connection in parallel. No PTY, no terminal tab; each host opens its own quiet SSH chain, runs the command, returns stdout/stderr/exit. Useful for "uptime" / "df -h" / "systemctl status nginx" across a flotilla. Capped at 8 concurrent connections; per-stream output capped at 1 MiB; default per-host timeout 60 s. Save the command as a snippet straight from the modal so the next run is one click. Also in the right-click menu of a single server or a folder.
+  - **▶ Run command...** - fan out a single one-off command to every selected connection in parallel. No PTY, no terminal tab; each host opens its own quiet SSH chain, runs the command, returns stdout/stderr/exit. Useful for "uptime" / "df -h" / "systemctl status nginx" across a flotilla. Capped at 8 concurrent connections; per-stream output capped at 1 MiB; default per-host timeout 60 s. **Save...** keeps the command with its servers, see *Saved commands* below. Also in the right-click menu of a single server or a folder.
+
+### Saved commands
+
+**Save...** in **Run command** asks for a name and for the servers: *these servers*, *everything in the folder* (when you opened it on one: whatever is in it at the time of the run, also what is added later) or *the command only*, which is a plain snippet. The timeout is kept too.
+
+A command with servers is on **Home** under **Saved commands** and in the quick palette (Ctrl+K, *Run <name>*). **Run** starts it at once and shows the output of every server; a click on the name opens it first, to look at or change. Servers marked **Ask before opening** ask as always. A command with `${name}` in it does not start by itself: fill it in, then press **Run**. Servers that are gone are named and left out.
+
+Saving under a name that is there replaces that one, which is how you change the command or its servers. **Settings > Snippets** lists all of them, and there you can take the servers off again. They sync with the profile.
 
 ### Fleet tools
 
@@ -797,7 +811,7 @@ When a credential is selected:
   target, each with what it uses the credential for. Click a folder or
   connection to reveal it in the Connections view; a network profile
   opens on its Settings tab, the others open their Settings section.
-- **Check all logins** - signs in on every SSH connection that uses the credential, directly or through a folder, one after another, opens no shell and lists the result for each. A failed one says why; a click on its name checks it again step by step. The list stays until the next check or until the secret is replaced. **Check all logins...** in the menu of a folder or of several selected servers does the same for those, whatever they sign in with.
+- **Check all logins** - signs in on every SSH connection that uses the credential, directly or through a folder, one after another, opens no shell and lists the result for each. A failed one says why; a click on its name checks it again step by step. The list stays until the next check or until the secret is replaced. **Check all logins...** in the menu of a folder or of several selected servers does the same for those, whatever they sign in with. A host key that is new here does not stop the check: at the end all new ones are listed with their fingerprints, and one click trusts them and signs in on those servers.
 - **Delete** - refused while anything in **Used by** still points at
   the credential, so nothing is left referencing a deleted one.
 - **History** - list of past rotations (timestamp / note /
@@ -2458,7 +2472,7 @@ Each profile has a mode and a pause switch:
 - **Always** - the first hop always dials through the tunnel; if the tunnel can't come up, the connect fails (it never silently falls back to a direct dial).
 - **Auto** - probe a direct dial first (short timeout); only if that fails bring the tunnel up. Good for a host reachable directly when you're on-site and only via VPN from elsewhere. On-site connects show no VPN badge because they really went direct. While the tunnel is up, connects use it straight away without the probe. If the profile needs a plugin that is not installed, a connect that went direct says so once per profile while the app runs (click the warning to open the profile and install it); a connect the direct probe could not make fails with the same reason.
 - **When something needs it** (Overview) - what happens when a connection, a tab or a program needs this VPN while it is down. *Connect it* is the default. *Ask me first* puts the question on the screen, with the name of what you open, once for everything that waits for it; when a command in a local shell caused the question, only a click answers it, not Enter; after **Not now** nothing that comes back on its own asks again until you connect the VPN or open something that uses it. *Leave it down* leaves it to the **Connect** button: what needs the VPN stops and says so. In *Auto* mode the direct way is still tried first, without a question.
-- **Disconnect** - stops the tunnel, and it stays down for whatever comes back on its own (a database or Kafka tab, a terminal that reconnects). **Connect**, or a connection you open yourself, brings it up again.
+- **Disconnect** - says what goes through the tunnel right now and will be cut (terminals, tunnels, databases, screens), then stops it, and it stays down for whatever comes back on its own (a database or Kafka tab, a terminal that reconnects). **Connect**, or a connection you open yourself, brings it up again.
 - **Pause** - a per-profile kill switch: every connection using it dials direct and the tunnel is stopped immediately. For "I'm on the network, leave the VPN alone."
 
 ### Profiles on several machines
@@ -3055,9 +3069,7 @@ Manage them under **Settings > Workspaces** or via the
   right-click one of them: only the selected tabs are saved and framed,
   the rest stay as they are. A single tab's menu has the same as **New
   workspace from this tab**.
-- **Save current as workspace** - snapshots every open tab: pane tree
-  (splits, directions, ratios), connection, title and group metadata.
-  Those tabs become the workspace's frame.
+- **Save current as workspace** - saves the open tabs you leave ticked: pane tree (splits, directions, ratios), connection, title and group metadata. Those tabs become the workspace's frame.
 - **Open** - connects every pane in the workspace and rebuilds its tabs
   next to the ones already open; nothing you are working on is closed.
   Opening a workspace that is already open just focuses it.
@@ -3190,7 +3202,7 @@ filter in the sidebar narrows to hosts carrying it, and Ctrl+K
 matches tags too. Folder structure stays **flat** (every host as
 a single entry); we don't mirror Ansible's DAG.
 
-**SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. What you wrote there yourself is only read.
+**SSH config file.** The hosts of your own `~/.ssh/config`, kept in step with the file: a host you add there appears on the next refresh, one you remove goes. What you wrote there yourself is only read. The page of such a host says the file and line it is written at, and **Open at this line** opens it in your text editor: `$VISUAL` or `$EDITOR` when set to one that takes a line, else VS Code, Kate, gedit, Notepad++ and the like (Notepad opens the file without the line).
 
 - **File** - empty means `~/.ssh/config` on the machine the app runs on; a synced folder therefore shows each machine its own. What you remember for a host stays in the profile when the host is only in another machine's file, or leaves the file for a while. `Include` files are followed.
 - **Hosts** - optional patterns as on a `Host` line (`web*, !web9`). Exclusions alone (`!git.example.com`) mean all the others. A host with several names is left out when one of them is excluded.

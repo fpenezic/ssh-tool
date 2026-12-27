@@ -532,7 +532,7 @@ func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Ro
 		return shellssh.Conn{}, errors.New("no live ssh client")
 	}
 	sess.SetOnClose(a.wgRelease)
-	a.wgHoldFor(sess, settings)
+	a.wgHoldFor(sess, settings, e.Name+" (local shell)")
 	return shellssh.Conn{Client: c, Close: sess.Disconnect}, nil
 }
 

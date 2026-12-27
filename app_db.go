@@ -227,7 +227,7 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 		if settings.JumpHost != nil {
 			dh.info.Transport = "jump:" + settings.JumpHost.Hostname
 		}
-		cfg.Dial = a.viaDial(began, settings)
+		cfg.Dial = a.viaDial(began, conn.Name+tabKindLabel["db"], settings)
 	}
 	if settings.DbEngine == dbx.EngineOracle || settings.DbEngine == dbx.EngineDB2 {
 		// Oracle's Database setting is the service to log in to, Db2's the

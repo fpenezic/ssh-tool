@@ -12,6 +12,7 @@
   import { probeState } from "./probeState.svelte";
   import { workspaces } from "./workspaces.svelte";
   import { networkProfiles, vpnSilent, vpnState } from "./networkProfiles.svelte";
+  import { askVpnStop } from "./vpnStop";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { issues } from "./issues.svelte";
   import { updateCheck } from "./updateCheck.svelte";
@@ -23,7 +24,7 @@
   import { isMobile } from "./platform";
   import UpdateModal from "./UpdateModal.svelte";
   import { savedCommands } from "./savedCommands.svelte";
-  import { fleet, folderHostIds, fleetHostName, TLS_WARN_DAYS, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
+  import { fleet, folderHostIds, fleetHostName, PICKED, TLS_WARN_DAYS, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
   import { hostIssues } from "./factsIssues";
   import { failedIgnore } from "./failedIgnore.svelte";
   import { EventsOn } from "./wailsRuntime";
@@ -116,7 +117,9 @@
   async function npToggle(np: NetworkProfileInfo) {
     npBusy = { ...npBusy, [np.id]: true };
     try {
-      if (np.status.running) await api.networkProfileStop(np.id);
+      if (np.status.running) {
+        if (await askVpnStop(np)) await api.networkProfileStop(np.id);
+      }
       else {
         const out = await withTakeover(() => api.networkProfileTest(np.id));
         if (!out.ok && out.cancelled) return;
@@ -204,7 +207,7 @@
     for (const [folderId, snap] of Object.entries(factsRuns)) {
       const folder = tree.folderById(folderId);
       const rs = reportSettings[folderId];
-      if (!folder || !rs) continue;
+      if ((!folder && folderId !== PICKED) || !rs) continue;
       const ok = snap.results.filter((r) => r.state === "ok");
       const lines: string[] = [];
       let bad = 0, red = false;
@@ -216,7 +219,7 @@
         lines.push(`${r.name}: ${is.map((i) => i.text).join(", ")}`);
       }
       const noAnswer = snap.results.length - ok.length;
-      out.push({ folderId, label: where2(folderId), at: snap.at, hosts: snap.results.length, bad, noAnswer, red: red || noAnswer > 0, lines });
+      out.push({ folderId, label: folderId === PICKED ? pickedLabel(snap) : where2(folderId), at: snap.at, hosts: snap.results.length, bad, noAnswer, red: red || noAnswer > 0, lines });
     }
     return out.sort((a, b) => Number(b.red) - Number(a.red) || b.bad - a.bad || a.label.localeCompare(b.label));
   });
@@ -236,7 +239,17 @@
     }
     return parts.join(" / ");
   }
+  // The servers picked for the last run without a folder.
+  function pickedLabel(snap: FactsSnapshot): string {
+    const names = snap.results.map((r) => r.name);
+    return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+  }
   function openReport(row: FleetRow) {
+    if (row.folderId === PICKED) {
+      const ids = factsRuns[PICKED].results.map((r) => r.connection_id);
+      fleet.show({ tool: "facts", ids: ids.filter((id) => id.startsWith("dyn:") || tree.connectionById(id)), label: row.label, showSnapshot: true });
+      return;
+    }
     fleet.show({ tool: "facts", ids: folderHostIds(row.folderId), label: tree.folderById(row.folderId)?.name ?? row.label, folderId: row.folderId, showSnapshot: true });
   }
   // Folders hidden from the list: folder id -> time of the run hidden. A
@@ -455,10 +468,10 @@
       <header>
         <IconActivity size={14} />
         <h2>Fleet</h2>
-        <span class="hint">from the last facts run per folder, no new checks</span>
+        <span class="hint">from the last facts run per folder, and the last one on picked servers; no new checks</span>
       </header>
       {#if factsLoaded && !fleetRows.length && !certRows.length}
-        <p class="none">No facts gathered yet. Select a folder and click Gather facts; its hosts show up here.</p>
+        <p class="none">No facts gathered yet. Select a folder or some servers and click Gather facts; they show up here.</p>
       {/if}
       {#each fleetShown as row (row.folderId)}
         {@const hidden = isHidden(row)}
@@ -477,7 +490,7 @@
           <span class="f-acts">
             <button class="btn small" onclick={() => openReport(row)}>Report</button>
             <button class="btn small" onclick={() => setHidden(row, !hidden)}
-              title={hidden ? "Show this folder in the list again" : "Hide this folder until its next facts run; the report itself stays"}
+              title={hidden ? "Show this in the list again" : "Hide this until the next facts run; the report itself stays"}
             >{hidden ? "Unhide" : "Hide"}</button>
           </span>
         </div>

@@ -4,7 +4,7 @@
   import { api, type CredentialRef, type CredentialSession } from "./api";
   import { sessions, tree } from "./stores.svelte";
   import { untrack } from "svelte";
-  import { checkLogin, connectionsWith, keyFilesBeside, lastChecks, type LoginResult } from "./credentialLogins";
+  import { checkLogin, connectionsWith, keyFilesBeside, lastChecks, withResult, type LoginResult } from "./credentialLogins";
   import { askOpen } from "./askOpen";
   import { openTogether } from "./openTogether";
   import LoginResults from "./LoginResults.svelte";
@@ -54,14 +54,17 @@
   let run = ""; // the check under way, for its cancel
   let stopped = false;
 
-  async function checkAll() {
-    const list = hosts.map((c) => ({ id: c.id, name: c.name }));
-    if (running || !list.length || !(await askOpen(list.map((c) => c.id)))) return;
+  let done = $state(0), going = $state(0);
+  // only: these again, whose host keys are trusted by now.
+  async function checkAll(only?: string[]) {
+    const list = hosts.filter((c) => !only || only.includes(c.id)).map((c) => ({ id: c.id, name: c.name }));
+    if (running || !list.length || (!only && !(await askOpen(list.map((c) => c.id))))) return;
     const credId = cred.id; // another one may be selected before this ends
     running = true;
     stopped = false;
-    results = [];
-    total = list.length;
+    if (!only) { results = []; total = list.length; }
+    going = list.length;
+    done = 0;
     at = new Date().toLocaleTimeString();
     lastChecks.set(credId, { at, total, results });
     // One answer about a VPN counts for all of them.
@@ -73,7 +76,8 @@
         if (stopped) break;
         // Cleared meanwhile: a pull may have brought another secret.
         if (!lastChecks.has(credId)) { results = []; break; }
-        results = [...results, r];
+        results = withResult(results, r);
+        done++;
         lastChecks.set(credId, { at, total, results });
       }
     });
@@ -123,15 +127,15 @@
 
 {#if hosts.length > 0}
   <div class="all">
-    <button type="button" onclick={checkAll} disabled={running} title="Sign in on each with what is saved, one after another, without opening a shell">
-      {running ? `Checking ${Math.min(results.length + 1, total)} of ${total}...` : hosts.length === 1 ? "Check the login" : `Check all ${hosts.length} logins`}
+    <button type="button" onclick={() => checkAll()} disabled={running} title="Sign in on each with what is saved, one after another, without opening a shell">
+      {running ? `Checking ${Math.min(done + 1, going)} of ${going}...` : hosts.length === 1 ? "Check the login" : `Check all ${hosts.length} logins`}
     </button>
     {#if running}<button type="button" onclick={stop}>Stop</button>{/if}
     <span class="muted">Every connection that signs in with it, through folders too.</span>
   </div>
   {#if results.length}
     <p class="muted">{running ? "" : results.length < total ? `Stopped after ${results.length} of ${total}, started ` : "Checked "}{running ? "" : at}</p>
-    <LoginResults {results} />
+    <LoginResults {results} {running} recheck={(l) => void checkAll(l)} />
   {/if}
 {/if}
 

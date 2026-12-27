@@ -572,7 +572,7 @@ func (a *App) serveSOCKS(c net.Conn, checkPass func(string) bool, pick func(host
 			return
 		}
 		hold := fmt.Sprintf("proxy:%s:%d", id, time.Now().UnixNano())
-		a.wgAcquire(id, hold)
+		a.wgAcquireFor(id, hold, "the local proxy")
 		defer a.wgRelease(hold)
 	}
 	// Each address in turn, inside one overall bound: the next one when an

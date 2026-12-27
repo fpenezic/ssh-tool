@@ -160,7 +160,7 @@ func (a *App) KafkaOpen(connectionID string) (*KafkaClusterInfo, error) {
 		if settings.JumpHost != nil {
 			kc.info.Transport = "jump:" + settings.JumpHost.Hostname
 		}
-		dial = a.viaDial(began, settings)
+		dial = a.viaDial(began, conn.Name+tabKindLabel["kafka"], settings)
 	}
 
 	cfg.Dial = dial

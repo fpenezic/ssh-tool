@@ -6,6 +6,8 @@ interface PromptState {
   allowEmpty: boolean;
   // A folder to choose next to the text (askNewFolder).
   folder?: { items: { value: string; path: string }[]; value: string; near: string };
+  // Things to tick next to the text (askNameAndPick); at least one.
+  pick?: { label: string; items: { value: string; label: string }[]; chosen: string[] };
   resolve: (value: string | null) => void;
 }
 
@@ -15,7 +17,7 @@ class PromptModalStore {
   // vanish and its caller wait forever.
   private waiting: PromptState[] = [];
 
-  show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean; folder?: PromptState["folder"] }): Promise<string | null> {
+  show(message: string, opts?: { defaultValue?: string; password?: boolean; allowEmpty?: boolean; folder?: PromptState["folder"]; pick?: PromptState["pick"] }): Promise<string | null> {
     return new Promise((resolve) => {
       const next: PromptState = {
         message,
@@ -23,6 +25,7 @@ class PromptModalStore {
         password: opts?.password ?? false,
         allowEmpty: opts?.allowEmpty ?? false,
         folder: opts?.folder,
+        pick: opts?.pick,
         resolve,
       };
       if (this.pending) this.waiting.push(next);
@@ -32,6 +35,7 @@ class PromptModalStore {
 
   confirm(value: string) {
     const p = this.pending;
+    if (p?.pick && !p.pick.chosen.length) return;
     this.pending = this.waiting.shift() ?? null;
     // A password is taken as typed: spaces at its ends belong to it.
     const v = p?.password ? value : value.trim();
@@ -52,6 +56,13 @@ export async function askNewFolder(items: { value: string; path: string }[], val
   const folder = $state({ items, value, near: value });
   const name = await promptModal.show("Folder name?", { folder });
   return name ? { name, parentId: folder.value } : null;
+}
+
+/** A name and some of the items, all ticked at first. Null on Cancel. */
+export async function askNameAndPick(message: string, label: string, items: { value: string; label: string }[]): Promise<{ name: string; chosen: string[] } | null> {
+  const pick = $state({ label, items, chosen: items.map((i) => i.value) });
+  const name = await promptModal.show(message, { pick });
+  return name ? { name, chosen: [...pick.chosen] } : null;
 }
 export const showPrompt = (
   message: string,

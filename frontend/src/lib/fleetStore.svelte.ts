@@ -276,6 +276,9 @@ class FleetStore {
 
 export const fleet = new FleetStore();
 
+// Stands for hand-picked hosts where a folder id is meant (app_facts_store.go).
+export const PICKED = "_";
+
 // Display name for a fleet host id: the saved connection, else the loaded
 // dynamic entry ("dyn:<id>"), an open tab's session ("session:<id>", the
 // transfers on selected tabs), else what the caller last saw.

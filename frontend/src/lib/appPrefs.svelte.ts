@@ -17,6 +17,7 @@ const TAG_BG_KEY = "ui_tag_bg";
 const ACTIVE_ROW_KEY = "ui_active_row_emphasis";
 const TAB_TIMER_KEY = "ui_tab_timer";
 const THEME_KEY = "ui_theme";
+const LOGIN_MARKS_KEY = "tree_login_marks";
 const JUMP_MARKS_KEY = "ui_jump_marks";
 // localStorage mirror of the theme, read synchronously at boot before the
 // WebView paints. The authoritative value lives in the settings DB, but
@@ -75,6 +76,8 @@ class AppPrefs {
   // each connected session indicating uptime since connect.
   tabTimer = $state<boolean>(false);
   jumpMarks = $state<JumpMarks>("bastions");
+  // Mark connections that sign in differently from what their folder says.
+  loginMarks = $state<boolean>(true);
   // UI theme variant. "mocha" = default Catppuccin Mocha with a
   // slightly lifted muted-text floor. "hc" = high contrast,
   // applied via the `theme-hc` class on <html>. "system" follows the
@@ -121,6 +124,9 @@ class AppPrefs {
     try {
       const v = await api.settingsGet(JUMP_MARKS_KEY);
       if (v === "off" || v === "bastions" || v === "routed") this.jumpMarks = v;
+    } catch { /* missing key fine */ }
+    try {
+      this.loginMarks = (await api.settingsGet(LOGIN_MARKS_KEY)) !== "0";
     } catch { /* missing key fine */ }
     try {
       const v = await api.settingsGet(THEME_KEY);
@@ -215,6 +221,12 @@ class AppPrefs {
     if (this.jumpMarks === v) return;
     this.jumpMarks = v;
     api.settingsSet(JUMP_MARKS_KEY, v).catch(console.warn);
+  }
+
+  setLoginMarks(v: boolean) {
+    if (this.loginMarks === v) return;
+    this.loginMarks = v;
+    api.settingsSet(LOGIN_MARKS_KEY, v ? "1" : "0").catch(console.warn);
   }
 
   setTabTimer(v: boolean) {

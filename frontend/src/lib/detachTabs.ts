@@ -5,6 +5,8 @@
 // window and the last-session restore of detached windows.
 
 import { api } from "./api";
+import { sftpDrafts } from "./sftpPaneState.svelte";
+import { showConfirm } from "./confirmModal.svelte.ts";
 import { paneTabs, encodePaneLayout, encodePaneLayouts, type PaneNode, type PaneTab } from "./stores.svelte";
 
 export function paneSessionIds(node: PaneNode, out: string[] = []): string[] {
@@ -16,9 +18,18 @@ export function paneSessionIds(node: PaneNode, out: string[] = []): string[] {
   return out;
 }
 
+const paneIds = (n: PaneNode): string[] => (n.kind === "pane" ? [n.id] : [...paneIds(n.a), ...paneIds(n.b)]);
+
 // screenX / screenY place the window where a drag ended; 0, 0 centres it.
 export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY = 0) {
   if (tabs.length === 0) return;
+  const drafts = sftpDrafts(tabs.flatMap((t) => paneIds(t.root)));
+  if (drafts.length && !(await showConfirm({
+    title: "Unsaved changes",
+    message: `${drafts.join(", ")} ${drafts.length === 1 ? "has" : "have"} unsaved changes. Moving the tab to another window drops them.`,
+    okLabel: "Move and drop",
+    danger: true,
+  }))) return;
   const sids = [...new Set(tabs.flatMap((t) => paneSessionIds(t.root)))].join(",");
   // A single tab keeps the single-tab blob older windows understand.
   const layout = tabs.length === 1 ? encodePaneLayout(tabs[0]) : encodePaneLayouts(tabs);

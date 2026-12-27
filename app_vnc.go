@@ -663,7 +663,7 @@ func (a *App) registerVncFor(sessionID, connectionID string, open func(ctx conte
 	// VncClose.
 	a.vncMu.Lock()
 	if wgProfileID != "" {
-		a.wgAcquire(wgProfileID, sessionID)
+		a.wgAcquireFor(wgProfileID, sessionID, title)
 	}
 	a.vncSessions[sessionID] = &vncSessionMeta{
 		title:        title,
@@ -830,7 +830,7 @@ func (a *App) moveVncTunnelHold(sessionID, profileID string) bool {
 	}
 	m.wgProfileID = profileID
 	if profileID != "" {
-		a.wgAcquire(profileID, sessionID)
+		a.wgAcquireFor(profileID, sessionID, m.title)
 	}
 	return true
 }

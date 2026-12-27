@@ -38,6 +38,22 @@ func TestFactsRunHistory(t *testing.T) {
 	}
 }
 
+// Runs on hand-picked hosts are on other hosts each time: only the last stays.
+func TestFactsPickedHosts(t *testing.T) {
+	a := newResolveTestApp(t)
+	for i := int64(1); i <= 3; i++ {
+		if err := a.FactsSaveRun(factsPicked, FactsRun{At: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h, _ := a.FactsHistory(factsPicked); len(h) != 1 || h[0].At != 3 {
+		t.Fatalf("history = %+v", h)
+	}
+	if last, err := a.FactsLatest(); err != nil || last[factsPicked].At != 3 {
+		t.Fatalf("latest = %+v, %v", last, err)
+	}
+}
+
 func TestFactsReportSettingsDefaults(t *testing.T) {
 	a := newResolveTestApp(t)
 	if rs := a.factsReportSettings(""); rs.DiskWarn != 80 || rs.ExpectedUnits == nil {
