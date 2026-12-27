@@ -448,6 +448,7 @@
   :global(:where(.kafka-pane) button:hover:not(:disabled)) { background: var(--surface1); }
   :global(:where(.kafka-pane) button:disabled) { opacity: 0.5; cursor: default; }
   :global(:where(.kafka-pane) button.primary) { background: var(--primary); color: var(--crust); }
+  :global(:where(.kafka-pane) button.primary:hover:not(:disabled)) { background: var(--primary-hover); }
   .kafka-pane { display: grid; grid-template-columns: minmax(13rem, 18rem) 1fr; height: 100%; min-height: 0; background: var(--base); color: var(--text); }
   .side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--surface0); background: var(--mantle); }
   .bar { display: flex; gap: 0.25rem; padding: 0.35rem 0.4rem 0.15rem; }

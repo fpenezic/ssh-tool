@@ -178,4 +178,5 @@
   .url { font-family: var(--font-mono, monospace); word-break: break-all; color: var(--text); }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; border-top: 1px solid var(--surface0); padding-top: 0.5rem; }
   button.primary { background: var(--primary); color: var(--on-accent); border: 0; font-weight: 600; }
+  footer button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 </style>
