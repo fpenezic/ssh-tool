@@ -524,7 +524,8 @@ func (c *copier) run() (err error) {
 			closing = append(closing, d)
 		}
 	}
-	onProgress := perFolder(c.onProgress)
+	onProgress, stop := perFolder(c.onProgress)
+	defer stop()
 	prog := DirProgress{FilesTotal: len(c.files), BytesTotal: c.bytes}
 	for i, it := range c.files {
 		prog.CurrentPath, prog.FilesDone = it.rel, i

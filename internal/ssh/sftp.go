@@ -672,15 +672,50 @@ type DirProgress struct {
 
 // perFolder limits what a folder reports to one every progressEvery, besides
 // the first and the one at the end: every file brings events of its own, and
-// small ones come by the hundred in a second.
-func perFolder(onProgress func(DirProgress)) func(DirProgress) {
-	var last time.Time
-	return func(p DirProgress) {
-		if now := time.Now(); now.Sub(last) >= progressEvery || p.FilesDone == p.FilesTotal {
-			last = now
-			onProgress(p)
+// small ones come by the hundred in a second. What is held back follows when
+// the time is up, or the window would name the file before for as long as a
+// large one takes. After stop nothing is reported any more.
+func perFolder(onProgress func(DirProgress)) (report func(DirProgress), stop func()) {
+	var (
+		mu    sync.Mutex // also keeps the reports in order
+		last  time.Time
+		held  *DirProgress
+		timer *time.Timer
+		over  bool
+	)
+	send := func(p DirProgress) {
+		held, last = nil, time.Now()
+		onProgress(p)
+	}
+	report = func(p DirProgress) {
+		mu.Lock()
+		defer mu.Unlock()
+		wait := progressEvery - time.Since(last)
+		if wait <= 0 || p.FilesDone == p.FilesTotal {
+			send(p)
+			return
+		}
+		held = &p
+		if timer == nil {
+			timer = time.AfterFunc(wait, func() {
+				mu.Lock()
+				defer mu.Unlock()
+				timer = nil
+				if held != nil && !over {
+					send(*held)
+				}
+			})
 		}
 	}
+	stop = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		over = true
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+	return report, stop
 }
 
 // SftpDownloadDir mirrors a remote directory tree into a local one.
@@ -780,7 +815,8 @@ func (s *Session) SftpDownloadDir(remoteRoot, localRoot string, onProgress func(
 		}
 	}
 
-	onProgress = perFolder(onProgress)
+	onProgress, stop := perFolder(onProgress)
+	defer stop()
 	prog := DirProgress{FilesTotal: len(items), BytesTotal: totalBytes}
 	for i, it := range items {
 		select {
@@ -794,8 +830,12 @@ func (s *Session) SftpDownloadDir(remoteRoot, localRoot string, onProgress func(
 		prog.FilesDone = i
 		onProgress(prog)
 		_ = os.MkdirAll(filepath.Dir(it.Local), 0o755)
-		n, derr := s.SftpDownload(it.Remote, it.Local, func(_, _ int64) {}, cancel)
-		prog.BytesDone += n
+		base := prog.BytesDone
+		n, derr := s.SftpDownload(it.Remote, it.Local, func(w, _ int64) {
+			prog.BytesDone = base + w
+			onProgress(prog)
+		}, cancel)
+		prog.BytesDone = base + n
 		if derr != nil {
 			return fmt.Errorf("download %s: %w", rel, derr)
 		}
@@ -873,7 +913,8 @@ func uploadDir(cli *sftp.Client, localRoot, remoteRoot string, onProgress func(D
 	}
 
 	skipped := 0
-	onProgress = perFolder(onProgress)
+	onProgress, stop := perFolder(onProgress)
+	defer stop()
 	prog := DirProgress{FilesTotal: len(items), BytesTotal: totalBytes}
 	for i, it := range items {
 		select {
