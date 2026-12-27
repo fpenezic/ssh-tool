@@ -54,6 +54,7 @@
   import McpApprovalModal from "./lib/McpApprovalModal.svelte";
   import McpPlanApprovalModal, { type PlanPreview } from "./lib/McpPlanApprovalModal.svelte";
   import McpFactsApprovalModal, { type FactsApprovalRequest } from "./lib/McpFactsApprovalModal.svelte";
+  import { savedCommands } from "./lib/savedCommands.svelte";
   import { fleet, fleetOnSelection, type FleetTool } from "./lib/fleetStore.svelte";
   import ShareApprovalModal from "./lib/ShareApprovalModal.svelte";
   import ContextMenu from "./lib/ContextMenu.svelte";
@@ -759,6 +760,14 @@
       run: () => view.setTabSettingsSection(t.id),
     })),
   ];
+
+  const savedCommandActions = () => savedCommands.list.map((s): PaletteAction => ({
+    id: "saved-command:" + s.id,
+    title: `Run ${s.name} on ${savedCommands.where(s)}`,
+    hint: "run",
+    keywords: ["saved command", s.name, ...(s.tags ?? [])],
+    run: () => savedCommands.open(s, true),
+  }));
 
   async function openNativeTerminal() {
     let kind = "windowsterminal";
@@ -1618,7 +1627,7 @@
 {/if}
 
 {#if showPalette && vaultReady}
-  <QuickPalette actions={[...paletteActions, ...kafkaPaletteActions()]} onClose={() => {
+  <QuickPalette actions={[...paletteActions, ...kafkaPaletteActions(), ...savedCommandActions()]} onClose={() => {
     showPalette = false;
     if (view.tab === "terminal") focusActivePane();
   }} />

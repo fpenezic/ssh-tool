@@ -4,15 +4,16 @@
   // (no PTY, no interactive auth), and renders one row per host with
   // status / stdout / stderr / exit code.
   //
-  // After a run the user can save the command as a snippet via the
-  // existing snippet library, so the next "tail /var/log/whatever
-  // across these 12 boxes" is one click.
+  // The command can be saved as a snippet, with its servers: then it is on
+  // Home and in Ctrl+K, and the next run is one click.
 
   import { onMount } from "svelte";
   import { errMsg } from "./connectErrors";
   import { askOpen } from "./askOpen";
   import { refusedText } from "./refusedLogin";
-  import { api, type BatchHostResult, type SnippetInput, type Snippet } from "./api";
+  import { api, type BatchHostResult, type SnippetInput, type SnippetTargets, type Snippet } from "./api";
+  import { savedCommands, targetsForIds } from "./savedCommands.svelte";
+  import { snippetVars } from "./snippetVars";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { toast } from "./toast.svelte";
@@ -28,11 +29,21 @@
     // since we can't look them up via tree.connectionById for
     // dynamic ids.
     hostsOverride?: Array<{ connection_id: string; name: string; hostname: string }>;
+    // The folders the hosts came from: everything in them can be saved
+    // with the command.
+    folderIds?: string[];
+    // Opened on a saved command: its servers that are gone, and whether it
+    // runs at once.
+    saved?: { snippet: Snippet; missing: string[]; start: boolean };
   }
-  let { onClose, hostsOverride }: Props = $props();
+  let { onClose, hostsOverride, folderIds, saved }: Props = $props();
 
-  let command = $state("");
-  let timeoutSeconds = $state(60);
+  // svelte-ignore state_referenced_locally
+  let command = $state(saved?.snippet.body ?? "");
+  // svelte-ignore state_referenced_locally
+  let timeoutSeconds = $state(saved?.snippet.targets?.timeout_seconds || 60);
+  // Placeholders a saved command cannot run with at once.
+  let fillIn = $state("");
   let cmdEl: HTMLTextAreaElement | undefined = $state();
 
   let running = $state(false);
@@ -47,7 +58,12 @@
 
   // Snippet save state - visible after the user has run something
   // they want to keep.
-  let snippetName = $state("");
+  // svelte-ignore state_referenced_locally
+  let snippetName = $state(saved?.snippet.name ?? "");
+  // What is saved as its servers: the ones it has, all in the folders, the
+  // ones here, or none.
+  // svelte-ignore state_referenced_locally
+  let saveServers = $state<"keep" | "folder" | "ids" | "none">(saved ? "keep" : folderIds?.length ? "folder" : "ids");
   let saveOpen = $state(false);
   let saving = $state(false);
   let saveErr = $state<string | null>(null);
@@ -60,8 +76,8 @@
   let availableSnippets = $state<Snippet[]>([]);
   let snippetsLoaded = $state(false);
   let snippetQuery = $state("");
-  async function ensureSnippetsLoaded() {
-    if (snippetsLoaded) return;
+  async function ensureSnippetsLoaded(again = false) {
+    if (snippetsLoaded && !again) return;
     try {
       // Global only - batch exec runs across N hosts so per-host
       // snippets don't make sense as a single command source.
@@ -107,6 +123,11 @@
 
   onMount(() => {
     setTimeout(() => cmdEl?.focus(), 0);
+    if (saved?.start) {
+      const vars = snippetVars(command).map((v) => "${" + v.name + "}");
+      if (vars.length) fillIn = vars.join(", ");
+      else void run();
+    }
     return () => { gone = true; };
   });
 
@@ -126,6 +147,7 @@
       if (!allowed || gone) return;
     }
     errorMsg = null;
+    fillIn = "";
     running = true;
     // Optimistic placeholders so the user sees something the moment
     // they hit Run.
@@ -164,23 +186,43 @@
     return "var(--yellow)";
   }
 
+  // Saving under the name of a snippet that is there replaces it.
+  const replaces = $derived(availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
+
+  function serversToSave(): SnippetTargets | undefined {
+    const timeout_seconds = timeoutSeconds === 60 ? undefined : timeoutSeconds || undefined;
+    if (saveServers === "none") return { items: [] };
+    if (saveServers === "keep") return { items: saved?.snippet.targets?.items ?? [], timeout_seconds };
+    if (saveServers === "folder") {
+      return { items: (folderIds ?? []).map((id) => ({ folder_id: id, name: tree.folderById(id)?.name ?? "folder" })), timeout_seconds };
+    }
+    const items = targetsForIds(ids);
+    if (items.length < new Set(ids).size) throw new Error("The inventory was refreshed meanwhile. Open Run command again to save its servers");
+    return { items, timeout_seconds };
+  }
+
   async function saveAsSnippet() {
     saveErr = null;
+    if (saving) return;
     if (!snippetName.trim() || !command.trim()) {
       saveErr = "Name and body required";
       return;
     }
     saving = true;
     try {
+      const old = replaces;
       const input: SnippetInput = {
         connection_id: null,
         name: snippetName.trim(),
         body: command.trim(),
-        tags: ["batch"],
+        tags: old?.tags ?? ["batch"],
+        targets: serversToSave(),
       };
-      await api.snippetCreate(input);
-      savedHint = "Saved to library";
-      setTimeout(() => { savedHint = null; saveOpen = false; snippetName = ""; }, 1800);
+      if (old) await api.snippetUpdate(old.id, input);
+      else await api.snippetCreate(input);
+      await Promise.all([savedCommands.load(), ensureSnippetsLoaded(true)]);
+      savedHint = saveServers === "none" ? "Saved to the snippets" : "Saved, also on Home";
+      setTimeout(() => { savedHint = null; saveOpen = false; }, 1800);
     } catch (e: any) {
       saveErr = errMsg(e);
     } finally {
@@ -296,7 +338,7 @@
        use:clickOutside={{ onOutside: () => { if (!running && !asking) onClose(); } }}
        onkeydown={(e) => e.stopPropagation()}>
     <header>
-      <strong>Run command on {ids.length === 1 ? hostsPreview[0] : `${ids.length} hosts`}</strong>
+      <strong>{saved ? `${saved.snippet.name} on` : "Run command on"} {ids.length === 1 ? hostsPreview[0] : `${ids.length} hosts`}</strong>
       <button class="close" onclick={onClose} title="Close" disabled={running}>✕</button>
     </header>
 
@@ -307,6 +349,10 @@
         <span class="more">+ {ids.length - hostsPreview.length} more</span>
       {/if}
     </div>
+    {/if}
+
+    {#if saved?.missing.length}
+      <div class="note">No longer here, left out: {saved.missing.join(", ")}</div>
     {/if}
 
     <div class="cmd-section">
@@ -377,8 +423,12 @@
             </div>
           {/if}
         </div>
-        <button onclick={() => (saveOpen = !saveOpen)} disabled={!command.trim()}>
-          {saveOpen ? "Cancel save" : "Save as snippet…"}
+        <button
+          onclick={() => { saveOpen = !saveOpen; saveErr = null; if (saveOpen) void ensureSnippetsLoaded(true); }}
+          disabled={!command.trim()}
+          title="Keep the command, with its servers if you like, to run it again with one click"
+        >
+          {saveOpen ? "Cancel save" : "Save…"}
         </button>
         <button class="primary" onclick={run} disabled={running || !command.trim()}>
           {running ? "Running…" : `Run (${ids.length})`}
@@ -387,12 +437,21 @@
       {#if saveOpen}
         <div class="save-row">
           <input
-            placeholder="Snippet name"
+            placeholder="Name, e.g. Morning check"
+            aria-label="Name"
             bind:value={snippetName}
             onkeydown={(e) => { if (e.key === "Enter") saveAsSnippet(); }}
           />
-          <button onclick={saveAsSnippet} disabled={saving || !snippetName.trim()}>
-            {saving ? "…" : "Save"}
+          <select bind:value={saveServers} aria-label="Servers saved with it">
+            {#if saved}<option value="keep">On its servers: {savedCommands.where(saved.snippet)}</option>{/if}
+            {#if folderIds?.length}
+              <option value="folder">On everything in {folderIds.map((id) => tree.folderById(id)?.name ?? "the folder").join(", ")}, also what is added later</option>
+            {/if}
+            <option value="ids">On {ids.length === 1 ? hostsPreview[0] : `these ${ids.length} servers`}</option>
+            <option value="none">The command only</option>
+          </select>
+          <button onclick={saveAsSnippet} disabled={saving || !snippetName.trim()} title={replaces ? `Replaces the saved "${replaces.name}"` : ""}>
+            {saving ? "…" : replaces ? "Replace" : "Save"}
           </button>
           {#if savedHint}<span class="ok-pill">{savedHint}</span>{/if}
           {#if saveErr}<span class="err inline">{saveErr}</span>{/if}
@@ -400,6 +459,9 @@
       {/if}
     </div>
 
+    {#if fillIn}
+      <div class="note">Fill in {fillIn} in the command, then press Run.</div>
+    {/if}
     {#if errorMsg}
       <div class="err">⚠ {errorMsg}</div>
     {/if}
@@ -548,11 +610,23 @@
     display: flex; gap: 0.4rem; align-items: center;
     margin-top: 0.5rem;
   }
-  .save-row input {
-    flex: 1; max-width: 28rem;
+  .save-row select { max-width: 24rem; min-width: 0; }
+  .save-row input, .save-row select {
     background: var(--mantle); color: var(--text);
     border: 1px solid var(--surface0); border-radius: var(--r-sm);
     padding: 0.3rem 0.5rem; font: inherit; font-size: var(--fs-sm);
+  }
+  .save-row input { flex: 1; max-width: 28rem; min-width: 8rem; }
+  .save-row button {
+    background: var(--surface0); color: var(--text); border: 0;
+    border-radius: var(--r-sm); padding: 0.35rem 0.85rem; flex-shrink: 0;
+    cursor: pointer; font: inherit; font-size: var(--fs-sm);
+  }
+  .save-row button:hover:not(:disabled) { background: var(--surface1); }
+  .save-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .note {
+    padding: 0.4rem 0.9rem; font-size: var(--fs-sm); color: var(--yellow-text);
+    border-bottom: 1px solid var(--surface0);
   }
   .ok-pill {
     color: var(--green-text); font-size: var(--fs-sm);

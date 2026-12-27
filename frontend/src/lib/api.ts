@@ -3094,6 +3094,22 @@ export interface Snippet {
   last_used_at?: number | null;
   created_at: number;
   updated_at: number;
+  /** The servers the command is run on; absent = the command only. */
+  targets?: SnippetTargets | null;
+}
+
+export interface SnippetTargets {
+  items: SnippetTarget[];
+  timeout_seconds?: number;
+}
+
+/** A connection, a host of an inventory folder (folder_id + external_id), or
+ *  everything in a folder (folder_id alone). */
+export interface SnippetTarget {
+  connection_id?: string;
+  folder_id?: string;
+  external_id?: string;
+  name: string;
 }
 
 export interface SnippetInput {
@@ -3101,6 +3117,8 @@ export interface SnippetInput {
   name: string;
   body: string;
   tags: string[];
+  /** Absent leaves the stored servers, no items removes them. */
+  targets?: SnippetTargets;
 }
 
 /** A session row under a connection: a tmux session on the server

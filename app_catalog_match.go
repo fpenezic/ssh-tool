@@ -292,6 +292,9 @@ func (m *matchCtx) countUses(db *sql.DB) error {
 	if err := scan(`SELECT settings_json FROM folders WHERE catalog_id IS NULL`, "connection_id", 2); err != nil {
 		return err
 	}
+	if err := scan(`SELECT value FROM app_settings WHERE key LIKE 'snippet_targets:%'`, "connection_id", 1); err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT connection_id, COUNT(*) FROM snippets WHERE connection_id IS NOT NULL GROUP BY connection_id`)
 	if err != nil {
 		return err
@@ -1263,6 +1266,7 @@ type matchJournal struct {
 	FwdCols     []matchFwdColsJ   `json:"fwd_cols"`
 	Snippets    []matchMoveJ      `json:"snippets"`
 	Workspaces  []matchTextJ      `json:"workspaces"`
+	SnipTargets []matchTextJ      `json:"snip_targets,omitempty"`
 	ConnRefs    []matchTextJ      `json:"conn_refs"`
 	FolderRefs  []matchTextJ      `json:"folder_refs"`
 	VaultCopies []matchVaultJ     `json:"vault_copies"`
@@ -1665,6 +1669,9 @@ func (a *App) applyMatchTx(tx *sql.Tx, m *matchCtx, o *matchOps, pairs [][2]stri
 	if err := rewrite(`SELECT id, layout_json FROM workspaces`, `UPDATE workspaces SET layout_json = ? WHERE id = ?`, "connectionId", &j.Workspaces, nil); err != nil {
 		return err
 	}
+	if err := rewrite(`SELECT key, value FROM app_settings WHERE key LIKE 'snippet_targets:%'`, `UPDATE app_settings SET value = ? WHERE key = ?`, "connection_id", &j.SnipTargets, nil); err != nil {
+		return err
+	}
 	parked := map[string]bool{}
 	for local := range o.repoint {
 		parked[local] = true
@@ -1874,6 +1881,9 @@ func (a *App) undoMatchTx(tx *sql.Tx, catID string, j matchJournal, res *Catalog
 		return nil
 	}
 	if err := text(`SELECT layout_json FROM workspaces WHERE id = ?`, `UPDATE workspaces SET layout_json = ? WHERE id = ?`, j.Workspaces); err != nil {
+		return nil, err
+	}
+	if err := text(`SELECT value FROM app_settings WHERE key = ?`, `UPDATE app_settings SET value = ? WHERE key = ?`, j.SnipTargets); err != nil {
 		return nil, err
 	}
 	if err := text(`SELECT overrides_json FROM connections WHERE id = ?`, `UPDATE connections SET overrides_json = ? WHERE id = ?`, j.ConnRefs); err != nil {

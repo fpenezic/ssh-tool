@@ -33,6 +33,8 @@ export {
     ResolvedSettings,
     Snippet,
     SnippetInput,
+    SnippetTarget,
+    SnippetTargets,
     StorageMode,
     TerminalSession,
     TerminalSessionInput,

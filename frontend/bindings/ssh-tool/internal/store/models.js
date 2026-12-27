@@ -3518,6 +3518,14 @@ export class Snippet {
              */
             this["updated_at"] = 0;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Targets: the servers the command is run on; nil = the command only.
+             * @member
+             * @type {SnippetTargets | null | undefined}
+             */
+            this["targets"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -3529,9 +3537,13 @@ export class Snippet {
      */
     static createFrom($$source = {}) {
         const $$createField4_0 = $$createType7;
+        const $$createField9_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField4_0($$parsedSource["tags"]);
+        }
+        if ("targets" in $$parsedSource) {
+            $$parsedSource["targets"] = $$createField9_0($$parsedSource["targets"]);
         }
         return new Snippet(/** @type {Partial<Snippet>} */($$parsedSource));
     }
@@ -3574,6 +3586,14 @@ export class SnippetInput {
              */
             this["tags"] = [];
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Targets: nil leaves what is stored, one without servers removes it.
+             * @member
+             * @type {SnippetTargets | null | undefined}
+             */
+            this["targets"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -3585,11 +3605,117 @@ export class SnippetInput {
      */
     static createFrom($$source = {}) {
         const $$createField3_0 = $$createType7;
+        const $$createField4_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField3_0($$parsedSource["tags"]);
         }
+        if ("targets" in $$parsedSource) {
+            $$parsedSource["targets"] = $$createField4_0($$parsedSource["targets"]);
+        }
         return new SnippetInput(/** @type {Partial<SnippetInput>} */($$parsedSource));
+    }
+}
+
+/**
+ * SnippetTarget is one of:
+ *   - a connection (ConnectionID),
+ *   - a host of an inventory folder (FolderID + ExternalID: the id of its row
+ *     changes with a refresh),
+ *   - a folder (FolderID alone): whatever is in it when the command runs.
+ * 
+ * The key connection_id is the one Match my connections moves to the catalog.
+ */
+export class SnippetTarget {
+    /**
+     * Creates a new SnippetTarget instance.
+     * @param {Partial<SnippetTarget>} [$$source = {}] - The source object to create the SnippetTarget.
+     */
+    constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["connection_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["folder_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["external_id"] = undefined;
+        }
+        if (!("name" in $$source)) {
+            /**
+             * Name as it was when saved, to say which server is gone.
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SnippetTarget instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SnippetTarget}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SnippetTarget(/** @type {Partial<SnippetTarget>} */($$parsedSource));
+    }
+}
+
+/**
+ * SnippetTargets are the servers a saved command runs on.
+ */
+export class SnippetTargets {
+    /**
+     * Creates a new SnippetTargets instance.
+     * @param {Partial<SnippetTargets>} [$$source = {}] - The source object to create the SnippetTargets.
+     */
+    constructor($$source = {}) {
+        if (!("items" in $$source)) {
+            /**
+             * @member
+             * @type {SnippetTarget[]}
+             */
+            this["items"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * TimeoutSeconds per server; 0 = the default of Run command.
+             * @member
+             * @type {number | undefined}
+             */
+            this["timeout_seconds"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SnippetTargets instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SnippetTargets}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new SnippetTargets(/** @type {Partial<SnippetTargets>} */($$parsedSource));
     }
 }
 
@@ -3994,3 +4120,7 @@ const $$createType13 = EmptiedField.createFrom;
 const $$createType14 = $Create.Array($$createType13);
 const $$createType15 = ProxyBookmark.createFrom;
 const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = SnippetTargets.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = SnippetTarget.createFrom;
+const $$createType20 = $Create.Array($$createType19);
