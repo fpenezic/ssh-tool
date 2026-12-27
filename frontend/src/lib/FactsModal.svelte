@@ -11,13 +11,17 @@
   import FleetShell from "./FleetShell.svelte";
   import FactsReport, { REPORT_CSS } from "./FactsReport.svelte";
   import { errMsg } from "./connectErrors";
-  import { targetsForIds } from "./savedCommands.svelte";
+  import { resolveNow, targetsForIds } from "./savedCommands.svelte";
   import { copyTable as copyRows } from "./clipboardTable";
 
   interface Props { scope: FleetOpen; }
   let { scope }: Props = $props();
   // Where the run is kept: the folder, or the one place for picked hosts.
   const store = $derived(scope.folderId || PICKED);
+  // The picked ones by what stays theirs when an inventory refresh gives them
+  // other ids while this is open.
+  // svelte-ignore state_referenced_locally
+  const picks = scope.folderId ? [] : targetsForIds(scope.ids);
   // A folder's hosts as the tree has them now, not as they were when the
   // dialog opened: "Run again" after a pin, a refresh or a new VM must not
   // ask a host that is gone (or miss one that came).
@@ -219,12 +223,11 @@
   }
 
   async function run() {
-    const picks = scope.folderId ? [] : targetsForIds(scope.ids); // before a refresh can rename them
     running = true;
     runErr = "";
     try {
       const results = await api.gatherFacts({
-        connection_ids: scope.folderId ? await folderHostIdsLoaded([scope.folderId]) : scope.ids,
+        connection_ids: scope.folderId ? await folderHostIdsLoaded([scope.folderId]) : (await resolveNow(picks)).ids,
         facts: pickedKeys,
         custom: custom.trim(),
         timeout_seconds: timeout,

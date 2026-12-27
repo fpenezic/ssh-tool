@@ -109,7 +109,23 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 	if err := a.mayStartVPN(ctx, row); err != nil {
 		return nil, err
 	}
-	return a.ensureTunnelSince(row, time.Now())
+	return a.ensureTunnelSince(row, askedForVPN(ctx, row.ID))
+}
+
+// askedForVPN is when the user last asked for what ctx dials: the start of a
+// run, whose later hosts do not undo a Disconnect made meanwhile, or their yes
+// to the question about this VPN.
+func askedForVPN(ctx context.Context, id string) time.Time {
+	at, ok := sshlayer.AskedAt(ctx)
+	if !ok {
+		return time.Now()
+	}
+	vpnAsks.Lock()
+	defer vpnAsks.Unlock()
+	if yes := vpnAsks.yes[id]; yes.After(at) {
+		return yes
+	}
+	return at
 }
 
 // ensureTunnelInBackground starts a profile's tunnel for a background

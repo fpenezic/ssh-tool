@@ -248,7 +248,11 @@
     if (row.folderId === PICKED) {
       const run = factsRuns[PICKED];
       resolveNow(run.picked ?? run.results.map((r) => ({ connection_id: r.connection_id, name: r.name })))
-        .then(({ ids }) => fleet.show({ tool: "facts", ids, label: row.label, showSnapshot: true }), (e) => toast.err(errMsg(e)));
+        .catch((e) => { toast.err(errMsg(e)); return { ids: [] as string[] }; }) // the report itself is stored
+        .then((r) => {
+          if ("missing" in r && r.missing.length) toast.info(`No longer here: ${r.missing.join(", ")}`, 6000);
+          fleet.show({ tool: "facts", ids: r.ids, label: row.label, showSnapshot: true });
+        });
       return;
     }
     fleet.show({ tool: "facts", ids: folderHostIds(row.folderId), label: tree.folderById(row.folderId)?.name ?? row.label, folderId: row.folderId, showSnapshot: true });
