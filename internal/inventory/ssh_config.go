@@ -93,17 +93,18 @@ func SSHConfigPlaceOf(cfg map[string]any, name string) (path string, line int, e
 	if err != nil {
 		return "", 0, err
 	}
-	files := map[string]string{} // by text
-	f.seen = func(p, text string) { files[text] = p }
 	parsed, _, err := f.parse(nil)
 	if err != nil {
 		return "", 0, err
 	}
-	text, line := parsed.Place(name)
+	path, line = parsed.Place(name)
 	if line == 0 {
 		return "", 0, fmt.Errorf("%s is not in %s any more", name, f.config)
 	}
-	return files[text], line, nil
+	if path == "" {
+		path = f.config
+	}
+	return path, line, nil
 }
 
 // parse reads the config with everything it includes. own is the text of the
@@ -126,9 +127,6 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 		if path == f.own {
 			own = t
 		}
-		if f.seen != nil {
-			f.seen(path, t)
-		}
 		return t, nil
 	}
 	text, err := read(f.config)
@@ -136,7 +134,7 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 		return nil, "", fmt.Errorf("ssh config: %w", err)
 	}
 	var failed error
-	parsed, err = sshconfig.ParseFiles(text, func(arg string) []string {
+	parsed, err = sshconfig.ParseFiles(text, func(arg string) []sshconfig.File {
 		arg, err := expandEnv(arg)
 		if err != nil { // ssh warns and reads on: an include for another machine
 			log.Printf("ssh config: %v", err)
@@ -157,7 +155,7 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 				sort.Strings(files)
 			}
 		}
-		var out []string
+		var out []sshconfig.File
 		for _, p := range files {
 			t, err := read(p)
 			if err != nil {
@@ -165,7 +163,7 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 				failed = errors.Join(failed, err)
 				continue
 			}
-			out = append(out, t)
+			out = append(out, sshconfig.File{Path: p, Text: t})
 		}
 		return out
 	})

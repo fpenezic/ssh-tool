@@ -375,10 +375,11 @@ func TestReloadLocalFilesWithoutTimer(t *testing.T) {
 
 func TestSSHConfigPlaceOf(t *testing.T) {
 	home := sshHome(t, map[string]string{
-		"config":        "\ufeffInclude config.d/*\n\n# Host commented\nHost edge \"gate\"\n  HostName edge.example.com\nHost unrelated\n  Include other\nHost *\n  User x\n  Include active\n",
-		"other":         "Host target\n  HostName a.example.com\n",
-		"active":        "\nHost target\n  HostName b.example.com\n",
-		"config.d/shop": "Host shop1\r\n  Port 22\r\nHost shop2\r\n",
+		"config":            "\ufeffInclude config.d/*\n\n# Host commented\nHost edge \"gate\"\n  HostName edge.example.com\nHost unrelated\n  Include other\nHost *\n  User x\n  Include active\n",
+		"other":             "Host target\n  HostName a.example.com\n",
+		"active":            "\nHost target\n  HostName b.example.com\n",
+		"config.d/shop.bak": "Host shop1\r\n  Port 22\r\nHost shop2\r\n",
+		"config.d/shop":     "Host shop1\r\n  Port 22\r\nHost shop2\r\n",
 	})
 	for name, want := range map[string]string{"edge": "config:4", "gate": "config:4", "shop2": "config.d/shop:3", "target": "active:2"} {
 		path, line, err := SSHConfigPlaceOf(nil, name)

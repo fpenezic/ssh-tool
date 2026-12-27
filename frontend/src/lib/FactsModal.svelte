@@ -3,7 +3,7 @@
   // then read the report - grouped by size so "which servers look like this
   // one" is one click (Find similar), with reboot / security counts on top.
   import { onMount } from "svelte";
-  import { api, type FactsHostResult } from "./api";
+  import { api, type FactsHostResult, type SnippetTarget } from "./api";
   import { failedIgnore } from "./failedIgnore.svelte";
   import { fleet, containerIssues, containerProblem, folderHostIds, folderHostIdsLoaded, PICKED, type FleetOpen, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
   import { toast } from "./toast.svelte";
@@ -20,6 +20,9 @@
   const store = $derived(scope.folderId || PICKED);
   // The picked ones by what stays theirs when an inventory refresh gives them
   // other ids while this is open.
+  // svelte-ignore state_referenced_locally
+  // The report opened from Home has them all, found again or not.
+  let storedPicks: SnippetTarget[] | undefined;
   // svelte-ignore state_referenced_locally
   const picks = scope.folderId ? [] : targetsForIds(scope.ids);
   // A folder's hosts as the tree has them now, not as they were when the
@@ -124,7 +127,13 @@
     if (scope.folderId || scope.showSnapshot) {
       const hist = await fleet.loadHistory(store);
       if (scope.showSnapshot) snap = hist[hist.length - 1] ?? (await fleet.snapshot(store));
+      if (!scope.folderId && scope.showSnapshot) storedPicks = snap?.picked;
     }
+  });
+
+  // A pull empties the kept runs: this report still compares with earlier ones.
+  $effect(() => {
+    if (scope.folderId && !fleet.history[scope.folderId]) void fleet.loadHistory(scope.folderId);
   });
 
   // ---- report view ----
@@ -223,7 +232,7 @@
   }
 
   async function run() {
-    const servers = (scope.showSnapshot && snap?.picked) || picks; // the report has them all, found again or not
+    const servers = storedPicks ?? picks;
     running = true;
     runErr = "";
     try {
