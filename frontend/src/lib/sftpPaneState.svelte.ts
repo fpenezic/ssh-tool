@@ -38,7 +38,7 @@ export class SftpPaneState {
   refresh: (() => void) | null = null;
 }
 
-const states = new Map<string, { server: string; state: SftpPaneState }>();
+const states = new Map<string, { sessionId: string; server: string; state: SftpPaneState }>();
 
 /** By pane, as a reconnect gives the pane a new session in place. A pane that
  *  got another server since starts fresh. */
@@ -48,7 +48,9 @@ export function sftpPaneState(paneId: string, sessionId: string): SftpPaneState 
   const s = sessions.tabs.find((x) => x.sessionId === sessionId);
   const server = s ? s.connectionId || `${s.name}\0${s.hostname}` : sessionId;
   let v = states.get(paneId);
-  if (!v || v.server !== server) states.set(paneId, (v = { server, state: new SftpPaneState() }));
+  if (!v || (v.sessionId !== sessionId && v.server !== server)) states.set(paneId, (v = { sessionId, server, state: new SftpPaneState() }));
+  // A quick connect saved as a connection has another name for the same session.
+  Object.assign(v, { sessionId, server });
   return v.state;
 }
 

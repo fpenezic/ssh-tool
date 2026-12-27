@@ -908,6 +908,8 @@
   let detachedDragId = "";
   // The main window's single-tab drag in flight (WindowStartTabDragFrom).
   let mainDragId = "";
+  let lastDragId = ""; // the last one offered to other windows
+  let dragDrafts: string[] = []; // unsaved files in the tab being dragged
 
   async function onTabBarDrop(e: DragEvent) {
     if (isDetachedWindow) return;
@@ -1515,12 +1517,14 @@
           // unsaved text is not offered to it.
           const drafts = draftsIn([t]);
           if (drafts.length) {
+            // The drag before this one may still be on offer.
+            for (const id of [mainDragId, detachedDragId, lastDragId]) if (id) api.windowCancelTabDragStatus(id).catch(console.error);
             mainDragId = detachedDragId = "";
-            if (isDetachedWindow) toast.info(`${drafts.join(", ")} has unsaved changes: save them before the tab goes to another window.`, 6000);
+            dragDrafts = drafts;
           } else if (isDetachedWindow) {
             const dragId = `${detachedTabKey}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
             outstandingDrags.set(dragId, t.tabId);
-            detachedDragId = dragId;
+            detachedDragId = lastDragId = dragId;
             api.windowStartTabDrag(detachedTabKey, tabSessionIds(t.tabId), tabLayoutBlob(t.tabId), dragId).catch(console.error);
           } else if (dragN === 1) {
             // A single tab may be dropped on an open detached window, which
@@ -1528,7 +1532,7 @@
             // a new window when nobody did.
             const dragId = `main-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
             outstandingDrags.set(dragId, t.tabId);
-            mainDragId = dragId;
+            mainDragId = lastDragId = dragId;
             api.windowStartTabDragFrom("main", t.tabId, tabSessionIds(t.tabId), tabLayoutBlob(t.tabId), dragId).catch(console.error);
           } else {
             mainDragId = "";
@@ -1549,6 +1553,13 @@
             }
             dragFocusRestore = null;
           }
+          if (dragDrafts.length) {
+            if (e.clientX < 0 || e.clientX > window.innerWidth || e.clientY < 0 || e.clientY > window.innerHeight) {
+              toast.info(`Unsaved changes in ${dragDrafts.join(", ")}: save them, or move the tab from its menu.`, 6000);
+            }
+            dragDrafts = [];
+            return;
+          }
           if (isDetachedWindow) {
             // Cancel the pending drag - no-op if main window already accepted
             // it. Deferred: this dragend and the main window's drop arrive
@@ -1558,7 +1569,6 @@
             // so a late cancel cannot clear the next drag of this tab. A drag
             // the main window took stays outstanding until tab_drag_accepted.
             const id = detachedDragId;
-            if (!id) return; // not offered, see dragstart
             setTimeout(() => {
               // Claimed: the tab leaves on tab_drag_accepted. Cleared or
               // replaced by the next drag: nobody will take this one.

@@ -332,3 +332,24 @@ func TestSettleVPN(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 }
+
+// A host of a run that began before a Disconnect does not bring the VPN back;
+// a yes to the question about it does.
+func TestAskedForVPN(t *testing.T) {
+	began := time.Now().Add(-time.Minute)
+	ctx := sshlayer.AskedSince(context.Background(), began)
+	if got := askedForVPN(ctx, "asked-vpn"); !got.Equal(began) {
+		t.Fatalf("asked at %v, want the start of the run", got)
+	}
+	yes := began.Add(30 * time.Second)
+	vpnAsks.Lock()
+	vpnAsks.yes["asked-vpn"] = yes
+	vpnAsks.Unlock()
+	defer func() { vpnAsks.Lock(); delete(vpnAsks.yes, "asked-vpn"); vpnAsks.Unlock() }()
+	if got := askedForVPN(ctx, "asked-vpn"); !got.Equal(yes) {
+		t.Fatalf("asked at %v, want the answer", got)
+	}
+	if got := askedForVPN(context.Background(), "asked-vpn"); time.Since(got) > time.Second {
+		t.Fatalf("an unmarked dial asked at %v", got)
+	}
+}
