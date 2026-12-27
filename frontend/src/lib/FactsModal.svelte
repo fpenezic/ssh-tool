@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { api, type FactsHostResult } from "./api";
   import { failedIgnore } from "./failedIgnore.svelte";
-  import { fleet, containerIssues, containerProblem, folderHostIds, folderHostIdsLoaded, type FleetOpen, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
+  import { fleet, containerIssues, containerProblem, folderHostIds, folderHostIdsLoaded, PICKED, type FleetOpen, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
   import { toast } from "./toast.svelte";
   import { connectionActions } from "./connectionActions.svelte";
   import FleetShell from "./FleetShell.svelte";
@@ -15,6 +15,8 @@
 
   interface Props { scope: FleetOpen; }
   let { scope }: Props = $props();
+  // Where the run is kept: the folder, or the one place for picked hosts.
+  const store = $derived(scope.folderId || PICKED);
   // A folder's hosts as the tree has them now, not as they were when the
   // dialog opened: "Run again" after a pin, a refresh or a new VM must not
   // ask a host that is gone (or miss one that came).
@@ -65,9 +67,8 @@
       const raw = await api.settingsGet("fleet_facts_presets");
       if (raw) userPresets = JSON.parse(raw);
     } catch { /* none */ }
-    if (!scope.folderId) return;
     try {
-      const raw = await api.settingsGet(`fleet_facts_last:${scope.folderId}`);
+      const raw = await api.settingsGet(`fleet_facts_last:${store}`);
       if (!raw) return;
       const last = JSON.parse(raw) as { preset: string } & UserPreset;
       // A saved preset that was deleted since falls back to its facts.
@@ -115,9 +116,9 @@
     rs = { ...(await fleet.loadReportSettings(scope.folderId)) };
     await fleet.loadReportAuthor();
     await fleet.loadReportLogo();
-    if (scope.folderId) {
-      const hist = await fleet.loadHistory(scope.folderId);
-      if (scope.showSnapshot) snap = hist[hist.length - 1] ?? (await fleet.snapshot(scope.folderId));
+    if (scope.folderId || scope.showSnapshot) {
+      const hist = await fleet.loadHistory(store);
+      if (scope.showSnapshot) snap = hist[hist.length - 1] ?? (await fleet.snapshot(store));
     }
   });
 
@@ -227,9 +228,9 @@
         timeout_seconds: timeout,
       });
       snap = { at: Date.now(), facts: [...pickedKeys, ...(custom.trim() ? ["custom"] : [])], results: results ?? [] };
-      if (scope.folderId) {
-        await fleet.saveSnapshot(scope.folderId, snap);
-        api.settingsSet(`fleet_facts_last:${scope.folderId}`, JSON.stringify({ preset, facts: pickedKeys, custom: custom.trim(), timeout })).catch(console.warn);
+      if (snap.results.length) {
+        await fleet.saveSnapshot(store, snap);
+        api.settingsSet(`fleet_facts_last:${store}`, JSON.stringify({ preset, facts: pickedKeys, custom: custom.trim(), timeout })).catch(console.warn);
       }
     } catch (e: any) {
       runErr = errMsg(e);

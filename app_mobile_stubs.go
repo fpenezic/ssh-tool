@@ -17,6 +17,7 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // never invoked on mobile (the frontend hides their entry points). Stubs so
 // the methods compile.
 func launchInSystemTerminal([]string) error                   { return nil }
+func openAtLine(string, int) error                            { return nil }
 func registerFileDropForwarding(_ *application.WebviewWindow) {}
 
 // File/directory dialogs: Wails' Dialog API is desktop-only. On mobile the

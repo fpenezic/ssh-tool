@@ -3,6 +3,7 @@
   import { reopenLike } from "./treeSessions.svelte";
   import { api, type McpGrantLevel } from "./api";
   import { toast } from "./toast.svelte";
+  import { errMsg } from "./connectErrors";
   import { unwrapRaw } from "./connectErrors";
   import GridPicker from "./GridPicker.svelte";
   import PaneNode from "./PaneNode.svelte";
@@ -75,7 +76,15 @@
   async function resyncShare(shareId: string) {
     const tabIds = shareShared.tabsOf(shareId);
     const chosen = paneTabs.tabs.filter((t) => tabIds.includes(t.tabId));
-    if (chosen.length === 0) return;
+    if (chosen.length === 0) {
+      // Its tabs went into others that are not shared: nothing is left that
+      // guests should see. In a window of their own they stay shared.
+      const here = new Set(realSessionIds(paneTabs.tabs));
+      if (shareShared.realIdsFor(shareId).some((id) => here.has(id))) {
+        await api.shareStop(shareId).then(() => toast.info("Sharing stopped: the shared tab is part of another one now.", 6000), (e) => toast.err(errMsg(e)));
+      }
+      return;
+    }
     // Carry the existing slot assignment so sessions keep their slots (their
     // guest streams aren't disrupted, and the backend routing stays in sync).
     const proj = projectTabs(chosen, (sid) => {

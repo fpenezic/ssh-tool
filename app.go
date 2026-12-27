@@ -113,6 +113,7 @@ type App struct {
 	// wgAcquire / wgRelease in app_network.go.
 	wgSessMu      sync.Mutex
 	wgSessProfile map[string]string      // sessionID -> profileID
+	wgSessWhat    map[string]string      // sessionID -> what holds it, for one sessionMeta does not name
 	wgStopTimers  map[string]*time.Timer // profileID -> linger stop
 
 	// Shared bastion (jump) multiplexing: one connection to a bastion,
@@ -185,6 +186,9 @@ type App struct {
 	// pins this, never what the frontend sends back. Under
 	// pendingHostKeysMu.
 	pendingHostKeyIDs map[string]knownHostEntry
+	// seenHostKeys: unknown keys a check met without asking, by the id the
+	// window trusts them with (HostKeysTrust). Under pendingHostKeysMu.
+	seenHostKeys map[string]knownHostEntry
 
 	// Interactive auth prompts (username + keyboard-interactive/password
 	// fallback) use the same register-channel / emit-event / block-on-channel
@@ -4331,6 +4335,12 @@ func (a *App) makeHostKeyCallback() gossh.HostKeyCallback {
 
 // makeHostKeyCallbackCtx takes its question back when ctx ends.
 func (a *App) makeHostKeyCallbackCtx(ctx context.Context) gossh.HostKeyCallback {
+	return a.makeHostKeyCallbackSeen(ctx, nil)
+}
+
+// makeHostKeyCallbackSeen, with seen, refuses an unknown key without a question
+// and hands it over instead. A changed one is asked about as ever.
+func (a *App) makeHostKeyCallbackSeen(ctx context.Context, seen func(knownHostEntry)) gossh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key gossh.PublicKey) error {
 		host, portStr, err := net.SplitHostPort(hostname)
 		if err != nil {
@@ -4383,6 +4393,11 @@ func (a *App) makeHostKeyCallbackCtx(ctx context.Context) gossh.HostKeyCallback 
 		if stored != nil {
 			status = "changed"
 			oldFP = stored.Fingerprint
+		}
+
+		if seen != nil && stored == nil {
+			seen(knownHostEntry{host: host, port: port, keyType: keyType, keyB64: keyB64, fp: fp})
+			return errors.New("the host key is not known yet")
 		}
 
 		challengeID := uuid.New().String()

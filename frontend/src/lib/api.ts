@@ -2057,6 +2057,8 @@ export const api = {
   networkProfileRenderConf: (id: string) =>
     G.NetworkProfileRenderConf(id) as unknown as Promise<string>,
   networkProfileStop: (id: string) => G.NetworkProfileStop(id),
+  /** Names of what goes through the running tunnel now. */
+  networkProfileUsers: (id: string) => G.NetworkProfileUsers(id) as unknown as Promise<string[]>,
   /** Open ports of the browsers started on a VPN profile. */
   browserProxiesList: () => G.BrowserProxiesList() as unknown as Promise<BrowserProxy[] | null>,
   browserProxyClose: (profileId: string) => G.BrowserProxyClose(profileId),
@@ -2545,6 +2547,11 @@ export const api = {
     }>>,
   // Hosts the app adds to the user's ssh config (in a file of its own).
   credentialSessions: (id: string) => G.CredentialSessions(id) as unknown as Promise<CredentialSession[] | null>,
+  /** The file and line the host is written at now. */
+  sshConfigHostPlace: (folderId: string, name: string) =>
+    G.SSHConfigHostPlace(folderId, name) as unknown as Promise<{ path: string; line: number }>,
+  /** Opens it there in the user's text editor. */
+  sshConfigHostOpen: (folderId: string, name: string) => G.SSHConfigHostOpen(folderId, name) as unknown as Promise<void>,
   sshConfigHostGet: (folderId: string, name: string) =>
     G.SSHConfigHostGet(folderId, name) as unknown as Promise<SshConfigHost>,
   sshConfigHostSave: (folderId: string, host: SshConfigHost, was: SshConfigHost | null, includeIn: string) =>
@@ -2882,6 +2889,10 @@ export const api = {
     G.SftpStartUploadDir(sessionId, localRoot, remoteRoot) as unknown as Promise<string>,
   /** The way to a connection step by step, with what is saved. */
   connectionCheck: (connectionId: string, runId: string) => G.ConnectionCheck(connectionId, runId) as unknown as Promise<CheckStep[]>,
+  /** As one of many: an unknown host key ends it instead of asking. */
+  connectionCheckOfMany: (connectionId: string, runId: string) =>
+    nn(G.ConnectionCheckOfMany(connectionId, runId)) as unknown as Promise<{ steps: CheckStep[]; new_key?: NewHostKey | null }>,
+  hostKeysTrust: (ids: string[]) => G.HostKeysTrust(ids),
   connectionCheckCancel: (runId: string) => G.ConnectionCheckCancel(runId),
   /** Files and folders of one session's server into a directory of another's. */
   sftpStartCopy: (fromSessionId: string, paths: string[], toSessionId: string, toDir: string, replace: string[]) =>
@@ -3083,6 +3094,8 @@ export interface ProxyBookmark {
   /** Shown as a row under its connection in the connection tree. */
   in_tree?: boolean;
 }
+
+export interface NewHostKey { id: string; hostname: string; port: number; key_type: string; fingerprint: string }
 
 export interface Snippet {
   id: string;

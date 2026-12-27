@@ -119,6 +119,35 @@ func (a *App) sshConfigFolder(folderID string) (map[string]any, error) {
 	return df.Config, nil
 }
 
+// SSHConfigPlace is where a host is written.
+type SSHConfigPlace struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+}
+
+// SSHConfigHostPlace says where in the files the host stands now.
+func (a *App) SSHConfigHostPlace(folderID, name string) (*SSHConfigPlace, error) {
+	cfg, err := a.sshConfigFolder(folderID)
+	if err != nil {
+		return nil, err
+	}
+	path, line, err := inventory.SSHConfigPlaceOf(cfg, name)
+	if err != nil {
+		return nil, err
+	}
+	return &SSHConfigPlace{Path: path, Line: line}, nil
+}
+
+// SSHConfigHostOpen opens that place in the user's text editor. It looks again:
+// the file may have changed since it was shown.
+func (a *App) SSHConfigHostOpen(folderID, name string) error {
+	p, err := a.SSHConfigHostPlace(folderID, name)
+	if err != nil {
+		return err
+	}
+	return openAtLine(p.Path, p.Line)
+}
+
 // SSHConfigHostGet is a host the app added, as its form shows it: what is
 // written for it, not what the config adds from elsewhere.
 func (a *App) SSHConfigHostGet(folderID, name string) (*sshconfig.HostLines, error) {

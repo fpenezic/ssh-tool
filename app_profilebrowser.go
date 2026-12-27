@@ -48,6 +48,13 @@ type browserProxy struct {
 	given    int  // browserProxies.taken when the port was last given to a browser
 }
 
+// browserOpen: a browser of the profile runs.
+func browserOpen(id string) bool {
+	browserProxies.Lock()
+	defer browserProxies.Unlock()
+	return browserProxies.running[id] > 0
+}
+
 // browserEnded is for one that ensureBrowserProxy gave the port to: ran is how
 // long it ran, 0 when it did not start. The last one takes the port with it,
 // unless it may have left a window behind.

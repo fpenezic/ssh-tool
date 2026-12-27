@@ -86,6 +86,29 @@ func (SSHConfig) Fetch(_ context.Context, cfg map[string]any) ([]Entry, error) {
 	return sshConfigEntries(parsed, pattern, own)
 }
 
+// SSHConfigPlaceOf says where the host is written: the file and its line, as
+// the files are now.
+func SSHConfigPlaceOf(cfg map[string]any, name string) (path string, line int, err error) {
+	f, err := sshConfigPaths(cfg)
+	if err != nil {
+		return "", 0, err
+	}
+	f.seen = func(p, text string) {
+		if line == 0 {
+			if line = sshconfig.HostLine(text, name); line > 0 {
+				path = p
+			}
+		}
+	}
+	if _, _, err := f.parse(nil); err != nil {
+		return "", 0, err
+	}
+	if line == 0 {
+		return "", 0, fmt.Errorf("%s is not in %s any more", name, f.config)
+	}
+	return path, line, nil
+}
+
 // parse reads the config with everything it includes. own is the text of the
 // app's file when the config reads it. texts stand in for what is on disk, for
 // a look at a change before it is made.
@@ -105,6 +128,9 @@ func (f sshConfigFiles) parse(texts map[string]string) (parsed *sshconfig.Parsed
 		t = strings.TrimPrefix(t, "\ufeff")
 		if path == f.own {
 			own = t
+		}
+		if f.seen != nil {
+			f.seen(path, t)
 		}
 		return t, nil
 	}

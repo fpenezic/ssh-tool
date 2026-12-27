@@ -34,6 +34,8 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Finding out what is wrong
 
+- **The tree marks a login that is not the folder's**: a small sign where the user, credential or port differs, with both values when you point at it. Settings > Connection tree turns it off.
+- **A host from your ssh config says the file and line it is written at**, and **Open at this line** opens it in your text editor.
 - **Check connection** goes the whole way with what is saved: the VPN, every jump host, the server and the login, one line each, and says where it stops and why. It opens no shell, asks for no login and closes again. In the right-click menu, next to **Show steps**, and as **Check login** beside every connection that uses a credential, for after a password change.
 - **A connection moved into a folder says when it keeps its own** user, port, credential, jump host or network instead of the folder's. Click the message to use the folder's.
 - **Find largest directories** works in a container: its disk is listed, and files like `/etc/hosts` are not taken for one.
@@ -51,6 +53,10 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Several connections at once
 
+- **Save a command together with its servers.** In **Run command**, **Save...** keeps the command for the servers you ran it on, or for everything in the folder, also what is added later. It is on Home and in Ctrl+K from then on, and one click runs it.
+- **New host keys in Check all logins come together.** The check no longer stops to ask at every server: it goes through all of them, then lists the new keys with their fingerprints, and one click trusts them and signs in there. The question about several unknown hosts lists every fingerprint too, not just the first.
+- **Facts of servers you picked by hand** are on Home too, the last run of them.
+- **Choose the tabs of a workspace.** **Save current as...** lists the open tabs and saves the ones you leave ticked.
 - **Batch edit shows what it does before it does it**: a list of connection, value now and value after. "Inherit" alone did not say what it takes away, nor what the folder puts there.
 - **Add to workspace** says that the workspace is not saved yet, and a click saves it.
 - **Run command works on one server and on a folder** too, from the right-click menu; before, only on two or more selected servers. A refused login says what was tried and for which user: "ops-key (from production) was refused for user root (set on app1)".
@@ -87,6 +93,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 - **A list of active port forwards** opens from their count in the status bar: address, the whole way through VPN and jump hosts, Open URL and Stop.
 - **A VPN can ask before it connects, or wait for you.** New on each network profile: **When something needs it** connects it as before, asks first, or leaves it down until you press Connect. Several connections opened together ask once. The question names what you open. When a command in a local shell caused it, Enter does not answer it: click the button, so a key meant for the shell connects nothing.
 - **A VPN login that was refused or cancelled is not tried a second time** on a profile in Auto mode.
+- **Disconnect and Pause on a VPN say what they cut**: the terminals, tunnels, databases and screens that go through it, before they do.
 - **Disconnect on a VPN means it.** An open database or Kafka tab, or a terminal that reconnects, brought the VPN back within seconds. Now it stays down until you connect it or open something that uses it, and the tab says so.
 - **The browser of a VPN profile closes its port with it.** The local SOCKS port stayed open for half an hour after the window was closed or the VPN disconnected. It closes with the window. Disconnect and Pause stop what goes through it, and the port itself stays taken until you close the browser, so nothing else on this computer gets its pages: open the browser again to go on. It is listed under Tunnels while it works.
 - **Tunnels shows the way of a running tunnel** too, through VPN and jump hosts.
@@ -107,6 +114,7 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Files (SFTP)
 
+- **A file browser that moves keeps its place.** Splitting a pane or dropping its tab into another one started it in the home folder again, dropped unsaved text and lost the row of a running transfer, with its Cancel.
 - **View reads the file again**, also when it is the one already shown. Before, the preview kept the old text after the file had changed on the server. Unsaved edits ask first.
 - **Copy to another server.** Select files and folders in the file browser and use **Copy to server...**, or drag them into another server's file browser. The data goes through your computer without being stored there, so the servers need no connection to each other. Files keep their permissions, and you are asked before anything is replaced. Before, such a drag did nothing and did not say so.
 - **A cancelled transfer** says what stays on the server and that doing it again continues.

@@ -972,6 +972,21 @@ func (e Entry) NotApplied() []string {
 	return slices.DeleteFunc(slices.Clone(e.OtherLines), func(l string) bool { return minor[strings.ToLower(firstWord(l))] })
 }
 
+// HostLine is the line, from 1, of the first Host line of text that names the
+// host itself; 0 when there is none.
+func HostLine(text, name string) int {
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		if key, val := splitKV(line); strings.EqualFold(key, "host") && slices.Contains(words(val), name) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
 // Hop is a jump host as written: "[user@]host[:port]".
 func Hop(s string) (user, host string, port uint16) { return splitHop(s) }
 

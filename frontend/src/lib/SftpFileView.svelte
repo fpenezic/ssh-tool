@@ -48,6 +48,10 @@
      *  inverse of onExpand, so the two chromes are reachable from each
      *  other rather than expand being a one-way trip. */
     onDock?: () => void;
+    /** Inline only: where unsaved text waits when the pane is built anew
+     *  elsewhere, and which opening of a file it belongs to. */
+    keep?: { draft: { at: number; state: unknown } | null };
+    at?: number;
   }
   let {
     sessionId,
@@ -57,6 +61,8 @@
     chrome = "modal",
     onExpand,
     onDock,
+    keep,
+    at = 0,
   }: Props = $props();
   const isModal = $derived(chrome === "modal");
 
@@ -177,13 +183,29 @@
     }
   }
 
+  const snapshot = () => ({ content, truncated, size, isBinary, lang, eol, crlfLines: [...crlfLines], pretty, modTime, draft });
+  function restore(s: ReturnType<typeof snapshot>) {
+    ({ content, truncated, size, isBinary, lang, eol, crlfLines, pretty, modTime, draft } = s);
+    editing = true;
+    loading = false;
+  }
+  // Written as it is typed: when the pane moves, the new view is made before
+  // this one goes.
+  let ready = false;
+  $effect(() => {
+    const s = dirty ? snapshot() : null;
+    if (keep && ready) keep.draft = s ? { at, state: s } : null;
+  });
+
   // onMount, NOT $effect: an effect tracks every $state that load() touches,
   // and load() assigns `formatted = false` on the way out. Clicking Format
   // would then re-run the effect, re-read the file, and reset the toggle -
   // the button would visibly do nothing. The view is created per file (keyed
   // by its mount site), so mounting is the right trigger.
   onMount(() => {
-    load();
+    if (keep?.draft?.at === at) restore(keep.draft.state as ReturnType<typeof snapshot>);
+    else load();
+    ready = true;
     // Focus only in modal chrome. There the overlay blocks clicks anyway, so
     // focus has to come inside or keystrokes keep landing in a background
     // terminal's textarea. Inline is the opposite case: the terminal beside
@@ -231,12 +253,15 @@
   }
   /** False when there are unsaved changes and the user keeps them. */
   export async function mayLeave(): Promise<boolean> {
-    return !dirty || showConfirm({
+    if (!dirty) return true;
+    const ok = await showConfirm({
       title: "Discard changes",
       message: `Discard your unsaved changes to ${name}?`,
       okLabel: "Discard",
       danger: true,
     });
+    if (ok && keep) keep.draft = null;
+    return ok;
   }
 
   let hlEl = $state<HTMLDivElement | null>(null);

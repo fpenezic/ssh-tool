@@ -45,7 +45,10 @@ type SSHConfigWrite struct {
 // ownMu keeps two saves from working on the same text.
 var ownMu sync.Mutex
 
-type sshConfigFiles struct{ home, config, own string }
+type sshConfigFiles struct {
+	home, config, own string
+	seen              func(path, text string) // told of every file parse reads
+}
 
 func sshConfigPaths(cfg map[string]any) (sshConfigFiles, error) {
 	home, err := os.UserHomeDir()

@@ -18,6 +18,8 @@
   import InfisicalSettings from "./InfisicalSettings.svelte";
   import { dynEditor } from "./dynEditor.svelte";
   import { windowChrome } from "./windowChrome.svelte";
+  import { saveTabsAsWorkspace } from "./workspaceSave";
+  import { askVpnStop } from "./vpnStop";
   import { savedCommands } from "./savedCommands.svelte";
   import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type IdentityKey, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
@@ -445,27 +447,9 @@
     catch (e: any) { wsErr = errMsg(e); }
   }
   async function wsSaveNew() {
-    const name = await showPrompt("New workspace name?");
-    const trimmed = name?.trim();
-    if (!trimmed) return;
     wsErr = null;
-    // An existing name means "save into that one". Without this the UNIQUE
-    // constraint answers with a raw SQL error and the user has no way to
-    // save an edited workspace under the name it already has.
-    const existing = workspaces.findByName(trimmed);
-    try {
-      if (existing) {
-        const ok = await showConfirm({
-          title: "Overwrite workspace",
-          message: `"${existing.name}" already exists. Replace it with the current tabs?`,
-          okLabel: "Overwrite",
-        });
-        if (!ok) return;
-        await workspaces.overwrite(existing.id, existing.name);
-      } else {
-        await workspaces.saveCurrentAs(trimmed);
-      }
-    } catch (e: any) { wsErr = errMsg(e); }
+    try { await saveTabsAsWorkspace(); }
+    catch (e: any) { wsErr = errMsg(e); }
   }
 
   // --- Snippets state ----------------------------------------------------
@@ -2725,10 +2709,13 @@
   }
   // Pause stops the tunnel and sends connections direct; Resume only lifts
   // that (author's call: resuming must not dial the VPN by itself).
+  async function npStop(np: NetworkProfileInfo) {
+    try { if (await askVpnStop(np)) await api.networkProfileStop(np.id); } catch (e) { toast.err(errMsg(e)); }
+  }
   async function npTogglePause(np: NetworkProfileInfo) {
     const mode = np.mode === "auto" ? "auto" : "always";
     if (!np.paused) {
-      await npSetPolicy(np, mode, true);
+      if (await askVpnStop(np, true)) await npSetPolicy(np, mode, true);
       return;
     }
     // Resume only lifts the pause: the tunnel comes up with the next
@@ -4191,6 +4178,20 @@
     </fieldset>
 
     <fieldset class="check-cards">
+      <label class:active={appPrefs.loginMarks}>
+        <input
+          type="checkbox"
+          checked={appPrefs.loginMarks}
+          onchange={(e) => appPrefs.setLoginMarks((e.target as HTMLInputElement).checked)}
+        />
+        <div>
+          <div class="mode-name">Mark connections with a login of their own</div>
+          <div class="mode-desc">
+            A small sign where the user, credential or port is not the one the folder sets. Point at it to see both.
+          </div>
+        </div>
+      </label>
+
       <label class:active={appPrefs.tagBackground}>
         <input
           type="checkbox"
@@ -5784,7 +5785,7 @@
                  its state, then Browser behind a divider: it does not depend
                  on the tunnel's state. -->
             {#if np.status.running}
-              <button class="np-act danger" onclick={() => api.networkProfileStop(np.id).catch((e) => toast.err(errMsg(e)))} title="Stop the running tunnel; connections through it drop">
+              <button class="np-act danger" onclick={() => npStop(np)} title="Stop the running tunnel; connections through it drop">
                 <IconStop size={13} /> Disconnect
               </button>
             {:else}

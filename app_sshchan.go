@@ -18,6 +18,10 @@ import (
 	"ssh-tool/internal/store"
 )
 
+// tabKindLabel tells a Kafka or Database tab from the terminal of the same
+// connection.
+var tabKindLabel = map[string]string{"kafka": " (Kafka)", "db": " (Database)"}
+
 // sshChanConnect builds the LazySSH connect of a tab that tunnels through
 // its connection (Kafka, Database): a tunnel-only session to the
 // connection's host, with the credentials a terminal connect would use.
@@ -55,7 +59,7 @@ func (a *App) sshChanConnect(began context.Context, kind, connectionID string, c
 		// In a goroutine: the close hook runs inside the session's
 		// close-once, and Invalidate's Disconnect enters it again.
 		sess.SetOnClose(func(id string) { a.wgRelease(id); go lazy.Invalidate(client) })
-		a.wgHoldFor(sess, &settings) // or the VPN stops as idle under the open tab
+		a.wgHoldFor(sess, &settings, conn.Name+tabKindLabel[kind]) // or the VPN stops as idle under the open tab
 		lazy.Session.Store(sess)
 		a.recordAudit(kind+".ssh_connect", connectionID, map[string]string{
 			"host": settings.Hostname,
@@ -77,8 +81,8 @@ func (sshChanNullSink) EmitDebug(string, string)                {}
 // viaDial dials each connection the way DialVia does: from the last jump
 // host through the shared bastion pool, else from here over the
 // connection's network profile. The direct transport of the Kafka and
-// Database tabs.
-func (a *App) viaDial(began context.Context, settings *store.ResolvedSettings) func(ctx context.Context, network, addr string) (net.Conn, error) {
+// Database tabs; what names it (wgAcquireFor).
+func (a *App) viaDial(began context.Context, what string, settings *store.ResolvedSettings) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	// Like the SSH transport above: the first dial is the tab being opened,
 	// the rest are the client redialing by itself.
 	var tried atomic.Bool
@@ -98,7 +102,7 @@ func (a *App) viaDial(began context.Context, settings *store.ResolvedSettings) f
 		if id := settings.NetworkProfileID; id != nil && via == "tunnel" {
 			// The VPN stays up as long as the connection does.
 			hold, done := "conn:"+uuid.NewString(), cleanup
-			a.wgAcquire(*id, hold)
+			a.wgAcquireFor(*id, hold, what)
 			cleanup = func() { done(); a.wgRelease(hold) }
 		}
 		return &cleanupConn{Conn: c, cleanup: cleanup}, nil

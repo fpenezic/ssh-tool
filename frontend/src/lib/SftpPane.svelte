@@ -2,7 +2,8 @@
   import { onMount, onDestroy, untrack } from "svelte";
   import { errMsg } from "./connectErrors";
   import { api, type SftpEntry, type SftpTransferProgress } from "./api";
-  import { etaSeconds, fmtEta, pushSample, rateBps, summarizeBatch, type RateSample } from "./transferRate";
+  import { sftpPaneState, type ActiveTransfer } from "./sftpPaneState.svelte";
+  import { etaSeconds, fmtEta, pushSample, rateBps, summarizeBatch } from "./transferRate";
   import { EventsOn } from "./wailsRuntime";
   import { IconFolder, IconFile, IconLink } from "./iconMap";
   import { showPrompt } from "./promptModal.svelte.ts";
@@ -19,10 +20,13 @@
 
   interface Props {
     sessionId: string;
+    paneId: string;
   }
-  let { sessionId }: Props = $props();
+  let { sessionId, paneId }: Props = $props();
 
-  let cwd = $state("");
+  // Stays when a split or a tab drop builds this component anew.
+  // svelte-ignore state_referenced_locally
+  const kept = sftpPaneState(paneId, sessionId);
   // SSH login name on the target, for the "owned by someone else" mark.
   let loginUser = $state("");
   let viewMenuOpen = $state(false);
@@ -30,7 +34,7 @@
   // since the directory you are in matters more than the root.
   let crumbsEl: HTMLDivElement | undefined = $state();
   $effect(() => {
-    void cwd;
+    void kept.cwd;
     const el = crumbsEl;
     if (el) queueMicrotask(() => { el.scrollLeft = el.scrollWidth; });
   });
@@ -41,34 +45,13 @@
   let sortDir = $state<"asc" | "desc">("asc");
   let selected = $state<Set<string>>(new Set());
 
-  type ActiveTransfer = {
-    id: string;
-    direction: "up" | "down" | "copy";
-    name: string;
-    bytes: number;
-    total: number;
-    err?: string;
-    cancelled?: boolean;
-    filesDone?: number;
-    filesTotal?: number;
-    currentPath?: string;
-    samples: RateSample[];
-    startedAt: number;
-    // Bytes already there when the first progress arrived: non-zero for a
-    // transfer resumed from a .part. Speed and the final average count
-    // from here, or the resumed bytes would read as an instant burst.
-    startBytes?: number;
-    finishedAt?: number;
-  };
-  let transfers = $state<ActiveTransfer[]>([]);
-
   // Wall clock for the speed readout. Ticks only while a transfer is
   // running, so a stalled one decays to 0 even though no progress event
   // arrives to trigger a re-render.
   let now = $state(Date.now());
   const isRunning = (t: ActiveTransfer) => !t.finishedAt && !t.err && !t.cancelled;
   $effect(() => {
-    if (!transfers.some(isRunning)) return;
+    if (!kept.transfers.some(isRunning)) return;
     const h = setInterval(() => { now = Date.now(); }, 500);
     return () => clearInterval(h);
   });
@@ -99,7 +82,7 @@
     anchor = null;
     try {
       const r = await api.sftpList(sessionId, path);
-      cwd = r.path;
+      kept.cwd = r.path;
       loginUser = r.user ?? "";
       entries = r.entries ?? [];
     } catch (e: any) {
@@ -111,7 +94,9 @@
 
   onMount(() => {
     void sftpView.load();
-    load("");
+    load(kept.cwd); // "" = where the login lands
+    kept.refresh = () => void refresh();
+    if (kept.transfers.length) scheduleSweep();
     // Native OS file-drop listener. Wails forwards drops on any element
     // tagged data-file-drop-target back into Go where we re-emit a
     // 'file_drop' event with the resolved fs paths. Every SftpPane
@@ -128,9 +113,10 @@
     eventUnsubs.push(un);
     // A copy from another server ended up in the directory shown here.
     eventUnsubs.push(EventsOn("sftp_changed", (p: { session_id: string; dir: string }) => {
-      if (p?.session_id === sessionId && p.dir === cwd) void refresh();
+      if (p?.session_id === sessionId && p.dir === kept.cwd) void refresh();
     }));
   });
+  const refreshThis = () => kept.refresh?.();
   onDestroy(() => { eventUnsubs.forEach((fn) => fn()); });
 
   function setSort(k: "name" | "size" | "mod_time") {
@@ -199,8 +185,8 @@
 
   // Breadcrumbs from absolute cwd; click on a segment navigates there.
   const crumbs = $derived.by(() => {
-    if (!cwd) return [] as Array<{ name: string; path: string }>;
-    const parts = cwd.split("/").filter(Boolean);
+    if (!kept.cwd) return [] as Array<{ name: string; path: string }>;
+    const parts = kept.cwd.split("/").filter(Boolean);
     const out: Array<{ name: string; path: string }> = [{ name: "/", path: "/" }];
     let acc = "";
     for (const p of parts) {
@@ -211,15 +197,15 @@
   });
 
   function parentDir(): string {
-    if (!cwd || cwd === "/") return "/";
-    const i = cwd.lastIndexOf("/");
+    if (!kept.cwd || kept.cwd === "/") return "/";
+    const i = kept.cwd.lastIndexOf("/");
     if (i <= 0) return "/";
-    return cwd.slice(0, i);
+    return kept.cwd.slice(0, i);
   }
 
   // ---------- file ops ----------
 
-  async function refresh() { load(cwd); }
+  async function refresh() { load(kept.cwd); }
 
   // Follow the shell's directory. Opt-in per pane: a listing that jumps
   // around while you are working in it is worse than one that stays put.
@@ -233,7 +219,7 @@
     const target = shellCwd;
     // untrack the comparison: this effect must re-run when the shell moves,
     // not when our own load() writes cwd back.
-    if (target && target !== untrack(() => cwd)) load(target);
+    if (target && target !== untrack(() => kept.cwd)) load(target);
   });
 
   // Send the shell to the directory being browsed.
@@ -249,10 +235,10 @@
   // Focus moves to the terminal so that Enter actually reaches the shell -
   // otherwise it lands in this pane and nothing happens.
   async function cdHere() {
-    if (!cwd) return;
+    if (!kept.cwd) return;
     // Single-quote the path and escape any embedded quote the POSIX way -
     // a directory name can legally contain almost anything.
-    const quoted = `\u0015cd '${cwd.replace(/'/g, `'\\''`)}'`;
+    const quoted = `\u0015cd '${kept.cwd.replace(/'/g, `'\\''`)}'`;
     try {
       const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(quoted)));
       await api.sshWrite(sessionId, b64);
@@ -269,7 +255,7 @@
     sessionCwd.setFollowing(sessionId, next);
     // Turning it on should act immediately rather than waiting for the next
     // prompt - the user just asked to be where the shell is.
-    if (next && shellCwd && shellCwd !== cwd) load(shellCwd);
+    if (next && shellCwd && shellCwd !== kept.cwd) load(shellCwd);
   }
 
   // Quick view of a remote text file. Directories and symlinks are skipped
@@ -280,7 +266,6 @@
   // shell the user was reading the file for; docked, a README or a config
   // stays on screen while they type next door. `expanded` sends the same
   // file to the modal for the cases where the split is simply too short.
-  let viewing = $state<{ path: string; name: string; at: number } | null>(null);
   let docked = $state<ReturnType<typeof SftpFileView> | null>(null);
   let expanded = $state(false);
 
@@ -288,14 +273,13 @@
   // rather than pixels so it survives a pane resize.
   const VIEW_MIN = 0.15;
   const VIEW_MAX = 0.85;
-  let viewFrac = $state(0.5);
   let paneEl = $state<HTMLDivElement | null>(null);
 
   // Every View reads the file anew, the one already shown too: it may have
   // changed on the server since.
   async function openView(entry: SftpEntry) {
     if (entry.is_dir || (docked && !(await docked.mayLeave()))) return;
-    viewing = { path: entry.path, name: entry.name, at: (viewing?.at ?? 0) + 1 };
+    kept.viewing = { path: entry.path, name: entry.name, at: (kept.viewing?.at ?? 0) + 1 };
     expanded = false;
   }
 
@@ -317,7 +301,7 @@
     resizing = true;
     const onMove = (ev: PointerEvent) => {
       const frac = (rect.bottom - ev.clientY) / rect.height;
-      viewFrac = Math.min(VIEW_MAX, Math.max(VIEW_MIN, frac));
+      kept.viewFrac = Math.min(VIEW_MAX, Math.max(VIEW_MIN, frac));
     };
     const stop = () => {
       resizing = false;
@@ -349,7 +333,7 @@
   let pathInput = $state<HTMLInputElement | null>(null);
 
   function startEditPath() {
-    pathDraft = cwd || "/";
+    pathDraft = kept.cwd || "/";
     editingPath = true;
   }
 
@@ -365,7 +349,7 @@
   function commitPath() {
     const next = pathDraft.trim();
     editingPath = false;
-    if (!next || next === cwd) return;
+    if (!next || next === kept.cwd) return;
     // The backend expands ~ / ~/sub and the SFTP server resolves relative
     // paths against the login CWD; load() reports back whatever it landed
     // on, so cwd and the crumbs stay canonical.
@@ -386,7 +370,7 @@
     const name = await showPrompt("New folder name?");
     if (!name?.trim()) return;
     try {
-      await api.sftpMkdir(sessionId, joinPath(cwd, name.trim()));
+      await api.sftpMkdir(sessionId, joinPath(kept.cwd, name.trim()));
       await refresh();
     } catch (e: any) { error = errMsg(e); }
   }
@@ -399,7 +383,7 @@
     const next = await showPrompt("Rename to?", base);
     if (!next || next === base) return;
     try {
-      await api.sftpRename(sessionId, src, joinPath(cwd, next));
+      await api.sftpRename(sessionId, src, joinPath(kept.cwd, next));
       await refresh();
     } catch (e: any) { error = errMsg(e); }
   }
@@ -435,14 +419,14 @@
       id: transferId, direction, name, bytes: 0, total: 0,
       samples: [], startedAt: Date.now(),
     };
-    transfers = [...transfers, t];
+    kept.transfers = [...kept.transfers, t];
     let over = false;
     const onProgress = (p: SftpTransferProgress) => {
       if (over) return;
       over = p.done;
       const at = Date.now();
       now = at;
-      transfers = transfers.map((x) =>
+      kept.transfers = kept.transfers.map((x) =>
         x.id === transferId
           ? {
               ...x,
@@ -465,15 +449,15 @@
       );
       if (p.done) {
         un();
-        if (direction === "up") refresh();
+        if (direction === "up") refreshThis();
         if (p.notes?.length) toast.push("info", `${name}: ${p.notes.join(". ")}`);
         scheduleSweep();
       }
     };
     const un = EventsOn(`sftp_progress:${transferId}`, onProgress);
     // One that failed at once was over before this listened.
+    // It listens until the end, also when this component is gone by then.
     void api.sftpTransferResult(transferId).then((p) => { if (p) onProgress(p); }).catch(() => {});
-    eventUnsubs.push(un);
   }
 
   async function uploadFile() {
@@ -483,7 +467,7 @@
     } catch (e: any) { error = errMsg(e); return; }
     if (!localPath) return;
     const name = localPath.replace(/\\/g, "/").split("/").pop() ?? "upload";
-    const remotePath = joinPath(cwd, name);
+    const remotePath = joinPath(kept.cwd, name);
     try {
       const id = await api.sftpStartUpload(sessionId, localPath, remotePath);
       watchTransfer(id, "up", name);
@@ -506,7 +490,7 @@
         continue;
       }
       const name = p.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() ?? "drop";
-      const remotePath = joinPath(cwd, name);
+      const remotePath = joinPath(kept.cwd, name);
       try {
         if (isDir) {
           const id = await api.sftpStartUploadDir(sessionId, p, remotePath);
@@ -528,7 +512,7 @@
     } catch (e: any) { error = errMsg(e); return; }
     if (!localPath) return;
     const name = localPath.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() ?? "upload";
-    const remotePath = joinPath(cwd, name);
+    const remotePath = joinPath(kept.cwd, name);
     try {
       const id = await api.sftpStartUploadDir(sessionId, localPath, remotePath);
       watchTransfer(id, "up", name + "/");
@@ -580,7 +564,7 @@
     // A row outside the selection goes alone, as in a file manager.
     const items = selected.has(e.path) ? sorted.filter((x) => selected.has(x.path)) : [e];
     const id = `${Date.now()}-${Math.random()}`;
-    sftpDrag.cur = { id, sessionId, dir: cwd, items };
+    sftpDrag.cur = { id, sessionId, dir: kept.cwd, items };
     ev.dataTransfer.setData(SFTP_DRAG_TYPE, id);
     ev.dataTransfer.effectAllowed = "copy";
   }
@@ -590,7 +574,7 @@
   // ours was never reported as ended.
   const droppable = (ev: DragEvent) => {
     const d = sftpDrag.cur;
-    return !!d && !!ev.dataTransfer?.types.includes(SFTP_DRAG_TYPE) && !!cwd && !(d.sessionId === sessionId && d.dir === cwd);
+    return !!d && !!ev.dataTransfer?.types.includes(SFTP_DRAG_TYPE) && !!kept.cwd && !(d.sessionId === sessionId && d.dir === kept.cwd);
   };
   function onCopyOver(ev: DragEvent) {
     if (!droppable(ev)) return;
@@ -606,7 +590,7 @@
     const d = sftpDrag.cur;
     dropOver = false;
     if (!d || !droppable(ev) || ev.dataTransfer?.getData(SFTP_DRAG_TYPE) !== d.id) return;
-    const dir = cwd; // the one the overlay named; following the shell can move on
+    const dir = kept.cwd; // the one the overlay named; following the shell can move on
     ev.preventDefault();
     ev.stopPropagation();
     sftpDrag.cur = null;
@@ -629,17 +613,17 @@
   function scheduleSweep() {
     if (sweepTimer) clearTimeout(sweepTimer);
     sweepTimer = null;
-    if (transfers.some(isRunning)) return;
+    if (kept.transfers.some(isRunning)) return;
     sweepTimer = setTimeout(() => {
       sweepTimer = null;
-      if (transfers.some(isRunning)) return;
-      transfers = transfers.filter((x) => x.err && !x.cancelled);
-    }, transfers.some((x) => x.direction === "copy") ? 15_000 : 4000);
+      if (kept.transfers.some(isRunning)) return;
+      kept.transfers = kept.transfers.filter((x) => x.err && !x.cancelled);
+    }, kept.transfers.some((x) => x.direction === "copy") ? 15_000 : 4000);
   }
   onDestroy(() => { if (sweepTimer) clearTimeout(sweepTimer); });
 
   const batch = $derived(summarizeBatch(
-    transfers.map((t) => ({
+    kept.transfers.map((t) => ({
       bytes: t.bytes, total: t.total, samples: t.samples,
       running: isRunning(t), failed: !!t.err || !!t.cancelled,
     })),
@@ -647,12 +631,12 @@
   ));
 
   function cancelAll() {
-    for (const t of transfers) if (isRunning(t)) cancelTransfer(t.id);
+    for (const t of kept.transfers) if (isRunning(t)) cancelTransfer(t.id);
   }
 
   function cancelTransfer(id: string) {
     api.sftpCancelTransfer(id);
-    transfers = transfers.map((x) => x.id === id ? { ...x, cancelled: true } : x);
+    kept.transfers = kept.transfers.map((x) => x.id === id ? { ...x, cancelled: true } : x);
   }
 
   // ---------- helpers ----------
@@ -701,7 +685,7 @@
   bind:this={paneEl}
   data-file-drop-target="sftp-{sessionId}"
   data-sftp-session={sessionId}
-  data-cwd={cwd || "/"}
+  data-cwd={kept.cwd || "/"}
   class:copy-over={dropOver}
   role="region"
   aria-label="Files"
@@ -710,7 +694,7 @@
   ondrop={onCopyDrop}
 >
   <div class="toolbar">
-    <button onclick={() => load(parentDir())} disabled={!cwd || cwd === "/"} title="Parent directory">↑</button>
+    <button onclick={() => load(parentDir())} disabled={!kept.cwd || kept.cwd === "/"} title="Parent directory">↑</button>
     <button onclick={refresh} title="Refresh">↻</button>
     <button
       class:active={following}
@@ -723,7 +707,7 @@
     >Follow shell</button>
     <button
       onclick={cdHere}
-      disabled={!cwd}
+      disabled={!kept.cwd}
       title="Type 'cd <this directory>' into the terminal (you press Enter)"
     >cd here</button>
     {#if editingPath}
@@ -853,7 +837,7 @@
     {/if}
   </div>
 
-  {#if transfers.length > 0}
+  {#if kept.transfers.length > 0}
     <div class="transfers">
       {#if batch.running >= 2}
         <div class="transfer summary">
@@ -866,7 +850,7 @@
           <button class="x all" onclick={cancelAll} title="Cancel every running transfer">Cancel all</button>
         </div>
       {/if}
-      {#each transfers as t (t.id)}
+      {#each kept.transfers as t (t.id)}
         {@const isDir = (t.filesTotal ?? 0) > 0}
         <div class="transfer" class:err={t.err}>
           <span class="dir">{t.direction === "up" ? "⬆" : t.direction === "down" ? "⬇" : "→"}</span>
@@ -900,7 +884,7 @@
     </div>
   {/if}
 
-  {#if viewing && !expanded}
+  {#if kept.viewing && !expanded}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="vsplit"
@@ -909,20 +893,22 @@
       aria-orientation="horizontal"
       aria-label="Resize file preview"
       onpointerdown={startResize}
-      ondblclick={() => (viewFrac = 0.5)}
+      ondblclick={() => (kept.viewFrac = 0.5)}
       title="Drag to resize, double-click to reset"
     ></div>
-    <div class="viewdock" style="height: {(viewFrac * 100).toFixed(1)}%">
+    <div class="viewdock" style="height: {(kept.viewFrac * 100).toFixed(1)}%">
       <!-- Keyed on the opening: the view loads its file on mount, so another
            file, or this one again, has to build a new instance. -->
-      {#key viewing.at}
+      {#key kept.viewing.at}
         <SftpFileView
           bind:this={docked}
           {sessionId}
-          path={viewing.path}
-          name={viewing.name}
+          path={kept.viewing.path}
+          name={kept.viewing.name}
           chrome="inline"
-          onClose={() => (viewing = null)}
+          keep={kept}
+          at={kept.viewing.at}
+          onClose={() => (kept.viewing = null)}
           onExpand={() => (expanded = true)}
         />
       {/key}
@@ -934,13 +920,13 @@
   <SftpCopyModal {sessionId} items={copying} onStarted={(id, label) => watchTransfer(id, "copy", label)} onClose={() => (copying = null)} />
 {/if}
 
-{#if viewing && expanded}
-  {#key viewing.at}
+{#if kept.viewing && expanded}
+  {#key kept.viewing.at}
     <SftpViewModal
       {sessionId}
-      path={viewing.path}
-      name={viewing.name}
-      onClose={() => { viewing = null; expanded = false; }}
+      path={kept.viewing.path}
+      name={kept.viewing.name}
+      onClose={() => { kept.viewing = null; expanded = false; }}
       onDock={() => (expanded = false)}
     />
   {/key}

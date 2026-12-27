@@ -61,6 +61,10 @@ func (a *App) FactsCatalog() FactsCatalogInfo {
 }
 
 func factsHistKey(folderID string) string { return "fleet_facts_hist:" + folderID }
+// factsPicked stands for hand-picked hosts where a folder id is meant. Only
+// their last run is kept.
+const factsPicked = "_"
+
 func factsLastKey(folderID string) string { return "fleet_facts:" + folderID }
 
 // FactsHistory returns a folder's stored runs, oldest first. A folder from
@@ -114,6 +118,9 @@ func (a *App) FactsSaveRun(folderID string, run FactsRun) error {
 	if err != nil {
 		return err
 	}
+	if folderID == factsPicked {
+		hist = nil // the runs before were on other hosts: nothing to compare with
+	}
 	hist = append(hist, run)
 	if len(hist) > FactsHistoryMax {
 		hist = hist[len(hist)-FactsHistoryMax:]
@@ -162,7 +169,7 @@ func (a *App) writeFactsHistory(folderID string, hist []FactsRun) error {
 // factsReportSettings reads a folder's report settings over the defaults.
 func (a *App) factsReportSettings(folderID string) FactsReportSettings {
 	if folderID == "" {
-		folderID = "_"
+		folderID = factsPicked
 	}
 	rs := factsReportDefaults
 	if raw, ok, _ := a.db.GetSetting("fleet_report:" + folderID); ok && raw != "" {
@@ -186,7 +193,7 @@ func (a *App) FactsReportSettingsGet(folderID string) FactsReportSettings {
 // FactsReportSettingsSet stores a folder's report settings.
 func (a *App) FactsReportSettingsSet(folderID string, rs FactsReportSettings) error {
 	if folderID == "" {
-		folderID = "_"
+		folderID = factsPicked
 	}
 	if rs.ExpectedUnits == nil {
 		rs.ExpectedUnits = []string{}
