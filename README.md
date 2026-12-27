@@ -2,6 +2,10 @@
 
 # ssh-tool
 
+[![Latest release](https://img.shields.io/github/v/release/fpenezic/ssh-tool)](https://github.com/fpenezic/ssh-tool/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![Platforms: Windows, Linux, Android](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-lightgrey)](https://github.com/fpenezic/ssh-tool/releases/latest)
+
 Daily-driver SSH manager for sysadmins with 300+ hosts: folder-
 inherited tree, encrypted vault, multi-tab split-pane terminal,
 native multi-window, SOCKS5 forwards, batch exec, RDM import.
@@ -297,3 +301,7 @@ If ssh-tool saves you time, you can support its development through [GitHub Spon
 ## License
 
 [Apache License 2.0](LICENSE). Copyright 2026 Filip Penezic.
+
+## Listed on
+
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
