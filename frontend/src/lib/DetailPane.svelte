@@ -38,7 +38,7 @@
   import ColorPicker from "./ColorPicker.svelte";
   import IconPicker from "./IconPicker.svelte";
   import Icon from "./Icon.svelte";
-  import { IconFolder, IconHost, IconLock, IconUser, IconClipboardCopy, IconTerminal, IconMonitor, IconStar, IconGlobe, IconBastion, IconTrash, IconKey, IconVpn, IconKafka, IconDb, IconChevronDown } from "./iconMap";
+  import { IconFolder, IconHost, IconLock, IconUser, IconClipboardCopy, IconTerminal, IconMonitor, IconStar, IconGlobe, IconBastion, IconTrash, IconKey, IconVpn, IconKafka, IconDb, IconChevronDown, IconX } from "./iconMap";
   import { contextMenu, type MenuItem } from "./contextMenu.svelte.ts";
   import appIcon from "../assets/images/app-icon-64.png";
   import type { TunnelInfo, NetworkProfileInfo } from "./api";
@@ -3144,9 +3144,6 @@
             Cancel
           </button>
         {/if}
-        {#if showOverride}
-          <button class="ghost" title="Close the different-credential panel" onclick={() => (showOverride = false)}>✕ Credential</button>
-        {/if}
         <button class="ghost more-btn" aria-label="More actions" title="More actions" onclick={openMoreMenu}><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
       </div>
       {#if edTabs.length > 1}
@@ -3161,6 +3158,10 @@
     </header>
     {#if showOverride}
       <div class="cred-override">
+        <div class="ov-head">
+          <strong>Different credential for the next connect</strong>
+          <button type="button" class="ov-close" title="Hide these fields" onclick={() => (showOverride = false)}><IconX size={12} /> Close</button>
+        </div>
         <label class="cred-row">
           <span>Credential</span>
           <select bind:value={overrideCredId}>
@@ -4648,6 +4649,13 @@
     border-radius: var(--r-sm);
     font-size: var(--fs-sm);
   }
+  .ov-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
+  .ov-close {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    background: none; border: 0; border-radius: var(--r-sm); padding: 0.15rem 0.4rem;
+    color: var(--subtext0); font-size: var(--fs-sm); cursor: pointer;
+  }
+  .ov-close:hover { background: var(--surface0); color: var(--text); }
   .cred-override label {
     display: flex; gap: 0.5rem; align-items: center;
     flex-wrap: wrap;

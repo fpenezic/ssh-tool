@@ -7,7 +7,7 @@
   import { api } from "./api";
   import { isMobile } from "./platform";
   import {
-    IconGlobe, dynamicEntryIcon,
+    IconGlobe, IconX, dynamicEntryIcon,
     IconHost, IconUser, IconLock, IconClipboardCopy, IconTerminal, IconFolder,
   } from "./iconMap";
   import { sshHostModal, ownSshHost } from "./sshHostModal.svelte.ts";
@@ -204,6 +204,13 @@
     return list.find((e) => e.id === entryId) ?? null;
   });
   const provider = $derived(meta?.provider ?? "");
+  // What an empty jump host field means here: only two providers bring
+  // jump hosts of their own.
+  const jumpBlank = $derived(
+    provider === "ansible" ? "(leave blank to use the inventory's)"
+    : provider === "ssh_config" ? "(leave blank to use the ssh config's)"
+    : "(leave blank to use the folder's)",
+  );
   // Where in the user's files the host is written. Read again with every
   // refresh of the folder, as lines move.
   let place = $state<{ path: string; line: number } | null>(null);
@@ -665,10 +672,12 @@
       {/if}
       <button
         class="ghost"
-        title="Use a different credential just for the next connect attempt"
+        class:on={showOverride}
+        aria-expanded={showOverride}
+        title={showOverride ? "Hide the credential fields" : "Use a different credential just for the next connect attempt"}
         onclick={() => (showOverride = !showOverride)}
       >
-        {showOverride ? "✕" : "Use different credential…"}
+        Use different credential…
       </button>
       {#if ownSshHost(entry)}
         <button onclick={() => sshHostModal.edit(folderId, entry!.name)} title="Change the address, user, port or jump host in your ssh config">Edit…</button>
@@ -696,6 +705,10 @@
 
   {#if showOverride}
     <div class="cred-override">
+      <div class="ov-head">
+        <strong>Different credential for this host</strong>
+        <button type="button" class="ov-close" title="Hide these fields" onclick={() => (showOverride = false)}><IconX size={12} /> Close</button>
+      </div>
       <label class="cred-row">
         <span>Credential</span>
         <select bind:value={overrideCredId}>
@@ -726,7 +739,7 @@
         <span>Jump host</span>
         <input
           type="text"
-          placeholder="(leave blank to use parsed ansible_ssh_*_args)"
+          placeholder={jumpBlank}
           bind:value={overrideJumpHost}
           autocomplete="off"
         />
@@ -753,11 +766,10 @@
       <p class="hint inline">
         The credential and username start from what is remembered
         for this host. <strong>Save for this host</strong> stores them
-        now; an emptied field goes back to normal resolution (Ansible
-        vars, then the folder). The other
+        now; an emptied field goes back to {provider === "ansible" ? "the inventory's variables, then the folder" : provider === "ssh_config" ? "your ssh config, then the folder" : "the folder's settings"}. The other
         fields are for the next Connect only and are never saved. Jump host accepts
-        <code>[user@]host[:port]</code> and replaces the entire
-        chain parsed from Ansible vars.
+        <code>[user@]host[:port]</code> and replaces the
+        whole jump chain this host has now.
       </p>
     </div>
   {/if}
@@ -925,6 +937,7 @@
   .head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .head-actions button { background: var(--surface0); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); padding: 0.35rem 0.8rem; cursor: pointer; }
   .head-actions button:hover { background: var(--surface1); }
+  .head-actions button.on { background: var(--surface1); }
   .head-actions button.primary { background: var(--primary); color: var(--on-accent); border-color: var(--blue); font-weight: 600; }
   .head-actions button.primary:hover { filter: brightness(1.08); }
 
@@ -1072,6 +1085,13 @@
     border-radius: var(--r-sm);
     font-size: var(--fs-sm);
   }
+  .ov-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
+  .ov-close {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    background: none; border: 0; border-radius: var(--r-sm); padding: 0.15rem 0.4rem;
+    color: var(--subtext0); font-size: var(--fs-sm); cursor: pointer;
+  }
+  .ov-close:hover { background: var(--surface0); color: var(--text); }
   .cred-override label {
     display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;
   }

@@ -15,6 +15,7 @@ while Wails v3 was a prerelease upstream.
 - **High contrast theme**: words on coloured buttons are dark again; they were white on pale blue, green and red.
 - **The selected entry in the KeePass, Bitwarden and Infisical pickers** is readable: a light tint instead of a solid lavender row.
 - **The main button in the Kafka tab and in the catalog enroll dialog** keeps its colour under the pointer; it turned grey with dark words on it.
+- **Use different credential...** on a host of a dynamic folder keeps its name while the fields are open; it turned into a bare X in the middle of the other buttons. The fields now have a title and a **Close** of their own, on connections too, and no longer mention Ansible on hosts that come from somewhere else.
 
 ## [1.8.0] - ssh and scp from the local shell, your ssh config as a folder, Check connection
 
