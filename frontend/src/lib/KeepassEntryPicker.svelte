@@ -169,7 +169,7 @@
               bind:value={search}
               placeholder="Search entries by title / username / group…"
             />
-            <button type="button" class="refresh-btn" onclick={refreshDb}
+            <button type="button" class="refresh-btn plain" onclick={refreshDb}
               disabled={refreshing || loading}
               title="Re-read the database (picks up entries just added in KeePass)">
               {refreshing ? "Refreshing…" : "Refresh"}

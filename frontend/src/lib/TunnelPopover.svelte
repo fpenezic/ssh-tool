@@ -226,7 +226,7 @@
       {err}
       {#if freePortFor}
         {@const spec = freePortFor}
-        <button class="err-act" onclick={() => startOnFreePort(spec)}>Start on a free port</button>
+        <button class="err-act plain" onclick={() => startOnFreePort(spec)}>Start on a free port</button>
       {/if}
     </div>
   {/if}

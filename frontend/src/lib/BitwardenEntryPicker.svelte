@@ -197,7 +197,7 @@
               bind:value={search}
               placeholder="Search items by name / username / collection…"
             />
-            <button type="button" class="refresh-btn" onclick={syncServer}
+            <button type="button" class="refresh-btn plain" onclick={syncServer}
               disabled={syncing || loading}
               title="Re-sync the server (picks up items just added)">
               {syncing ? "Syncing…" : "Sync"}

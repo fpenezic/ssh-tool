@@ -89,7 +89,7 @@
     {#if top.length === 0}<p class="hint sub">No folders yet.</p>{/if}
   </div>
   {#if catalogVisibility.count(catalogId) > 0}
-    <button class="show-all" onclick={showAll}>Show all</button>
+    <button class="show-all plain" onclick={showAll}>Show all</button>
   {/if}
 </div>
 

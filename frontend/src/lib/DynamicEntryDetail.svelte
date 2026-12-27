@@ -613,7 +613,7 @@
 {#if !entry}
   <div class="empty">
     <p>Entry not found. It may have been removed in the latest refresh.</p>
-    <button onclick={() => selection.select({ kind: "none" })}>Clear</button>
+    <button class="plain" onclick={() => selection.select({ kind: "none" })}>Clear</button>
   </div>
 {:else}
   {@const HeadIcon = dynamicEntryIcon(entry.kind)}
@@ -745,7 +745,7 @@
           <input type="checkbox" bind:checked={rememberOverride} disabled={!overrideCredId && !overrideUsername.trim()} />
           <span>Remember the credential and username after the connect works</span>
         </label>
-        <button type="button" class="save-pref" onclick={savePref} disabled={savingPref || !overrideDiffers}
+        <button type="button" class="save-pref plain" onclick={savePref} disabled={savingPref || !overrideDiffers}
           title="Remember this credential and username for this host now, without connecting">
           {savingPref ? "Saving…" : "Save for this host"}
         </button>

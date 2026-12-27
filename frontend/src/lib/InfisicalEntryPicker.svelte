@@ -175,7 +175,7 @@
               bind:value={search}
               placeholder="Search secrets by key / path / project…"
             />
-            <button type="button" class="refresh-btn" onclick={loadTree}
+            <button type="button" class="refresh-btn plain" onclick={loadTree}
               disabled={loading}
               title="Re-read the tree (picks up secrets just added)">
               {loading ? "Loading…" : "Refresh"}

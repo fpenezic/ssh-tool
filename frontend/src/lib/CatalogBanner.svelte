@@ -129,7 +129,7 @@
     <div class="cb-removed">
       <IconAlertTriangle size={13} />
       <span>Removed from the catalog. You had local settings here, so it was kept. Keep it as your own, or delete it.</span>
-      <button onclick={keepLocal}>Keep as local</button>
+      <button class="plain" onclick={keepLocal}>Keep as local</button>
       <button class="danger" onclick={del}>Delete</button>
     </div>
   {:else}

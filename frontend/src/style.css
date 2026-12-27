@@ -328,10 +328,39 @@ html, body {
    Without it most selects were the engine's default control (white box,
    black border) next to themed inputs. The open popup list stays a
    native menu, coloured by color-scheme above. */
-/* A button a component does not style takes the app's font, not the
-   engine's 13.33px default. Zero specificity: any component rule wins. */
+/* A button a component does not style takes the app's look, not the
+   engine's default (13.33px font, light grey box, black border). Zero
+   specificity: any component rule wins. Padding and corners only where
+   ordinary buttons sit: on every button they would grow the icon buttons
+   and round the tabs and segments that do not set their own. */
 :where(button) {
     font: inherit;
+    background: var(--surface0);
+    color: var(--text);
+    border: 1px solid var(--surface1);
+    cursor: pointer;
+}
+:where(button:hover:not(:disabled)) {
+    background: var(--surface1);
+}
+:where(button:disabled) {
+    opacity: 0.5;
+    cursor: default;
+}
+:where(footer > button, [class*="actions"] > button, .controls > button, button.primary, button.danger, button.plain) {
+    padding: 0.35rem 0.8rem;
+    border-radius: var(--r-sm);
+}
+:where(button.primary) {
+    background: var(--primary);
+    color: var(--on-accent);
+    border-color: var(--blue);
+}
+:where(button.primary:hover:not(:disabled)) {
+    background: var(--primary-hover);
+}
+:where(button.danger) {
+    color: var(--red-text);
 }
 
 :where(select) {

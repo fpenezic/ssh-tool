@@ -7,6 +7,12 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+### Fixes
+
+- **Buttons that ignored the theme** now follow it: **Save for this host** on a host of a dynamic folder, and the same grey box in the KeePass, Bitwarden and Infisical pickers, session recordings, the packet capture, the SFTP file viewer, publishing to a catalog and a few smaller places. It showed most in the light theme.
+
 ## [1.8.0] - ssh and scp from the local shell, your ssh config as a folder, Check connection
 
 Open a local shell in ssh-tool (PowerShell, WSL, bash, zsh) and type `ssh app1`: you are on the server from your tree, through its VPN and jump hosts, with the login saved in the app. `scp`, `sftp` and `git` work the same way; switch it on in Settings > Shells.
