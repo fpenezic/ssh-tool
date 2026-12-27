@@ -75,6 +75,7 @@
   let snippetPickerOpen = $state(false);
   let availableSnippets = $state<Snippet[]>([]);
   let snippetsLoaded = $state(false);
+  let listErr = $state<string | null>(null);
   let snippetQuery = $state("");
   async function ensureSnippetsLoaded(again = false) {
     if (snippetsLoaded && !again) return;
@@ -82,9 +83,11 @@
       // Global only - batch exec runs across N hosts so per-host
       // snippets don't make sense as a single command source.
       availableSnippets = (await api.snippetsList("")) ?? [];
+      listErr = null;
     } catch (e) {
       console.warn("load snippets for batch picker:", e);
-      availableSnippets = [];
+      listErr = errMsg(e);
+      return; // what was read before stays, and the next look tries again
     }
     snippetsLoaded = true;
   }
@@ -215,6 +218,7 @@
     try {
       const shown = replaces?.id;
       await ensureSnippetsLoaded(); // whether the name is taken
+      if (!snippetsLoaded) throw new Error(`The saved commands could not be read: ${listErr}`);
       const old = replaces;
       if (old && old.id !== shown) {
         saveErr = `"${old.name}" is there already. Press Replace to overwrite it`;
@@ -414,7 +418,7 @@
               <div class="snippet-list">
                 {#if filteredSnippets().length === 0}
                   <div class="snippet-empty">
-                    {snippetsLoaded ? "No matches." : "Loading…"}
+                    {snippetsLoaded ? "No matches." : listErr ?? "Loading…"}
                   </div>
                 {:else}
                   {#each filteredSnippets() as s (s.id)}
