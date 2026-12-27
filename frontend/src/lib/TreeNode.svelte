@@ -533,9 +533,9 @@
   }
 
   // Run command and the Fleet tools as menu entries. Compare needs two hosts, so it only appears from there on.
-  function fleetItems(hostIds: string[], label: string, folderId?: string) {
+  function fleetItems(hostIds: string[], label: string, folderId?: string, folderIds?: string[]) {
     if (hostIds.length === 0) return [];
-    const open = (tool: FleetTool) => () => fleet.show({ tool, ids: hostIds, label, folderId });
+    const open = (tool: FleetTool) => () => fleet.show({ tool, ids: hostIds, label, folderId, folderIds });
     return [
       { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },
       ...(hostIds.length >= 2 || folderId ? [{ label: "Check all logins…", iconComponent: IconKeyRoundFleet, onSelect: open("logins") }] : []),
@@ -554,14 +554,14 @@
   function folderFleetItems(folderIds: string[], label: string, folderId?: string) {
     const known = [...new Set(folderIds.flatMap((fid) => folderHostIds(fid)))];
     const pending = folderIds.some((fid) => unloadedDynamicUnder(fid).length > 0);
-    if (!pending) return fleetItems(known, label, folderId);
+    if (!pending) return fleetItems(known, label, folderId, folderIds);
     const open = (tool: FleetTool) => async () => {
       let ids: string[];
       try { ids = await folderHostIdsLoaded(folderIds); }
       catch (e) { toast.err(errMsg(e)); return; }
       if (ids.length === 0) { toast.info(`No SSH hosts in ${label}`); return; }
       if (tool === "compare" && ids.length < 2) { toast.info(`Compare needs two hosts; ${label} has one`); return; }
-      fleet.show({ tool, ids, label, folderId });
+      fleet.show({ tool, ids, label, folderId, folderIds });
     };
     return [
       { label: "Run command…", iconComponent: IconAction, onSelect: open("run") },

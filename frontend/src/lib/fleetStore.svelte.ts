@@ -4,7 +4,7 @@
 // restart keeps them; they are what was measured, never refreshed on
 // their own.
 
-import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type TLSCertResult } from "./api";
+import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type Snippet, type TLSCertResult } from "./api";
 import { tree, selection, sessions } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
@@ -21,6 +21,12 @@ export interface FleetOpen {
   label: string;
   // Facts: open straight on the stored report instead of the form.
   showSnapshot?: boolean;
+  // Run command: the folders ids came from, which can be saved with the
+  // command instead of the servers.
+  folderIds?: string[];
+  // Run command: a saved command, its servers that are gone, and whether it
+  // runs at once.
+  saved?: { snippet: Snippet; missing: string[]; start: boolean };
 }
 
 export interface TransferStatus {
@@ -345,7 +351,7 @@ export async function fleetOnSelection(tool: FleetTool, name: string) {
   const label = folders.length === 1 ? (tree.folderById(folders[0])?.name ?? "folder")
     : folders.length ? `${folders.length} folders`
     : ids.length === 1 ? fleetHostName(ids[0]) : `${ids.length} selected hosts`;
-  fleet.show({ tool, ids, label, folderId: folders.length === 1 ? folders[0] : undefined });
+  fleet.show({ tool, ids, label, folderId: folders.length === 1 ? folders[0] : undefined, folderIds: folders.length ? folders : undefined });
 }
 
 // Every SSH host under a folder, subfolders included: saved connections

@@ -22,6 +22,7 @@
   import { errMsg } from "./connectErrors";
   import { isMobile } from "./platform";
   import UpdateModal from "./UpdateModal.svelte";
+  import { savedCommands } from "./savedCommands.svelte";
   import { fleet, folderHostIds, fleetHostName, TLS_WARN_DAYS, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
   import { hostIssues } from "./factsIssues";
   import { failedIgnore } from "./failedIgnore.svelte";
@@ -29,7 +30,7 @@
   import Icon from "./Icon.svelte";
   import {
     IconHistory, IconHost, IconWorkspace, IconVpn, IconLock, IconRefresh,
-    IconSave, IconDownload, IconAlertTriangle, IconGlobe, IconTerminal, IconActivity,
+    IconSave, IconDownload, IconAlertTriangle, IconGlobe, IconTerminal, IconActivity, IconAction,
   } from "./iconMap";
 
   const RECENT_COUNT = 9;
@@ -404,6 +405,24 @@
           </div>
         {/if}
       </section>
+
+      {#if savedCommands.list.length}
+        <section class="card">
+          <header>
+            <IconAction size={14} />
+            <h2>Saved commands</h2>
+          </header>
+          {#each savedCommands.list as s (s.id)}
+            <div class="row">
+              <button class="name" onclick={() => savedCommands.open(s, false)} title={`${s.body}\n\nClick to look at it first, Run to run it at once`}>
+                <span class="nm">{s.name}</span>
+                <span class="sub">{savedCommands.where(s)}</span>
+              </button>
+              <button class="btn small" onclick={() => savedCommands.open(s, true)} title="Run it now">Run</button>
+            </div>
+          {/each}
+        </section>
+      {/if}
 
       <section class="card">
           <header>

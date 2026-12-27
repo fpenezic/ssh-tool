@@ -23,6 +23,8 @@ type Snippet struct {
 	LastUsedAt   *int64   `json:"last_used_at,omitempty"`
 	CreatedAt    int64    `json:"created_at"`
 	UpdatedAt    int64    `json:"updated_at"`
+	// Targets: the servers the command is run on; nil = the command only.
+	Targets *SnippetTargets `json:"targets,omitempty"`
 }
 
 // SnippetInput is what the frontend sends for create / update.
@@ -31,6 +33,8 @@ type SnippetInput struct {
 	Name         string   `json:"name"`
 	Body         string   `json:"body"`
 	Tags         []string `json:"tags"`
+	// Targets: nil leaves what is stored, one without servers removes it.
+	Targets *SnippetTargets `json:"targets,omitempty"`
 }
 
 func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
@@ -76,7 +80,17 @@ func (d *DB) ListSnippets(connectionID *string) ([]Snippet, error) {
 		}
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	targets, err := d.SettingsWithPrefix(snippetTargetsPrefix)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Targets = parseSnippetTargets(targets[out[i].ID])
+	}
+	return out, nil
 }
 
 func (d *DB) GetSnippet(id string) (*Snippet, error) {
@@ -100,6 +114,11 @@ func (d *DB) GetSnippet(id string) (*Snippet, error) {
 	if s.Tags == nil {
 		s.Tags = []string{}
 	}
+	raw, _, err := d.GetSetting(snippetTargetsPrefix + id)
+	if err != nil {
+		return nil, err
+	}
+	s.Targets = parseSnippetTargets(raw)
 	return &s, nil
 }
 
@@ -116,12 +135,23 @@ func (d *DB) CreateSnippet(in SnippetInput) (*Snippet, error) {
 	tagsJSON, _ := json.Marshal(in.Tags)
 	id := uuid.New().String()
 	now := time.Now().Unix()
-	_, err := d.conn.Exec(`
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`
 		INSERT INTO snippets (id, connection_id, name, body, tags_json,
 		                      use_count, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, 0, ?, ?)
 	`, id, in.ConnectionID, in.Name, in.Body, string(tagsJSON), now, now)
 	if err != nil {
+		return nil, err
+	}
+	if err := setSnippetTargets(tx, id, in.Targets); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return d.GetSnippet(id)
@@ -139,7 +169,12 @@ func (d *DB) UpdateSnippet(id string, in SnippetInput) (*Snippet, error) {
 	}
 	tagsJSON, _ := json.Marshal(in.Tags)
 	now := time.Now().Unix()
-	res, err := d.conn.Exec(`
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
 		UPDATE snippets
 		SET connection_id = ?, name = ?, body = ?, tags_json = ?, updated_at = ?
 		WHERE id = ?
@@ -150,12 +185,28 @@ func (d *DB) UpdateSnippet(id string, in SnippetInput) (*Snippet, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, fmt.Errorf("snippet %s not found", id)
 	}
+	if err := setSnippetTargets(tx, id, in.Targets); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return d.GetSnippet(id)
 }
 
 func (d *DB) DeleteSnippet(id string) error {
-	_, err := d.conn.Exec(`DELETE FROM snippets WHERE id = ?`, id)
-	return err
+	tx, err := d.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM snippets WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := setSnippetTargets(tx, id, &SnippetTargets{}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RecordSnippetUse bumps use_count and last_used_at. Best-effort -

@@ -11,6 +11,7 @@
   import { paneTabs, sessions, view } from "./stores.svelte";
   import { errMsg } from "./connectErrors";
   import { api, type Snippet } from "./api";
+  import { snippetVars, type SnipVar } from "./snippetVars";
   import { fuzzyMatch, highlightSegments, type FuzzyMatch } from "./fuzzy";
   import { clickOutside } from "./clickOutside";
   import { IconClipboardCopy } from "./iconMap";
@@ -99,25 +100,6 @@
   // A snippet body may carry ${name} or ${name:default} tokens. When it does we
   // prompt for values inline before sending, mirroring the backend expander in
   // snippet_vars.go. Values are ad-hoc user input, never secrets.
-  type SnipVar = { name: string; def: string };
-
-  function parseSnippetVars(body: string): SnipVar[] {
-    const out: SnipVar[] = [];
-    const seen = new Set<string>();
-    const re = /\$\{([^}]*)\}/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(body)) !== null) {
-      const token = m[1];
-      const colon = token.indexOf(":");
-      const name = colon >= 0 ? token.slice(0, colon) : token;
-      const def = colon >= 0 ? token.slice(colon + 1) : "";
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      out.push({ name, def });
-    }
-    return out;
-  }
-
   // The snippet awaiting variable values, plus the collected values (keyed by
   // var name, seeded with defaults). null = no form showing.
   let varForm = $state<{ snip: Snippet; vars: SnipVar[] } | null>(null);
@@ -128,7 +110,7 @@
       onClose();
       return;
     }
-    const vars = parseSnippetVars(snip.body);
+    const vars = snippetVars(snip.body);
     if (vars.length > 0) {
       // Open the inline var form instead of sending immediately.
       varValues = Object.fromEntries(vars.map((v) => [v.name, v.def]));

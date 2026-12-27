@@ -18,6 +18,7 @@
   import InfisicalSettings from "./InfisicalSettings.svelte";
   import { dynEditor } from "./dynEditor.svelte";
   import { windowChrome } from "./windowChrome.svelte";
+  import { savedCommands } from "./savedCommands.svelte";
   import { api, type AboutInfo, type RdmImportSummary, type ImportSummary as ArcImportSummary, type SshConfigImportSummary, type IdentityKey, type MobaXtermImportSummary, type PuttyImportSummary, type SuperPuttyImportSummary, type KafkaToolImportSummary, type Snippet, type SnippetInput, type BackupInfo, type AutoBackupPrefs, type SyncConfig, type SyncStatusResult, type NetworkProfileInfo, type PluginDownloadProgress } from "./api";
   import { vaultState } from "./vaultState.svelte";
   import { networkProfiles, vpnDownText, vpnSilent, vpnState } from "./networkProfiles.svelte";
@@ -471,6 +472,7 @@
   let snippets = $state<Snippet[]>([]);
   let snippetEditing = $state<Snippet | null>(null);
   let snippetForm = $state<SnippetInput>({ name: "", body: "", tags: [], connection_id: null });
+  let snippetKeepServers = $state(true);
   let snippetTagsRaw = $state(""); // comma-separated for the input
   let snippetErr = $state<string | null>(null);
   let snippetBusy = $state(false);
@@ -508,6 +510,7 @@
       tags: [...(s.tags ?? [])],
       connection_id: s.connection_id ?? null,
     };
+    snippetKeepServers = true;
     snippetTagsRaw = (s.tags ?? []).join(", ");
     snippetErr = null;
   }
@@ -522,6 +525,7 @@
       body: snippetForm.body,
       tags,
       connection_id: snippetForm.connection_id || null,
+      targets: snippetKeepServers ? undefined : { items: [] },
     };
     snippetBusy = true;
     try {
@@ -531,6 +535,7 @@
         await api.snippetCreate(input);
       }
       await reloadSnippets();
+      void savedCommands.load();
       newSnippet();
     } catch (e: any) {
       snippetErr = errMsg(e);
@@ -551,6 +556,7 @@
       await api.snippetDelete(s.id);
       if (snippetEditing?.id === s.id) newSnippet();
       await reloadSnippets();
+      void savedCommands.load();
     } catch (e: any) {
       snippetErr = errMsg(e);
     }
@@ -6142,6 +6148,7 @@
                 <div class="snip-row-main">
                   <div class="snip-name">{s.name}</div>
                   <div class="snip-preview">{s.body.split("\n")[0].slice(0, 80)}</div>
+                  {#if s.targets?.items?.length}<div class="snip-preview">Runs on {savedCommands.where(s)}</div>{/if}
                 </div>
                 <button
                   class="del"
@@ -6170,6 +6177,14 @@
           <span>Tags (comma-separated)</span>
           <input bind:value={snippetTagsRaw} placeholder="diag, logs" />
         </label>
+        {#if snippetEditing?.targets?.items?.length}
+          <label class="snip-servers">
+            <input type="checkbox" bind:checked={snippetKeepServers} />
+            <span>Runs on {savedCommands.where(snippetEditing)}, from Home and Ctrl+K</span>
+          </label>
+        {:else if snippetEditing}
+          <small class="hint">To run it on the same servers with one click, save it from <strong>Run command</strong> on those servers.</small>
+        {/if}
         <div class="snip-actions">
           <button class="primary" disabled={snippetBusy} onclick={saveSnippet}>
             {snippetBusy ? "Saving…" : (snippetEditing ? "Save changes" : "Create")}
@@ -9183,6 +9198,8 @@
     border-bottom: 1px solid var(--surface0);
     margin-bottom: 0.4rem;
   }
+  .snip-editor label.snip-servers { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .snip-editor label.snip-servers input { width: auto; flex-shrink: 0; }
   .snip-rows { display: flex; flex-direction: column; gap: 0.1rem; }
   .snip-row {
     display: flex;

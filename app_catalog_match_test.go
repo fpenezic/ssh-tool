@@ -59,6 +59,10 @@ func TestCatalogMatchApplyAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	saved, err := db.CreateSnippet(store.SnippetInput{Name: "check", Body: "uptime", Targets: &store.SnippetTargets{Items: []store.SnippetTarget{{ConnectionID: l.ID, Name: "x"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ws, err := db.CreateWorkspace("daily", `{"tabs":[{"connectionId":"`+l.ID+`"}]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +125,9 @@ func TestCatalogMatchApplyAndUndo(t *testing.T) {
 	}
 	if s, _ := db.GetSnippet(sn.ID); s.ConnectionID == nil || *s.ConnectionID != ca.connID {
 		t.Fatal("snippet not moved")
+	}
+	if sn, _ := db.GetSnippet(saved.ID); sn.Targets.Items[0].ConnectionID != ca.connID {
+		t.Fatalf("saved command still on %+v", sn.Targets)
 	}
 	if w, _ := db.GetWorkspace(ws.ID); !strings.Contains(w.LayoutJSON, ca.connID) {
 		t.Fatalf("workspace: %s", w.LayoutJSON)
@@ -187,6 +194,9 @@ func TestCatalogMatchApplyAndUndo(t *testing.T) {
 	}
 	if s, _ := db.GetSnippet(sn.ID); *s.ConnectionID != l.ID {
 		t.Fatal("snippet not back")
+	}
+	if sn, _ := db.GetSnippet(saved.ID); sn.Targets.Items[0].ConnectionID != l.ID {
+		t.Fatalf("saved command after undo on %+v", sn.Targets)
 	}
 	if w, _ := db.GetWorkspace(ws.ID); !strings.Contains(w.LayoutJSON, l.ID) {
 		t.Fatal("workspace not back")

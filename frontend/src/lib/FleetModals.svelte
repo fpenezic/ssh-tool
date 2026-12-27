@@ -2,6 +2,8 @@
   // Mounted once in App: whichever fleet dialog is open, over its hosts.
   import { onMount } from "svelte";
   import { fleet, fleetHostName } from "./fleetStore.svelte";
+  import { savedCommands } from "./savedCommands.svelte";
+  import { EventsOn } from "./wailsRuntime";
   import BatchExecModal from "./BatchExecModal.svelte";
   import LoginsModal from "./LoginsModal.svelte";
   import FactsModal from "./FactsModal.svelte";
@@ -11,7 +13,13 @@
   import UploadModal from "./UploadModal.svelte";
   import DownloadModal from "./DownloadModal.svelte";
 
-  onMount(() => { void fleet.init(); });
+  onMount(() => {
+    void fleet.init();
+    void savedCommands.load();
+    // A pull brings other snippets, a match moves their servers.
+    const offs = ["profile_reloaded", "catalog_changed"].map((e) => EventsOn(e, () => { void savedCommands.load(); }));
+    return () => offs.forEach((off) => off());
+  });
 </script>
 
 <!-- Upload / download stay mounted while minimised, so the transfer keeps
@@ -29,7 +37,8 @@
 {#if fleet.open}
   {#key fleet.open}
     {#if fleet.open.tool === "run"}
-      <BatchExecModal onClose={() => fleet.close()} hostsOverride={fleet.open.ids.map((id) => ({ connection_id: id, name: fleetHostName(id), hostname: "" }))} />
+      <BatchExecModal onClose={() => fleet.close()} hostsOverride={fleet.open.ids.map((id) => ({ connection_id: id, name: fleetHostName(id), hostname: "" }))}
+        folderIds={fleet.open.folderIds} saved={fleet.open.saved} />
     {:else if fleet.open.tool === "logins"}
       <LoginsModal scope={fleet.open} />
     {:else if fleet.open.tool === "facts"}
