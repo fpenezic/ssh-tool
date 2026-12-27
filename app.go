@@ -10356,12 +10356,13 @@ func (a *App) BatchExec(in BatchExecInput) ([]sshlayer.BatchHostResult, error) {
 		return nil, fmt.Errorf("no connections selected")
 	}
 	hosts := a.batchHosts(in.ConnectionIDs)
-	return a.runBatch(hosts, in.Command, in.TimeoutSeconds), nil
+	return a.runBatch("Run command", hosts, in.Command, in.TimeoutSeconds), nil
 }
 
 // runBatch runs one command on already-resolved hosts with the user's
 // connect timeout. Shared by Run command and the Fleet tools.
-func (a *App) runBatch(hosts []sshlayer.BatchHostInput, command string, timeoutSeconds int) []sshlayer.BatchHostResult {
+func (a *App) runBatch(what string, hosts []sshlayer.BatchHostInput, command string, timeoutSeconds int) []sshlayer.BatchHostResult {
+	defer a.wgHoldBatch(hosts, what)()
 	return sshlayer.BatchExec(a.db, a.vault, a.makeHostKeyCallback(), a.makeAlgoLookup(), a.batchConnectTimeout(), hosts, command, timeoutSeconds)
 }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   // What "Check all logins" found, a line for each connection.
+  import { onDestroy } from "svelte";
   import type { LoginResult } from "./credentialLogins";
   import { connectionCheck } from "./connectionCheck.svelte";
   import { view } from "./stores.svelte";
@@ -14,13 +15,15 @@
   // Behind a new bastion every server stops at the same key.
   const keys = $derived([...new Map(results.flatMap((r) => (r.newKey ? [[r.newKey.id, r.newKey] as const] : []))).values()]);
   let trusting = $state(false);
+  let gone = false;
+  onDestroy(() => { gone = true; });
   async function trustAll() {
     const ids = results.filter((r) => r.newKey).map((r) => r.id);
     trusting = true;
     try { await api.hostKeysTrust(keys.map((k) => k.id)); }
     catch (e) { toast.err(errMsg(e), 8000); }
     finally { trusting = false; }
-    recheck?.(ids);
+    if (!gone) recheck?.(ids);
   }
   function show(id: string) {
     onLeave?.();

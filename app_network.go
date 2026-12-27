@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"log"
 	"net"
 	"os"
@@ -1588,6 +1589,32 @@ func (a *App) wgTouch(profileID string) {
 func (a *App) wgAcquireFor(profileID, key, what string) {
 	a.wgAcquire(profileID, key)
 	a.wgDescribe(key, what)
+}
+
+// wgHoldBatch holds the VPNs the hosts of a run go through until it is over;
+// what names the run. In Auto mode some of them may be reached directly.
+func (a *App) wgHoldBatch(hosts []sshlayer.BatchHostInput, what string) (release func()) {
+	names := map[string][]string{}
+	for _, h := range hosts {
+		if h.Session == nil && h.Refused == "" && h.Settings != nil && h.Settings.NetworkProfileID != nil {
+			names[*h.Settings.NetworkProfileID] = append(names[*h.Settings.NetworkProfileID], h.Name)
+		}
+	}
+	var holds []string
+	for pid, on := range names {
+		label := on[0]
+		if len(on) > 1 {
+			label = fmt.Sprintf("%d servers", len(on))
+		}
+		key := "batch:" + uuid.NewString()
+		a.wgAcquireFor(pid, key, what+" on "+label)
+		holds = append(holds, key)
+	}
+	return func() {
+		for _, k := range holds {
+			a.wgRelease(k)
+		}
+	}
 }
 
 func (a *App) wgDescribe(key, what string) {

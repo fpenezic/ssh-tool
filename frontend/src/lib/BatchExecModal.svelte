@@ -187,7 +187,10 @@
   }
 
   // Saving under the name of a snippet that is there replaces it.
-  const replaces = $derived(availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
+  const replaces = $derived(
+    // Names are not unique: the one that was opened, under its own name.
+    saved && saved.snippet.name === snippetName.trim() && availableSnippets.find((s) => s.id === saved.snippet.id)
+    || availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
 
   function serversToSave(): SnippetTargets | undefined {
     const timeout_seconds = timeoutSeconds === 60 ? undefined : timeoutSeconds || undefined;
@@ -221,7 +224,7 @@
       if (old) await api.snippetUpdate(old.id, input);
       else await api.snippetCreate(input);
       await Promise.all([savedCommands.load(), ensureSnippetsLoaded(true)]);
-      savedHint = saveServers === "none" ? "Saved to the snippets" : "Saved, also on Home";
+      savedHint = !input.targets?.items.length ? "Saved to the snippets" : "Saved, also on Home";
       setTimeout(() => { savedHint = null; saveOpen = false; }, 1800);
     } catch (e: any) {
       saveErr = errMsg(e);

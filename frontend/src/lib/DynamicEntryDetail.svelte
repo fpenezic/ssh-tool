@@ -207,11 +207,13 @@
   // Where in the user's files the host is written. Read again with every
   // refresh of the folder, as lines move.
   let place = $state<{ path: string; line: number } | null>(null);
+  let placeOf = "";
   $effect(() => {
     const [fid, name] = provider === "ssh_config" && entry && !ownSshHost(entry) ? [folderId, entry.external_id] : ["", ""];
     let gone = false;
-    if (!name) place = null;
-    else api.sshConfigHostPlace(fid, name).then((p) => { if (!gone) place = p; }, () => { if (!gone) place = null; });
+    if (name !== placeOf) place = null;
+    placeOf = name;
+    if (name) api.sshConfigHostPlace(fid, name).then((p) => { if (!gone) place = p; }, () => { if (!gone) place = null; });
     return () => { gone = true; };
   });
   // Disabled on its own (toggled here) or through a folder above it.

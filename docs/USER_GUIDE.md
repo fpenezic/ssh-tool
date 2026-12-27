@@ -230,13 +230,7 @@ and no host is contacted for it, except the liveness probe below.
 - **Saved commands** - commands kept with their servers; **Run** starts one. Shown once you have saved one.
 - **Network profiles** - each profile's kind, mode and state, with
   Connect / Disconnect; the name opens it in Settings.
-- **Fleet** - one line per folder that has a facts run: how many hosts
-  need attention and how many did not answer, the first finding, the
-  age of the run and a Report button. The same rules as the health
-  report (thresholds, grace days, expected units). TLS certificates
-  checked with the TLS tool and about to expire are listed under it.
-  The last run on servers you picked by hand has a line of its own.
-  **Hide** takes a folder off the list until its next facts run (on every machine of a synced profile); the report stays, and **Show hidden folders** at the bottom of the card brings it back.
+- **Fleet** - one line per folder that has a facts run: how many hosts need attention and how many did not answer, the first finding, the age of the run and a Report button. The same rules as the health report (thresholds, grace days, expected units). TLS certificates checked with the TLS tool and about to expire are listed under it. The last run on servers you picked by hand has a line of its own. **Hide** takes a folder off the list until its next facts run (on every machine of a synced profile); the report stays, and **Show hidden folders** at the bottom of the card brings it back.
 
 An empty card says how to fill it.
 

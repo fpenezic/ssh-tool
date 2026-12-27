@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
 )
 
 // Gather facts runs kept per folder, and what a health report counts as a
@@ -20,6 +21,9 @@ type FactsRun struct {
 	At      int64             `json:"at"` // unix milliseconds
 	Facts   []string          `json:"facts"`
 	Results []FactsHostResult `json:"results"`
+	// Picked: the servers of a run on hand-picked ones, to run it again after
+	// an inventory refresh gave its hosts other ids.
+	Picked []store.SnippetTarget `json:"picked,omitempty"`
 }
 
 // FactsReportSettings: thresholds and expected failed units of one folder
@@ -61,6 +65,7 @@ func (a *App) FactsCatalog() FactsCatalogInfo {
 }
 
 func factsHistKey(folderID string) string { return "fleet_facts_hist:" + folderID }
+
 // factsPicked stands for hand-picked hosts where a folder id is meant. Only
 // their last run is kept.
 const factsPicked = "_"

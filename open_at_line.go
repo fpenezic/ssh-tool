@@ -22,9 +22,9 @@ type editorCall struct {
 
 // Editors by how they take the line.
 var (
-	colonEditors    = []string{"subl", "zed"}                                           // file:line
+	colonEditors    = []string{"subl", "zed", "zeditor"}                                // file:line
 	gotoEditors     = []string{"code", "code-insiders", "codium", "vscodium", "cursor"} // -g file:line
-	plusEditors     = []string{"gedit", "gvim", "xed", "pluma", "mousepad"}             // +line file
+	plusEditors     = []string{"gedit", "gvim", "xed", "pluma"}                         // +line file
 	terminalEditors = []string{"nvim", "vim", "vi", "nano", "micro", "emacs"}
 )
 
@@ -39,7 +39,7 @@ func editorArgs(program, path string, line int) *editorCall {
 		return &editorCall{argv: []string{program, path + ":" + n}}
 	case slices.Contains(plusEditors, name):
 		return &editorCall{argv: []string{program, "+" + n, path}}
-	case name == "kate":
+	case name == "kate", name == "mousepad":
 		return &editorCall{argv: []string{program, "-l", n, path}}
 	case name == "notepad++":
 		return &editorCall{argv: []string{program, "-n" + n, path}}
@@ -49,14 +49,31 @@ func editorArgs(program, path string, line int) *editorCall {
 	return nil
 }
 
+// editorProgram is the program of $EDITOR without its options ("code --wait"):
+// their call is ours. A path with spaces stands in quotes or is all there is.
+func editorProgram(v string, find func(string) (string, error)) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if q := v[0]; q == '"' || q == '\'' {
+		if end := strings.IndexByte(v[1:], q); end >= 0 {
+			return v[1 : 1+end]
+		}
+	}
+	if _, err := find(v); err == nil {
+		return v
+	}
+	return strings.Fields(v)[0]
+}
+
 // editorFor picks the user's editor ($VISUAL, $EDITOR), else a window editor
 // that is installed, else one for a terminal. find is exec.LookPath, getenv
 // os.Getenv.
 func editorFor(goos, path string, line int, find func(string) (string, error), getenv func(string) string) *editorCall {
 	for _, v := range []string{"VISUAL", "EDITOR"} {
-		// "code --wait": the program only, its call is ours.
-		if f := strings.Fields(getenv(v)); len(f) > 0 {
-			if p, err := find(f[0]); err == nil {
+		if prog := editorProgram(getenv(v), find); prog != "" {
+			if p, err := find(prog); err == nil {
 				// Not one for a terminal on Windows: cmd would read the path
 				// for its own special characters.
 				if c := editorArgs(p, path, line); c != nil && (goos != "windows" || !c.terminal) {
@@ -81,7 +98,12 @@ func editorFor(goos, path string, line int, find func(string) (string, error), g
 				filepath.Join(root, "Notepad++", "notepad++.exe"))
 		}
 	} else {
-		try = slices.Concat(gotoEditors, colonEditors, []string{"kate"}, plusEditors)
+		try = slices.Concat(gotoEditors, []string{"subl", "zeditor"})
+		if goos == "linux" { // on a Mac, xed is a tool of Xcode
+			try = append(append(try, "kate", "mousepad"), plusEditors...)
+		} else {
+			try = append(try, "zed")
+		}
 	}
 	for _, name := range try {
 		if p, err := find(name); err == nil {

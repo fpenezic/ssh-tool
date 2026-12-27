@@ -54,7 +54,8 @@
     {/if}
     {#if promptModal.pending.pick}
       {@const k = promptModal.pending.pick}
-      <div class="pick" role="group" aria-label={k.label}>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="pick" role="group" aria-label={k.label} onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } }}>
         <div class="pick-head">
           <span class="msg">{k.label}</span>
           <button type="button" class="link" onclick={() => (k.chosen = k.chosen.length === k.items.length ? [] : k.items.map((i) => i.value))}>

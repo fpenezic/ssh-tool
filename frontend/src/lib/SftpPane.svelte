@@ -75,6 +75,8 @@
     return [...dirs, ...files];
   });
 
+  let gone = false;
+  onDestroy(() => { gone = true; });
   async function load(path: string) {
     loading = true;
     error = null;
@@ -82,6 +84,7 @@
     anchor = null;
     try {
       const r = await api.sftpList(sessionId, path);
+      if (gone) return; // the pane is another component by now, with this folder
       kept.cwd = r.path;
       loginUser = r.user ?? "";
       entries = r.entries ?? [];
