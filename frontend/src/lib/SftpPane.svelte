@@ -2,7 +2,7 @@
   import { onMount, onDestroy, untrack } from "svelte";
   import { errMsg } from "./connectErrors";
   import { api, type SftpEntry, type SftpTransferProgress } from "./api";
-  import { sftpPaneState, type ActiveTransfer } from "./sftpPaneState.svelte";
+  import { dropClosedPanes, sftpPaneState, type ActiveTransfer } from "./sftpPaneState.svelte";
   import { etaSeconds, fmtEta, pushSample, rateBps, summarizeBatch } from "./transferRate";
   import { EventsOn } from "./wailsRuntime";
   import { IconFolder, IconFile, IconLink } from "./iconMap";
@@ -98,7 +98,8 @@
   onMount(() => {
     void sftpView.load();
     load(kept.cwd); // "" = where the login lands
-    kept.refresh = () => void refresh();
+    const mine = (kept.refresh = () => void refresh());
+    eventUnsubs.push(() => { if (kept.refresh === mine) kept.refresh = null; setTimeout(dropClosedPanes, 1000); }); // moved or closed: known later
     if (kept.transfers.length) scheduleSweep();
     // Native OS file-drop listener. Wails forwards drops on any element
     // tagged data-file-drop-target back into Go where we re-emit a
@@ -612,18 +613,16 @@
   // the batch summary mid-batch and moved the percentage backwards.
   // Failed rows stay until the pane closes so the error can be read;
   // cancelled ones go with the rest (the user already knows why).
-  let sweepTimer: ReturnType<typeof setTimeout> | null = null;
   function scheduleSweep() {
-    if (sweepTimer) clearTimeout(sweepTimer);
-    sweepTimer = null;
+    if (kept.sweepTimer) clearTimeout(kept.sweepTimer);
+    kept.sweepTimer = null;
     if (kept.transfers.some(isRunning)) return;
-    sweepTimer = setTimeout(() => {
-      sweepTimer = null;
+    kept.sweepTimer = setTimeout(() => {
+      kept.sweepTimer = null;
       if (kept.transfers.some(isRunning)) return;
       kept.transfers = kept.transfers.filter((x) => x.err && !x.cancelled);
     }, kept.transfers.some((x) => x.direction === "copy") ? 15_000 : 4000);
   }
-  onDestroy(() => { if (sweepTimer) clearTimeout(sweepTimer); });
 
   const batch = $derived(summarizeBatch(
     kept.transfers.map((t) => ({

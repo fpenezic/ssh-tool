@@ -599,7 +599,7 @@
   function loginMark(conn: { id: string; overrides?: LoginValues | null; password_vault_key?: string | null; protocol?: string }): string | null {
     if (!appPrefs.loginMarks || (conn.protocol || "ssh") !== "ssh") return null;
     const own = conn.overrides ?? {};
-    if (!own.username && !own.auth_ref && !own.port && !conn.password_vault_key) return null;
+    if (!own.username && own.auth_ref == null && !own.port && !conn.password_vault_key) return null;
     const above = (k: keyof LoginValues) => tree.inheritedFieldForConnection(conn.id, k).value as any;
     const lines = ownLogin(own, { username: above("username"), auth_ref: above("auth_ref"), port: above("port") }, !!conn.password_vault_key,
       (id) => credentials.byId(id)?.name ?? "a credential");

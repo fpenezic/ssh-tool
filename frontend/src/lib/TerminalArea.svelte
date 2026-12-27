@@ -447,8 +447,9 @@
       const outside = e.clientX < 0 || e.clientX > window.innerWidth || e.clientY < 0 || e.clientY > window.innerHeight;
       if (outside) {
         const tabs = paneTabs.tabs.filter((t) => t.workspaceId === ws);
-        if (workspaces.activeId === ws) workspaces.activeId = null;
-        void detachTabsToWindow(tabs, e.screenX, e.screenY).catch(console.error);
+        void detachTabsToWindow(tabs, e.screenX, e.screenY).then((moved) => {
+          if (moved && workspaces.activeId === ws) workspaces.activeId = null;
+        }).catch(console.error);
       }
     }
     draggingWs = null;

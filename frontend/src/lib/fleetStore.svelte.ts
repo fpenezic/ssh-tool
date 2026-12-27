@@ -114,6 +114,12 @@ class FleetStore {
     this.snapshots = snaps;
   }
 
+  // A pull brought other runs.
+  forgetAllFacts() {
+    this.history = {};
+    this.snapshots = {};
+  }
+
   async init() {
     if (this.loaded) return;
     this.loaded = true;

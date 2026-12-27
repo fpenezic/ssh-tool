@@ -18,6 +18,11 @@ it("counts a password of its own before the credential", () => {
   expect(ownLogin({ auth_ref: "p" }, { auth_ref: "k" }, true, cred)).toEqual(["A password of its own, the folder says ops key"]);
 });
 
+it("says None as such", () => {
+  expect(ownLogin({ auth_ref: "" }, { auth_ref: "k" }, false, cred)).toEqual(["No credential, the folder says ops key"]);
+  expect(ownLogin({ auth_ref: "" }, {}, false, cred)).toEqual([]);
+});
+
 it("marks nothing where no folder says anything", () => {
   expect(ownLogin({ username: "root", auth_ref: "p", port: 22 }, {}, true, cred)).toEqual([]);
 });

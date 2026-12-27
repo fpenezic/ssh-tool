@@ -247,10 +247,10 @@ class WorkspaceStore {
     const layout = JSON.stringify(this.serializeTabs(from));
     let ws: Workspace | null;
     if (existingId) {
+      ws = await this.write(existingId, name, layout);
       // Tabs still framed for the old content of that workspace drop out of
       // the frame: the workspace is now exactly the chosen tabs.
       paneTabs.setWorkspace(this.tabsOf(existingId).filter((t) => !ids.has(t.tabId)).map((t) => t.tabId), undefined);
-      ws = await this.write(existingId, name, layout);
     } else {
       ws = await api.workspaceCreate(name, layout);
     }
@@ -298,7 +298,7 @@ class WorkspaceStore {
       // same tabs twice.
       this.opening.add(id);
       try {
-        await detachTabsToWindow(already);
+        if (!(await detachTabsToWindow(already))) return;
       } finally {
         this.opening.delete(id);
       }

@@ -33,10 +33,11 @@ export async function askDropDrafts(tabs: PaneTab[]): Promise<boolean> {
   });
 }
 
+// False when they stay, as the user keeps their unsaved text.
 // screenX / screenY place the window where a drag ended; 0, 0 centres it.
-export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY = 0) {
-  if (tabs.length === 0) return;
-  if (!(await askDropDrafts(tabs))) return;
+export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY = 0): Promise<boolean> {
+  if (tabs.length === 0) return true;
+  if (!(await askDropDrafts(tabs))) return false;
   const sids = [...new Set(tabs.flatMap((t) => paneSessionIds(t.root)))].join(",");
   // A single tab keeps the single-tab blob older windows understand.
   const layout = tabs.length === 1 ? encodePaneLayout(tabs[0]) : encodePaneLayouts(tabs);
@@ -45,4 +46,5 @@ export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY =
   if (screenX !== 0 || screenY !== 0) await api.windowDetachTabAt(tabs[0].tabId, screenX, screenY, sids, layout);
   else await api.windowDetachTab(tabs[0].tabId, sids, layout);
   for (const t of tabs) paneTabs.removeTab(t.tabId);
+  return true;
 }

@@ -93,20 +93,17 @@ func SSHConfigPlaceOf(cfg map[string]any, name string) (path string, line int, e
 	if err != nil {
 		return "", 0, err
 	}
-	f.seen = func(p, text string) {
-		if line == 0 {
-			if line = sshconfig.HostLine(text, name); line > 0 {
-				path = p
-			}
-		}
-	}
-	if _, _, err := f.parse(nil); err != nil {
+	files := map[string]string{} // by text
+	f.seen = func(p, text string) { files[text] = p }
+	parsed, _, err := f.parse(nil)
+	if err != nil {
 		return "", 0, err
 	}
+	text, line := parsed.Place(name)
 	if line == 0 {
 		return "", 0, fmt.Errorf("%s is not in %s any more", name, f.config)
 	}
-	return path, line, nil
+	return files[text], line, nil
 }
 
 // parse reads the config with everything it includes. own is the text of the

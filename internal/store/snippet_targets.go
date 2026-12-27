@@ -13,6 +13,10 @@ import (
 // syncs, and would drop the column.
 const snippetTargetsPrefix = "snippet_targets:"
 
+// snippetTargetsCol reads them with the row, in one statement: a save between
+// two would pair an old command with new servers.
+const snippetTargetsCol = `IFNULL((SELECT value FROM app_settings WHERE key = '` + snippetTargetsPrefix + `' || snippets.id), '')`
+
 // SnippetTargets are the servers a saved command runs on.
 type SnippetTargets struct {
 	Items []SnippetTarget `json:"items"`

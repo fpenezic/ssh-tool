@@ -36,15 +36,20 @@ export class SftpPaneState {
   draft: { at: number; state: unknown } | null = null;
   // The listing on screen now, for a transfer that an earlier one started.
   refresh: (() => void) | null = null;
+  sweepTimer: ReturnType<typeof setTimeout> | null = null;
 }
 
 const states = new Map<string, { sessionId: string; server: string; state: SftpPaneState }>();
 
+/** Forgets panes that are in no tab any more. */
+export function dropClosedPanes() {
+  const live = new Set(paneTabs.tabs.flatMap((t) => leafIds(t.root)));
+  for (const k of states.keys()) if (!live.has(k)) states.delete(k);
+}
+
 /** By pane, as a reconnect gives the pane a new session in place. A pane that
  *  got another server since starts fresh. */
 export function sftpPaneState(paneId: string, sessionId: string): SftpPaneState {
-  const live = new Set(paneTabs.tabs.flatMap((t) => leafIds(t.root)));
-  for (const k of states.keys()) if (k !== paneId && !live.has(k)) states.delete(k);
   const s = sessions.tabs.find((x) => x.sessionId === sessionId);
   const server = s ? s.connectionId || `${s.name}\0${s.hostname}` : sessionId;
   let v = states.get(paneId);

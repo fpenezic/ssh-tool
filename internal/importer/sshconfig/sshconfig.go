@@ -134,6 +134,14 @@ type block struct {
 	// of the included file apply only within it.
 	again  int
 	within []int
+	// Where a Host line stands: its file's text and the line, from 1.
+	text string
+	line int
+}
+
+// names: a Host line that spells the name out, in a file that is read for it.
+func (b block) names(name string, applied []bool) bool {
+	return b.again == 0 && slices.Contains(b.patterns, name) && !slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] })
 }
 
 // criterion is one condition of a Match line.
@@ -252,7 +260,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 	read = func(text string, within []int, depth int) error {
 		scanner := bufio.NewScanner(strings.NewReader(text))
 		scanner.Buffer(make([]byte, 1024), 1024*1024)
-		for scanner.Scan() {
+		for n := 1; scanner.Scan(); n++ {
 			line := strings.TrimSpace(scanner.Text())
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
@@ -289,7 +297,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 				// One Host line can name several aliases; each becomes a
 				// connection of its own.
 				ps := words(val)
-				blocks = append(blocks, block{patterns: ps, within: within})
+				blocks = append(blocks, block{patterns: ps, within: within, text: text, line: n})
 				for _, a := range ps {
 					if !strings.ContainsAny(a, "*?!") && !seen[a] {
 						seen[a] = true
@@ -314,9 +322,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 		}
 		// Named only in files that are included for others: ssh would find
 		// nothing for it either.
-		if !slices.ContainsFunc(blocks, func(b block) bool {
-			return b.again == 0 && slices.Contains(b.patterns, a) && !slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] })
-		}) {
+		if !slices.ContainsFunc(blocks, func(b block) bool { return b.names(a, applied) }) {
 			continue
 		}
 		if i := sameHost(out.Entries, e, blocks); i >= 0 {
@@ -972,19 +978,16 @@ func (e Entry) NotApplied() []string {
 	return slices.DeleteFunc(slices.Clone(e.OtherLines), func(l string) bool { return minor[strings.ToLower(firstWord(l))] })
 }
 
-// HostLine is the line, from 1, of the first Host line of text that names the
-// host itself; 0 when there is none.
-func HostLine(text, name string) int {
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
-		if key, val := splitKV(line); strings.EqualFold(key, "host") && slices.Contains(words(val), name) {
-			return i + 1
+// Place is where the host is written: the text ParseFiles got it in and the
+// line there, from 1. Not one in a file that is included for others.
+func (p *Parsed) Place(name string) (text string, line int) {
+	_, applied, _ := settle(p.blocks, name)
+	for _, b := range p.blocks {
+		if b.names(name, applied) {
+			return b.text, b.line
 		}
 	}
-	return 0
+	return "", 0
 }
 
 // Hop is a jump host as written: "[user@]host[:port]".

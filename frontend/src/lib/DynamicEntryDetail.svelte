@@ -211,8 +211,8 @@
   $effect(() => {
     const [fid, name] = provider === "ssh_config" && entry && !ownSshHost(entry) ? [folderId, entry.external_id] : ["", ""];
     let gone = false;
-    if (name !== placeOf) place = null;
-    placeOf = name;
+    if (fid + "/" + name !== placeOf) place = null;
+    placeOf = fid + "/" + name;
     if (name) api.sshConfigHostPlace(fid, name).then((p) => { if (!gone) place = p; }, () => { if (!gone) place = null; });
     return () => { gone = true; };
   });
