@@ -26,7 +26,7 @@
   import Icon from "./Icon.svelte";
   import BroadcastManager from "./BroadcastManager.svelte";
   import { setTabDetachDragImage } from "./dragImage";
-  import { detachTabsToWindow } from "./detachTabs";
+  import { detachTabsToWindow, askDropDrafts, draftsIn } from "./detachTabs";
   import { onMount, onDestroy } from "svelte";
   import { EventsOn } from "./wailsRuntime";
   import { reconstructTabFromPayload, acceptTabDrag, TAB_DRAG_TYPE } from "./tabTransfer";
@@ -950,6 +950,7 @@
   // Send a tab to another open window: register the payload, tell the target
   // to claim it, then remove the tab locally. The session stays alive.
   async function sendTabToWindow(tabId: string, targetName: string) {
+    if (!(await askDropDrafts(paneTabs.tabs.filter((t) => t.tabId === tabId)))) return;
     const sids = tabSessionIds(tabId);
     const layout = tabLayoutBlob(tabId);
     // Use the detached window's original key when we're a detached window, so
@@ -1510,7 +1511,13 @@
           try {
             e.dataTransfer?.setData(TAB_DRAG_TYPE, t.tabId);
           } catch { /* ignore */ }
-          if (isDetachedWindow) {
+          // Another window takes a tab without a question here, so one with
+          // unsaved text is not offered to it.
+          const drafts = draftsIn([t]);
+          if (drafts.length) {
+            mainDragId = detachedDragId = "";
+            if (isDetachedWindow) toast.info(`${drafts.join(", ")} has unsaved changes: save them before the tab goes to another window.`, 6000);
+          } else if (isDetachedWindow) {
             const dragId = `${detachedTabKey}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
             outstandingDrags.set(dragId, t.tabId);
             detachedDragId = dragId;
@@ -1551,6 +1558,7 @@
             // so a late cancel cannot clear the next drag of this tab. A drag
             // the main window took stays outstanding until tab_drag_accepted.
             const id = detachedDragId;
+            if (!id) return; // not offered, see dragstart
             setTimeout(() => {
               // Claimed: the tab leaves on tab_drag_accepted. Cleared or
               // replaced by the next drag: nobody will take this one.

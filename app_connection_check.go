@@ -101,17 +101,12 @@ func (a *App) HostKeysTrust(ids []string) error {
 			errs = append(errs, fmt.Errorf("%s: check it again", id))
 			continue
 		}
-		stored, err := a.db.GetKnownHost(k.host, k.port)
-		switch {
-		case err != nil:
+		stored, err := a.db.AddKnownHost(k.host, k.port, k.keyType, k.keyB64, k.fp)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", k.host, err))
 			continue
-		case stored == nil:
-			if err := a.db.UpsertKnownHost(k.host, k.port, k.keyType, k.keyB64, k.fp); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", k.host, err))
-				continue
-			}
-		case stored.KeyType != k.keyType || stored.KeyB64 != k.keyB64:
+		}
+		if stored == nil || stored.KeyType != k.keyType || stored.KeyB64 != k.keyB64 {
 			errs = append(errs, fmt.Errorf("%s has another key by now", k.host))
 		}
 		a.pendingHostKeysMu.Lock()

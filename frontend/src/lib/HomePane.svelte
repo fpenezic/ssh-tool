@@ -23,7 +23,7 @@
   import { errMsg } from "./connectErrors";
   import { isMobile } from "./platform";
   import UpdateModal from "./UpdateModal.svelte";
-  import { savedCommands } from "./savedCommands.svelte";
+  import { resolveNow, savedCommands } from "./savedCommands.svelte";
   import { fleet, folderHostIds, fleetHostName, PICKED, TLS_WARN_DAYS, type FactsSnapshot, type ReportSettings } from "./fleetStore.svelte";
   import { hostIssues } from "./factsIssues";
   import { failedIgnore } from "./failedIgnore.svelte";
@@ -246,8 +246,9 @@
   }
   function openReport(row: FleetRow) {
     if (row.folderId === PICKED) {
-      const ids = factsRuns[PICKED].results.map((r) => r.connection_id);
-      fleet.show({ tool: "facts", ids: ids.filter((id) => id.startsWith("dyn:") || tree.connectionById(id)), label: row.label, showSnapshot: true });
+      const run = factsRuns[PICKED];
+      resolveNow(run.picked ?? run.results.map((r) => ({ connection_id: r.connection_id, name: r.name })))
+        .then(({ ids }) => fleet.show({ tool: "facts", ids, label: row.label, showSnapshot: true }), (e) => toast.err(errMsg(e)));
       return;
     }
     fleet.show({ tool: "facts", ids: folderHostIds(row.folderId), label: tree.folderById(row.folderId)?.name ?? row.label, folderId: row.folderId, showSnapshot: true });

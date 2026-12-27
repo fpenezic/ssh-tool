@@ -20,16 +20,23 @@ export function paneSessionIds(node: PaneNode, out: string[] = []): string[] {
 
 const paneIds = (n: PaneNode): string[] => (n.kind === "pane" ? [n.id] : [...paneIds(n.a), ...paneIds(n.b)]);
 
-// screenX / screenY place the window where a drag ended; 0, 0 centres it.
-export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY = 0) {
-  if (tabs.length === 0) return;
-  const drafts = sftpDrafts(tabs.flatMap((t) => paneIds(t.root)));
-  if (drafts.length && !(await showConfirm({
+/** Files with unsaved text in these tabs: they do not go to another window. */
+export const draftsIn = (tabs: PaneTab[]): string[] => sftpDrafts(tabs.flatMap((t) => paneIds(t.root)));
+
+export async function askDropDrafts(tabs: PaneTab[]): Promise<boolean> {
+  const drafts = draftsIn(tabs);
+  return !drafts.length || showConfirm({
     title: "Unsaved changes",
     message: `${drafts.join(", ")} ${drafts.length === 1 ? "has" : "have"} unsaved changes. Moving the tab to another window drops them.`,
     okLabel: "Move and drop",
     danger: true,
-  }))) return;
+  });
+}
+
+// screenX / screenY place the window where a drag ended; 0, 0 centres it.
+export async function detachTabsToWindow(tabs: PaneTab[], screenX = 0, screenY = 0) {
+  if (tabs.length === 0) return;
+  if (!(await askDropDrafts(tabs))) return;
   const sids = [...new Set(tabs.flatMap((t) => paneSessionIds(t.root)))].join(",");
   // A single tab keeps the single-tab blob older windows understand.
   const layout = tabs.length === 1 ? encodePaneLayout(tabs[0]) : encodePaneLayouts(tabs);

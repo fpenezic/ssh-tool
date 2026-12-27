@@ -1,3 +1,5 @@
+//go:build !android && !ios
+
 package main
 
 import (
@@ -26,6 +28,7 @@ func TestEditorFor(t *testing.T) {
 		term bool
 	}{
 		{"own editor first, without its options", have("code", "vim"), map[string]string{"EDITOR": "vim -u x"}, "/usr/bin/vim|+7|" + file, true},
+		{"a quoted path", have("my vim/vim"), map[string]string{"EDITOR": `"my vim/vim" -u x`}, "/usr/bin/my vim/vim|+7|" + file, true},
 		{"visual before editor", have("kate", "vim"), map[string]string{"EDITOR": "vim", "VISUAL": "kate"}, "/usr/bin/kate|-l|7|" + file, false},
 		{"unknown one passed over", have("ed", "code"), map[string]string{"EDITOR": "ed"}, "/usr/bin/code|-g|" + file + ":7", false},
 		{"a window before a terminal", have("nano", "gedit"), nil, "/usr/bin/gedit|+7|" + file, false},
@@ -38,6 +41,12 @@ func TestEditorFor(t *testing.T) {
 	}
 	if got := editorFor("linux", file, 7, have(), env(nil)); got != nil {
 		t.Errorf("nothing installed: %+v", got)
+	}
+	if got := editorFor("darwin", file, 7, have("xed", "vim"), env(nil)); got == nil || got.argv[0] != "open" {
+		t.Errorf("a Mac with Xcode's xed: %+v", got)
+	}
+	if got := editorFor("linux", file, 7, have("zed", "vim"), env(nil)); got == nil || got.argv[0] != "/usr/bin/vim" {
+		t.Errorf("linux with the zed of ZFS: %+v", got)
 	}
 	if got := editorFor("windows", `C:\Users\u\.ssh\config`, 7, have(), env(nil)); got == nil || got.argv[0] != "notepad.exe" {
 		t.Errorf("windows without an editor: %+v", got)

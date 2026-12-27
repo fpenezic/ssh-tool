@@ -1,8 +1,8 @@
 // What a file browser pane keeps when its component is built anew: a split, a
 // tab dropped on another one and a grid merge all move the pane to another
-// place in the tree. By pane and session, so a reconnect starts fresh.
+// place in the tree.
 import type { RateSample } from "./transferRate";
-import { sessions } from "./stores.svelte";
+import { paneTabs, sessions, type PaneNode } from "./stores.svelte";
 
 export type ActiveTransfer = {
   id: string;
@@ -24,6 +24,8 @@ export type ActiveTransfer = {
   finishedAt?: number;
 };
 
+const leafIds = (n: PaneNode): string[] => (n.kind === "pane" ? [n.id] : [...leafIds(n.a), ...leafIds(n.b)]);
+
 export class SftpPaneState {
   transfers = $state<ActiveTransfer[]>([]);
   cwd = $state("");
@@ -36,17 +38,24 @@ export class SftpPaneState {
   refresh: (() => void) | null = null;
 }
 
-const states = new Map<string, { sessionId: string; state: SftpPaneState }>();
+const states = new Map<string, { server: string; state: SftpPaneState }>();
 
+/** By pane, as a reconnect gives the pane a new session in place. A pane that
+ *  got another server since starts fresh. */
 export function sftpPaneState(paneId: string, sessionId: string): SftpPaneState {
-  for (const [k, v] of states) if (!sessions.tabs.some((s) => s.sessionId === v.sessionId)) states.delete(k);
-  const key = paneId + "\0" + sessionId;
-  let v = states.get(key);
-  if (!v) states.set(key, (v = { sessionId, state: new SftpPaneState() }));
+  const live = new Set(paneTabs.tabs.flatMap((t) => leafIds(t.root)));
+  for (const k of states.keys()) if (k !== paneId && !live.has(k)) states.delete(k);
+  const s = sessions.tabs.find((x) => x.sessionId === sessionId);
+  const server = s ? s.connectionId || `${s.name}\0${s.hostname}` : sessionId;
+  let v = states.get(paneId);
+  if (!v || v.server !== server) states.set(paneId, (v = { server, state: new SftpPaneState() }));
   return v.state;
 }
 
 /** Files with unsaved text in the browsers of these panes. */
 export function sftpDrafts(paneIds: string[]): string[] {
-  return [...states].filter(([k, v]) => paneIds.includes(k.split("\0")[0]) && v.state.draft && v.state.viewing?.at === v.state.draft.at).map(([, v]) => v.state.viewing!.name);
+  return paneIds.flatMap((id) => {
+    const s = states.get(id)?.state;
+    return s?.draft && s.viewing?.at === s.draft.at ? [s.viewing.name] : [];
+  });
 }

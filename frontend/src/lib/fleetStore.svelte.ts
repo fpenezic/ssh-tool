@@ -4,7 +4,7 @@
 // restart keeps them; they are what was measured, never refreshed on
 // their own.
 
-import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type Snippet, type TLSCertResult } from "./api";
+import { api, type FactsCatalog, type FactsContainer, type FactsHostResult, type ReportSettingsWire, type Snippet, type SnippetTarget, type TLSCertResult } from "./api";
 import { tree, selection, sessions } from "./stores.svelte";
 import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
@@ -43,6 +43,8 @@ export interface FactsSnapshot {
   at: number;
   facts: string[];
   results: FactsHostResult[];
+  // The servers of a run on hand-picked ones (FactsRun in Go).
+  picked?: SnippetTarget[];
 }
 
 export interface TlsMark {

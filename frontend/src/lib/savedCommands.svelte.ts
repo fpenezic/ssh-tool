@@ -8,6 +8,24 @@ import { resolveTargets, targetsOf, targetsText } from "./snippetTargets";
 import { toast } from "./toast.svelte.ts";
 import { errMsg } from "./connectErrors";
 
+/** Kept servers as they are now, the hosts of unopened inventory folders
+ *  loaded first. Throws when a folder cannot be read. */
+export async function resolveNow(items: SnippetTarget[]): Promise<{ ids: string[]; missing: string[] }> {
+  // The entries of an inventory folder nobody expanded are not in the tree.
+  const whole = items.filter((t) => t.folder_id && !t.external_id && tree.folderById(t.folder_id)).map((t) => t.folder_id!);
+  await folderHostIdsLoaded(whole);
+  const single = [...new Set(items.filter((t) => t.external_id && tree.folderById(t.folder_id!)).map((t) => t.folder_id!))];
+  const unread = () => single.filter((id) => unloadedDynamicUnder(id).includes(id));
+  await Promise.all(unread().map((id) => tree.loadDynamicEntries(id)));
+  if (unread().length) throw new Error(`The hosts of ${unread().map((id) => tree.folderById(id)?.name ?? "a folder").join(", ")} could not be read`);
+  return resolveTargets(items, {
+    connection: (id) => tree.connectionById(id)?.name ?? null,
+    folder: (id) => tree.folderById(id)?.name ?? null,
+    entries: (id) => tree.dynamicEntries[id] ?? [],
+    folderHosts: folderHostIds,
+  });
+}
+
 class SavedCommands {
   list = $state<Snippet[]>([]);
   private seq = 0;
@@ -25,31 +43,22 @@ class SavedCommands {
   /** Opens Run command with the command and its servers as they are now; with
    *  start it runs at once. */
   async open(s: Snippet, start: boolean) {
-    const items = s.targets?.items ?? [];
+    if (this.opening.has(s.id)) return; // a double click would run it twice
+    this.opening.add(s.id);
     try {
-      // The entries of an inventory folder nobody expanded are not in the tree.
-      const whole = items.filter((t) => t.folder_id && !t.external_id && tree.folderById(t.folder_id)).map((t) => t.folder_id!);
-      await folderHostIdsLoaded(whole);
-      const single = [...new Set(items.filter((t) => t.external_id && tree.folderById(t.folder_id!)).map((t) => t.folder_id!))];
-      const unread = () => single.filter((id) => unloadedDynamicUnder(id).includes(id));
-      await Promise.all(unread().map((id) => tree.loadDynamicEntries(id)));
-      if (unread().length) throw new Error(`The hosts of ${unread().map((id) => tree.folderById(id)?.name ?? "a folder").join(", ")} could not be read`);
+      const { ids, missing } = await resolveNow(s.targets?.items ?? []);
+      if (!ids.length) {
+        toast.err(`${s.name}: none of its servers is here any more (${missing.join(", ") || "its folder is empty"})`);
+        return;
+      }
+      fleet.show({ tool: "run", ids, label: s.name, saved: { snippet: s, missing, start } });
     } catch (e) {
       toast.err(`${s.name}: ${errMsg(e)}`);
-      return;
+    } finally {
+      setTimeout(() => this.opening.delete(s.id), 600);
     }
-    const { ids, missing } = resolveTargets(items, {
-      connection: (id) => tree.connectionById(id)?.name ?? null,
-      folder: (id) => tree.folderById(id)?.name ?? null,
-      entries: (id) => tree.dynamicEntries[id] ?? [],
-      folderHosts: folderHostIds,
-    });
-    if (!ids.length) {
-      toast.err(`${s.name}: none of its servers is here any more (${missing.join(", ") || "its folder is empty"})`);
-      return;
-    }
-    fleet.show({ tool: "run", ids, label: s.name, saved: { snippet: s, missing, start } });
   }
+  private opening = new Set<string>();
 
   where(s: Snippet): string {
     return targetsText(s.targets?.items ?? [], (id) => tree.folderById(id)?.name ?? null);

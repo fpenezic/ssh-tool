@@ -65,6 +65,7 @@ func (a *App) FleetUploadStart(runID string, in FleetUploadInput) error {
 	hosts := a.transferHosts(in.IDs, in.Labels)
 	event := "fleet_upload:" + runID
 	go func() {
+		defer a.wgHoldBatch(hosts, "Upload")()
 		onUpdate := a.fleetProgress(runID, event)
 		results := sshlayer.FleetUpload(a.db, a.vault, a.makeHostKeyCallback(), a.makeAlgoLookup(),
 			a.batchConnectTimeout(), hosts, in.Options, onUpdate, cancel)
@@ -162,6 +163,7 @@ func (a *App) FleetDownloadStart(runID string, in FleetDownloadInput) error {
 	dirs := fleetHostDirs(hosts)
 	event := "fleet_download:" + runID
 	go func() {
+		defer a.wgHoldBatch(hosts, "Download")()
 		results := sshlayer.FleetDownload(a.db, a.vault, a.makeHostKeyCallback(), a.makeAlgoLookup(),
 			a.batchConnectTimeout(), hosts, dirs, in.Options, a.fleetProgress(runID, event), cancel)
 		a.fleetFinished(runID, event, results)

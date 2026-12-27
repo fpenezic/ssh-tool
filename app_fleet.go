@@ -71,7 +71,7 @@ func (a *App) GatherFacts(in FactsInput) ([]FactsHostResult, error) {
 		}
 		live = append(live, h)
 	}
-	raw := a.runBatch(live, cmd, timeout)
+	raw := a.runBatch("Gather facts", live, cmd, timeout)
 	out := make([]FactsHostResult, 0, len(raw))
 	for _, r := range raw {
 		row := FactsHostResult{ConnectionID: r.ConnectionID, Name: r.Name, Hostname: r.Hostname, State: r.State, Error: r.Error}
@@ -252,7 +252,7 @@ func (a *App) ReadFileAcross(ids []string, path string) ([]FileReadResult, error
 		arg = `"$HOME"/'` + strings.ReplaceAll(rest, "'", `'\''`) + "'"
 	}
 	cmd := fmt.Sprintf(`if [ -r %[1]s ]; then head -c %[2]d -- %[1]s; else echo "__SSHTOOL_NOREAD__"; ls -ld -- %[1]s 2>&1; fi`, arg, compareMaxBytes+1)
-	raw := a.runBatch(a.batchHosts(ids), cmd, 30)
+	raw := a.runBatch("Compare file", a.batchHosts(ids), cmd, 30)
 	out := make([]FileReadResult, 0, len(raw))
 	for _, r := range raw {
 		row := FileReadResult{ConnectionID: r.ConnectionID, Name: r.Name, Hostname: r.Hostname, State: r.State, Error: r.Error}
@@ -350,7 +350,7 @@ func (a *App) CopySSHKey(ids []string, credentialID, comment string, apply, allo
 	if apply {
 		cmd = add
 	}
-	for _, br := range a.runBatch(run, cmd, 20) {
+	for _, br := range a.runBatch("Copy SSH key", run, cmd, 20) {
 		r := results[br.ConnectionID]
 		switch {
 		case br.State != "ok":

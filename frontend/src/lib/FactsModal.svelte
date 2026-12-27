@@ -11,6 +11,7 @@
   import FleetShell from "./FleetShell.svelte";
   import FactsReport, { REPORT_CSS } from "./FactsReport.svelte";
   import { errMsg } from "./connectErrors";
+  import { targetsForIds } from "./savedCommands.svelte";
   import { copyTable as copyRows } from "./clipboardTable";
 
   interface Props { scope: FleetOpen; }
@@ -218,6 +219,7 @@
   }
 
   async function run() {
+    const picks = scope.folderId ? [] : targetsForIds(scope.ids); // before a refresh can rename them
     running = true;
     runErr = "";
     try {
@@ -227,7 +229,7 @@
         custom: custom.trim(),
         timeout_seconds: timeout,
       });
-      snap = { at: Date.now(), facts: [...pickedKeys, ...(custom.trim() ? ["custom"] : [])], results: results ?? [] };
+      snap = { at: Date.now(), facts: [...pickedKeys, ...(custom.trim() ? ["custom"] : [])], results: results ?? [], picked: scope.folderId ? undefined : picks };
       if (snap.results.length) {
         await fleet.saveSnapshot(store, snap);
         api.settingsSet(`fleet_facts_last:${store}`, JSON.stringify({ preset, facts: pickedKeys, custom: custom.trim(), timeout })).catch(console.warn);

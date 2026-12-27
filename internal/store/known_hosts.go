@@ -54,3 +54,16 @@ func (db *DB) UpsertKnownHost(hostname string, port int, keyType, keyB64, finger
 	}
 	return nil
 }
+
+// AddKnownHost stores a key for a host that has none, in one step, and gives
+// back the one that is stored then: another one when that got there first.
+func (db *DB) AddKnownHost(hostname string, port int, keyType, keyB64, fingerprint string) (*KnownHost, error) {
+	if _, err := db.conn.Exec(`
+		INSERT INTO known_hosts (hostname, port, key_type, key_b64, fingerprint)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(hostname, port) DO NOTHING
+	`, hostname, port, keyType, keyB64, fingerprint); err != nil {
+		return nil, fmt.Errorf("known_hosts add: %w", err)
+	}
+	return db.GetKnownHost(hostname, port)
+}

@@ -23,6 +23,8 @@ export async function saveTabsAsWorkspace(): Promise<boolean> {
     message: `"${existing.name}" already exists. Replace it with ${ids.length === 1 ? "this tab" : `these ${ids.length} tabs`}?`,
     okLabel: "Overwrite",
   }))) return false;
-  await workspaces.saveTabsAs(existing?.name ?? name, ids, existing?.id);
+  const still = ids.filter((id) => paneTabs.tabs.some((t) => t.tabId === id));
+  if (!still.length) return false;
+  await workspaces.saveTabsAs(existing?.name ?? name, still, existing?.id);
   return true;
 }
