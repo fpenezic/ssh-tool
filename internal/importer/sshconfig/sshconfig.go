@@ -134,8 +134,9 @@ type block struct {
 	// of the included file apply only within it.
 	again  int
 	within []int
-	// Where a Host line stands: its file's text and the line, from 1.
-	text string
+	// Where a Host line stands: the included file, "" for the config itself,
+	// and the line, from 1.
+	path string
 	line int
 }
 
@@ -143,6 +144,9 @@ type block struct {
 func (b block) names(name string, applied []bool) bool {
 	return b.again == 0 && slices.Contains(b.patterns, name) && !slices.ContainsFunc(b.within, func(w int) bool { return !applied[w] })
 }
+
+// File is a file an Include brings in.
+type File struct{ Path, Text string }
 
 // criterion is one condition of a Match line.
 type criterion struct {
@@ -251,13 +255,13 @@ const maxIncludeDepth = 16
 // ParseFiles is Parse for a config that may pull in others: include returns
 // the texts an Include argument stands for, in order. nil lists the Include
 // lines as not read.
-func ParseFiles(text string, include func(arg string) []string) (*Parsed, error) {
+func ParseFiles(text string, include func(arg string) []File) (*Parsed, error) {
 	blocks := []block{{patterns: []string{"*"}}}
 	var aliases []string
 	var left carry.Left
 	seen := map[string]bool{}
-	var read func(text string, within []int, depth int) error
-	read = func(text string, within []int, depth int) error {
+	var read func(path, text string, within []int, depth int) error
+	read = func(path, text string, within []int, depth int) error {
 		scanner := bufio.NewScanner(strings.NewReader(text))
 		scanner.Buffer(make([]byte, 1024), 1024*1024)
 		for n := 1; scanner.Scan(); n++ {
@@ -284,9 +288,9 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 				}
 				resume := block{patterns: blocks[at].patterns, again: at + 1}
 				for _, arg := range words(val) {
-					for _, t := range include(arg) {
+					for _, f := range include(arg) {
 						blocks = append(blocks, resume)
-						if err := read(t, append(slices.Clone(within), at), depth+1); err != nil {
+						if err := read(f.Path, f.Text, append(slices.Clone(within), at), depth+1); err != nil {
 							return err
 						}
 					}
@@ -297,7 +301,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 				// One Host line can name several aliases; each becomes a
 				// connection of its own.
 				ps := words(val)
-				blocks = append(blocks, block{patterns: ps, within: within, text: text, line: n})
+				blocks = append(blocks, block{patterns: ps, within: within, path: path, line: n})
 				for _, a := range ps {
 					if !strings.ContainsAny(a, "*?!") && !seen[a] {
 						seen[a] = true
@@ -311,7 +315,7 @@ func ParseFiles(text string, include func(arg string) []string) (*Parsed, error)
 		}
 		return scanner.Err()
 	}
-	if err := read(text, nil, 0); err != nil {
+	if err := read("", text, nil, 0); err != nil {
 		return nil, err
 	}
 	out := &Parsed{blocks: blocks}
@@ -978,13 +982,13 @@ func (e Entry) NotApplied() []string {
 	return slices.DeleteFunc(slices.Clone(e.OtherLines), func(l string) bool { return minor[strings.ToLower(firstWord(l))] })
 }
 
-// Place is where the host is written: the text ParseFiles got it in and the
-// line there, from 1. Not one in a file that is included for others.
-func (p *Parsed) Place(name string) (text string, line int) {
+// Place is where the host is written: the included file, "" for the config
+// itself, and the line there, from 1. Not one in a file that is included for others.
+func (p *Parsed) Place(name string) (path string, line int) {
 	_, applied, _ := settle(p.blocks, name)
 	for _, b := range p.blocks {
 		if b.names(name, applied) {
-			return b.text, b.line
+			return b.path, b.line
 		}
 	}
 	return "", 0

@@ -189,7 +189,7 @@
   // Saving under the name of a snippet that is there replaces it.
   const replaces = $derived(
     // Names are not unique: the one that was opened, under its own name.
-    saved?.snippet.name === snippetName.trim() ? saved.snippet
+    saved?.snippet.name === snippetName.trim() && (!snippetsLoaded || availableSnippets.some((s) => s.id === saved.snippet.id)) ? saved.snippet
     : availableSnippets.find((s) => !s.connection_id && s.name === snippetName.trim()));
 
   function serversToSave(): SnippetTargets | undefined {
@@ -213,8 +213,13 @@
     }
     saving = true;
     try {
+      const shown = replaces?.id;
       await ensureSnippetsLoaded(); // whether the name is taken
       const old = replaces;
+      if (old && old.id !== shown) {
+        saveErr = `"${old.name}" is there already. Press Replace to overwrite it`;
+        return;
+      }
       const input: SnippetInput = {
         connection_id: null,
         name: snippetName.trim(),
