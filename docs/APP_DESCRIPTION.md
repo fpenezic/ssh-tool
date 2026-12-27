@@ -15,7 +15,7 @@ Pick the length that fits the surface.
 
 **ssh-tool** is a desktop SSH connection manager built for sysadmins who maintain hundreds of hosts. Cross-platform (Wails v3 + Svelte 5), a single binary, native multi-window with tab detach / redock, and an Android app on the same core.
 
-A tree of connections with folder-level inherited settings, an encrypted credential vault (Argon2id + XChaCha20-Poly1305) that can also read KeePass, Bitwarden / Vaultwarden and Infisical, a multi-tab terminal with split panes, SFTP, port forwards, opkssh certificate auth, userspace VPN profiles (WireGuard built in, NetBird, Tailscale, OpenConnect, OpenVPN and Check Point as plugins), dynamic inventory from eight providers, and Kafka, Database and VNC tabs that ride the connection's SSH session.
+A tree of connections with folder-level inherited settings, an encrypted credential vault (Argon2id + XChaCha20-Poly1305) that can also read KeePass, Bitwarden / Vaultwarden and Infisical, a multi-tab terminal with split panes, SFTP, port forwards, opkssh certificate auth, userspace VPN profiles (WireGuard built in, NetBird, Tailscale, OpenConnect, OpenVPN and Check Point as plugins), dynamic inventory from eight providers and your own `~/.ssh/config`, `ssh` / `scp` / `git` from the local shell through the app, and Kafka, Database and VNC tabs that ride the connection's SSH session.
 
 ---
 
@@ -29,7 +29,7 @@ A tree of connections with folder-level inherited settings, an encrypted credent
 
 **Credentials** - Argon2id + XChaCha20-Poly1305 vault with an optional machine-bound auto-unlock and idle auto-lock; password, key, agent and opkssh kinds; secrets read from KeePass, Bitwarden / Vaultwarden or Infisical at connect time, and TOTP codes answering SSH and VPN prompts.
 
-**Terminal** - xterm.js, multi-tab with split panes, detachable windows, broadcast input, session recording, command timestamps, SFTP with drag-and-drop.
+**Terminal** - xterm.js, multi-tab with split panes, detachable windows, broadcast input, session recording, command timestamps, SFTP with drag-and-drop. In a local shell of the app `ssh app1`, `scp` and `git` reach the servers of the tree through their VPN and jump hosts, with the login saved in the app.
 
 **Networking** - local / remote / SOCKS5 forwards with an isolated-browser launcher; userspace VPN profiles (no TUN adapter, no admin rights, several at once); an app proxy and a GitLab CI runner that reach customer networks through them.
 
@@ -86,8 +86,14 @@ A tree of connections with folder-level inherited settings, an encrypted credent
 - **Persistent sessions** - named sessions as rows under a connection that keep running on the server (tmux on a socket of its own, no status line, the terminal's own scrollback) when the connection drops or the app closes, and reopen where you left them; the row shows whether a session is open here, open elsewhere (opening takes it over), running or gone. Synced between your machines, never published to a catalog.
 - **Become user** - switch to another user right after login with `sudo -iu` or `su -`, the password typed from the vault; a refused password is never retried.
 
+### From the local shell
+
+- **ssh, scp and git from the local shell** - type `ssh app1` in a local shell of the app (PowerShell, cmd, WSL, macOS, Linux) and it goes to the server from your tree through its VPN and jump hosts, with the login saved in the app; passwords and keys never leave it. Tab completes the names. Off until you switch it on.
+- **Check connection** - tries the VPN, every jump host, the server and the login one by one and says where it stops and why; also for all connections that use one credential, or a whole folder.
+
 ### Dynamic inventory
 
+- **Your `~/.ssh/config` as a folder** - its hosts follow the file, `Include` files too, and a host can be added to it from the app.
 - **Folders that auto-populate** from external sources: Proxmox VE
   (whole-cluster via `/cluster/resources`), Hetzner Cloud,
   DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, and Ansible

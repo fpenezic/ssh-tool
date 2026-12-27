@@ -7,17 +7,25 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.0] - ssh and scp from the local shell, your ssh config as a folder, Check connection
 
-Taking over connections a colleague shared now works without instructions: Connect asks for whatever login is missing, on every jump host too, and publishing no longer hands out your own username unnoticed.
+Open a local shell in ssh-tool (PowerShell, WSL, bash, zsh) and type `ssh app1`: you are on the server from your tree, through its VPN and jump hosts, with the login saved in the app. `scp`, `sftp` and `git` work the same way; switch it on in Settings > Shells.
+
+Your `~/.ssh/config` can now be a folder in the tree that follows the file, so there is nothing to import again when it changes. And when something does not connect, **Check connection** goes the whole way and says where it stops and why.
 
 ### ssh, scp and git in the local shell
 
-- **Your connections by name.** `ssh app1`, `scp file app1:/tmp/`, `sftp` and `git clone app1:/srv/repo.git` in a local shell of the app go through the app: with its VPN, jump hosts and saved login. Passwords and keys stay in the app, your `~/.ssh/config` stays as it is, and names that are not in the tree go the usual way. PowerShell, cmd, WSL, macOS and Linux.
+- **Type `ssh app1` in a local shell of the app** and you are on that server. `ssh`, `scp file app1:/tmp/`, `sftp` and `git clone app1:/srv/repo.git` in a local shell of the app go through the app: with its VPN, jump hosts and saved login. Passwords and keys stay in the app, your `~/.ssh/config` stays as it is, and names that are not in the tree go the usual way. PowerShell, cmd, WSL, macOS and Linux.
 - **The Tab key offers the names**: `ssh app<Tab>`, in bash, zsh, fish and PowerShell.
 - **Hosts others have named** (an inventory, a shared catalog) are typed with their folder when the name has a dot or is an IP address and is not the host's own address: `db.example.com.vms`.
 - **Off until you switch it on** in Settings > Shells. Only the app's own local shells can use it, not other terminals. Folders and connections marked **Sensitive** are left out until you switch them on with **Use in the local shell**, and **Ask before opening** asks here too.
 - **A name that does not work says why**: "app1 is marked Sensitive in ssh-tool, so this shell does not use it", above the "Could not resolve hostname" of ssh. The hint that all this exists is a line at the top of a local shell now, and stays until you close it.
+
+### Your ssh config in the tree
+
+- **Your `~/.ssh/config` as a folder.** A dynamic folder with the new provider **SSH config file** shows the hosts of the config and follows its changes, `Include` files too. Address, user, port, keepalive and jump hosts come from the file. You can leave hosts out by pattern, remember a login per host and use sessions and forwards as on any inventory host.
+- **Add a host to your ssh config from the app.** **Add host...** on such a folder asks for address, user, port, jump host and key file, and `ssh name` then works in a terminal too. These hosts live in a file of their own (`~/.ssh/config.d/ssh-tool`) and can be edited and removed in the app. If your config does not read that file yet, it gets one `Include` line, after you agree and with a copy of the old config; what you wrote yourself is never changed. A folder on another file than `~/.ssh/config` needs `ssh -F` in the terminal.
+- **A host from your ssh config says the file and line it is written at**, and **Open at this line** opens it in your text editor.
 
 ### Connecting
 
@@ -35,7 +43,6 @@ Taking over connections a colleague shared now works without instructions: Conne
 ### Finding out what is wrong
 
 - **The tree marks a login that is not the folder's**: a small sign where the user, credential or port differs, with both values when you point at it. Settings > Connection tree turns it off.
-- **A host from your ssh config says the file and line it is written at**, and **Open at this line** opens it in your text editor.
 - **Check connection** goes the whole way with what is saved: the VPN, every jump host, the server and the login, one line each, and says where it stops and why. It opens no shell, asks for no login and closes again. In the right-click menu, next to **Show steps**, and as **Check login** beside every connection that uses a credential, for after a password change.
 - **A connection moved into a folder says when it keeps its own** user, port, credential, jump host or network instead of the folder's. Click the message to use the folder's.
 - **Find largest directories** works in a container: its disk is listed, and files like `/etc/hosts` are not taken for one.
@@ -170,8 +177,6 @@ Taking over connections a colleague shared now works without instructions: Conne
 
 ### Dynamic inventory
 
-- **Your `~/.ssh/config` as a folder.** A dynamic folder with the new provider **SSH config file** shows the hosts of the config and follows its changes, `Include` files too. Address, user, port, keepalive and jump hosts come from the file. You can leave hosts out by pattern, remember a login per host and use sessions and forwards as on any inventory host.
-- **Add a host to your ssh config from the app.** **Add host...** on such a folder asks for address, user, port, jump host and key file, and `ssh name` then works in a terminal too. These hosts live in a file of their own (`~/.ssh/config.d/ssh-tool`) and can be edited and removed in the app. If your config does not read that file yet, it gets one `Include` line, after you agree and with a copy of the old config; what you wrote yourself is never changed. A folder on another file than `~/.ssh/config` needs `ssh -F` in the terminal.
 - **Converting a folder to static keeps the way through it.** A pinned host, a connection or another folder that used one of its hosts as a jump host now points at the connection made from it; before, it failed with "the inventory folder of the jump host was deleted" or "not in the inventory".
 - **An Ansible inventory's changed user, port or jump host** arrives with the timed refresh. Before, it took a refresh by hand unless something else about the host changed too.
 - **Proxmox nodes on the preferred subnet.** With **Hostname source** > **IPv4 address** and a preferred subnet, a Proxmox node whose own address is outside the subnet (a public address, say) now connects to its address inside it, read from the node's network configuration (an internal bridge, for example). Before, it fell back to its name.

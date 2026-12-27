@@ -30,6 +30,8 @@ build of your own (see below).
 - **Workspaces** - named tab bundles you switch between with one
   click; tabs carry group chips.
 - **Persistent sessions** - named shells under a connection that keep running on the server (tmux, set up to feel like a plain terminal) and reopen where you left them, synced between your machines; plus **Become user** (sudo / su with the password from the vault).
+- **ssh, scp and git from the local shell** - type `ssh app1` in a local shell of the app (PowerShell, cmd, WSL, macOS, Linux) and it goes to the server from your tree through its VPN and jump hosts, with the login saved in the app; passwords and keys never leave it. Tab completes the names. Off until you switch it on.
+- **Check connection** - tries the VPN, every jump host, the server and the login one by one and says where it stops and why; also for all connections that use one credential, or a whole folder.
 - **Dynamic inventory** - auto-populated folders from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible static inventory and your own `~/.ssh/config`, with tag/label filters, hide-stopped, live load bars + Raw payload in the detail pane. Inventory hosts take persistent sessions, launchers, port forwards and bookmarks like saved connections, and can be linked to a connection you already have.
 - **Power tools** - live tcpdump panel (smart sudo), HTTP/SOAP
   request modal over SOCKS5, parallel batch command exec across a

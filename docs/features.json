@@ -116,7 +116,7 @@
     },
     {
       "title": "Dynamic inventory",
-      "body": "Folders that auto-populate from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and Ansible inventory files. Tags / labels filter what shows; stopped guests appear greyed with a \"connect anyway\" prompt. API tokens live in the vault.",
+      "body": "Folders that auto-populate from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible inventory files and your own ~/.ssh/config. Tags / labels filter what shows; stopped guests appear greyed with a \"connect anyway\" prompt. API tokens live in the vault.",
       "keys": [
         "refresh",
         "tag filter"
@@ -155,9 +155,19 @@
       "body": "One connection tree from a self-hosted catalog server, synced to every machine. Secrets never travel: each person sets their own credentials or binds a Bitwarden item once. Publish with a review, hide what you do not use, match the connections you already had."
     },
     {
+      "icon": "split",
+      "title": "ssh, scp and git from the local shell",
+      "body": "Type ssh app1 in a local shell of the app (PowerShell, cmd, WSL, macOS, Linux) and you are on the server from your tree, through its VPN and jump hosts, with the login saved in the app. scp, sftp and git work the same way, and Tab completes the names. Passwords and keys stay in the app and your ~/.ssh/config is not changed. Off until you switch it on."
+    },
+    {
+      "icon": "pulse",
+      "title": "Check connection",
+      "body": "Tries the VPN, every jump host, the server and the login one by one, and says where it stops and why. Works for one connection, a whole folder, or every connection that uses one credential."
+    },
+    {
       "icon": "globe",
       "title": "Dynamic inventory",
-      "body": "Auto-populated folders that pull live from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2 and Ansible files. Tag/label filters, hide-stopped, on-demand refresh, pin-one-host, convert-folder-to-static."
+      "body": "Auto-populated folders that pull live from Proxmox VE, Hetzner Cloud, DigitalOcean, Linode, Vultr, Scaleway, AWS EC2, Ansible files and your own ~/.ssh/config (it follows the file, and a host can be added to it from the app). Tag/label filters, hide-stopped, on-demand refresh, pin-one-host, convert-folder-to-static."
     },
     {
       "icon": "list",
@@ -262,7 +272,7 @@
     {
       "icon": "rows",
       "title": "Batch exec",
-      "body": "Run a one-off command across a multi-selection of hosts. Aggregate view with stdout, stderr and exit per host."
+      "body": "Run a one-off command across a multi-selection of hosts. Aggregate view with stdout, stderr and exit per host. Save a command together with its servers and run it again with one click."
     },
     {
       "icon": "globe2",
