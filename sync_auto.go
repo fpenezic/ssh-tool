@@ -209,6 +209,12 @@ func (a *App) reconcileSyncStampOnStart() {
 	// which does NOT cancel out, so its body genuinely differs and the
 	// dirty path pushes it - which is exactly what finally ships the
 	// profiles to the other machine.
+	// The hosts of folders without a timer are content, and an older stamp's
+	// count covers all folders: whether a list refreshed by hand was pushed
+	// cannot be told. One push then, rather than losing it to the next pull.
+	if n := store.FingerprintSegments(syncFingerprintBody(cur))["dynamic_entries"]; n != "0" {
+		return
+	}
 	// fp4 -> fp5 changed what the vault part is: an fp4 stamp that still
 	// matches this profile under the fp4 rules is the same content.
 	if strings.HasPrefix(stamped, "fp4|") && canonSyncBody(syncFingerprintBody(stamped)) == canonSyncBody(a.fp4BodyNow()) {
