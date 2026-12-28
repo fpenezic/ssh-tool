@@ -203,7 +203,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 }
 
 // A host unpinned on another machine is in the list again after the pull,
-// though this machine's own list never had it.
+// once, whether or not this machine still has a row for it.
 func TestMirrorListsUnpinnedHost(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "theirs.db")
@@ -219,7 +219,7 @@ func TestMirrorListsUnpinnedHost(t *testing.T) {
 	defer mine.Close()
 	host := func(id, x string) DynamicEntry { return DynamicEntry{ID: id, ExternalID: x, Name: x} }
 	for db, es := range map[*DB][]DynamicEntry{
-		mine:   {host("m-a", "a")},
+		mine:   {host("m-a", "a"), host("t-was-pinned", "p")}, // listed before it was pinned
 		theirs: {host("t-a", "a"), host("t-was-pinned", "p"), host("t-old", "gone")},
 	} {
 		if _, err := db.conn.Exec(`INSERT INTO folders (id, name, sort_order, settings_json, created_at, updated_at) VALUES ('pve', 'pve', 0, '{}', 1, 1)`); err != nil {
