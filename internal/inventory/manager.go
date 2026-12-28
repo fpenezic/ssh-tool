@@ -254,6 +254,9 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	cfg[backgroundRefreshKey] = !force
 	entries, err := prov.Fetch(ctx, cfg)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err() // the timer was stopped or restarted: says nothing about the provider
+		}
 		if errors.Is(err, ErrTunnelWaiting) {
 			// Expected idle state, not a failure: keep the cached
 			// entries, surface the wait as folder status, and don't
