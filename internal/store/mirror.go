@@ -411,7 +411,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		  WHERE EXISTS (SELECT 1 FROM keep_dynamic_entries e JOIN keep_dynamic_folders k ON k.folder_id = e.folder_id
 			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND f.provider = k.provider
 			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id 
-			  AND (e.hostname = dynamic_entries.hostname OR (` + sameConfig + ` AND k.last_pulled_at IS NOT NULL)))`,
+			  AND (e.hostname = dynamic_entries.hostname OR (` + sameConfig + ` AND k.last_pulled_at IS NOT NULL AND f.last_pulled_at IS NOT NULL)))`,
 		`DROP TABLE keep_dynamic_entries`,
 		`DROP TABLE keep_dynamic_folders`,
 		`DROP TABLE keep_dynamic_taken`,
