@@ -185,6 +185,13 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 	if len(info.NewerLists) != 1 || info.NewerLists[0] != "older" {
 		t.Errorf("to refresh now: %v", info.NewerLists)
 	}
+	// The same hosts written later on the other machine: nothing to ask.
+	if _, err := theirs.conn.Exec(`UPDATE dynamic_entries SET external_id = 'mine6' WHERE folder_id = 'older'`); err != nil {
+		t.Fatal(err)
+	}
+	if info, err = mine.MirrorFromWith(filepath.Join(dir, "theirs.db"), ShadowTrust{}); err != nil || len(info.NewerLists) != 0 {
+		t.Errorf("to refresh with equal lists: %v, %v", info.NewerLists, err)
+	}
 	for folder, id := range want {
 		es, err := mine.ListDynamicEntries(folder)
 		if err != nil || len(es) != 1 || es[0].ID != id {
@@ -201,7 +208,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		if folder == "older" {
 			age = 50
 		}
-		if (f.LastError != "") != (folder == "waiting") {
+		if (f.LastError != "") != (folder == "waiting" || folder == "failing") {
 			t.Errorf("%s: error %q", folder, f.LastError)
 		}
 		if *f.LastPulledAt != age {

@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"ssh-tool/internal/store"
 )
 
 // syncFingerprintBody must strip the format tag so two fingerprints
@@ -65,5 +68,47 @@ func TestCanonSyncBodyDynamicEntries(t *testing.T) {
 		if canonSyncBody(old) == canonSyncBody(edited) {
 			t.Errorf("an edit is taken for the upgrade: %s", edited)
 		}
+	}
+}
+
+// The first start on fp6 takes an untouched profile for clean, except when a
+// folder without a timer has hosts: whether those were pushed is unknown.
+func TestReconcileUpgradeFromFP5(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(store.DefaultPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(store.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &App{db: db}
+	f, err := db.CreateFolder(store.NewFolder{Name: "inv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}, RefreshSeconds: 300}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{{ID: "e", ExternalID: "x", Name: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	upgrade := func() bool {
+		body := syncFingerprintBody(a.syncFingerprint())
+		at := strings.Index(body, "dynamic_entries=")
+		end := at + strings.Index(body[at:], ";")
+		writeSyncStamp("fp5|" + body[:at] + "dynamic_entries=7" + body[end:])
+		a.reconcileSyncStampOnStart()
+		return !a.syncDirty()
+	}
+	if !upgrade() {
+		t.Error("the upgrade alone pushes the profile")
+	}
+	if _, err := db.Conn().Exec(`UPDATE dynamic_folders SET refresh_seconds = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if upgrade() {
+		t.Error("a list refreshed by hand is taken for pushed")
 	}
 }
