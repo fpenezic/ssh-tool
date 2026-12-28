@@ -43,6 +43,9 @@ type MirrorInfo struct {
 	// (sessionsAuthoritative) and this machine's rows were kept; the remote
 	// lacks them, so the next push should carry them.
 	KeptSessions bool
+	// NewerLists are the inventory folders that kept this machine's list
+	// though the snapshot's was written later: worth a refresh now.
+	NewerLists []string
 }
 
 // MirrorFromWith is MirrorFrom with the shadow-trust rule of the pull (see
@@ -367,6 +370,23 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			WHERE icon_image_id IS NOT NULL AND icon_image_id NOT IN (SELECT id FROM images)`); err != nil {
 			return info, fmt.Errorf("mirror: session icons: %w", err)
 		}
+	}
+	rows, err := tx.Query(`SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id
+		WHERE f.provider <> 'ssh_config' AND f.last_pulled_at > k.last_pulled_at AND f.` + kept)
+	if err != nil {
+		return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
+		}
+		info.NewerLists = append(info.NewerLists, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
 	}
 	// This machine's own hosts back, but for those that came with a
 	// connection standing for them: a refresh leaves these out too.
