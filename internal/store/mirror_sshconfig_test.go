@@ -2,6 +2,8 @@ package store
 
 import (
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 )
 
@@ -115,8 +117,8 @@ func TestRelinkHopsOnlyInJumpHosts(t *testing.T) {
 	}
 }
 
-// A pull keeps the list of a folder this machine refreshes itself, and takes
-// the snapshot's where it has none of its own to trust.
+// Of two lists of the same folder with a timer the newer one stays, whatever
+// the last refresh here said; a host on both sides keeps this machine's id.
 func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 	dir := t.TempDir()
 	open := func(name string) *DB {
@@ -154,7 +156,8 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{"never-listed", "a", 300, "", "row-theirs-never-listed"},
 		{"failing", "a", 300, "mine4", "row-theirs-failing"},
 		{"waiting", "a", 300, "mine5", "row-mine5"},
-		{"older", "a", 300, "mine6", "row-mine6"},
+		{"older", "a", 300, "mine6", "row-theirs-older"},
+		{"both", "a", 300, "theirs-both", "own-id"},
 	} {
 		fill(mine, c.folder, c.cfgMine, c.every, c.host)
 		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
@@ -171,7 +174,8 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		q  string
 	}{
 		{mine, `UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`},
-		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id IN ('failing', 'older')`},
+		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id IN ('failing', 'older', 'both')`},
+		{mine, `UPDATE dynamic_entries SET id = 'own-id' WHERE folder_id = 'both'`},
 		{theirs, `UPDATE dynamic_folders SET last_pulled_at = 100`},
 	} {
 		if _, err := x.db.conn.Exec(x.q); err != nil {
@@ -182,15 +186,13 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(info.NewerLists) != 1 || info.NewerLists[0] != "older" {
-		t.Errorf("to refresh now: %v", info.NewerLists)
+	sort.Strings(info.PulledLists)
+	if got := strings.Join(info.PulledLists, " "); got != "both failing never-listed older other-config" {
+		t.Errorf("to refresh now: %s", got)
 	}
-	// The same hosts written later on the other machine: nothing to ask.
-	if _, err := theirs.conn.Exec(`UPDATE dynamic_entries SET external_id = 'mine6' WHERE folder_id = 'older'`); err != nil {
-		t.Fatal(err)
-	}
-	if info, err = mine.MirrorFromWith(filepath.Join(dir, "theirs.db"), ShadowTrust{}); err != nil || len(info.NewerLists) != 0 {
-		t.Errorf("to refresh with equal lists: %v, %v", info.NewerLists, err)
+	// The same snapshot once more brings nothing new.
+	if info, err = mine.MirrorFromWith(filepath.Join(dir, "theirs.db"), ShadowTrust{}); err != nil || len(info.PulledLists) != 0 {
+		t.Errorf("to refresh after the same pull again: %v, %v", info.PulledLists, err)
 	}
 	for folder, id := range want {
 		es, err := mine.ListDynamicEntries(folder)
@@ -204,9 +206,6 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		age := int64(100)
 		if folder == "timer" || folder == "waiting" {
 			age = 200
-		}
-		if folder == "older" {
-			age = 50
 		}
 		if (f.LastError != "") != (folder == "waiting" || folder == "failing") {
 			t.Errorf("%s: error %q", folder, f.LastError)

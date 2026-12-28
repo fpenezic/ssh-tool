@@ -465,9 +465,9 @@ func connectSettings(provider string, raw []byte) string {
 // SyncTimers brings the timers in line with the folders after a pull: one
 // for a folder that is new here or on another interval, none for a folder
 // that is gone. The others keep running, so a pull does not make every
-// provider answer at once, but for the folders in stale, whose list was
-// changed on another machine after it was here.
-func (m *Manager) SyncTimers(stale []string) {
+// provider answer at once, but for the folders in pulled, which show another
+// machine's list now.
+func (m *Manager) SyncTimers(pulled []string) {
 	folders, err := m.db.ListDynamicFolders()
 	if err != nil {
 		log.Printf("inventory: ListDynamicFolders: %v", err)
@@ -481,7 +481,7 @@ func (m *Manager) SyncTimers(stale []string) {
 			m.Restart(f.FolderID) // reads it again: it may have been edited since
 		}
 	}
-	for _, id := range stale {
+	for _, id := range pulled {
 		go func() {
 			if err := m.Refresh(context.Background(), id, false); err != nil {
 				log.Printf("inventory: refresh %s after a pull: %v", id, err)
