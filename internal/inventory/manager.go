@@ -35,6 +35,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc // folderID -> ctx cancel for its timer
+	every   map[string]int64              // folderID -> the interval that timer runs on
 
 	// refreshing serializes Refresh per folder: two overlapping refreshes
 	// (timer, manual, a NetBird peer-list event) could otherwise write an
@@ -51,6 +52,7 @@ func NewManager(db *store.DB, vault *creds.Vault, onRefresh func(folderID string
 		providers: defaultProviders(),
 		onRefresh: onRefresh,
 		cancels:   map[string]context.CancelFunc{},
+		every:     map[string]int64{},
 
 		refreshing: map[string]chan struct{}{},
 	}
@@ -117,6 +119,7 @@ func (m *Manager) startTimer(f store.DynamicFolder) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancels[f.FolderID] = cancel
+	m.every[f.FolderID] = int64(f.RefreshSeconds)
 	m.mu.Unlock()
 
 	if f.RefreshSeconds <= 0 {
@@ -459,6 +462,39 @@ func connectSettings(provider string, raw []byte) string {
 	return ""
 }
 
+// SyncTimers brings the timers in line with the folders after a pull: one
+// for a folder that is new here or on another interval, none for a folder
+// that is gone. The others keep running, so a pull does not make every
+// provider answer at once.
+func (m *Manager) SyncTimers() {
+	folders, err := m.db.ListDynamicFolders()
+	if err != nil {
+		log.Printf("inventory: ListDynamicFolders: %v", err)
+		return
+	}
+	here := map[string]bool{}
+	for _, f := range folders {
+		here[f.FolderID] = true
+		m.mu.Lock()
+		every, ok := m.every[f.FolderID]
+		m.mu.Unlock()
+		if !ok || every != int64(f.RefreshSeconds) {
+			m.startTimer(f)
+		}
+	}
+	m.mu.Lock()
+	var gone []string
+	for id := range m.cancels {
+		if !here[id] {
+			gone = append(gone, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range gone {
+		m.Stop(id)
+	}
+}
+
 // ReloadLocalFiles reads the folders on a file of this machine again, also
 // those without a timer: a pull can bring one, or change which file it is.
 func (m *Manager) ReloadLocalFiles() {
@@ -496,6 +532,7 @@ func (m *Manager) Stop(folderID string) {
 	if cancel, ok := m.cancels[folderID]; ok {
 		cancel()
 		delete(m.cancels, folderID)
+		delete(m.every, folderID)
 	}
 	m.mu.Unlock()
 }

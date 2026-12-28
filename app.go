@@ -3616,6 +3616,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	EventsEmit("catalog_changed", map[string]any{})
 	go a.rematerialiseCatalogs()
 	if a.inventory != nil {
+		a.inventory.SyncTimers()
 		a.inventory.ReloadLocalFiles()
 	}
 

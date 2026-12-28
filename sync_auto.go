@@ -80,8 +80,8 @@ func (a *App) syncAutoApplyEnabled() bool {
 // (creds.SyncFingerprint) instead of the file's mtime, which every
 // catalog refresh-token rotation moved.
 //
-// fp6: the count of inventory hosts (dynamic_entries) is gone; a provider
-// moves it without any edit.
+// fp6: dynamic_entries counts only the hosts of inventory folders without a
+// timer; in the others the provider moves the count without any edit.
 const syncFingerprintFormat = "fp6"
 
 func (a *App) syncFingerprint() string {
@@ -226,9 +226,9 @@ func (a *App) reconcileSyncStampOnStart() {
 // pure format upgrade (a new zero-valued segment) compares equal to the
 // old body. Only the empty network_profiles segment is stripped; a
 // populated one (network_profiles=N/T with N>0) is real content and
-// stays. dynamic_entries, a host count, is gone since fp6. Only the
-// segment itself, right after dynamic_folders: inventory config text further
-// on may hold the same words.
+// stays. dynamic_entries counts other rows since fp6. Only the
+// segment itself: the pattern stops at the first ":" of the inventory config
+// text (dynfcfg), which may hold the same words.
 func canonSyncBody(body string) string {
 	if at := dynamicEntriesSegment.FindStringSubmatchIndex(body); at != nil {
 		body = body[:at[2]] + body[at[3]:]
@@ -236,7 +236,7 @@ func canonSyncBody(body string) string {
 	return strings.Replace(body, "network_profiles=0;", "", 1)
 }
 
-var dynamicEntriesSegment = regexp.MustCompile(`\bdynamic_folders=[0-9]+;(dynamic_entries=[0-9]+;)`)
+var dynamicEntriesSegment = regexp.MustCompile(`^[a-z_=0-9/;]*?\bdynamic_folders=[0-9]+;(dynamic_entries=[0-9]+;)`)
 
 // autoSyncReady gates every background action: feature on, URL set,
 // vault unlocked (the WebDAV password and passphrase live in it),

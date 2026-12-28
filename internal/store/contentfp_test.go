@@ -85,7 +85,8 @@ func TestContentFingerprintStableAcrossVacuumInto(t *testing.T) {
 }
 
 // The hosts of an inventory folder are a cache of what the provider says,
-// not an edit of the profile.
+// not an edit of the profile. In a folder without a timer they change when
+// the user refreshes it, and only a push takes them to another machine.
 func TestContentFingerprintIgnoresInventoryHosts(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "store.db"))
 	if err != nil {
@@ -96,7 +97,7 @@ func TestContentFingerprintIgnoresInventoryHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.CreateDynamicFolder(DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}}); err != nil {
+	if err := db.CreateDynamicFolder(DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}, RefreshSeconds: 300}); err != nil {
 		t.Fatal(err)
 	}
 	before := db.ContentFingerprint()
@@ -111,5 +112,15 @@ func TestContentFingerprintIgnoresInventoryHosts(t *testing.T) {
 		if got := db.ContentFingerprint(); got != before {
 			t.Errorf("hosts %v look like an edit:\n%s\n%s", ids, before, got)
 		}
+	}
+	if _, err := db.conn.Exec(`UPDATE dynamic_folders SET refresh_seconds = 0`); err != nil {
+		t.Fatal(err)
+	}
+	before = db.ContentFingerprint()
+	if err := db.ReplaceDynamicEntries(f.ID, []DynamicEntry{{ID: "e9", ExternalID: "9", Name: "9", Kind: "guest_vm"}}); err != nil {
+		t.Fatal(err)
+	}
+	if db.ContentFingerprint() == before {
+		t.Error("a list refreshed by hand does not reach other machines")
 	}
 }
