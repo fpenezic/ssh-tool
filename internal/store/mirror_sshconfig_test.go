@@ -153,6 +153,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{"other-config", "b", 300, "mine3", "row-theirs-other-config"},
 		{"never-listed", "a", 300, "", "row-theirs-never-listed"},
 		{"failing", "a", 300, "mine4", "row-theirs-failing"},
+		{"waiting", "a", 300, "mine5", "row-mine5"},
 	} {
 		fill(mine, c.folder, c.cfgMine, c.every, c.host)
 		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
@@ -161,11 +162,18 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 	if err := mine.SetDynamicFolderError("failing", "no route"); err != nil {
 		t.Fatal(err)
 	}
-	for q, db := range map[string]*DB{
-		`UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`: mine,
-		`UPDATE dynamic_folders SET last_pulled_at = 100`:                                  theirs,
+	if err := mine.SetDynamicFolderError("waiting", "no tunnel"); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		db *DB
+		q  string
+	}{
+		{mine, `UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`},
+		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id = 'failing'`},
+		{theirs, `UPDATE dynamic_folders SET last_pulled_at = 100`},
 	} {
-		if _, err := db.conn.Exec(q); err != nil {
+		if _, err := x.db.conn.Exec(x.q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,11 +190,67 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 			t.Fatalf("%s: %+v, %v", folder, f, err)
 		}
 		age := int64(100)
-		if folder == "timer" {
+		if folder == "timer" || folder == "waiting" {
 			age = 200
+		}
+		if (f.LastError != "") != (folder == "waiting") {
+			t.Errorf("%s: error %q", folder, f.LastError)
 		}
 		if *f.LastPulledAt != age {
 			t.Errorf("%s: listed at %d, want %d", folder, *f.LastPulledAt, age)
 		}
+	}
+}
+
+// A host unpinned on another machine is in the list again after the pull,
+// though this machine's own list never had it.
+func TestMirrorListsUnpinnedHost(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "theirs.db")
+	theirs, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer theirs.Close()
+	mine, err := Open(filepath.Join(dir, "mine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mine.Close()
+	host := func(id, x string) DynamicEntry { return DynamicEntry{ID: id, ExternalID: x, Name: x} }
+	for db, es := range map[*DB][]DynamicEntry{
+		mine:   {host("m-a", "a")},
+		theirs: {host("t-a", "a"), host("t-was-pinned", "p"), host("t-old", "gone")},
+	} {
+		if _, err := db.conn.Exec(`INSERT INTO folders (id, name, sort_order, settings_json, created_at, updated_at) VALUES ('pve', 'pve', 0, '{}', 1, 1)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CreateDynamicFolder(DynamicFolder{FolderID: "pve", Provider: "proxmox", Config: map[string]any{}, RefreshSeconds: 300}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ReplaceDynamicEntries("pve", es); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := mine.CreateConnection(NewConnection{Name: "p", Hostname: "p.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mine.AddPinnedDynamicEntry(PinnedDynamicEntry{FolderID: "pve", ExternalID: "p", ConnectionID: c.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mine.MirrorFrom(path); err != nil {
+		t.Fatal(err)
+	}
+	es, err := mine.ListDynamicEntries("pve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, e := range es {
+		got[e.ID] = true
+	}
+	if len(got) != 2 || !got["m-a"] || !got["t-was-pinned"] {
+		t.Errorf("listed %v", got)
 	}
 }

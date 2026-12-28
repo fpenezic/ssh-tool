@@ -472,9 +472,7 @@ func (m *Manager) SyncTimers() {
 		log.Printf("inventory: ListDynamicFolders: %v", err)
 		return
 	}
-	here := map[string]bool{}
 	for _, f := range folders {
-		here[f.FolderID] = true
 		m.mu.Lock()
 		every, ok := m.every[f.FolderID]
 		m.mu.Unlock()
@@ -482,16 +480,18 @@ func (m *Manager) SyncTimers() {
 			m.startTimer(f)
 		}
 	}
+	// Every timer is checked against the folder as it is now, not against
+	// the list above: one may have been made or deleted meanwhile.
 	m.mu.Lock()
-	var gone []string
+	ids := make([]string, 0, len(m.cancels))
 	for id := range m.cancels {
-		if !here[id] {
-			gone = append(gone, id)
-		}
+		ids = append(ids, id)
 	}
 	m.mu.Unlock()
-	for _, id := range gone {
-		m.Stop(id)
+	for _, id := range ids {
+		if f, err := m.db.GetDynamicFolder(id); err == nil && f == nil {
+			m.Stop(id)
+		}
 	}
 }
 

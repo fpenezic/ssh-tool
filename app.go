@@ -3616,8 +3616,10 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	EventsEmit("catalog_changed", map[string]any{})
 	go a.rematerialiseCatalogs()
 	if a.inventory != nil {
-		a.inventory.SyncTimers()
 		a.inventory.ReloadLocalFiles()
+		// Once the pulled secrets are in: a new folder's first refresh
+		// would miss its token before that.
+		defer a.inventory.SyncTimers()
 	}
 
 	// Merge the vault in place using the local passphrase (same-user,
@@ -3868,6 +3870,9 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 	// The vault as written is the synced one; a save since then is an edit.
 	rebaseSyncStampVault(a.syncPushedFingerprint(), "", fp)
 	refreshRememberedPass(passphrase)
+	if a.inventory != nil {
+		a.inventory.VaultUnlocked() // folders whose token came only now
+	}
 	a.recordAudit("sync.vault_adopted", "", nil)
 	EventsEmit("profile_reloaded", 0)
 	return warning, nil

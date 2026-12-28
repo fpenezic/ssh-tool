@@ -184,14 +184,21 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	//
 	// So is the list of any folder this machine refreshes itself: a change
 	// in one is not pushed (ContentFingerprint), so the snapshot's may well
-	// be the older. Not when the last refresh here failed, or when the
-	// folder came back with another config: then the snapshot's is taken.
+	// be the older. The snapshot's is taken when the folder came back with
+	// another config, or when refreshing fails here (or waits for a tunnel)
+	// and the snapshot's list is the newer one.
 	const ownFile = `folder_id IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')`
 	const kept = `folder_id IN (SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id
-		WHERE f.provider = k.provider AND (f.provider = 'ssh_config' OR (f.config_json = k.config_json AND f.refresh_seconds > 0)))`
+		WHERE f.provider = k.provider AND (f.provider = 'ssh_config' OR (f.config_json = k.config_json AND f.refresh_seconds > 0
+			AND (k.last_error = '' OR k.last_pulled_at >= IFNULL(f.last_pulled_at, 0)))))`
+	// A pinned or linked host is not in this machine's list. One that comes
+	// back without its pin keeps the snapshot's row until the next refresh.
+	const freed = `EXISTS (SELECT 1 FROM keep_dynamic_taken t WHERE t.folder_id = dynamic_entries.folder_id AND t.external_id = dynamic_entries.external_id)`
 	for _, q := range []string{
 		`CREATE TEMP TABLE keep_dynamic_folders AS SELECT * FROM dynamic_folders
-		  WHERE provider = 'ssh_config' OR (refresh_seconds > 0 AND last_pulled_at IS NOT NULL AND last_error = '')`,
+		  WHERE provider = 'ssh_config' OR (refresh_seconds > 0 AND last_pulled_at IS NOT NULL)`,
+		`CREATE TEMP TABLE keep_dynamic_taken AS SELECT folder_id, external_id FROM pinned_dynamic_entries
+		  UNION SELECT folder_id, external_id FROM (` + linkSelect + `) WHERE local_id <> ''`,
 		`CREATE TEMP TABLE keep_dynamic_entries AS SELECT * FROM dynamic_entries
 		  WHERE folder_id IN (SELECT folder_id FROM keep_dynamic_folders)`,
 	} {
@@ -362,16 +369,17 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	// This machine's own hosts back, but for those that came with a
 	// connection standing for them: a refresh leaves these out too.
 	for _, q := range []string{
-		`DELETE FROM dynamic_entries WHERE ` + ownFile + ` OR ` + kept,
+		`DELETE FROM dynamic_entries WHERE ` + ownFile + ` OR (` + kept + ` AND NOT ` + freed + `)`,
 		`INSERT INTO dynamic_entries SELECT * FROM keep_dynamic_entries k WHERE ` + kept + `
 		    AND NOT EXISTS (SELECT 1 FROM pinned_dynamic_entries p WHERE p.folder_id = k.folder_id AND p.external_id = k.external_id)
 		    AND NOT EXISTS (SELECT 1 FROM (` + linkSelect + `) l WHERE l.folder_id = k.folder_id AND l.external_id = k.external_id AND l.local_id <> '')`,
 		// The list's age goes with the list.
-		`UPDATE dynamic_folders SET last_error = '', last_pulled_at = (
-			SELECT k.last_pulled_at FROM keep_dynamic_folders k WHERE k.folder_id = dynamic_folders.folder_id)
+		`UPDATE dynamic_folders SET (last_error, last_pulled_at) = (
+			SELECT k.last_error, k.last_pulled_at FROM keep_dynamic_folders k WHERE k.folder_id = dynamic_folders.folder_id)
 		  WHERE provider <> 'ssh_config' AND ` + kept,
 		`DROP TABLE keep_dynamic_entries`,
 		`DROP TABLE keep_dynamic_folders`,
+		`DROP TABLE keep_dynamic_taken`,
 	} {
 		if _, err := tx.Exec(q); err != nil {
 			return info, fmt.Errorf("mirror: restore inventory hosts: %w", err)
