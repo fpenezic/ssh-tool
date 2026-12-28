@@ -158,6 +158,8 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{"waiting", "a", 300, "mine5", "row-mine5"},
 		{"older", "a", 300, "mine6", "row-theirs-older"},
 		{"both", "a", 300, "theirs-both", "own-id"},
+		{"edited", "b", 300, "mine7", "row-theirs-edited"},
+		{"other-id", "b", 300, "theirs-other-id", "row-new-id"},
 	} {
 		fill(mine, c.folder, c.cfgMine, c.every, c.host)
 		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
@@ -169,6 +171,10 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 	if err := mine.SetDynamicFolderError("waiting", "no tunnel"); err != nil {
 		t.Fatal(err)
 	}
+	// On the same settings now, but the list here is still of the old ones.
+	if err := mine.UpdateDynamicFolder(DynamicFolder{FolderID: "edited", Provider: "proxmox", Config: map[string]any{"url": "a"}, RefreshSeconds: 300}); err != nil {
+		t.Fatal(err)
+	}
 	for _, x := range []struct {
 		db *DB
 		q  string
@@ -177,6 +183,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id IN ('failing', 'older', 'both')`},
 		{mine, `UPDATE dynamic_entries SET id = 'own-id' WHERE folder_id = 'both'`},
 		{theirs, `UPDATE dynamic_folders SET last_pulled_at = 100`},
+		{theirs, `UPDATE dynamic_entries SET id = 'row-new-id' WHERE folder_id = 'other-id'`},
 	} {
 		if _, err := x.db.conn.Exec(x.q); err != nil {
 			t.Fatal(err)
@@ -187,7 +194,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(info.PulledLists)
-	if got := strings.Join(info.PulledLists, " "); got != "both failing never-listed older other-config" {
+	if got := strings.Join(info.PulledLists, " "); got != "both edited failing never-listed older other-config other-id" {
 		t.Errorf("to refresh now: %s", got)
 	}
 	// The same snapshot once more brings nothing new.

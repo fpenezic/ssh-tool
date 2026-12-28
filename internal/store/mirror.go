@@ -204,6 +204,7 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		// Without the taken ones, should a row of one still be here: the
 		// snapshot's row for it may stay, and there can be only one.
 		`CREATE TEMP TABLE keep_dynamic_entries AS SELECT * FROM dynamic_entries WHERE NOT ` + freed,
+		`CREATE INDEX temp.keep_dynamic_entries_host ON keep_dynamic_entries (folder_id, external_id)`,
 	} {
 		if _, err := tx.Exec(q); err != nil {
 			return info, fmt.Errorf("mirror: keep inventory hosts: %w", err)
@@ -402,11 +403,12 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			SELECT k.last_error FROM keep_dynamic_folders k WHERE k.folder_id = dynamic_folders.folder_id)
 		  WHERE provider <> 'ssh_config' AND folder_id IN (
 			SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id WHERE ` + sameConfig + `)`,
-		// A host listed on both sides keeps its row id: open tabs hold it.
+		// A host listed on both sides keeps its row id: open tabs hold it. Not
+		// under another config, where the same name may be another machine.
 		`UPDATE OR IGNORE dynamic_entries SET id = (SELECT e.id FROM keep_dynamic_entries e
 			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)
 		  WHERE EXISTS (SELECT 1 FROM keep_dynamic_entries e JOIN keep_dynamic_folders k ON k.folder_id = e.folder_id
-			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND f.provider = k.provider
+			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND ` + sameConfig + `
 			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)`,
 		`DROP TABLE keep_dynamic_entries`,
 		`DROP TABLE keep_dynamic_folders`,

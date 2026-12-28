@@ -37,6 +37,8 @@ type Manager struct {
 	cancels map[string]context.CancelFunc // folderID -> ctx cancel for its timer
 	every   map[string]int64              // folderID -> the interval that timer runs on
 
+	restartMu sync.Mutex // see Restart
+
 	// refreshing serializes Refresh per folder: two overlapping refreshes
 	// (timer, manual, a NetBird peer-list event) could otherwise write an
 	// older fetch after a newer one.
@@ -530,6 +532,10 @@ func (m *Manager) ReloadLocalFiles() {
 // Restart re-spins the timer for a folder (after a config / interval
 // update). Safe to call when the folder has no timer yet.
 func (m *Manager) Restart(folderID string) {
+	// Read and start as one: of an edit and a pull at the same time, the
+	// later one's timer must be on the interval stored last.
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
 	f, err := m.db.GetDynamicFolder(folderID)
 	if err != nil || f == nil {
 		return
