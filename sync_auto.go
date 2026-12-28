@@ -18,6 +18,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,7 +79,10 @@ func (a *App) syncAutoApplyEnabled() bool {
 // fp5: the vault part is the content of its synced accounts
 // (creds.SyncFingerprint) instead of the file's mtime, which every
 // catalog refresh-token rotation moved.
-const syncFingerprintFormat = "fp5"
+//
+// fp6: the count of inventory hosts (dynamic_entries) is gone; a provider
+// moves it without any edit.
+const syncFingerprintFormat = "fp6"
 
 func (a *App) syncFingerprint() string {
 	return syncFingerprintFormat + "|" + a.syncFingerprintBodyNow()
@@ -189,6 +193,10 @@ func (a *App) reconcileSyncStampOnStart() {
 	if cur == stamped {
 		return // exact match, nothing to do
 	}
+	// The same format with another body is a real edit made offline.
+	if fpFormat(stamped) == syncFingerprintFormat {
+		return
+	}
 	// Compare content bodies with the format tag stripped. If only the
 	// tag changed, re-baseline silently; if the body changed too, it's
 	// a real edit - leave the stamp so the dirty path pushes it.
@@ -203,7 +211,7 @@ func (a *App) reconcileSyncStampOnStart() {
 	// profiles to the other machine.
 	// fp4 -> fp5 changed what the vault part is: an fp4 stamp that still
 	// matches this profile under the fp4 rules is the same content.
-	if strings.HasPrefix(stamped, "fp4|") && syncFingerprintBody(stamped) == a.fp4BodyNow() {
+	if strings.HasPrefix(stamped, "fp4|") && canonSyncBody(syncFingerprintBody(stamped)) == canonSyncBody(a.fp4BodyNow()) {
 		writeSyncStamp(cur)
 		log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
 		return
@@ -218,10 +226,17 @@ func (a *App) reconcileSyncStampOnStart() {
 // pure format upgrade (a new zero-valued segment) compares equal to the
 // old body. Only the empty network_profiles segment is stripped; a
 // populated one (network_profiles=N/T with N>0) is real content and
-// stays.
+// stays. dynamic_entries, a host count, is gone since fp6. Only the
+// segment itself, right after dynamic_folders: inventory config text further
+// on may hold the same words.
 func canonSyncBody(body string) string {
+	if at := dynamicEntriesSegment.FindStringSubmatchIndex(body); at != nil {
+		body = body[:at[2]] + body[at[3]:]
+	}
 	return strings.Replace(body, "network_profiles=0;", "", 1)
 }
+
+var dynamicEntriesSegment = regexp.MustCompile(`\bdynamic_folders=[0-9]+;(dynamic_entries=[0-9]+;)`)
 
 // autoSyncReady gates every background action: feature on, URL set,
 // vault unlocked (the WebDAV password and passphrase live in it),

@@ -291,9 +291,11 @@ func (d *DB) ContentFingerprint() string {
 		// ref, refresh interval) lives in config_json; a real config change
 		// also touches connections/folders, and add/remove moves the count.
 		{"dynamic_folders", "", ""},
-		// A folder on the machine's own ssh config lists other hosts on every
-		// machine: counted, two of them would push at each other for ever.
-		{"dynamic_entries", "", "folder_id NOT IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')"},
+		// dynamic_entries is NOT signed: the hosts of an inventory folder
+		// are a cache every machine fills from the provider. Counted, a host
+		// that comes and goes (a guest that stops and starts, a peer that
+		// goes offline) pushed the whole profile on every refresh. The list
+		// still travels in the snapshot, with the next real change.
 		// Cached catalog icon images are fetched per machine and left out
 		// of snapshots: not the user's edit.
 		{"images", "", "id NOT LIKE 'catimg-%'"},
@@ -535,7 +537,7 @@ func DataDir() string {
 // Keep in step with ContentFingerprint (TestFingerprintKeys).
 var FingerprintKeys = []string{
 	"folders", "connections", "credential_refs", "credential_folders", "port_forwards",
-	"snippets", "workspaces", "dynamic_folders", "dynamic_entries", "images",
+	"snippets", "workspaces", "dynamic_folders", "images",
 	"pinned_dynamic_entries", "dynamic_entry_prefs", "network_profiles",
 	"terminal_sessions", "dynsessions", "dynforwards", "dynlinks", "dynfcfg", "dynprefs", "credfcfg", "fwdcfg", "catalog", "vault",
 }
@@ -545,7 +547,7 @@ var FingerprintKeys = []string{
 var FingerprintCountKeys = map[string]bool{
 	"folders": true, "connections": true, "credential_refs": true, "credential_folders": true,
 	"port_forwards": true, "snippets": true, "workspaces": true, "dynamic_folders": true,
-	"dynamic_entries": true, "images": true, "pinned_dynamic_entries": true,
+	"images": true, "pinned_dynamic_entries": true,
 	"dynamic_entry_prefs": true, "network_profiles": true,
 }
 

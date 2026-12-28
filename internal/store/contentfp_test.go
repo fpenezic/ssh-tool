@@ -83,3 +83,33 @@ func TestContentFingerprintStableAcrossVacuumInto(t *testing.T) {
 		t.Fatalf("VACUUM INTO changed fingerprint %q -> %q (would re-dirty + loop)", before, after)
 	}
 }
+
+// The hosts of an inventory folder are a cache of what the provider says,
+// not an edit of the profile.
+func TestContentFingerprintIgnoresInventoryHosts(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	f, err := db.CreateFolder(NewFolder{Name: "inv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	before := db.ContentFingerprint()
+	for _, ids := range [][]string{{"1", "2"}, {"1"}, {}} {
+		var es []DynamicEntry
+		for _, id := range ids {
+			es = append(es, DynamicEntry{ID: "e" + id, ExternalID: id, Name: id, Kind: "guest_vm"})
+		}
+		if err := db.ReplaceDynamicEntries(f.ID, es); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.ContentFingerprint(); got != before {
+			t.Errorf("hosts %v look like an edit:\n%s\n%s", ids, before, got)
+		}
+	}
+}
