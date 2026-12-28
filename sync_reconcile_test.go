@@ -50,3 +50,20 @@ func TestReconcileFormatChangeReBaselines(t *testing.T) {
 		t.Fatalf("a real edit must NOT reconcile - it should push")
 	}
 }
+
+// The upgrade to fp6 (no dynamic_entries host count) compares
+// equal for the same profile, and only that segment is let through.
+func TestCanonSyncBodyDynamicEntries(t *testing.T) {
+	old := "dynamic_folders=3;dynamic_entries=96;images=2;dynfcfg=x;dynamic_entries=7;"
+	if a, b := canonSyncBody(old), canonSyncBody("dynamic_folders=3;images=2;dynfcfg=x;dynamic_entries=7;"); a != b {
+		t.Errorf("the upgrade looks like an edit:\n%s\n%s", a, b)
+	}
+	for _, edited := range []string{
+		"dynamic_folders=4;dynamic_entries=96;images=2;dynfcfg=x;dynamic_entries=7;",
+		"dynamic_folders=3;dynamic_entries=96;images=2;dynfcfg=x;dynamic_entries=8;",
+	} {
+		if canonSyncBody(old) == canonSyncBody(edited) {
+			t.Errorf("an edit is taken for the upgrade: %s", edited)
+		}
+	}
+}

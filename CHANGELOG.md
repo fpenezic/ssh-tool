@@ -11,6 +11,7 @@ while Wails v3 was a prerelease upstream.
 
 ### Fixes
 
+- **Sync no longer uploads the profile because a server came or went** in a dynamic folder (a guest that stops and starts, a peer that goes offline). Every machine refreshes those lists itself; a list goes along when something else is synced.
 - **Buttons that ignored the theme** now follow it: **Save for this host** on a host of a dynamic folder, and the same grey box in the KeePass, Bitwarden and Infisical pickers, session recordings, the packet capture, the SFTP file viewer, publishing to a catalog and a few smaller places. It showed most in the light theme.
 - **High contrast theme**: words on coloured buttons are dark again; they were white on pale blue, green and red.
 - **The selected entry in the KeePass, Bitwarden and Infisical pickers** is readable: a light tint instead of a solid lavender row.
