@@ -160,6 +160,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{"both", "a", 300, "theirs-both", "own-id"},
 		{"edited", "b", 300, "mine7", "row-theirs-edited"},
 		{"other-id", "b", 300, "theirs-other-id", "row-new-id"},
+		{"same-host", "b", 300, "theirs-same-host", "own-id-2"},
 	} {
 		fill(mine, c.folder, c.cfgMine, c.every, c.host)
 		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
@@ -182,8 +183,9 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{mine, `UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`},
 		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id IN ('failing', 'older', 'both')`},
 		{mine, `UPDATE dynamic_entries SET id = 'own-id' WHERE folder_id = 'both'`},
+		{mine, `UPDATE dynamic_entries SET id = 'own-id-2' WHERE folder_id = 'same-host'`},
 		{theirs, `UPDATE dynamic_folders SET last_pulled_at = 100`},
-		{theirs, `UPDATE dynamic_entries SET id = 'row-new-id' WHERE folder_id = 'other-id'`},
+		{theirs, `UPDATE dynamic_entries SET id = 'row-new-id', hostname = 'elsewhere' WHERE folder_id = 'other-id'`},
 	} {
 		if _, err := x.db.conn.Exec(x.q); err != nil {
 			t.Fatal(err)
@@ -194,7 +196,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(info.PulledLists)
-	if got := strings.Join(info.PulledLists, " "); got != "both edited failing never-listed older other-config other-id" {
+	if got := strings.Join(info.PulledLists, " "); got != "both edited failing never-listed older other-config other-id same-host" {
 		t.Errorf("to refresh now: %s", got)
 	}
 	// The same snapshot once more brings nothing new.

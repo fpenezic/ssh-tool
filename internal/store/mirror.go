@@ -404,12 +404,13 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		  WHERE provider <> 'ssh_config' AND folder_id IN (
 			SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id WHERE ` + sameConfig + `)`,
 		// A host listed on both sides keeps its row id: open tabs hold it. Not
-		// under another config, where the same name may be another machine.
+		// at another address: under other settings the same name may be
+		// another machine.
 		`UPDATE OR IGNORE dynamic_entries SET id = (SELECT e.id FROM keep_dynamic_entries e
 			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)
 		  WHERE EXISTS (SELECT 1 FROM keep_dynamic_entries e JOIN keep_dynamic_folders k ON k.folder_id = e.folder_id
-			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND ` + sameConfig + `
-			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)`,
+			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND f.provider = k.provider
+			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id AND e.hostname = dynamic_entries.hostname)`,
 		`DROP TABLE keep_dynamic_entries`,
 		`DROP TABLE keep_dynamic_folders`,
 		`DROP TABLE keep_dynamic_taken`,
