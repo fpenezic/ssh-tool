@@ -3619,7 +3619,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		a.inventory.ReloadLocalFiles()
 		// Once the pulled secrets are in: a new folder's first refresh
 		// would miss its token before that.
-		defer a.inventory.SyncTimers()
+		defer a.inventory.SyncTimers(mirrorInfo.NewerLists)
 	}
 
 	// Merge the vault in place using the local passphrase (same-user,

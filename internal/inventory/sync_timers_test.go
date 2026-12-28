@@ -39,7 +39,7 @@ func TestSyncTimers(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := add("fresh")
-	m.SyncTimers()
+	m.SyncTimers(nil)
 	defer func() {
 		for _, id := range []string{moved, fresh} {
 			m.Stop(id)

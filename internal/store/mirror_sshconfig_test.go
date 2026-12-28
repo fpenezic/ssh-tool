@@ -154,6 +154,7 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		{"never-listed", "a", 300, "", "row-theirs-never-listed"},
 		{"failing", "a", 300, "mine4", "row-theirs-failing"},
 		{"waiting", "a", 300, "mine5", "row-mine5"},
+		{"older", "a", 300, "mine6", "row-mine6"},
 	} {
 		fill(mine, c.folder, c.cfgMine, c.every, c.host)
 		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
@@ -170,15 +171,19 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		q  string
 	}{
 		{mine, `UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`},
-		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id = 'failing'`},
+		{mine, `UPDATE dynamic_folders SET last_pulled_at = 50 WHERE folder_id IN ('failing', 'older')`},
 		{theirs, `UPDATE dynamic_folders SET last_pulled_at = 100`},
 	} {
 		if _, err := x.db.conn.Exec(x.q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := mine.MirrorFrom(filepath.Join(dir, "theirs.db")); err != nil {
+	info, err := mine.MirrorFromWith(filepath.Join(dir, "theirs.db"), ShadowTrust{})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(info.NewerLists) != 1 || info.NewerLists[0] != "older" {
+		t.Errorf("to refresh now: %v", info.NewerLists)
 	}
 	for folder, id := range want {
 		es, err := mine.ListDynamicEntries(folder)
@@ -192,6 +197,9 @@ func TestMirrorKeepsRefreshedHosts(t *testing.T) {
 		age := int64(100)
 		if folder == "timer" || folder == "waiting" {
 			age = 200
+		}
+		if folder == "older" {
+			age = 50
 		}
 		if (f.LastError != "") != (folder == "waiting") {
 			t.Errorf("%s: error %q", folder, f.LastError)
