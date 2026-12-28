@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 )
@@ -71,9 +72,8 @@ func TestCanonSyncBodyDynamicEntries(t *testing.T) {
 	}
 }
 
-// The first start on fp6 takes an untouched profile for clean, except when the
-// number of hosts moved and there is a folder without a timer: whether its
-// list was pushed is unknown then.
+// The first start on fp6 takes an untouched profile for clean, except when a
+// folder without a timer was refreshed after the last push.
 func TestReconcileUpgradeFromFP5(t *testing.T) {
 	dir := t.TempDir() // every platform's way to the data directory
 	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
@@ -98,30 +98,34 @@ func TestReconcileUpgradeFromFP5(t *testing.T) {
 	if err := db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{{ID: "e", ExternalID: "x", Name: "x"}}); err != nil {
 		t.Fatal(err)
 	}
-	upgrade := func(hosts string) bool {
+	upgrade := func(age time.Duration) bool {
 		body := syncFingerprintBody(a.syncFingerprint())
 		at := strings.Index(body, "dynamic_entries=")
 		end := at + strings.Index(body[at:], ";")
-		writeSyncStamp("fp5|" + body[:at] + "dynamic_entries=" + hosts + body[end:])
+		writeSyncStamp("fp5|" + body[:at] + "dynamic_entries=7" + body[end:])
+		at0 := time.Now().Add(-age)
+		if err := os.Chtimes(syncStampPath(), at0, at0); err != nil {
+			t.Fatal(err)
+		}
 		a.reconcileSyncStampOnStart()
 		return !a.syncDirty()
 	}
-	if !upgrade("7") {
+	if !upgrade(time.Hour) {
 		t.Error("the upgrade alone pushes the profile")
 	}
 	if _, err := db.Conn().Exec(`UPDATE dynamic_folders SET refresh_seconds = 0`); err != nil {
 		t.Fatal(err)
 	}
-	if upgrade("7") {
-		t.Error("a list refreshed by hand is taken for pushed")
+	if upgrade(time.Hour) {
+		t.Error("a list refreshed by hand after the last push is taken for pushed")
 	}
-	if !upgrade("1") {
-		t.Error("a list that did not change pushes the profile")
+	if !upgrade(0) {
+		t.Error("a list pushed long ago pushes the profile again")
 	}
 	if err := db.ReplaceDynamicEntries(f.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if upgrade("1") {
+	if upgrade(time.Hour) {
 		t.Error("a list emptied by hand is taken for pushed")
 	}
 }
