@@ -211,9 +211,16 @@ func (a *App) reconcileSyncStampOnStart() {
 	// profiles to the other machine.
 	// The hosts of folders without a timer are content, and an older stamp's
 	// count covers all folders: whether a list refreshed by hand was pushed
-	// cannot be told. One push then, rather than losing it to the next pull.
-	if n := store.FingerprintSegments(syncFingerprintBody(cur))["dynamic_entries"]; n != "0" {
+	// cannot be told, also when it is empty now. One push then, rather than
+	// losing it to the next pull.
+	folders, err := a.db.ListDynamicFolders()
+	if err != nil {
 		return
+	}
+	for _, f := range folders {
+		if f.RefreshSeconds <= 0 && f.Provider != "ssh_config" {
+			return
+		}
 	}
 	// fp4 -> fp5 changed what the vault part is: an fp4 stamp that still
 	// matches this profile under the fp4 rules is the same content.
