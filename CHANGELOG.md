@@ -7,7 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.1] - Quieter sync, buttons that follow the theme
+
+With auto-sync on, a server that came and went in a dynamic folder made the app upload the whole profile again and again. That is fixed, so update every machine that syncs. Buttons that ignored the theme, most visible in the light one, are fixed too.
 
 ### Fixes
 
