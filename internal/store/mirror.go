@@ -199,8 +199,10 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		  WHERE provider = 'ssh_config' OR (refresh_seconds > 0 AND last_pulled_at IS NOT NULL)`,
 		`CREATE TEMP TABLE keep_dynamic_taken AS SELECT folder_id, external_id FROM pinned_dynamic_entries
 		  UNION SELECT folder_id, external_id FROM (` + linkSelect + `) WHERE local_id <> ''`,
+		// Without the taken ones, should a row of one still be here: the
+		// snapshot's row for it may stay, and there can be only one.
 		`CREATE TEMP TABLE keep_dynamic_entries AS SELECT * FROM dynamic_entries
-		  WHERE folder_id IN (SELECT folder_id FROM keep_dynamic_folders)`,
+		  WHERE folder_id IN (SELECT folder_id FROM keep_dynamic_folders) AND NOT ` + freed,
 	} {
 		if _, err := tx.Exec(q); err != nil {
 			return info, fmt.Errorf("mirror: keep inventory hosts: %w", err)
