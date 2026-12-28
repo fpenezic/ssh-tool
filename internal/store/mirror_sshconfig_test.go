@@ -114,3 +114,79 @@ func TestRelinkHopsOnlyInJumpHosts(t *testing.T) {
 		t.Errorf("%s, %v, %v", got, changed, err)
 	}
 }
+
+// A pull keeps the list of a folder this machine refreshes itself, and takes
+// the snapshot's where it has none of its own to trust.
+func TestMirrorKeepsRefreshedHosts(t *testing.T) {
+	dir := t.TempDir()
+	open := func(name string) *DB {
+		db, err := Open(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	mine, theirs := open("mine.db"), open("theirs.db")
+	fill := func(db *DB, folder, cfg string, every int, host string) {
+		if _, err := db.conn.Exec(`INSERT INTO folders (id, name, sort_order, settings_json, created_at, updated_at) VALUES (?, ?, 0, '{}', 1, 1)`, folder, folder); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CreateDynamicFolder(DynamicFolder{FolderID: folder, Provider: "proxmox", Config: map[string]any{"url": cfg}, RefreshSeconds: every}); err != nil {
+			t.Fatal(err)
+		}
+		if host == "" {
+			return
+		}
+		if err := db.ReplaceDynamicEntries(folder, []DynamicEntry{{ID: "row-" + host, FolderID: folder, ExternalID: host, Name: host}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{}
+	for _, c := range []struct {
+		folder, cfgMine string
+		every           int
+		host, want      string
+	}{
+		{"timer", "a", 300, "mine", "row-mine"},
+		{"by-hand", "a", 0, "mine2", "row-theirs-by-hand"},
+		{"other-config", "b", 300, "mine3", "row-theirs-other-config"},
+		{"never-listed", "a", 300, "", "row-theirs-never-listed"},
+		{"failing", "a", 300, "mine4", "row-theirs-failing"},
+	} {
+		fill(mine, c.folder, c.cfgMine, c.every, c.host)
+		fill(theirs, c.folder, "a", c.every, "theirs-"+c.folder)
+		want[c.folder] = c.want
+	}
+	if err := mine.SetDynamicFolderError("failing", "no route"); err != nil {
+		t.Fatal(err)
+	}
+	for q, db := range map[string]*DB{
+		`UPDATE dynamic_folders SET last_pulled_at = 200 WHERE last_pulled_at IS NOT NULL`: mine,
+		`UPDATE dynamic_folders SET last_pulled_at = 100`:                                  theirs,
+	} {
+		if _, err := db.conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mine.MirrorFrom(filepath.Join(dir, "theirs.db")); err != nil {
+		t.Fatal(err)
+	}
+	for folder, id := range want {
+		es, err := mine.ListDynamicEntries(folder)
+		if err != nil || len(es) != 1 || es[0].ID != id {
+			t.Errorf("%s: %+v, %v, want %s", folder, es, err, id)
+		}
+		f, err := mine.GetDynamicFolder(folder)
+		if err != nil || f == nil || f.LastPulledAt == nil {
+			t.Fatalf("%s: %+v, %v", folder, f, err)
+		}
+		age := int64(100)
+		if folder == "timer" {
+			age = 200
+		}
+		if *f.LastPulledAt != age {
+			t.Errorf("%s: listed at %d, want %d", folder, *f.LastPulledAt, age)
+		}
+	}
+}
