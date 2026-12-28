@@ -61,8 +61,10 @@ func (d *DB) UpdateDynamicFolder(in DynamicFolder) error {
 	cfg, _ := json.Marshal(in.Config)
 	_, err := d.conn.Exec(`
 		UPDATE dynamic_folders
-		SET provider = ?, config_json = ?, refresh_seconds = ?
-		WHERE folder_id = ?`,
+		SET provider = ?1, config_json = ?2, refresh_seconds = ?3,
+		    -- the cached list is of the old settings: it has no age any more
+		    last_pulled_at = CASE WHEN provider = ?1 AND config_json = ?2 THEN last_pulled_at END
+		WHERE folder_id = ?4`,
 		in.Provider, string(cfg), in.RefreshSeconds, in.FolderID,
 	)
 	return err
