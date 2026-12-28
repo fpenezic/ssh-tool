@@ -380,12 +380,13 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 	// the FUNCTIONAL fields only - row ids regenerate per refresh and
 	// Raw carries volatile provider metrics; both deliberately
 	// excluded. The write still happens when forced or when an error
-	// state needs clearing (last_error -> '').
+	// state needs clearing (last_error -> ''), or when the list has no age
+	// (its folder's settings were edited).
 	//
 	// The prune of what hosts the provider no longer lists commits with the
 	// list (or alone when the list is unchanged), under the stamp check: a
 	// pull or an edit of the folder meanwhile drops both, never one.
-	if !force && f.LastError == "" && sameDynamicEntries(m.db, f, rows) {
+	if !force && f.LastError == "" && f.LastPulledAt != nil && sameDynamicEntries(m.db, f, rows) {
 		if local {
 			// nothing to prune, see above
 		} else if err := m.db.PruneDynamicEntryPrefsIf(folderID, keep, stamp); err != nil {

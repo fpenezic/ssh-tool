@@ -91,3 +91,47 @@ func TestStoppedRefreshIsNoError(t *testing.T) {
 		t.Errorf("the folder says %q, %v", got.LastError, err)
 	}
 }
+
+type fixedFetch struct{}
+
+func (fixedFetch) Name() string { return "proxmox" }
+func (fixedFetch) Fetch(context.Context, map[string]any) ([]Entry, error) {
+	return []Entry{{ExternalID: "a", Name: "a"}}, nil
+}
+
+// After an edit of the folder the timer's refresh dates the list again, also
+// when the hosts are the same ones.
+func TestRefreshDatesListAfterEdit(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	f, err := db.CreateFolder(store.NewFolder{Name: "f"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	df := store.DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}, RefreshSeconds: 300}
+	if err := db.CreateDynamicFolder(df); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(db, nil, nil)
+	m.providers["proxmox"] = fixedFetch{}
+	dated := func() bool {
+		if err := m.Refresh(context.Background(), f.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.GetDynamicFolder(f.ID)
+		return err == nil && got.LastPulledAt != nil
+	}
+	if !dated() {
+		t.Fatal("no age after the first list")
+	}
+	df.Config = map[string]any{"url": "b"}
+	if err := db.UpdateDynamicFolder(df); err != nil {
+		t.Fatal(err)
+	}
+	if !dated() {
+		t.Error("no age after an edit")
+	}
+}
