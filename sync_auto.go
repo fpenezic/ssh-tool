@@ -209,7 +209,7 @@ func (a *App) reconcileSyncStampOnStart() {
 	// which does NOT cancel out, so its body genuinely differs and the
 	// dirty path pushes it - which is exactly what finally ships the
 	// profiles to the other machine.
-	if a.handListMayBeUnpushed(stamped) {
+	if a.handListUnpushed() {
 		return // one push, rather than losing the list to the next pull
 	}
 	// fp4 -> fp5 changed what the vault part is: an fp4 stamp that still
@@ -225,28 +225,24 @@ func (a *App) reconcileSyncStampOnStart() {
 	}
 }
 
-// handListMayBeUnpushed: a stamp before fp6 counted the hosts of all folders
-// (but ssh_config ones). When that count moved and there is a folder without
-// a timer, its list may have been refreshed by hand and not pushed yet.
-func (a *App) handListMayBeUnpushed(stamped string) bool {
+// handListUnpushed: a folder without a timer got its list after the stamp was
+// written (at a push or a pull). A stamp before fp6 counted the hosts of all
+// folders together, so its body cannot tell.
+func (a *App) handListUnpushed() bool {
+	st, err := os.Stat(syncStampPath())
+	if err != nil {
+		return true
+	}
 	folders, err := a.db.ListDynamicFolders()
 	if err != nil {
 		return true
 	}
-	byHand, hosts := false, 0
 	for _, f := range folders {
-		if f.Provider == "ssh_config" {
-			continue
-		}
-		es, err := a.db.ListDynamicEntries(f.FolderID)
-		if err != nil {
+		if f.Provider != "ssh_config" && f.RefreshSeconds <= 0 && f.LastPulledAt != nil && *f.LastPulledAt > st.ModTime().Unix() {
 			return true
 		}
-		hosts += len(es)
-		byHand = byHand || f.RefreshSeconds <= 0
 	}
-	was := store.FingerprintSegments(syncFingerprintBody(stamped))["dynamic_entries"]
-	return byHand && was != strconv.Itoa(hosts)
+	return false
 }
 
 // canonSyncBody removes segments that carry no content when empty, so a
