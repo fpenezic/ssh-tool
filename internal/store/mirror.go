@@ -43,10 +43,9 @@ type MirrorInfo struct {
 	// (sessionsAuthoritative) and this machine's rows were kept; the remote
 	// lacks them, so the next push should carry them.
 	KeptSessions bool
-	// NewerLists are the inventory folders that kept this machine's list
-	// though the snapshot's was written later and names other hosts: worth
-	// a refresh now.
-	NewerLists []string
+	// PulledLists are the folders with a timer that were here before and now
+	// show the snapshot's list: worth a refresh by this machine now.
+	PulledLists []string
 }
 
 // MirrorFromWith is MirrorFrom with the shadow-trust rule of the pull (see
@@ -186,28 +185,25 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 	// machine's: the pusher's are other ones, and a session that is open
 	// here is tied to its host's row.
 	//
-	// So is the list of any folder this machine refreshes itself: a change
-	// in one is not pushed (ContentFingerprint), so the snapshot's may well
-	// be the older. The snapshot's is taken when the folder came back with
-	// another config, or when refreshing fails here (or waits for a tunnel)
-	// and the snapshot's list is the newer one.
+	// In a folder with a timer every machine refreshes the list itself and a
+	// change in it is not pushed (ContentFingerprint), so the snapshot's may
+	// be the older: the newer of the two stays, as long as both are lists of
+	// the same config. A folder without a timer takes the snapshot's.
 	const ownFile = `folder_id IN (SELECT folder_id FROM dynamic_folders WHERE provider = 'ssh_config')`
-	const sameTimed = `f.provider = k.provider AND f.config_json = k.config_json AND f.refresh_seconds > 0`
+	const sameConfig = `f.provider = k.provider AND f.config_json = k.config_json`
 	const kept = `folder_id IN (SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id
-		WHERE (f.provider = 'ssh_config' AND k.provider = 'ssh_config') OR (` + sameTimed + `
-			AND (k.last_error = '' OR k.last_pulled_at >= IFNULL(f.last_pulled_at, 0))))`
+		WHERE (f.provider = 'ssh_config' AND k.provider = 'ssh_config') OR (` + sameConfig + ` AND f.refresh_seconds > 0
+			AND k.last_pulled_at >= IFNULL(f.last_pulled_at, 0)))`
 	// A pinned or linked host is not in this machine's list. One that comes
 	// back without its pin keeps the snapshot's row until the next refresh.
 	const freed = `EXISTS (SELECT 1 FROM keep_dynamic_taken t WHERE t.folder_id = dynamic_entries.folder_id AND t.external_id = dynamic_entries.external_id)`
 	for _, q := range []string{
-		`CREATE TEMP TABLE keep_dynamic_folders AS SELECT * FROM dynamic_folders
-		  WHERE provider = 'ssh_config' OR (refresh_seconds > 0 AND last_pulled_at IS NOT NULL)`,
+		`CREATE TEMP TABLE keep_dynamic_folders AS SELECT * FROM dynamic_folders`,
 		`CREATE TEMP TABLE keep_dynamic_taken AS SELECT folder_id, external_id FROM pinned_dynamic_entries
 		  UNION SELECT folder_id, external_id FROM (` + linkSelect + `) WHERE local_id <> ''`,
 		// Without the taken ones, should a row of one still be here: the
 		// snapshot's row for it may stay, and there can be only one.
-		`CREATE TEMP TABLE keep_dynamic_entries AS SELECT * FROM dynamic_entries
-		  WHERE folder_id IN (SELECT folder_id FROM keep_dynamic_folders) AND NOT ` + freed,
+		`CREATE TEMP TABLE keep_dynamic_entries AS SELECT * FROM dynamic_entries WHERE NOT ` + freed,
 	} {
 		if _, err := tx.Exec(q); err != nil {
 			return info, fmt.Errorf("mirror: keep inventory hosts: %w", err)
@@ -373,26 +369,22 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 			return info, fmt.Errorf("mirror: session icons: %w", err)
 		}
 	}
-	rows, err := tx.Query(`SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id
-		WHERE f.provider <> 'ssh_config' AND f.last_pulled_at > k.last_pulled_at AND f.` + kept + `
-		  AND (EXISTS (SELECT external_id FROM dynamic_entries e WHERE e.folder_id = f.folder_id
-		               EXCEPT SELECT external_id FROM keep_dynamic_entries e WHERE e.folder_id = f.folder_id)
-		    OR EXISTS (SELECT external_id FROM keep_dynamic_entries e WHERE e.folder_id = f.folder_id
-		               EXCEPT SELECT external_id FROM dynamic_entries e WHERE e.folder_id = f.folder_id))`)
+	rows, err := tx.Query(`SELECT folder_id FROM dynamic_folders
+		WHERE refresh_seconds > 0 AND folder_id IN (SELECT folder_id FROM keep_dynamic_folders) AND NOT ` + kept)
 	if err != nil {
-		return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
+		return info, fmt.Errorf("mirror: pulled inventory lists: %w", err)
 	}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
+			return info, fmt.Errorf("mirror: pulled inventory lists: %w", err)
 		}
-		info.NewerLists = append(info.NewerLists, id)
+		info.PulledLists = append(info.PulledLists, id)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return info, fmt.Errorf("mirror: compare inventory lists: %w", err)
+		return info, fmt.Errorf("mirror: pulled inventory lists: %w", err)
 	}
 	// This machine's own hosts back, but for those that came with a
 	// connection standing for them: a refresh leaves these out too.
@@ -405,12 +397,17 @@ func (d *DB) MirrorFromWith(srcPath string, trust ShadowTrust) (MirrorInfo, erro
 		`UPDATE dynamic_folders SET last_pulled_at = (
 			SELECT k.last_pulled_at FROM keep_dynamic_folders k WHERE k.folder_id = dynamic_folders.folder_id)
 		  WHERE provider <> 'ssh_config' AND ` + kept,
-		// Whether refreshing works here is this machine's own, also with the
-		// snapshot's list: the next pull decides by it again.
+		// Whether refreshing works here is this machine's own.
 		`UPDATE dynamic_folders SET last_error = (
 			SELECT k.last_error FROM keep_dynamic_folders k WHERE k.folder_id = dynamic_folders.folder_id)
 		  WHERE provider <> 'ssh_config' AND folder_id IN (
-			SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id WHERE ` + sameTimed + `)`,
+			SELECT f.folder_id FROM dynamic_folders f JOIN keep_dynamic_folders k ON k.folder_id = f.folder_id WHERE ` + sameConfig + `)`,
+		// A host listed on both sides keeps its row id: open tabs hold it.
+		`UPDATE OR IGNORE dynamic_entries SET id = (SELECT e.id FROM keep_dynamic_entries e
+			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)
+		  WHERE EXISTS (SELECT 1 FROM keep_dynamic_entries e JOIN keep_dynamic_folders k ON k.folder_id = e.folder_id
+			JOIN dynamic_folders f ON f.folder_id = e.folder_id AND f.provider = k.provider
+			WHERE e.folder_id = dynamic_entries.folder_id AND e.external_id = dynamic_entries.external_id)`,
 		`DROP TABLE keep_dynamic_entries`,
 		`DROP TABLE keep_dynamic_folders`,
 		`DROP TABLE keep_dynamic_taken`,
