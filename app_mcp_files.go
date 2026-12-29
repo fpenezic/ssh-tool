@@ -240,6 +240,9 @@ func (a *App) mcpListFiles(sessionID, remotePath string) (string, error) {
 		SessionID: sessionID, Session: name, Kind: "file",
 		Command: "list_files " + resolved, Output: out, Exit: "ok", Gate: "auto",
 	})
+	if a.grantLevel(sessionID) == mcpGrantNone {
+		return "", errResultKept
+	}
 	return out, nil
 }
 

@@ -371,13 +371,3 @@ func isPrintableASCII(s string) bool {
 	}
 	return true
 }
-
-// RedisSelects reports whether a script switches the numbered database.
-func RedisSelects(script string) bool {
-	for _, st := range Split(EngineRedis, script) {
-		if args, err := rdArgs(st.Text); err == nil && len(args) > 0 && strings.EqualFold(args[0], "SELECT") {
-			return true
-		}
-	}
-	return false
-}

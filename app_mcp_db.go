@@ -366,7 +366,7 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if err := mcpDbNoSelect(dh, in.SQL); err != nil {
+	if err := mcpDbStays(dh, in.SQL); err != nil {
 		return "", err
 	}
 	rows := kafkaCap(in.MaxRows, mcpDbDefaultRows, mcpDbMaxRows)
@@ -389,11 +389,12 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	return out, nil
 }
 
-// mcpDbNoSelect: a Redis SELECT would stay with the session, and the next
-// statement would run on another database than its question names.
-func mcpDbNoSelect(dh *dbHandle, script string) error {
-	if dh.info.Engine == dbx.EngineRedis && dbx.RedisSelects(script) {
-		return errors.New("SELECT is not available here: name the database in the database argument")
+// mcpDbStays refuses a statement that switches the database (Redis SELECT,
+// USE): it would stay with the session, and the next question would name
+// another database than the one its statement runs on.
+func mcpDbStays(dh *dbHandle, script string) error {
+	if w := dbx.SwitchesDatabase(dh.info.Engine, script); w != "" {
+		return fmt.Errorf("%s is not available here: name the database in the database argument", w)
 	}
 	return nil
 }
@@ -418,7 +419,7 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 			return "", fmt.Errorf("transaction control (%s) is not available: each statement commits on its own", strings.Fields(s.Text)[0])
 		}
 	}
-	if err := mcpDbNoSelect(dh, in.SQL); err != nil {
+	if err := mcpDbStays(dh, in.SQL); err != nil {
 		return "", err
 	}
 	database := dh.defaultDatabase(in.Database)

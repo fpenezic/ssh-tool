@@ -451,7 +451,7 @@ func (a *App) sessionMarked(sessionID string) bool {
 	} else {
 		id = a.sessionOwner(sessionID, "")
 	}
-	if id == "" || strings.HasPrefix(id, "quick:") {
+	if id == "" {
 		return false
 	}
 	return a.offLimits(id)
@@ -464,6 +464,9 @@ func (a *App) offLimits(id string) bool {
 	folders, err := a.db.ListFolders()
 	if err != nil {
 		return true
+	}
+	if q, ok := a.quick.get(id); ok { // it inherits from the folder it was opened in
+		return connSensitive(q, folders)
 	}
 	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
 		e, err := a.db.GetDynamicEntry(entryID)

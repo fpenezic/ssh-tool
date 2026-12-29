@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -536,13 +537,18 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 	}
 	kept := run.Results[:0:0]
 	gone := 0
+	hosts, err := a.inventoryHosts()
+	if err != nil {
+		return "", err
+	}
 	for _, r := range run.Results {
 		// A host that is not there any more has no mark to look at.
-		if !a.factsHostKnown(r.ConnectionID) {
+		ids := a.factsHostIDs(r, hosts)
+		if len(ids) == 0 {
 			gone++
 			continue
 		}
-		if a.factsSensitiveSkip(r.ConnectionID) != "" {
+		if slices.ContainsFunc(ids, func(id string) bool { return a.factsSensitiveSkip(id) != "" }) {
 			continue
 		}
 		kept = append(kept, r)
@@ -561,15 +567,40 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 	return string(b), err
 }
 
-// factsHostKnown: the connection or inventory host a stored result names is
-// still there.
-func (a *App) factsHostKnown(id string) bool {
-	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
-		e, err := a.db.GetDynamicEntry(entryID)
-		return err == nil && e != nil
+// inventoryHosts lists the ids of all inventory hosts by name and address.
+func (a *App) inventoryHosts() (map[[2]string][]string, error) {
+	folders, err := a.db.ListDynamicFolders()
+	if err != nil {
+		return nil, err
 	}
-	c, err := a.db.GetConnection(id)
-	return err == nil && c != nil
+	out := map[[2]string][]string{}
+	for _, f := range folders {
+		entries, err := a.db.ListDynamicEntries(f.FolderID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			k := [2]string{e.Name, e.Hostname}
+			out[k] = append(out[k], "dyn:"+e.ID)
+		}
+	}
+	return out, nil
+}
+
+// factsHostIDs is what a stored result's host is here now, empty when it is
+// gone. An inventory host has another id on each machine, and a new one when
+// it comes back, so it is looked for by name and address too.
+func (a *App) factsHostIDs(r FactsHostResult, hosts map[[2]string][]string) []string {
+	if entryID, ok := strings.CutPrefix(r.ConnectionID, "dyn:"); ok {
+		if e, err := a.db.GetDynamicEntry(entryID); err == nil && e != nil {
+			return []string{r.ConnectionID}
+		}
+		return hosts[[2]string{r.Name, r.Hostname}]
+	}
+	if c, err := a.db.GetConnection(r.ConnectionID); err == nil && c != nil {
+		return []string{r.ConnectionID}
+	}
+	return nil
 }
 
 // ignoredFailedUnits: per host with failed units, the ones the user

@@ -558,7 +558,7 @@ var pgEffectFuncs = []string{
 	"pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile", "pg_switch_wal", "pg_switch_xlog",
 	"pg_logical_emit_message", "pg_promote", "pg_create_*", "pg_drop_*", "pg_backup_*", "pg_start_backup", "pg_stop_backup",
 	"pg_copy_*", "pg_replication_*", "pg_logical_slot_*", "pg_wal_replay_*", "pg_stat_reset*", "pg_stat_statements_reset",
-	"pg_file_*", "lo_export", "lo_import", "dblink*", "query_to_xml*", "ts_stat", "crosstab*", "connectby", "xpath_table",
+	"pg_file_*", "lo_export", "lo_import", "dblink*", "query_to_xml*", "ts_stat", "ts_rewrite", "pg_advisory_lock*", "pg_try_advisory_lock*", "crosstab*", "connectby", "xpath_table",
 }
 
 // pgEffectFunc is the first of pgEffectFuncs a statement calls, by a plain or
@@ -849,6 +849,32 @@ func codeOnly(engine, s string) string {
 		i++
 	}
 	return b.String()
+}
+
+var useWord = regexp.MustCompile(`(?:^|[^A-Z_$#@])USE\b\s*(\w*)`)
+
+// SwitchesDatabase names the statement in script that changes the session's
+// database for what comes after it (SELECT on Redis, USE), or "".
+func SwitchesDatabase(engine, script string) string {
+	for _, st := range Split(engine, script) {
+		switch engine {
+		case EngineRedis:
+			if args, err := rdArgs(st.Text); err == nil && len(args) > 0 && strings.EqualFold(args[0], "SELECT") {
+				return "SELECT"
+			}
+		case EngineMSSQL: // anywhere in a batch, but not OPTION (USE HINT / PLAN)
+			for _, m := range useWord.FindAllStringSubmatch(strings.ToUpper(codeOnly(engine, st.Text)), -1) {
+				if m[1] != "HINT" && m[1] != "PLAN" {
+					return "USE"
+				}
+			}
+		case EngineMySQL, EngineClickHouse:
+			if leadKeyword(engine, st.Text) == "USE" || strings.Contains(codeOnly(engine, st.Text), "/*") {
+				return "USE"
+			}
+		}
+	}
+	return ""
 }
 
 // IsTxControl reports a statement that opens or ends a transaction
