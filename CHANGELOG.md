@@ -7,6 +7,29 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+Logins, tunnels and broadcast input stay with the server they were meant for, also when a jump host, a renamed connection or an edit made meanwhile is involved.
+
+### Connections
+
+- **Use a different credential** applies to the server alone. A jump host without a login of its own keeps the connection's saved one, or asks when there is none.
+- **Network: Direct** stays direct when the connection goes through a saved bastion that has a network profile. If you relied on the bastion's VPN there, set Network to Inherit or pick the profile.
+- A connection dropped on a pane that broadcasts joins the groups of that pane.
+- A forward starts only in a session of its own connection, and the Forwards list shows nothing of the previous connection while the next one loads.
+
+### Local shell
+
+- A forward (`ssh -L`, `ssh -D`) belongs to the connection its name stood for when it was started.
+- A connection renamed or moved while **Ask before opening** waits for an answer is not opened; run the command again.
+
+### Credentials
+
+- **Used by** lists Become passwords and the logins kept for hosts of a dynamic folder, so such a credential cannot be deleted by mistake.
+- Bitwarden: a custom field called like one of the item's own, such as Password or TOTP, is that custom field.
+- KeePass: one-time codes come from the entry's fields, not from an attachment of the same name.
+- KeePass and Infisical: a lookup that is under way while you edit the registration or lock the vault starts over or stops.
+
 ## [1.8.1] - Quieter sync, buttons that follow the theme
 
 With auto-sync on, a server that came and went in a dynamic folder made the app upload the whole profile again and again. That is fixed, so update every machine that syncs. Buttons that ignored the theme, most visible in the light one, are fixed too.

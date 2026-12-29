@@ -2358,6 +2358,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 238. **What belongs to a row but should survive an older app goes into `app_settings`.** (`internal/store/snippet_targets.go`) An app from before a new column mirrors the snapshot without it and pushes the loss back; a setting it does not know it carries along. Such a setting must be signed in `ContentFingerprint` by hand, and only when there is one, or auto-sync never sees the edit (or pushes after an upgrade).
 
+239. **`Username` and `AuthRef` in `ResolvedSettings` are also the jump hosts'.** (`internal/store/models.go`, `buildHopChain`) A hop without a login of its own inherits them, so whatever is meant for the server alone goes into the `Target*` fields (`TargetUser`, `TargetAuthRef`, `TargetNoCred`, ...), never over the two; read the server's own credential through `TargetCredential()`. `NetworkProfileID` nil has two meanings as well: `NetworkDirect` tells a picked Direct from nothing picked, and only the second takes over a saved bastion's profile. A reference to a Bitwarden custom field that shares its name with an own field is `custom:<name>`; `FieldTotp` is no value a credential can hold. A new column that names a credential belongs in `CredentialUsage`, or Delete lets go of one in use.
+
 
 ---
 
