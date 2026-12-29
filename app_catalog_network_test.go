@@ -92,7 +92,69 @@ func TestSavedQuickConnectOwnsItsSession(t *testing.T) {
 	again := open(func() (*SshConnectResult, error) {
 		return a.reconnectConnectCtx(context.Background(), q.ID, launchOpts{})
 	})
-	if got := a.sessionMeta[again].connectionID; got != c.ID {
+	if got := a.sessionOwner(again, ""); got != c.ID {
 		t.Errorf("reconnected as %s", got)
+	}
+	// Saved again from a tab that did not hear of it: the same connection.
+	if c2, err := a.QuickConnectionSave(q.ID, "other"); err != nil || c2.ID != c.ID {
+		t.Errorf("saved twice: %+v, %v", c2, err)
+	}
+	// A dial that was under way during the save ends as the saved one's.
+	late := open(func() (*SshConnectResult, error) { return a.connectQuick(q) })
+	if got := a.sessionOwner(late, ""); got != c.ID {
+		t.Errorf("a late session belongs to %s", got)
+	}
+	// What the saved one is refused for, its quick id is too.
+	off := true
+	ov := c.Overrides
+	ov.Disabled = &off
+	if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ConnectionCheckEnabled(q.ID); err == nil {
+		t.Error("the check before a reconnect looked at the old quick connect")
+	}
+}
+
+// A web bookmark has no jump hosts, and a bastion on a slot nobody bound yet
+// is still followed after the slot is.
+func TestLocalisedNetworkOfBookmarksAndUnboundSlots(t *testing.T) {
+	for _, web := range []bool{true, false} {
+		ca := newCatalogApp(t)
+		a := ca.a
+		np, err := a.db.CreateNetworkProfile("office", `{"kind":"wireguard"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		net, proto := np.ID, "web"
+		if !web {
+			net, proto = "cat-unbound:"+ca.cat.ID+"/s9", "ssh"
+		}
+		edge, err := a.db.CreateConnection(store.NewConnection{Name: "edge", Hostname: "edge.example.com", Overrides: store.InheritableSettings{NetworkProfileID: &net}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.db.WithCatalogWriter(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`UPDATE connections SET protocol = ?, overrides_json =
+				json_object('network_profile_id', '', 'jump_host', json_object('kind', 'chain', 'chain', json_object('hostname', '', 'connection_id', ?))) WHERE id = ?`, proto, edge.ID, ca.connID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := a.CatalogCopyToLocal("connections", ca.connID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := a.db.GetConnection(res.RootID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := c.Overrides.NetworkProfileID
+		if web && (got == nil || *got != "") {
+			t.Errorf("the bookmark opens through %v", got)
+		}
+		if !web && got != nil {
+			t.Errorf("the copy no longer follows its bastion: %q", *got)
+		}
 	}
 }

@@ -90,6 +90,7 @@ func (a *App) connectionRefusal(id string) error {
 // folders the way connectQuick does, so a folder disabled while its
 // session is open refuses here, before the teardown.
 func (a *App) ConnectionCheckEnabled(connectionID string) error {
+	connectionID = a.savedQuick(connectionID)
 	if strings.HasPrefix(connectionID, "quick:") {
 		c, ok := a.quick.get(connectionID)
 		if !ok {

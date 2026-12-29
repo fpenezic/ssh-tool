@@ -206,11 +206,28 @@ func (a *App) connectQuickCtx(parent context.Context, c store.Connection) (*SshC
 		})
 }
 
+// savedQuick is the connection a quick connect's id stands for now: the one it
+// was saved as while that exists, else the id itself. Any other id is itself.
+func (a *App) savedQuick(id string) string {
+	if saved := a.quick.savedAs(id); saved != "" {
+		if _, err := a.db.GetConnection(saved); err == nil {
+			return saved
+		}
+	}
+	return id
+}
+
 // QuickConnectionSave turns a quick connect into a saved connection with the
 // same target, folder and credential, and returns it. Only what the quick
 // connect set itself is written; everything else keeps inheriting. Its
 // open sessions, and what they reconnect as, belong to the saved one from here.
 func (a *App) QuickConnectionSave(quickID, name string) (*store.Connection, error) {
+	a.quickSaveMu.Lock()
+	defer a.quickSaveMu.Unlock()
+	// Saved before, from another window's tab: that one, not a second.
+	if id := a.savedQuick(quickID); id != quickID {
+		return a.db.GetConnection(id)
+	}
 	c, ok := a.quick.get(quickID)
 	if !ok {
 		return nil, fmt.Errorf("quick connection not found")

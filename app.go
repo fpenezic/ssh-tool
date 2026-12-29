@@ -74,7 +74,8 @@ type App struct {
 	catalogs catalogRuntime
 	// quick holds quick-connect targets ("quick:<uuid>") for reconnect and
 	// pane splits; they are never written to the store. See app_quick.go.
-	quick quickConnStore
+	quick       quickConnStore
+	quickSaveMu sync.Mutex // one save at a time
 	// osDarkMode caches the desktop's colour-scheme preference as
 	// reported by the platform (the xdg-desktop-portal on Linux), which
 	// is more reliable than prefers-color-scheme in the webview: on KDE
@@ -1520,7 +1521,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	a.pool.Add(sess)
 	a.metaMu.Lock()
 	a.sessionMeta[sess.ID] = sessionMetaEntry{
-		connectionID: connectionID,
+		connectionID: a.savedQuick(connectionID), // it may have been saved while this dialled
 		name:         name,
 		hostname:     hostname,
 		// The session code (row status, End, rename, the tab a row opens)
@@ -6104,14 +6105,22 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 	return a.startByHand(sess, spec)
 }
 
+// sessionOwner is the connection an open session belongs to, def when the
+// session is not known.
+func (a *App) sessionOwner(sessionID, def string) string {
+	a.metaMu.Lock()
+	defer a.metaMu.Unlock()
+	if m, ok := a.sessionMeta[sessionID]; ok {
+		return m.connectionID
+	}
+	return def
+}
+
 // startByHand starts a forward and books it with the tunnel it runs in.
 func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*sshlayer.ForwardStatus, error) {
 	// localhost in a forward is the server it was saved for: started in
 	// another connection's session it would lead to that one's.
-	a.metaMu.Lock()
-	owner := a.sessionMeta[sess.ID].connectionID
-	a.metaMu.Unlock()
-	if owner != spec.ConnectionID {
+	if owner := a.sessionOwner(sess.ID, ""); owner != spec.ConnectionID {
 		return nil, errors.New("this forward belongs to another connection than the open session; start it from its own Forwards")
 	}
 	booked := a.tunnelForwardStarting(spec.ConnectionID, spec.ID, sess.ID)
@@ -7572,11 +7581,7 @@ func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
 // connections) and the launch options of a row under the connection or
 // inventory host (named sessions and launchers).
 func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch launchOpts) (*SshConnectResult, error) {
-	if id := a.quick.savedAs(connID); id != "" {
-		if _, err := a.db.GetConnection(id); err == nil {
-			connID = id
-		}
-	}
+	connID = a.savedQuick(connID)
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
 		if !ok {
@@ -7727,7 +7732,7 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			done()
 		}
 		if err == nil {
-			a.restoreForwardsOnReconnect(oldID, connID, res.SessionID)
+			a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
 			EventsEmit(successEvent, ReconnectSuccess{NewSessionID: res.SessionID, NetworkVia: res.NetworkVia})
 			return
 		}

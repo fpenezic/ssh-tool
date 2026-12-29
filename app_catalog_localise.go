@@ -107,7 +107,8 @@ func (a *App) CatalogCopyToLocal(kind, id, targetFolderID string) (*store.Locali
 // adoptedNetworks are the catalog connections whose network is "" and which
 // still go through the profile of a bastion in front of them, by id. On a
 // catalog's row that "" can be the publisher's "nothing set"
-// (resolver.ResolveWith); on a local one it is Direct.
+// (resolver.ResolveWith); on a local one it is Direct. "" for a bastion
+// whose own network is a slot not bound here yet.
 func (a *App) adoptedNetworks() map[string]string {
 	out := map[string]string{}
 	conns, err := a.db.ListConnections(nil)
@@ -121,27 +122,35 @@ func (a *App) adoptedNetworks() map[string]string {
 		return out
 	}
 	for _, c := range conns {
-		if own := c.Overrides.NetworkProfileID; c.CatalogID == nil || own == nil || *own != "" {
+		if own := c.Overrides.NetworkProfileID; c.CatalogID == nil || c.Protocol == "web" || own == nil || *own != "" {
 			continue
 		}
 		rs, err := resolver.ResolveWithRefs(a.db, c, folders)
 		if err != nil || rs.NetworkProfileID == nil {
 			continue
 		}
-		if _, unbound := store.ParseCatalogRef(*rs.NetworkProfileID, ""); !unbound {
-			out[c.ID] = *rs.NetworkProfileID
+		out[c.ID] = *rs.NetworkProfileID
+		if _, unbound := store.ParseCatalogRef(*rs.NetworkProfileID, ""); unbound {
+			out[c.ID] = ""
 		}
 	}
 	return out
 }
 
 // keepNetworks writes nets onto the rows that became local (copied nil: the
-// same rows, else their copies), so that they connect as they did.
+// same rows, else their copies), so that they connect as they did. With no
+// profile to write the setting goes, and the row follows its bastion, unless
+// it would then take a folder's.
 func (a *App) keepNetworks(nets map[string]string, copied []store.CopiedConnection) {
 	if copied == nil {
 		for id := range nets {
 			copied = append(copied, store.CopiedConnection{From: id, To: id})
 		}
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		log.Printf("catalog: networks: %v", err)
+		return
 	}
 	for _, cc := range copied {
 		net, ok := nets[cc.From]
@@ -152,7 +161,12 @@ func (a *App) keepNetworks(nets map[string]string, copied []store.CopiedConnecti
 		if err != nil || c.CatalogID != nil {
 			continue
 		}
-		c.Overrides.NetworkProfileID = &net
+		c.Overrides.NetworkProfileID = nil
+		if net != "" {
+			c.Overrides.NetworkProfileID = &net
+		} else if resolver.EffectiveOverrides(*c, folders).NetworkProfileID != nil {
+			continue
+		}
 		if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &c.Overrides}); err != nil {
 			log.Printf("catalog: network of %s: %v", c.Name, err)
 		}
