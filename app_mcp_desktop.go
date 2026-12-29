@@ -698,6 +698,8 @@ func (a *App) registerProvisioningTools(server *mcp.Server) {
 			"at start, so it never clashes) and add a bookmark with set_socks_bookmarks whose URL uses " +
 			"{host}:{port}, e.g. http://{host}:{port}/. Set local_port only when the user asked for one or " +
 			"a local program must find the service on a known port (a database client, RDP). " +
+			"For a remote forward local_addr and local_port are the listener on the SERVER, and remote_host and " +
+			"remote_port what it leads to from the user's computer. " +
 			"Nothing is written until commit_plan. Requires the manage grant.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCreateForwardArgs) (*mcp.CallToolResult, any, error) {
 		id, err := a.planAddForward(in.Connection, in.Kind, in.LocalAddr, in.LocalPort,
