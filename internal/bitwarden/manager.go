@@ -182,6 +182,24 @@ func (m *Manager) Resolve(ref store.BitwardenRef) (secret string, fresh Freshnes
 // ResolveCtx is Resolve for a connect: ctx tells the dialer who needs the
 // secret (a VPN on the way may ask, or not, by that).
 func (m *Manager) ResolveCtx(ctx context.Context, ref store.BitwardenRef) (secret string, fresh Freshness, err error) {
+	err = whileOpen(func() (err error) {
+		secret, fresh, err = m.resolveOnce(ctx, ref)
+		return err
+	})
+	return secret, fresh, err
+}
+
+// whileOpen runs do again when a sync put a newer copy in the place of the one
+// it was reading.
+func whileOpen(do func() error) error {
+	for try := 0; ; try++ {
+		if err := do(); try == 3 || !errors.Is(err, errForgotten) {
+			return err
+		}
+	}
+}
+
+func (m *Manager) resolveOnce(ctx context.Context, ref store.BitwardenRef) (secret string, fresh Freshness, err error) {
 	if !m.secrets.Unlocked() {
 		return "", "", ErrVaultLocked
 	}
@@ -283,7 +301,15 @@ func (m *Manager) Sync(serverID string) (Freshness, error) {
 
 // Browse opens (if needed) and returns the org/collection/item tree for the
 // picker.
-func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
+func (m *Manager) Browse(serverID string) (tree []GroupInfo, err error) {
+	err = whileOpen(func() (err error) {
+		tree, err = m.browseOnce(serverID)
+		return err
+	})
+	return tree, err
+}
+
+func (m *Manager) browseOnce(serverID string) ([]GroupInfo, error) {
 	ctx := context.Background()
 	if !m.secrets.Unlocked() {
 		return nil, ErrVaultLocked
@@ -296,7 +322,7 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return st.vault.Browse(), nil
+	return st.vault.Browse()
 }
 
 // DeleteCache removes a server's sealed cache and drops any open state.

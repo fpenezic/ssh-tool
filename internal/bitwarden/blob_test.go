@@ -123,7 +123,7 @@ func TestBlobInVault(t *testing.T) {
 		t.Errorf("newer format: %v", err)
 	}
 	seen := map[string]CipherInfo{}
-	for _, c := range v.Browse()[0].Ciphers {
+	for _, c := range browse(t, v)[0].Ciphers {
 		seen[c.ID] = c
 	}
 	l := seen["login"]

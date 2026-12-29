@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // Field names a resolvable value inside a cipher.
@@ -20,6 +21,8 @@ var (
 	ErrCipherNotFound = errors.New("bitwarden: cipher not found")
 	// ErrFieldEmpty means the referenced field exists but has no value.
 	ErrFieldEmpty = errors.New("bitwarden: field is empty")
+	// errForgotten: the keys are gone (a lock, or a newer copy took over).
+	errForgotten = errors.New("bitwarden: the vault was closed meanwhile")
 	// ErrWrongMaster means the master password failed to decrypt the user key.
 	ErrWrongMaster = errors.New("bitwarden: wrong master password")
 )
@@ -28,6 +31,11 @@ var (
 // user key and every unwrapped org key, plus the raw ciphers/collections/orgs so
 // Resolve and Browse work without re-decrypting keys per call. Never persisted.
 type Vault struct {
+	// mu: Forget wipes the keys under it, so not while Resolve or Browse
+	// reads them.
+	mu     sync.RWMutex
+	closed bool
+
 	userKey     symKey
 	orgKeys     map[string]symKey // orgID -> key
 	ciphers     []cipherItem
@@ -95,6 +103,9 @@ func openVaultFrom(sr *syncResp, master string) (*Vault, error) {
 
 // Forget zeroes all key material.
 func (v *Vault) Forget() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.closed = true
 	v.userKey.zero()
 	for id, k := range v.orgKeys {
 		k.zero()
@@ -203,6 +214,11 @@ func (it *openItem) ownField(field string) string {
 // own fields were always saved in lower case: any other spelling is a custom
 // field first. The TOTP secret is given out for FieldTotp alone.
 func (v *Vault) Resolve(cipherID, field string) (string, error) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.closed {
+		return "", errForgotten
+	}
 	c := v.findCipher(cipherID)
 	if c == nil {
 		return "", ErrCipherNotFound
