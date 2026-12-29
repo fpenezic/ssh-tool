@@ -497,111 +497,131 @@ func (a *App) sessionMarked(sessionID string) mcpMarks {
 	if id == "" {
 		return 0
 	}
-	return a.marksOf(id)
+	m, known := a.marksOf(id)
+	if !known {
+		return allMarks // deleted under the session, and its marks with it
+	}
+	return m
 }
 
 // offLimits reports whether a saved connection or inventory host is marked
-// sensitive or disabled itself, whatever its jump chain.
-func (a *App) offLimits(id string) bool { return a.marksOf(id) != 0 }
+// sensitive or disabled itself, whatever its jump chain. One that is not there
+// is not.
+func (a *App) offLimits(id string) bool {
+	m, _ := a.marksOf(id)
+	return m != 0
+}
+
+// allMarks is what counts for a connection whose marks cannot be read.
+const allMarks = markSensitive | markDisabled
 
 // marksOf is the marks of a saved connection, inventory host or quick connect,
-// its folders' included. A saved one that is not there has none; one that cannot be
-// read counts as having all.
-func (a *App) marksOf(id string) mcpMarks {
-	const unknown = markSensitive | markDisabled
+// its folders' included; known is false when it, or the folder it was in, is not
+// there any more.
+func (a *App) marksOf(id string) (marks mcpMarks, known bool) {
 	folders, err := a.db.ListFolders()
 	if err != nil {
-		return unknown
+		return allMarks, true
+	}
+	there := func(c store.Connection) bool {
+		return c.FolderID == nil || *c.FolderID == "" ||
+			slices.ContainsFunc(folders, func(f store.Folder) bool { return f.ID == *c.FolderID })
 	}
 	if q, ok := a.quick.get(id); ok { // it inherits from the folder it was opened in
-		return connMarks(q, folders)
+		return connMarks(q, folders), there(q)
 	}
 	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
 		e, err := a.db.GetDynamicEntry(entryID)
 		if err != nil {
-			return unknown
+			return allMarks, true
 		}
-		if e == nil {
-			c, err := a.standsFor(id, folders)
-			if err != nil {
-				return unknown
-			}
-			return connMarks(c, folders)
+		if e != nil {
+			return connMarks(a.dynamicConnectionFor(e, ""), folders), true
 		}
-		return connMarks(a.dynamicConnectionFor(e, ""), folders)
+		cs, err := a.standsFor(id, there)
+		if err != nil {
+			return allMarks, true
+		}
+		known = len(cs) > 0
+		for _, c := range cs {
+			marks |= connMarks(c, folders)
+			known = known && there(c)
+		}
+		return marks, known
 	}
 	c, err := a.db.GetConnection(id)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return unknown
+		return allMarks, true
 	}
 	if err != nil || c == nil {
-		return 0
+		return 0, false
 	}
-	return connMarks(*c, folders)
+	return connMarks(*c, folders), true
 }
 
-// standsFor is what an inventory host whose cached row is gone goes by now: the
-// connection it was linked, pinned or converted to, its new row when it came
-// back, or else what the app remembers of it and the folder it was in. An error
-// when nothing of it is left.
-func (a *App) standsFor(id string, folders []store.Folder) (store.Connection, error) {
-	none := store.Connection{}
+// standsFor is what an inventory host whose cached row is gone goes by now, all
+// of it: the connection it was linked, pinned or converted to, its new row when
+// it came back, or else what the app remembers of it and the folder it was in. A
+// linked host goes by its folder as well (linkedHostRefusal).
+func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.Connection, error) {
 	v, ok := a.dynSeen.Load(id)
 	if !ok {
-		return none, nil // never used in this run
+		return nil, nil // never used in this run
 	}
 	host := v.([2]string)
+	inFolder := store.Connection{FolderID: &host[0]}
+	pref, err := a.db.GetDynamicEntryPref(host[0], host[1])
+	if err != nil {
+		return nil, err
+	}
+	off := pref != nil && pref.Disabled
+	if v, ok := a.dynOff.Load(host); ok && pref == nil {
+		off = v.(bool) // a refresh that misses the host forgets its settings
+	}
+	if off {
+		inFolder.Overrides.Disabled = &off
+	}
 	// A link wins over a pin, as everywhere.
-	connID := ""
+	connID, linked := "", false
 	l, err := a.db.GetDynamicEntryLink(host[0], host[1])
 	if err != nil {
-		return none, err
+		return nil, err
 	}
-	if l != nil {
-		connID = l.LocalID
-	}
-	if connID == "" {
-		if connID, err = a.db.PinnedConnectionFor(host[0], host[1]); err != nil {
-			return none, err
-		}
+	if l != nil && l.LocalID != "" {
+		connID, linked = l.LocalID, true
+	} else if connID, err = a.db.PinnedConnectionFor(host[0], host[1]); err != nil {
+		return nil, err
 	}
 	if connID != "" {
 		a.dynMade.Store(host, connID) // the link or pin can go before the session
 	} else {
 		rows, err := a.db.ListDynamicEntries(host[0])
 		if err != nil {
-			return none, err
+			return nil, err
 		}
 		for i := range rows {
 			if rows[i].ExternalID == host[1] {
-				return a.dynamicConnectionFor(&rows[i], ""), nil
+				return []store.Connection{a.dynamicConnectionFor(&rows[i], "")}, nil
 			}
 		}
 		if made, ok := a.dynMade.Load(host); ok {
-			connID = made.(string)
+			// Its link went with a refresh, or its folder is gone.
+			connID, linked = made.(string), there(inFolder)
 		}
 	}
 	if connID != "" {
 		c, err := a.db.GetConnection(connID)
 		if err == nil && c != nil {
-			return *c, nil
+			if linked {
+				return []store.Connection{*c, inFolder}, nil
+			}
+			return []store.Connection{*c}, nil
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return none, err
+			return nil, err
 		}
 	}
-	if !slices.ContainsFunc(folders, func(f store.Folder) bool { return f.ID == host[0] }) {
-		return none, errors.New("the host's folder is gone")
-	}
-	c := store.Connection{FolderID: &host[0]}
-	pref, err := a.db.GetDynamicEntryPref(host[0], host[1])
-	if err != nil {
-		return none, err
-	}
-	if pref != nil && pref.Disabled {
-		c.Overrides.Disabled = &pref.Disabled
-	}
-	return c, nil
+	return []store.Connection{inFolder}, nil
 }
 
 func connMarks(c store.Connection, folders []store.Folder) mcpMarks {

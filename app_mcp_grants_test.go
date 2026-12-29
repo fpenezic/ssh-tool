@@ -375,13 +375,13 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.db.SetDynamicEntryDisabled(f.ID, "x-back", true); err != nil {
+	if err := a.DynamicEntrySetDisabled("back-2", true); err != nil {
 		t.Fatal(err)
 	}
 	want("marked", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
-	// A refresh that misses the hosts takes the link away; the disabled mark is
-	// remembered.
-	if err := a.db.ReplaceAndPruneIf(f.ID, nil, []string{"x-back"}, ""); err != nil {
+	// A refresh that misses the hosts takes the link and the disabled mark away;
+	// for the open sessions they count.
+	if err := a.db.ReplaceAndPruneIf(f.ID, nil, []string{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := a.db.GetDynamicEntryLink(f.ID, "x-linked"); err != nil || l != nil {
@@ -428,5 +428,12 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	}
 	if m := a.sessionMarked("gone"); m == 0 {
 		t.Error("nothing left of the host, and no question")
+	}
+	if err := a.db.DeleteConnection(linked.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.sessionMeta["saved"] = sessionMetaEntry{connectionID: linked.ID}
+	if m := a.sessionMarked("saved"); m == 0 || a.offLimits(linked.ID) {
+		t.Errorf("a deleted connection: %q, off limits %v", m, a.offLimits(linked.ID))
 	}
 }

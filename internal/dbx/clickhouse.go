@@ -76,11 +76,12 @@ func newCH(cfg Config) *chEngine {
 
 // chReq is one HTTP request.
 type chReq struct {
-	query    string
-	database string
-	session  string
-	queryID  string
-	readOnly bool
+	query        string
+	database     string
+	session      string
+	queryID      string
+	readOnly     bool
+	closeSession bool // the last request of its session
 }
 
 // readOnlyLevel learns the login's readonly setting once.
@@ -118,6 +119,9 @@ func (e *chEngine) do(ctx context.Context, r chReq) (*http.Response, error) {
 	if r.session != "" {
 		v.Set("session_id", r.session)
 		v.Set("session_timeout", chSessionTimeout)
+		if r.closeSession {
+			v.Set("close_session", "1")
+		}
 	}
 	if r.queryID != "" {
 		v.Set("query_id", r.queryID)
@@ -519,7 +523,16 @@ func (s *chSession) kill(qid string) {
 
 func (s *chSession) inTx() bool { return false }
 
-func (s *chSession) close() {}
+// close ends the session on the server, with its temporary tables. A server
+// that cannot (an older one) keeps it until its timeout.
+func (s *chSession) close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if resp, err := s.e.do(ctx, chReq{query: "SELECT 1", session: s.id, closeSession: true}); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+}
 
 // chRead reads a TabSeparated result; with header, the first two lines are
 // the column names and types. Past the bounds onCut stops the query (the

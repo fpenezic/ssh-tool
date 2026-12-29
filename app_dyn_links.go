@@ -102,6 +102,7 @@ func (a *App) DynamicEntryUnlink(connectionID string) (string, error) {
 	if err := a.db.UnlinkExact(*l); err != nil {
 		return "", err
 	}
+	a.dynMade.Delete([2]string{l.FolderID, l.ExternalID})
 	// Other windows drop the link (and its banner) now; the refresh below
 	// may fail and then never notifies.
 	EventsEmit("dynamic_folder_refreshed", l.FolderID)

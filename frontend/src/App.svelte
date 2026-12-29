@@ -886,6 +886,7 @@
   // Listen for host key challenges emitted by the Go backend during SSH connect.
   EventsOn("host_key_withdrawn", (id: string) => {
     hostKeyStore.queue = hostKeyStore.queue.filter((q) => q.challengeId !== id);
+    attentionDone();
   });
   EventsOn("host_key_challenge", (data: any) => {
     api.requestAttention().catch(() => {});

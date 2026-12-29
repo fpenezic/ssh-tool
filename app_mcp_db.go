@@ -395,7 +395,17 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 func (a *App) mcpDbRun(ctx context.Context, dh *dbHandle, database, script string, opts dbx.RunOptions) (*DbRunResult, error) {
 	key := mcpDbSessionKey + ":" + uuid.NewString()
 	defer dh.h.CloseSession(key)
-	return a.dbRun(ctx, dh.info.ID, key, database, script, opts, "mcp")
+	res, err := a.dbRun(ctx, dh.info.ID, key, database, script, opts, "mcp")
+	if err == nil && !opts.ReadOnly && dh.info.Engine == dbx.EngineMySQL {
+		if sess := dh.h.Session(key); sess != nil {
+			probe, cancel := dbCtx()
+			defer cancel()
+			for _, r := range sess.Run(probe, dbx.MyOpenTxProbe, dbx.RunOptions{}) {
+				res.InTx = res.InTx || strings.Contains(r.Error, dbx.MyOpenTxError)
+			}
+		}
+	}
+	return res, err
 }
 
 func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, error) {
