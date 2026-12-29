@@ -2524,7 +2524,7 @@ func (a *App) VaultAutoUnlock() (bool, error) {
 func (a *App) VaultLock(forgetSidecar bool) string {
 	warning := ""
 	if err := a.lockVault(forgetSidecar); err != nil {
-		warning = fmt.Sprintf("The vault is locked, but the next start will open it without asking: %v", err)
+		warning = fmt.Sprintf("The vault is locked, but the next start may open it without asking: %v", err)
 	}
 	a.catalogVaultLocked()
 	a.ciRunnerStopOnLock()

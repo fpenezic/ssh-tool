@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -19,6 +20,20 @@ func TestOneInstancePerProfile(t *testing.T) {
 	first := profileLock
 	if mine, err := claimProfile(path, never, 10*time.Millisecond, time.Millisecond); mine || !errors.Is(err, errProfileInUse) {
 		t.Errorf("a second next to it: %v %v", mine, err)
+	}
+	// Made read-only it still counts.
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if mine, err := claimProfile(path, never, 0, time.Millisecond); mine || !errors.Is(err, errProfileInUse) {
+		t.Errorf("next to a read-only one: %v %v", mine, err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// What cannot be locked is not taken for one's own.
+	if mine, err := claimProfile(t.TempDir(), never, 0, time.Millisecond); mine || err == nil {
+		t.Errorf("a directory in its place: %v %v", mine, err)
 	}
 	// The first one is up by the third look.
 	n := 0

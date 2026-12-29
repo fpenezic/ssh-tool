@@ -91,6 +91,8 @@ func platformPreflight() bool {
 	// set to the old instance's pid. Wait for it to die before touching
 	// anything - it still holds store.db open (Windows file lock) and
 	// its single-instance listener is still up.
+	relaunched := os.Getenv("SSH_TOOL_WAIT_PID") != ""
+	parentPort := readInstanceLockPort()
 	waitForParentExit()
 
 	// Single-instance guard. Every launch hands its argv to the running
@@ -116,19 +118,19 @@ func platformPreflight() bool {
 	// The relaunch child is the one exception: handing off to the dying
 	// listener of the instance it replaces is exactly the race that env var
 	// exists to avoid, so it waits for the profile instead.
-	relaunched := time.Time{}
-	if os.Getenv("SSH_TOOL_WAIT_PID") != "" {
-		relaunched = time.Now()
+	wait := 20 * time.Second
+	if relaunched {
+		wait = time.Minute // the parent closes its sessions first
 	}
 	mine, err := claimProfile(profileLockPath(), func() bool {
 		// The one that started us may still be on its way out, port and all.
-		if !relaunched.IsZero() && time.Since(relaunched) < 10*time.Second {
+		if relaunched && readInstanceLockPort() == parentPort {
 			return false
 		}
 		return trySendToRunning(os.Args[1:])
-	}, 20*time.Second, 200*time.Millisecond)
+	}, wait, 200*time.Millisecond)
 	if err != nil {
-		refuseSecondInstance(err)
+		refuseStart(err)
 	}
 	if !mine {
 		return true

@@ -74,6 +74,8 @@ After the vault, the tree is empty and offers three ways to start: **New connect
 
 Optional: **Remember on this machine** sets up the auto-unlock sidecar: a machine-bound file next to the vault (sealed with DPAPI on Windows, keyed to the machine id elsewhere; no OS keychain is used). The next launch skips the prompt.
 
+Only one ssh-tool runs on a profile at a time. Starting it again brings the window of the running one to the front. When the running one does not answer (it hangs, or takes very long to quit), the second start waits up to 20 seconds, says so and exits.
+
 The vault file lives outside the SQLite DB so the encrypted secrets
 don't share blast radius with the connection tree.
 
@@ -4100,7 +4102,7 @@ Reachability dots on connection rows in open folders; see *Liveness probe* in se
 ### Security > Vault
 
 - **Auto-lock after idle (minutes)** - 0 = never (default). Mouse movement, key presses and scrolling reset the timer. On timeout the vault locks while open SSH sessions and port forwards keep running. After a lock the next unlock asks for the master passphrase even when the auto-unlock sidecar is there, until you unlock explicitly - otherwise the lock would be invisible.
-- **Unlock vault** / **Lock now** - Lock now forgets the in-memory key and the auto-unlock sidecar, so the next launch asks for the passphrase too. Should the sidecar resist removal, a message says that the next launch still opens the vault by itself.
+- **Unlock vault** / **Lock now** - Lock now forgets the in-memory key and the auto-unlock sidecar, so the next launch asks for the passphrase too. Should the sidecar resist removal, a message says that the next launch may still open the vault by itself.
 - **Change master passphrase** - current, new and confirm. Re-encrypts every secret with a key from the new passphrase and refreshes the auto-unlock sidecar (if that cannot be written, auto-unlock is turned off and a message says so). Existing backups still need the old passphrase: make a fresh backup right after.
 - Where the platform keeps the auto-unlock sidecar in the older format (its key can fall back to the hostname), a warning says so; Lock now removes the sidecar.
 

@@ -822,7 +822,13 @@ func (s *Service) swapSecret(cred *store.CredentialRef, next, note string) (undo
 		forget()
 		return nil, err
 	}
+	named := false // by this call
 	undo = func(err error) error {
+		if named {
+			if cerr := s.DB.ClearCredentialVaultKey(cred.ID); cerr != nil {
+				log.Printf("rotate: take the secret's name off the row: %v", cerr)
+			}
+		}
 		var uerr error
 		if hadPrev && !errors.Is(err, store.ErrNotFound) { // deleted meanwhile: nothing to keep
 			uerr = s.Vault.Put(vk, prev)
@@ -840,6 +846,7 @@ func (s *Service) swapSecret(cred *store.CredentialRef, next, note string) (undo
 		if err := s.DB.SetCredentialVaultKey(cred.ID, vk); err != nil {
 			return nil, undo(err)
 		}
+		named = true
 		cred.VaultKey = &vk
 	}
 	return undo, nil
