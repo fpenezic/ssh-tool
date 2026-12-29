@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"os"
@@ -55,6 +56,7 @@ func TestMcpGreeting(t *testing.T) {
 func TestMcpBridgeAndStrangers(t *testing.T) {
 	useTempDataDir(t)
 	a := newActivityTestApp(t)
+	a.ctx = context.Background()
 	if err := os.MkdirAll(filepath.Dir(mcpTCPPath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
