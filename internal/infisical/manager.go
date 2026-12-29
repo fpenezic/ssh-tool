@@ -488,8 +488,12 @@ func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
 	path := m.cachePath(ref, ref.ServerID)
-	if from := m.answeredFiles(ref); len(from) > 0 {
-		path = from[0]
+	var newest time.Time
+	// The newest, should an older one have outlived its replacement.
+	for _, p := range append(m.answeredFiles(ref), path) {
+		if st, err := os.Stat(p); err == nil && st.ModTime().After(newest) {
+			path, newest = p, st.ModTime()
+		}
 	}
 	sealed, err := os.ReadFile(path)
 	if err != nil {
