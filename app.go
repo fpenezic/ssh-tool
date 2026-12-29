@@ -1086,7 +1086,7 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
-	a.dynMade.Store([2]string{in.FolderID, entry.ExternalID}, conn.ID)
+	a.dynMade.Store([2]string{in.FolderID, entry.ExternalID}, dynConn{id: conn.ID})
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
 	// Only the row read above: a link made meanwhile (ErrLinkChanged) is
@@ -1235,7 +1235,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 		return 0, errors.Join(err, undo())
 	}
 	for ext, id := range stands { // for the sessions open on them
-		a.dynMade.Store([2]string{folderID, ext}, id)
+		a.dynMade.Store([2]string{folderID, ext}, dynConn{id: id})
 		a.dynOff.Delete([2]string{folderID, ext}) // the connection has the setting now
 	}
 	go a.rematerialiseCatalogs() // a catalog's jump host may have been one of them

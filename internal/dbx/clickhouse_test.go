@@ -2,7 +2,12 @@ package dbx
 
 import (
 	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -135,5 +140,42 @@ func TestCHReadStopped(t *testing.T) {
 	r = chReadLines(&cancelledReader{data: "a\n"}, 10, nil)
 	if r.Error != "query stopped" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Closing a session ends it on the server over the open connection, and never
+// connects anew for it.
+func TestCHCloseSession(t *testing.T) {
+	var closed atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("close_session") == "1" {
+			closed.Add(1)
+		}
+		_, _ = io.WriteString(w, "1\n")
+	}))
+	defer srv.Close()
+	var dials atomic.Int32
+	h, err := Open(Config{Engine: EngineClickHouse, Addr: strings.TrimPrefix(srv.URL, "http://"), User: "u",
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dials.Add(1)
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := h.eng.(*chEngine)
+	s, err := e.session(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := dials.Load()
+	s.close()
+	if closed.Load() != 1 || dials.Load() != before {
+		t.Errorf("closed %d, dials %d -> %d", closed.Load(), before, dials.Load())
+	}
+	e.client.CloseIdleConnections()
+	s.close()
+	if closed.Load() != 1 || dials.Load() != before {
+		t.Errorf("without a connection: closed %d, dials %d -> %d", closed.Load(), before, dials.Load())
 	}
 }

@@ -423,6 +423,13 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	if m := a.sessionMarked("back"); m != markSensitive {
 		t.Errorf("converted: %q", m)
 	}
+	// The connection stands alone now, whatever its old folder says.
+	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &store.InheritableSettings{Disabled: &on}}); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.sessionMarked("back"); m != markSensitive {
+		t.Errorf("converted, folder disabled: %q", m)
+	}
 	if err := a.db.DeleteFolder(f.ID); err != nil {
 		t.Fatal(err)
 	}

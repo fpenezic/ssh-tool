@@ -72,7 +72,7 @@ func (a *App) DynamicEntryLink(folderID, entryID, connectionID string) (*store.D
 	if err != nil {
 		return nil, err
 	}
-	a.dynMade.Store([2]string{folderID, entry.ExternalID}, connectionID) // for a session open on the host
+	a.dynMade.Store([2]string{folderID, entry.ExternalID}, dynConn{connectionID, true}) // for a session open on the host
 	// Leave the host out now, as a pin does, rather than at the next
 	// refresh (which leaves it out anyway, so a failure here only delays
 	// it). Only the cached row: the folder's refresh status stays.

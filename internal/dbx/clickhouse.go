@@ -57,6 +57,9 @@ func newCH(cfg Config) *chEngine {
 	tr := &http.Transport{
 		Proxy: nil, // the address is reached through Dial, never a proxy
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if ctx.Value(noDial{}) != nil {
+				return nil, errors.New("not connected any more")
+			}
 			return dial(ctx, network, addr)
 		},
 		TLSClientConfig:     tlsCfg,
@@ -523,10 +526,16 @@ func (s *chSession) kill(qid string) {
 
 func (s *chSession) inTx() bool { return false }
 
-// close ends the session on the server, with its temporary tables. A server
-// that cannot (an older one) keeps it until its timeout.
+// noDial marks the context of a request that goes out on an open connection or
+// not at all.
+type noDial struct{}
+
+// close ends the session on the server, with its temporary tables, if the way
+// there is still open: closing a tab must not connect anew (a tunnel, a login
+// question). Otherwise, after a stopped statement or on an older server, the
+// session ends with its timeout.
 func (s *chSession) close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), noDial{}, true), 5*time.Second)
 	defer cancel()
 	if resp, err := s.e.do(ctx, chReq{query: "SELECT 1", session: s.id, closeSession: true}); err == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
