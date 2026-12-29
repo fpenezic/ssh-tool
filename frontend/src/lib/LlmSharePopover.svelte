@@ -79,7 +79,10 @@
         }))) return;
       await api.mcpShareSession(sid, lvl, marks);
       if (sid === sessionId) level = lvl;
-    } catch (e) { err = String((e as any)?.message ?? e); }
+    } catch (e) {
+      err = String((e as any)?.message ?? e);
+      toast.err(`Not shared: ${err}`); // the question closes this popover
+    }
   }
 
   async function unshare() {

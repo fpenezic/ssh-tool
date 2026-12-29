@@ -73,6 +73,7 @@ func (a *App) DynamicEntryLink(folderID, entryID, connectionID string) (*store.D
 		return nil, err
 	}
 	a.dynMade.Store([2]string{folderID, entry.ExternalID}, dynConn{connectionID, true}) // for a session open on the host
+	defer a.mcpSweepGrants()
 	// Leave the host out now, as a pin does, rather than at the next
 	// refresh (which leaves it out anyway, so a failure here only delays
 	// it). Only the cached row: the folder's refresh status stays.
@@ -103,6 +104,7 @@ func (a *App) DynamicEntryUnlink(connectionID string) (string, error) {
 		return "", err
 	}
 	a.dynMade.Delete([2]string{l.FolderID, l.ExternalID})
+	a.mcpSweepGrants()
 	// Other windows drop the link (and its banner) now; the refresh below
 	// may fail and then never notifies.
 	EventsEmit("dynamic_folder_refreshed", l.FolderID)

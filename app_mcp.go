@@ -414,13 +414,10 @@ func (a *App) grantLevel(sessionID string) mcpGrantLevel {
 		}
 		marked := a.sessionMarked(sessionID)
 		ends := marked&^despite != 0
-		if !ends && marked == despite {
-			return lvl
-		}
 		a.mcp.mu.Lock()
 		if a.mcp.grants[sessionID] != lvl || a.mcp.despiteMark[sessionID] != despite {
 			a.mcp.mu.Unlock()
-			continue // shared anew meanwhile: that one counts
+			continue // shared anew or taken back meanwhile: that counts
 		}
 		if !ends {
 			// A mark is gone: when it comes back, it counts again.
@@ -535,8 +532,8 @@ func (a *App) marksOf(id string) (marks mcpMarks, known bool) {
 		if err != nil {
 			return allMarks, true
 		}
-		if e != nil {
-			return connMarks(a.dynamicConnectionFor(e, ""), folders), true
+		if e != nil { // a link or pin counts before the row, which can be back
+			a.dynSeen.Store(id, [2]string{e.FolderID, e.ExternalID})
 		}
 		cs, err := a.standsFor(id, there)
 		if err != nil {
@@ -566,9 +563,9 @@ type dynConn struct {
 	linked bool
 }
 
-// standsFor is what an inventory host whose cached row is gone goes by now, all
-// of it: the connection it was linked, pinned or converted to, its new row when
-// it came back, or else what the app remembers of it and the folder it was in. A
+// standsFor is what an inventory host used in this run goes by now, all of it:
+// the connection it was linked, pinned or converted to, its row while it is
+// listed, or else what the app remembers of it and the folder it was in. A
 // linked host goes by its folder as well (linkedHostRefusal).
 func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.Connection, error) {
 	v, ok := a.dynSeen.Load(id)

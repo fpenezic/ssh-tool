@@ -750,13 +750,14 @@
       // rather than failing the whole batch on one local shell.
       if (!sess || sess.status !== "connected" || sess.kind === "local" || sess.kind === "vnc") continue;
       try {
-        // One marked sensitive is shared on its own, where the app asks.
-        if (await api.mcpSessionMarked(sid)) { marked.push(sess.name); continue; }
+        // A marked one is shared on its own, where the app asks.
+        const marks = await api.mcpSessionMarked(sid);
+        if (marks) { marked.push(`${sess.name} (${marks})`); continue; }
         await api.mcpShareSession(sid, level, "");
         ok++;
       } catch { /* keep going */ }
     }
-    if (marked.length) toast.info(`Not shared, marked Sensitive: ${marked.join(", ")}. Share it from its own pane if you mean to.`, 8000);
+    if (marked.length) toast.info(`Not shared, marked: ${marked.join(", ")}. Share it from its own pane if you mean to.`, 8000);
     if (ok > 0) toast.ok(`Shared ${ok} session${ok === 1 ? "" : "s"} with the LLM`);
     else if (!marked.length) toast.err("No connected SSH session to share");
   }
