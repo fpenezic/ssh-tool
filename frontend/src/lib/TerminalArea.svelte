@@ -752,7 +752,7 @@
       try {
         // One marked sensitive is shared on its own, where the app asks.
         if (await api.mcpSessionMarked(sid)) { marked.push(sess.name); continue; }
-        await api.mcpShareSession(sid, level);
+        await api.mcpShareSession(sid, level, "");
         ok++;
       } catch { /* keep going */ }
     }

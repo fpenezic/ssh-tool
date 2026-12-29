@@ -46,6 +46,7 @@ func Split(engine, script string) []Stmt {
 	}
 	blockFrom, block := -1, false
 	batch := 0 // where the statements since the last GO start in out
+	skip := newSkipper(engine, script)
 	for i := 0; i < len(script); {
 		if i == 0 || script[i-1] == '\n' {
 			if n, count, ok := terminatorLine(engine, script, i); ok && goFits(len(out)+pending(engine, script[start:i]), len(out)-batch+pending(engine, script[start:i]), count) {
@@ -59,7 +60,7 @@ func Split(engine, script string) []Stmt {
 				continue
 			}
 		}
-		if n := skipNonCode(engine, script, i); n > i {
+		if n := skip.next(i); n > i {
 			i = n
 			continue
 		}
@@ -280,10 +281,47 @@ func StatementAt(engine, script string, offset int) (Stmt, bool) {
 	return best, true
 }
 
+// skipper finds the parts of a script that are not code.
+type skipper struct {
+	engine, s  string
+	start, end int // the last word seen
+}
+
+func newSkipper(engine, s string) *skipper { return &skipper{engine: engine, s: s} }
+
+// sqlWord is the word at s[i]: digits in front are a number of their own, and
+// inside a word $ is a letter.
+func sqlWord(s string, i int) (start, end int) {
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	start = i
+	for i < len(s) && (isIdent(rune(s[i])) || s[i] >= 0x80 || s[i] == '$' && i > start) {
+		i++
+	}
+	return start, i
+}
+
+// next returns where the string, quoted name or comment at i ends, or i when
+// there is code. Call it from the front to the back, at every place that is
+// not inside something it skipped or a word: what an E or a $ means depends on
+// the word it belongs to.
+func (k *skipper) next(i int) int {
+	if i < k.end {
+		return i
+	}
+	if c := k.s[i]; isIdent(rune(c)) || c >= 0x80 {
+		k.start, k.end = sqlWord(k.s, i)
+		return i
+	}
+	return skipNonCode(k.engine, k.s, i, i == k.end && strings.EqualFold(k.s[k.start:k.end], "e"))
+}
+
 // skipNonCode returns the index after a string, quoted identifier, comment
 // or dollar-quoted body starting at i, or i when none starts there. An
 // unterminated one runs to the end of the script.
-func skipNonCode(engine, s string, i int) int {
+// escape: an E stands directly before it. Use a skipper to go through a text.
+func skipNonCode(engine, s string, i int, escape bool) int {
 	c := s[i]
 	switch {
 	case c == '-' && strings.HasPrefix(s[i:], "--"):
@@ -333,7 +371,7 @@ func skipNonCode(engine, s string, i int) int {
 		// MySQL and ClickHouse strings take backslash escapes; Postgres
 		// only in E'...'. Oracle, SQL Server and Db2 never.
 		sqlStd := engine == EngineOracle || engine == EngineMSSQL || engine == EngineDB2
-		backslash := engine == EngineMySQL || engine == EngineClickHouse || (!sqlStd && escapePrefix(s, i))
+		backslash := engine == EngineMySQL || engine == EngineClickHouse || (!sqlStd && escape)
 		return quoted(s, i, '\'', backslash)
 	case c == '[' && engine == EngineMSSQL:
 		return quoted(s, i, ']', false)
@@ -421,9 +459,6 @@ func quoted(s string, i int, q byte, backslash bool) int {
 // after an identifier character is a positional parameter or part of a
 // name ($1, a$b), not a quote.
 func dollarTag(s string, i int) (string, bool) {
-	if w := wordBefore(s, i); w != "" && w[0] != '$' && (w[0] < '0' || w[0] > '9') {
-		return "", false // in a name $ is a letter: a$$
-	}
 	for j := i + 1; j < len(s); j++ {
 		c := rune(s[j])
 		if c == '$' {
@@ -436,21 +471,6 @@ func dollarTag(s string, i int) (string, bool) {
 	return "", false
 }
 
-// wordBefore is the run of letters, digits, _ and $ that ends before s[i].
-func wordBefore(s string, i int) string {
-	j := i
-	for j > 0 && (isIdent(rune(s[j-1])) || s[j-1] == '$' || s[j-1] >= 0x80) {
-		j--
-	}
-	return s[j:i]
-}
-
-// escapePrefix: the quote at s[i] opens an E'...' string. The E stands alone
-// (or right after a number): in name'...' it is the end of a type's name.
-func escapePrefix(s string, i int) bool {
-	return strings.EqualFold(strings.TrimLeft(wordBefore(s, i), "0123456789"), "e")
-}
-
 func isIdent(c rune) bool {
 	return c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c)
 }
@@ -460,6 +480,7 @@ func isIdent(c rune) bool {
 // statement that is only comments.
 func leadKeyword(engine, stmt string) string {
 	i := 0
+	skip := newSkipper(engine, stmt)
 	for i < len(stmt) {
 		c := stmt[i]
 		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '(' {
@@ -467,7 +488,7 @@ func leadKeyword(engine, stmt string) string {
 			continue
 		}
 		if c == '-' || c == '#' || c == '/' {
-			if n := skipNonCode(engine, stmt, i); n > i {
+			if n := skip.next(i); n > i {
 				i = n
 				continue
 			}
@@ -566,8 +587,9 @@ var pgEffectFuncs = []string{
 // is a view.
 func pgEffectFunc(stmt string) string {
 	name, isName := "", false // the last name, while nothing but space followed
+	skip := newSkipper(EnginePostgres, stmt)
 	for i := 0; i < len(stmt); {
-		n := skipNonCode(EnginePostgres, stmt, i)
+		n := skip.next(i)
 		switch {
 		case n > i && stmt[i] == '"':
 			if i > 1 && stmt[i-1] == '&' && (stmt[i-2] == 'U' || stmt[i-2] == 'u') {
@@ -587,8 +609,7 @@ func pgEffectFunc(stmt string) string {
 			}
 			isName = false
 		case isIdent(rune(stmt[i])) || stmt[i] >= 0x80:
-			for n = i + 1; n < len(stmt) && (isIdent(rune(stmt[n])) || stmt[n] >= 0x80 || stmt[n] == '$'); n++ {
-			}
+			_, n = sqlWord(stmt, i)
 			// The prefix of a string or quoted name (E'', U&"") is no name.
 			name, isName = strings.ToLower(stmt[i:n]), true
 		case unicode.IsSpace(rune(stmt[i])):
@@ -669,8 +690,9 @@ func seqNext(engine, stmt string, words map[string]bool) bool {
 // name), and one not after a dot is a column alias, not a pseudo-column.
 func quotedMember(engine, stmt, want string) bool {
 	prev := byte(0)
+	skip := newSkipper(engine, stmt)
 	for i := 0; i < len(stmt); {
-		n := skipNonCode(engine, stmt, i)
+		n := skip.next(i)
 		if n <= i {
 			if c := stmt[i]; c != ' ' && c != '\t' && c != '\n' && c != '\r' {
 				prev = c
@@ -698,8 +720,9 @@ func explainQuotedOption(engine, stmt string) bool {
 		return false
 	}
 	seenExplain, depth := false, 0
+	skip := newSkipper(engine, stmt)
 	for i := 0; i < len(stmt); {
-		n := skipNonCode(engine, stmt, i)
+		n := skip.next(i)
 		if n > i {
 			if depth > 0 && stmt[i] == '"' {
 				return true
@@ -839,8 +862,9 @@ func orWord(k string) string {
 // keyword search does not match inside them.
 func codeOnly(engine, s string) string {
 	var b strings.Builder
+	skip := newSkipper(engine, s)
 	for i := 0; i < len(s); {
-		if n := skipNonCode(engine, s, i); n > i {
+		if n := skip.next(i); n > i {
 			b.WriteByte(' ')
 			i = n
 			continue
@@ -956,8 +980,9 @@ func RedactSecrets(engine, stmt string) string {
 // they are.
 func stripComments(engine, s string) string {
 	var b strings.Builder
+	skip := newSkipper(engine, s)
 	for i := 0; i < len(s); {
-		if n := skipNonCode(engine, s, i); n > i {
+		if n := skip.next(i); n > i {
 			if c := s[i]; c == '-' || c == '#' || c == '/' {
 				b.WriteByte(' ')
 			} else {

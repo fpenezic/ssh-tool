@@ -28,7 +28,7 @@ Logins, tunnels and broadcast input stay with the server they were meant for, an
 
 ### Session sharing
 
-- **Stop** and **Kick** cut every guest off at once. Each guest asks in a dialog of their own.
+- **Stop** cuts every guest of a share off at once, **Kick** the one it is for. Each guest asks in a dialog of their own.
 - With full control, a change of your layout no longer types stray characters into a session.
 
 ### Connections

@@ -107,7 +107,7 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 			}
 			inWord, dyn = true, true
 			w.WriteByte(c)
-		case '>', '`', '(', ')', '{', '}', '\\':
+		case '>', '`', '(', ')', '{', '}', '\\', '^': // cmd.exe: ^" opens no quotes
 			return nil, false
 		case '#':
 			if !inWord {

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -344,6 +345,17 @@ func ValidOverrideField(name string) bool {
 		return true
 	}
 	return false
+}
+
+// ConnectionIconTx reads a connection's icon inside an existing transaction.
+func (d *DB) ConnectionIconTx(tx *sql.Tx, connID string) (name, color, imageID string, err error) {
+	err = tx.QueryRow(
+		`SELECT COALESCE(icon_name, ''), COALESCE(icon_color, ''), COALESCE(icon_image_id, '') FROM connections WHERE id = ?`,
+		connID).Scan(&name, &color, &imageID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return
 }
 
 // SetConnectionNamedIconTx sets a built-in icon + palette colour inside an

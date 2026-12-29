@@ -66,6 +66,7 @@ func osSplit(script string) []Stmt {
 		}
 	}
 	rest, triple := false, false
+	skip := newSkipper(EngineOpenSearch, script)
 	for i := 0; i < len(script); {
 		if (i == 0 || script[i-1] == '\n') && !triple {
 			j := i
@@ -104,7 +105,7 @@ func osSplit(script string) []Stmt {
 			}
 			continue
 		}
-		if n := skipNonCode(EngineOpenSearch, script, i); n > i {
+		if n := skip.next(i); n > i {
 			i = n
 			continue
 		}

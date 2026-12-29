@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func texts(st []Stmt) []string {
@@ -439,6 +440,8 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EnginePostgres, `SELECT "pg_terminate_backend"(1)`},
 		{EnginePostgres, `SELECT U&"pg\005fterminate_backend"(1)`},
 		{EnginePostgres, "SELECT pg_catalog.pg_switch_wal()"},
+		{EnginePostgres, "SELECT $$x$$y$$, pg_reload_conf() AS b$$"},
+		{EnginePostgres, `SELECT 1E'\\', pg_reload_conf(), '`},
 		{EnginePostgres, "SELECT ts_rewrite('a'::tsquery, 'SELECT 1')"},
 		{EnginePostgres, "SELECT pg_try_advisory_lock(1)"},
 		{EnginePostgres, `SELECT name'\', pg_terminate_backend(123) --'`},
@@ -471,5 +474,14 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		if err := CheckReadOnly(c.engine, c.sql); err != nil {
 			t.Errorf("%s: %q: %v", c.engine, c.sql, err)
 		}
+	}
+}
+
+// A long name full of $ is read once, not once per $.
+func TestCheckReadOnlyLongName(t *testing.T) {
+	start := time.Now()
+	_ = CheckReadOnly(EnginePostgres, "SELECT 1 AS a"+strings.Repeat("$a", 200_000))
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %s", d)
 	}
 }

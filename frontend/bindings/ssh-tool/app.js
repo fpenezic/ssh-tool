@@ -3940,11 +3940,11 @@ export function McpListGrants() {
 }
 
 /**
- * McpSessionMarked reports whether the connection behind an open session is
- * marked sensitive or disabled, which sharing it by hand overrides: the app
- * asks before.
+ * McpSessionMarked names the marks (sensitive, disabled) on the connection behind
+ * an open session, "" for none. The app asks about them before the user shares
+ * it, and passes them on to McpShareSession.
  * @param {string} sessionID
- * @returns {$CancellablePromise<boolean>}
+ * @returns {$CancellablePromise<string>}
  */
 export function McpSessionMarked(sessionID) {
     return $Call.ByID(1008402897, sessionID);
@@ -3965,13 +3965,16 @@ export function McpSetManageStore(on) {
 /**
  * McpShareSession grants the LLM access to a live session at the given level
  * ("read", "read-run" or "read-run-yolo"). Sharing a session that isn't in the
- * pool is rejected so a grant can't dangle without a session.
+ * pool is rejected so a grant can't dangle without a session. despite names the
+ * marks the user was asked about (McpSessionMarked); with another one on the
+ * connection it is not shared.
  * @param {string} sessionID
  * @param {string} level
+ * @param {string} despite
  * @returns {$CancellablePromise<void>}
  */
-export function McpShareSession(sessionID, level) {
-    return $Call.ByID(3941088134, sessionID, level);
+export function McpShareSession(sessionID, level, despite) {
+    return $Call.ByID(3941088134, sessionID, level, despite);
 }
 
 /**

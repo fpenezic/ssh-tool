@@ -2725,9 +2725,10 @@ export const api = {
     G.SshLaunchBrowser(forwardId, url) as unknown as Promise<{ pid: number }>,
 
   // MCP bridge: share live sessions with an external LLM.
-  mcpShareSession: (sessionId: string, level: McpGrantLevel) =>
-    G.McpShareSession(sessionId, level),
-  /** Its connection is marked sensitive or disabled: sharing it by hand overrides that. */
+  /** despite: the marks (mcpSessionMarked) the user confirmed sharing it with. */
+  mcpShareSession: (sessionId: string, level: McpGrantLevel, despite: string) =>
+    G.McpShareSession(sessionId, level, despite),
+  /** The marks (sensitive, disabled) on its connection, "" for none. */
   mcpSessionMarked: (sessionId: string) => G.McpSessionMarked(sessionId),
   mcpUnshareSession: (sessionId: string) => G.McpUnshareSession(sessionId),
   mcpListGrants: () => G.McpListGrants() as unknown as Promise<McpGrantInfo[]>,

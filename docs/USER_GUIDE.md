@@ -1512,8 +1512,7 @@ database:
   exists on the far side works as is. *Direct / from the jump host*: the
   brokers are dialed from the connection's last jump host, or from this
   machine over its network profile - the host itself is not SSHed.
-- **Writes** - *Read-only* refuses every write (produce, topic and group
-  changes) in the app's backend, not only in the UI. Meant for production.
+- **Writes** - *Read-only* refuses every write (produce, topic and group changes) in the app's backend, not only in the UI. Meant for production.
 - **TLS** (end to end, inside the tunnel), with an optional *skip
   certificate check* for test clusters, and **SASL** (PLAIN, SCRAM-SHA-256,
   SCRAM-SHA-512) with a **SASL credential** - a password credential whose
@@ -2292,18 +2291,7 @@ What the LLM can do:
   until a connect) and open one. Opening a session always asks you to
   approve first, and the new session is then shared with the LLM
   automatically so it can start working.
-- **list_facts / gather_facts / facts_history / facts_snapshot** - for a
-  status or health report over many servers ("write the monthly report
-  for the Hetzner folder"). `gather_facts` runs Gather facts on a folder
-  (or listed hosts) with the fixed, read-only fact snippets - never the
-  custom column. Before anything connects you get one approval listing
-  every host (untick the ones to leave out), every fact and the exact
-  script. A folder run is stored in that folder's report history, so it
-  also shows under Gather facts > Report. The LLM gets the folder's
-  report settings with the results (thresholds, expected failed units)
-  and is told to apply them. `facts_history` and `facts_snapshot` read
-  stored runs without connecting, e.g. to compare with last month; hosts
-  that are not in the app any more are left out there.
+- **list_facts / gather_facts / facts_history / facts_snapshot** - for a status or health report over many servers ("write the monthly report for the Hetzner folder"). `gather_facts` runs Gather facts on a folder (or listed hosts) with the fixed, read-only fact snippets - never the custom column. Before anything connects you get one approval listing every host (untick the ones to leave out), every fact and the exact script. A folder run is stored in that folder's report history, so it also shows under Gather facts > Report. The LLM gets the folder's report settings with the results (thresholds, expected failed units) and is told to apply them. `facts_history` and `facts_snapshot` read stored runs without connecting, e.g. to compare with last month; hosts that are not in the app any more are left out there.
 
 **Create connections in bulk (Allow manage).** The Share-with-LLM
 popover has an *Allow manage (create connections)* toggle. It is off by
