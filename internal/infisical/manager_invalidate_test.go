@@ -1,0 +1,113 @@
+package infisical
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"ssh-tool/internal/store"
+)
+
+// slowLogin is a server whose login answers only when let go; it notes the
+// requests it gets.
+type slowLogin struct {
+	mu      sync.Mutex
+	got     []string
+	reached chan struct{}
+	answer  chan struct{}
+}
+
+func (s *slowLogin) seen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.got, ", ")
+}
+
+func (s *slowLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	login := strings.HasSuffix(r.URL.Path, "/login")
+	s.mu.Lock()
+	s.got = append(s.got, map[bool]string{true: "login", false: "read"}[login]+r.Header.Get("Authorization"))
+	s.mu.Unlock()
+	if login {
+		s.reached <- struct{}{}
+		<-s.answer
+		_, _ = w.Write([]byte(`{"accessToken":"tok-A","expiresIn":3600}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"secret":{"secretKey":"K","secretValue":"from-A"}}`))
+}
+
+func startSlowResolve(t *testing.T) (*Manager, store.InfisicalServer, store.InfisicalRef, *slowLogin, chan error) {
+	m, srv := newTestManager(t, &fakeInfisical{secretVal: "from-B"})
+	slow := &slowLogin{reached: make(chan struct{}, 1), answer: make(chan struct{})}
+	ts := httptest.NewServer(slow)
+	t.Cleanup(ts.Close)
+	a := srv
+	a.ServerURL = ts.URL
+	if _, err := m.store.UpdateInfisicalServer(a); err != nil {
+		t.Fatal(err)
+	}
+	ref := store.InfisicalRef{ServerID: srv.ID, ProjectID: "p", Environment: "prod", SecretPath: "/", Key: "K"}
+	done := make(chan error, 1)
+	go func() { _, _, err := m.Resolve(ref); done <- err }()
+	<-slow.reached
+	return m, srv, ref, slow, done
+}
+
+// The vault locks while a login is on its way: its token is not kept, nothing
+// is read with it and nothing comes back.
+func TestLockDuringLogin(t *testing.T) {
+	m, srv, _, slow, done := startSlowResolve(t)
+	m.Forget()
+	close(slow.answer)
+	if err := <-done; !errors.Is(err, ErrVaultLocked) {
+		t.Errorf("resolve: %v", err)
+	}
+	m.mu.Lock()
+	_, kept := m.tokens[srv.ID]
+	m.mu.Unlock()
+	if kept || slow.seen() != "login" {
+		t.Errorf("token kept %v, server got: %s", kept, slow.seen())
+	}
+}
+
+// The registration moves to another server while a login is on its way: the
+// new one never sees the old one's token.
+func TestServerChangedDuringLogin(t *testing.T) {
+	m, srv, ref, slow, done := startSlowResolve(t)
+	var mu sync.Mutex
+	var auth []string
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if strings.HasSuffix(r.URL.Path, "/login") {
+			_, _ = w.Write([]byte(`{"accessToken":"tok-B","expiresIn":3600}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"secret":{"secretKey":"K","secretValue":"from-B"}}`))
+	}))
+	defer b.Close()
+	srv.ServerURL = b.URL
+	if _, err := m.store.UpdateInfisicalServer(srv); err != nil {
+		t.Fatal(err)
+	}
+	m.DeleteCache(srv.ID)
+	close(slow.answer)
+	if err := <-done; err == nil {
+		t.Error("a secret of the old server was returned")
+	}
+	if _, err := m.readCache(ref); err == nil {
+		t.Error("the old server's value was kept for the new one")
+	}
+	got, _, err := m.Resolve(ref)
+	if err != nil || got != "from-B" {
+		t.Errorf("after the change: %q, %v", got, err)
+	}
+	if strings.Join(auth, ",") != ",Bearer tok-B" {
+		t.Errorf("the new server got %q", auth)
+	}
+}

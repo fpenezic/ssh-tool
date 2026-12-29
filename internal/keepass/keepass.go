@@ -86,6 +86,34 @@ func (d *DB) Has(entryUUID string) bool { return d.findEntry(entryUUID) != nil }
 // field == FieldPassword returns the entry's Password. Any other field is tried
 // as a String value first, then as an attachment (binary) key.
 func (d *DB) Resolve(entryUUID, field string) (string, error) {
+	s, err := d.ResolveText(entryUUID, field)
+	var missing *FieldMissingError
+	if !errors.As(err, &missing) {
+		return s, err
+	}
+	// An attachment whose Key matches the field name.
+	for _, ref := range d.findEntry(entryUUID).Binaries {
+		if ref.Name != field {
+			continue
+		}
+		bin := d.db.FindBinary(ref.Value.ID)
+		if bin == nil {
+			return "", ErrEntryNotFound
+		}
+		content, err := bin.GetContentBytes()
+		if err != nil {
+			return "", fmt.Errorf("keepass: read attachment %q: %w", field, err)
+		}
+		if len(content) == 0 {
+			return "", ErrFieldEmpty
+		}
+		return string(content), nil
+	}
+	return "", err
+}
+
+// ResolveText is Resolve without the attachments.
+func (d *DB) ResolveText(entryUUID, field string) (string, error) {
 	e := d.findEntry(entryUUID)
 	if e == nil {
 		return "", ErrEntryNotFound
@@ -103,24 +131,6 @@ func (d *DB) Resolve(entryUUID, field string) (string, error) {
 			return "", ErrFieldEmpty
 		}
 		return v.Value.Content, nil
-	}
-	// An attachment whose Key matches the field name.
-	for _, ref := range e.Binaries {
-		if ref.Name != field {
-			continue
-		}
-		bin := d.db.FindBinary(ref.Value.ID)
-		if bin == nil {
-			return "", ErrEntryNotFound
-		}
-		content, err := bin.GetContentBytes()
-		if err != nil {
-			return "", fmt.Errorf("keepass: read attachment %q: %w", field, err)
-		}
-		if len(content) == 0 {
-			return "", ErrFieldEmpty
-		}
-		return string(content), nil
 	}
 	return "", &FieldMissingError{Field: field}
 }

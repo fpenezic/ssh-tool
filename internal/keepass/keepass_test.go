@@ -160,3 +160,20 @@ func TestBrowseListsEntry(t *testing.T) {
 		t.Fatalf("custom keys wrong: %v", found.CustomKeys)
 	}
 }
+
+// An attachment is a field only where one is asked for (a key file), not for
+// the fields of a one-time code.
+func TestResolveTextSkipsAttachments(t *testing.T) {
+	raw, uuid := buildKDBX(t, "m")
+	db, err := Open(raw, nil, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing *FieldMissingError
+	if s, err := db.ResolveText(uuid, "id_ed25519"); !errors.As(err, &missing) {
+		t.Errorf("attachment: %q, %v", s, err)
+	}
+	if s, err := db.ResolveText(uuid, "PrivateKey"); err != nil || s == "" {
+		t.Errorf("text field: %q, %v", s, err)
+	}
+}

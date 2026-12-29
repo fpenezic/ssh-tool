@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -48,13 +49,36 @@ func (f keepassFetcher) Fetch(kdb store.KeepassDatabase, etagIn string) (data []
 	}
 }
 
-func (f keepassFetcher) fetchWebDAV(kdb store.KeepassDatabase, etagIn string) ([]byte, string, bool, error) {
-	pass := ""
-	if ref := kdb.RemoteConfig["password_ref"]; ref != "" {
-		if pw, ok, _ := f.a.vault.Get(ref); ok {
-			pass = pw
+// remoteSecrets reads the secrets kdb is fetched with. The registration is
+// looked at again under the lock an edit holds from its first secret to its
+// row: a new password is never read for the old address.
+func (f keepassFetcher) remoteSecrets(kdb store.KeepassDatabase, refs ...string) ([]string, error) {
+	f.a.secretEditMu.Lock()
+	defer f.a.secretEditMu.Unlock()
+	now, err := f.a.db.GetKeepassDatabase(kdb.ID)
+	if err != nil {
+		return nil, err
+	}
+	if now.Source != kdb.Source || now.URL != kdb.URL || !maps.Equal(now.RemoteConfig, kdb.RemoteConfig) {
+		return nil, keepass.ErrChanged
+	}
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		if acct := kdb.RemoteConfig[r]; acct != "" {
+			if v, ok, _ := f.a.vault.Get(acct); ok {
+				out[i] = v
+			}
 		}
 	}
+	return out, nil
+}
+
+func (f keepassFetcher) fetchWebDAV(kdb store.KeepassDatabase, etagIn string) ([]byte, string, bool, error) {
+	secrets, err := f.remoteSecrets(kdb, "password_ref")
+	if err != nil {
+		return nil, "", false, err
+	}
+	pass := secrets[0]
 	req, err := http.NewRequest("GET", kdb.URL, nil)
 	if err != nil {
 		return nil, "", false, err
@@ -85,17 +109,11 @@ func (f keepassFetcher) fetchWebDAV(kdb store.KeepassDatabase, etagIn string) ([
 }
 
 func (f keepassFetcher) fetchSFTP(kdb store.KeepassDatabase) ([]byte, string, bool, error) {
-	pass, keyPEM, keyPass := "", "", ""
-	if ref := kdb.RemoteConfig["password_ref"]; ref != "" {
-		pass, _, _ = f.a.vault.Get(ref)
+	secrets, err := f.remoteSecrets(kdb, "password_ref", "key_ref", "key_pass_ref")
+	if err != nil {
+		return nil, "", false, err
 	}
-	if ref := kdb.RemoteConfig["key_ref"]; ref != "" {
-		keyPEM, _, _ = f.a.vault.Get(ref)
-	}
-	if ref := kdb.RemoteConfig["key_pass_ref"]; ref != "" {
-		keyPass, _, _ = f.a.vault.Get(ref)
-	}
-	methods, err := sshlayer.InlineAuthMethods(pass, keyPEM, keyPass)
+	methods, err := sshlayer.InlineAuthMethods(secrets[0], secrets[1], secrets[2])
 	if err != nil {
 		return nil, "", false, fmt.Errorf("keepass sftp auth: %w", err)
 	}
