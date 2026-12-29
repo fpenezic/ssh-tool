@@ -223,6 +223,25 @@ func TestLocalFileCaughtHalfSaved(t *testing.T) {
 	if _, err := m.Refresh(kdb.ID); err == nil {
 		t.Error("a refresh hides the error")
 	}
+	if err := os.Rename(path, path+".good"); err != nil {
+		t.Fatal(err)
+	}
+	write(blob)
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	// The very file that is open comes back: the failure in between is over.
+	if err := os.Rename(path, path+".good"); err != nil {
+		t.Fatal(err)
+	}
+	write(blob[:len(blob)/2])
+	stale("another one in its place")
+	if err := os.Rename(path+".good", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh, err := m.Resolve(ref); fresh != FreshLocal || err != nil || !m.open[kdb.ID].failingSince.IsZero() {
+		t.Errorf("back again: %q %v", fresh, err)
+	}
 	write(blob)
 	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {
 		t.Errorf("saved: %q %q %v", s, fresh, err)
