@@ -151,10 +151,15 @@ func (v *Vault) findCipher(id string) *cipherItem {
 // as one of the item's own fields.
 const customPrefix = "custom:"
 
+// needsPrefix: the custom field's name alone would mean something else.
+func needsPrefix(name string) bool {
+	n := normalizeField(name)
+	return n == FieldPassword || n == FieldUsername || n == FieldPrivateKey || n == "totp" || strings.HasPrefix(n, customPrefix)
+}
+
 // customRef is what a picker saves for the custom field called name.
 func customRef(name string) string {
-	switch n := normalizeField(name); {
-	case n == FieldPassword, n == FieldUsername, n == FieldPrivateKey, n == "totp", strings.HasPrefix(n, customPrefix):
+	if needsPrefix(name) {
 		return customPrefix + name
 	}
 	return name
@@ -216,7 +221,8 @@ func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	case FieldPassword, FieldUsername, FieldPrivateKey, FieldTotp:
 		enc = it.ownField(field)
 	default:
-		if name, ok := strings.CutPrefix(field, customPrefix); ok {
+		// "custom:x" itself was saved before there was a prefix.
+		if name, ok := strings.CutPrefix(field, customPrefix); ok && needsPrefix(name) {
 			enc = it.customField(name)
 			break
 		}

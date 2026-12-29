@@ -1029,6 +1029,7 @@ func TestForwardStaysWithItsConnection(t *testing.T) {
 	r := newRig(t, 10)
 	done := make(chan result, 1)
 	go func() {
+		defer close(done) // also when the shell does not start
 		done <- r.sh("ssh -N -L ./fwd:10.0.0.9:22 app1 & p=$!; while [ ! -e over ]; do sleep 0.1; done; kill $p")
 	}()
 	defer func() {

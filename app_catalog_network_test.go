@@ -116,10 +116,12 @@ func TestSavedQuickConnectOwnsItsSession(t *testing.T) {
 	}
 }
 
-// A web bookmark has no jump hosts, and a bastion on a slot nobody bound yet
-// is still followed after the slot is.
+// A bastion without a network, or on a slot nobody bound yet, is still
+// followed when it gets one. A web bookmark has no jump hosts and a typed hop
+// nothing to follow: both keep "no network".
 func TestLocalisedNetworkOfBookmarksAndUnboundSlots(t *testing.T) {
-	for _, web := range []bool{true, false} {
+	for _, kind := range []string{"web", "unbound", "none", "typed"} {
+		web := kind == "web" || kind == "typed" // keep their ""
 		ca := newCatalogApp(t)
 		a := ca.a
 		np, err := a.db.CreateNetworkProfile("office", `{"kind":"wireguard"}`)
@@ -127,16 +129,23 @@ func TestLocalisedNetworkOfBookmarksAndUnboundSlots(t *testing.T) {
 			t.Fatal(err)
 		}
 		net, proto := np.ID, "web"
-		if !web {
+		if kind != "web" {
 			net, proto = "cat-unbound:"+ca.cat.ID+"/s9", "ssh"
+		}
+		if kind == "none" {
+			net = ""
 		}
 		edge, err := a.db.CreateConnection(store.NewConnection{Name: "edge", Hostname: "edge.example.com", Overrides: store.InheritableSettings{NetworkProfileID: &net}})
 		if err != nil {
 			t.Fatal(err)
 		}
+		var hop any = edge.ID
+		if kind == "typed" {
+			hop = nil
+		}
 		if err := a.db.WithCatalogWriter(func(tx *sql.Tx) error {
 			_, err := tx.Exec(`UPDATE connections SET protocol = ?, overrides_json =
-				json_object('network_profile_id', '', 'jump_host', json_object('kind', 'chain', 'chain', json_object('hostname', '', 'connection_id', ?))) WHERE id = ?`, proto, edge.ID, ca.connID)
+				json_object('network_profile_id', '', 'jump_host', json_object('kind', 'chain', 'chain', json_object('hostname', 'gw.example.com', 'connection_id', ?))) WHERE id = ?`, proto, hop, ca.connID)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -151,10 +160,10 @@ func TestLocalisedNetworkOfBookmarksAndUnboundSlots(t *testing.T) {
 		}
 		got := c.Overrides.NetworkProfileID
 		if web && (got == nil || *got != "") {
-			t.Errorf("the bookmark opens through %v", got)
+			t.Errorf("%s: network %v, want none", kind, got)
 		}
 		if !web && got != nil {
-			t.Errorf("the copy no longer follows its bastion: %q", *got)
+			t.Errorf("%s: the copy no longer follows its bastion: %q", kind, *got)
 		}
 	}
 }

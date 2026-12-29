@@ -153,3 +153,21 @@ func TestNetworkChangedDuringLogin(t *testing.T) {
 		t.Errorf("%v, server got: %s", err, slow.seen())
 	}
 }
+
+// The same for a credential of another machine, whose value is cached under
+// that machine's server id: the old server's value does not come back.
+func TestServerChangedForAnotherMachinesCredential(t *testing.T) {
+	m, srv := newTestManager(t, &fakeInfisical{secretVal: "from-A"})
+	ref := store.InfisicalRef{ServerID: "of-another-machine", ProjectID: "p", Environment: "prod", SecretPath: "/", Key: "K"}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	srv.ServerURL = "http://127.0.0.1:1" // answers nothing
+	if _, err := m.store.UpdateInfisicalServer(srv); err != nil {
+		t.Fatal(err)
+	}
+	m.DeleteCache(srv.ID)
+	if v, _, err := m.Resolve(ref); err == nil {
+		t.Errorf("got %q of the server before the edit", v)
+	}
+}

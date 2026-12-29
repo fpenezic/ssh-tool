@@ -301,10 +301,13 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	}
 	m.mu.Unlock()
 
-	keep := func() error {
+	keep := func(do func() error) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.current(kdb.ID, gen, dgen)
+		if err := m.current(kdb.ID, gen, dgen); err != nil {
+			return err
+		}
+		return do()
 	}
 	raw, fresh, err := m.loadBytes(kdb, force || have, keep)
 	if errors.Is(err, ErrChanged) {
@@ -345,9 +348,9 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 // loadBytes returns the encrypted .kdbx bytes and their freshness. For local
 // sources it reads the file. For remote sources it fetches (conditional GET
 // when recheck is set and an ETag exists), falling back to the on-disk cache.
-// An answer that comes when keep refuses is not cached: the database was
-// edited or the vault locked meanwhile.
-func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func() error) ([]byte, Freshness, error) {
+// keep runs what stores the answer, or refuses: the database was edited or
+// the vault locked meanwhile.
+func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func(do func() error) error) ([]byte, Freshness, error) {
 	if kdb.Source == store.KeepassLocal {
 		b, err := os.ReadFile(kdb.Path)
 		if err != nil {
@@ -364,7 +367,7 @@ func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func()
 	if errors.Is(err, ErrChanged) {
 		return nil, "", err
 	}
-	if err := keep(); err != nil {
+	if err := keep(func() error { return nil }); err != nil {
 		return nil, "", err
 	}
 	if err != nil {
@@ -382,7 +385,7 @@ func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func()
 		_ = m.store.TouchKeepassFetch(kdb.ID, time.Now().Unix(), etagOut)
 		return cached, FreshCached, nil
 	}
-	if err := m.writeCache(kdb.ID, data); err != nil {
+	if err := keep(func() error { return m.writeCache(kdb.ID, data) }); err != nil {
 		return nil, "", err
 	}
 	_ = m.store.TouchKeepassFetch(kdb.ID, time.Now().Unix(), etagOut)
@@ -442,8 +445,8 @@ func (m *Manager) writeCache(dbID string, data []byte) error {
 // DeleteCache removes a database's cached bytes (called when the database is
 // deregistered).
 func (m *Manager) DeleteCache(dbID string) {
-	_ = os.Remove(m.cachePath(dbID))
 	m.mu.Lock()
+	_ = os.Remove(m.cachePath(dbID)) // under the lock that writes it (loadBytes)
 	delete(m.open, dbID)
 	if m.dbGen == nil {
 		m.dbGen = map[string]uint64{}

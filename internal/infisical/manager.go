@@ -198,7 +198,7 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 	if ferr != nil {
 		// ErrVaultLocked also means "this server's key is not stored here":
 		// only a lock, or an edit of the server that was asked, stops it.
-		if m.generation() != gen || !m.secrets.Unlocked() || srv != nil && errors.Is(ferr, errChanged) {
+		if m.generation() != gen || !m.secrets.Unlocked() || errors.Is(ferr, errChanged) {
 			return "", "", ferr
 		}
 		if cached, cerr := m.readCache(ref); cerr == nil {
@@ -210,7 +210,7 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 		return "", "", err
 	}
 	// Best-effort seal for the next outage.
-	_ = m.writeCache(ref, val)
+	_ = m.writeCache(ref, srv.ID, val)
 	_ = m.store.TouchInfisicalUsed(srv.ID, time.Now().Unix())
 	return val, FreshFetched, nil
 }
@@ -246,6 +246,12 @@ func (m *Manager) fetchFromAnyServer(ctx context.Context, ref store.InfisicalRef
 			// stored": only a vault that really locked stops the search.
 			if errors.Is(err, ErrVaultLocked) && !m.secrets.Unlocked() {
 				return nil, "", err // locked meanwhile: not a reason to ask the next server
+			}
+			if errors.Is(err, errChanged) {
+				if servers[i].ID == prev {
+					return nil, "", err // the cached value is this one's
+				}
+				err = fmt.Errorf("%s was changed meanwhile", servers[i].Name)
 			}
 			lastErr = err
 			continue
@@ -308,6 +314,9 @@ func (m *Manager) Browse(serverID string) ([]GroupInfo, error) {
 		g := GroupInfo{ProjectID: p.ID, Name: p.Name}
 		for _, env := range p.Environments {
 			secrets, serr := m.listSecretsRetry(ctx, cl, *srv, token, p.ID, env.Slug, "/")
+			if errors.Is(serr, errChanged) || errors.Is(serr, ErrVaultLocked) {
+				return nil, serr
+			}
 			if serr != nil {
 				// A project the identity can list but not read secrets in: show
 				// the environment empty rather than failing the whole browse.
@@ -331,14 +340,14 @@ func (m *Manager) DeleteCache(serverID string) {
 	m.mu.Lock()
 	delete(m.tokens, serverID)
 	m.mu.Unlock()
-	// Remove every cache file for this server (prefix serverID+"-").
+	// Every file of this server, and those it answered under the id another
+	// machine knows it by (cachePath).
 	entries, err := os.ReadDir(m.cacheDir)
 	if err != nil {
 		return
 	}
-	prefix := serverID + "-"
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), prefix) {
+		if strings.HasPrefix(e.Name(), serverID+"-") || strings.HasSuffix(e.Name(), "."+serverID+".sealed") {
 			_ = os.Remove(filepath.Join(m.cacheDir, e.Name()))
 		}
 	}
@@ -444,13 +453,23 @@ func (m *Manager) relogin(ctx context.Context, srv store.InfisicalServer) (strin
 
 // ---- last-known-value cache (sealed) ----
 
-func (m *Manager) cachePath(ref store.InfisicalRef) string {
+// cachePath is the file of a ref's last value. A server that answers for an id
+// it does not have here (another machine's) is named at the end.
+func (m *Manager) cachePath(ref store.InfisicalRef, answeredBy string) string {
 	h := sha256.Sum256([]byte(ref.ProjectID + "\x00" + ref.Environment + "\x00" + normPath(ref.SecretPath) + "\x00" + ref.Key))
-	return filepath.Join(m.cacheDir, ref.ServerID+"-"+hex.EncodeToString(h[:8])+".sealed")
+	by := ""
+	if answeredBy != ref.ServerID {
+		by = "." + answeredBy
+	}
+	return filepath.Join(m.cacheDir, ref.ServerID+"-"+hex.EncodeToString(h[:8])+by+".sealed")
 }
 
 func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
-	sealed, err := os.ReadFile(m.cachePath(ref))
+	path := m.cachePath(ref, ref.ServerID)
+	if from, err := filepath.Glob(m.cachePath(ref, "*")); err == nil && len(from) > 0 {
+		path = from[0]
+	}
+	sealed, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -461,7 +480,7 @@ func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
 	return string(plain), nil
 }
 
-func (m *Manager) writeCache(ref store.InfisicalRef, value string) error {
+func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string) error {
 	if err := os.MkdirAll(m.cacheDir, 0o700); err != nil {
 		return err
 	}
@@ -469,5 +488,12 @@ func (m *Manager) writeCache(ref store.InfisicalRef, value string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.cachePath(ref), sealed, 0o600)
+	// One value per ref, whoever answered before.
+	_ = os.Remove(m.cachePath(ref, ref.ServerID))
+	if old, err := filepath.Glob(m.cachePath(ref, "*")); err == nil {
+		for _, p := range old {
+			_ = os.Remove(p)
+		}
+	}
+	return os.WriteFile(m.cachePath(ref, answeredBy), sealed, 0o600)
 }
