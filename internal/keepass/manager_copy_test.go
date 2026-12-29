@@ -240,12 +240,16 @@ func TestLocalFileCaughtHalfSaved(t *testing.T) {
 	// Changing as we look, by a clock an hour off.
 	write(blob[:len(blob)/2])
 	touch(-time.Hour)
+	saved := make(chan error, 1)
 	go func() {
 		time.Sleep(savePause * 3 / 2)
-		_ = os.WriteFile(path, blob[:len(blob)*2/3], 0o600)
-		_ = os.Chtimes(path, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
+		at := time.Now().Add(-time.Hour)
+		saved <- errors.Join(os.WriteFile(path, blob[:len(blob)*2/3], 0o600), os.Chtimes(path, at, at))
 	}()
 	stale("being saved")
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Refresh(kdb.ID); err == nil {
 		t.Error("a refresh hides the error")
 	}
