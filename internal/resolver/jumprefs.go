@@ -164,7 +164,7 @@ const maxJumpHops = 16
 // place; the stored chain it pointed to is never modified.
 //
 // When the first hop comes from a reference and rs has no network profile
-// of its own, the referenced connection's profile is used: the first hop
+// of its own (nor is set to Direct), the referenced connection's profile is used: the first hop
 // is where the network profile applies, and a bastion that is only
 // reachable over a VPN needs it whoever jumps through it.
 func ExpandJumpRefs(rs *store.ResolvedSettings, selfID string, folders []store.Folder, lookup ConnLookup) error {
@@ -196,7 +196,7 @@ func ExpandJumpRefs(rs *store.ResolvedSettings, selfID string, folders []store.F
 	if err := checkEmptyHops(rs.JumpHost); err != nil {
 		return err
 	}
-	if rs.NetworkProfileID == nil && firstNet != nil {
+	if rs.NetworkProfileID == nil && !rs.NetworkDirect && firstNet != nil {
 		rs.NetworkProfileID = firstNet
 	}
 	return nil
@@ -286,7 +286,7 @@ func expandChain(spec *store.JumpHostSpec, path, owner map[string]bool, folders 
 		// first hop needs - but only if R supplies that first hop.
 		if len(hops) == 0 {
 			firstNet = rs.NetworkProfileID
-			if firstNet == nil {
+			if firstNet == nil && !rs.NetworkDirect {
 				firstNet = subNet
 			}
 		}

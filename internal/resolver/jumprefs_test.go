@@ -359,3 +359,36 @@ func TestJumpRefTakesCredentialDefaultUser(t *testing.T) {
 		}
 	}
 }
+
+// Direct is a choice, not a missing one: neither a connection set to it (or
+// inheriting it) nor a bastion set to it on the way takes a profile from the
+// hops behind it.
+func TestDirectDoesNotAdoptABastionsProfile(t *testing.T) {
+	folder := store.Folder{ID: "f", Name: "f", Settings: store.InheritableSettings{NetworkProfileID: ptr("")}}
+	folders := []store.Folder{folder}
+	edge := conn("edge", nil, "edge.example.com", store.InheritableSettings{NetworkProfileID: ptr("wg-1")})
+	mid := conn("mid", nil, "mid.example.com", store.InheritableSettings{NetworkProfileID: ptr(""), JumpHost: refChain("edge")})
+	midUnset := conn("mid2", nil, "mid2.example.com", store.InheritableSettings{JumpHost: refChain("edge")})
+	conns := []store.Connection{edge, mid, midUnset}
+	for name, tc := range map[string]struct {
+		c    store.Connection
+		want string
+	}{
+		"set on the connection": {conn("t1", nil, "t.example.com", store.InheritableSettings{NetworkProfileID: ptr(""), JumpHost: refChain("edge")}), ""},
+		"inherited":             {conn("t2", ptr("f"), "t.example.com", store.InheritableSettings{JumpHost: refChain("edge")}), ""},
+		"set on the bastion":    {conn("t3", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid")}), ""},
+		"unset all the way":     {conn("t4", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid2")}), "wg-1"},
+	} {
+		rs := ResolveWith(tc.c, folders)
+		if err := ExpandJumpRefs(&rs, tc.c.ID, folders, LookupFrom(conns)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := ""
+		if rs.NetworkProfileID != nil {
+			got = *rs.NetworkProfileID
+		}
+		if got != tc.want {
+			t.Errorf("%s: profile %q, want %q", name, got, tc.want)
+		}
+	}
+}

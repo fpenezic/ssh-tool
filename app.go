@@ -1478,31 +1478,9 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 		return nil, err
 	}
 
-	// Per-attempt credential override for dynamic entries.
-	if overrideCredentialID != "" {
-		oc := overrideCredentialID
-		settings.AuthRef = &oc
-		settings.PasswordOverride = nil
-	}
-
-	if overrideUsername != "" {
-		ou := overrideUsername
-		settings.Username = &ou
-	}
-	if overridePassword != "" {
-		op := overridePassword
-		settings.PasswordOverride = &op
-	}
-
-	// Per-connection password override doesn't apply (no row). Inherit
-	// cascade still resolves credentials from the folder chain. No configured
-	// auth no longer fails fast: the SSH layer's interactive prompt fallback
-	// (sshlayer.InteractiveAuthHook) asks at connect time instead.
-	if settings.Username == nil && settings.AuthRef != nil {
-		if cred, err2 := a.db.GetCredential(*settings.AuthRef); err2 == nil && cred.DefaultUsername != nil {
-			settings.Username = cred.DefaultUsername
-		}
-	}
+	// No configured auth does not fail here: the SSH layer's interactive
+	// prompt fallback (sshlayer.InteractiveAuthHook) asks at connect time.
+	a.oneShotLogin(&settings, overrideCredentialID, overrideUsername, overridePassword)
 
 	connectionID := syntheticConn.ID
 	a.resetDebug(connectionID)
@@ -1626,8 +1604,40 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	if store.IsDynSessionKey(connectionID) {
 		a.forwardsAutoStartFor(connectionID, sess.ID, false, nil, nil)
 	}
-	audit(sess.ID, &settings)
+	audit(sess.ID, endpointSettings(&settings, sess))
 	return &SshConnectResult{SessionID: sess.ID, NetworkVia: a.wgTrackSession(sess, &settings)}, nil
+}
+
+// oneShotLogin lays a login picked for one connect over the resolved one,
+// each part on its own ("" keeps what is resolved). It is for the target
+// alone: a jump host without a login of its own keeps what it inherits from
+// Username and AuthRef, which stay the saved ones. A user nobody configured
+// comes from the credential that signs in (an imported one carries it).
+func (a *App) oneShotLogin(settings *store.ResolvedSettings, credentialID, username, password string) {
+	configured := settings.Username != nil
+	if !configured && settings.AuthRef != nil {
+		if cred, err := a.db.GetCredential(*settings.AuthRef); err == nil && cred.DefaultUsername != nil {
+			settings.Username = cred.DefaultUsername
+		}
+	}
+	if credentialID != "" {
+		settings.TargetAuthRef = &credentialID
+		// The saved password belongs to the saved login.
+		settings.PasswordOverride = nil
+		if !configured {
+			user := "" // asked for, when the credential names none either
+			if cred, err := a.db.GetCredential(credentialID); err == nil && cred.DefaultUsername != nil {
+				user = *cred.DefaultUsername
+			}
+			settings.TargetUser = &user
+		}
+	}
+	if username != "" {
+		settings.TargetUser = &username
+	}
+	if password != "" {
+		settings.PasswordOverride = &password
+	}
 }
 
 // endpointSettings is s with the login user the session actually
@@ -4027,21 +4037,6 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// as how THIS session runs.
 	settings.TunnelOnly = tunnel
 
-	// Per-attempt credential override. We swap settings.AuthRef
-	// before any of the downstream code reads it. The override
-	// applies to the target hop only - jump hosts keep their
-	// inherited credentials so the user doesn't accidentally
-	// expose a temp credential to bastions in the chain.
-	if overrideCredentialID != "" {
-		oc := overrideCredentialID
-		settings.AuthRef = &oc
-		// Clear PasswordOverride so the override credential's
-		// auth methods run cleanly - mixing the two would
-		// double-attempt and could harvest the password against
-		// a honeypot.
-		settings.PasswordOverride = nil
-	}
-
 	// Load the raw connection to access fields that live outside the
 	// inheritable settings (password_vault_key, icon, etc.).
 	rawConn, connErr := a.db.GetConnection(connectionID)
@@ -4052,7 +4047,8 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	}
 
 	// Resolve per-connection password override from the vault.
-	// Skip when a credential override is in effect (see above).
+	// Skip when a credential override is in effect: mixing the two would
+	// double-attempt and could harvest the password against a honeypot.
 	if overrideCredentialID == "" && connErr == nil && rawConn.PasswordVaultKey != nil {
 		if pass, ok, _ := a.vault.Get(*rawConn.PasswordVaultKey); ok && pass != "" {
 			settings.PasswordOverride = &pass
@@ -4074,21 +4070,6 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		defer func() { _, _ = endPrompt() }()
 	}
 
-	// One-shot username override (advanced UI). Empty value means
-	// "leave whatever is resolved".
-	if overrideUsername != "" {
-		ou := overrideUsername
-		settings.Username = &ou
-	}
-	// One-shot password override. Plain text from the UI - never
-	// persisted. Wins over any credential password methods (the
-	// SSH layer appends password override last in auth method
-	// list, so key auth still runs first if a credential is set).
-	if overridePassword != "" {
-		op := overridePassword
-		settings.PasswordOverride = &op
-	}
-
 	// No configured auth used to fail fast here. It no longer does: the SSH
 	// layer offers an interactive keyboard-interactive / password fallback on
 	// the target hop (sshlayer.InteractiveAuthHook, wired in initAuthPrompts),
@@ -4096,13 +4077,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// refused. The layer still errors cleanly if the server offers no method the
 	// prompt can satisfy.
 
-	// If no username resolved from folder/connection tree, fall back to the
-	// credential's default_username (useful for imported credentials).
-	if settings.Username == nil && settings.AuthRef != nil {
-		if cred, err2 := a.db.GetCredential(*settings.AuthRef); err2 == nil && cred.DefaultUsername != nil {
-			settings.Username = cred.DefaultUsername
-		}
-	}
+	a.oneShotLogin(settings, overrideCredentialID, overrideUsername, overridePassword)
 	a.resetDebug(connectionID)
 	sink := wailsSink{app: a, connectionID: connectionID}
 	// Resolve the user-configurable connect timeout (app-wide setting,
@@ -6131,6 +6106,14 @@ func (a *App) ForwardsStart(forwardID, sessionID string) (*sshlayer.ForwardStatu
 
 // startByHand starts a forward and books it with the tunnel it runs in.
 func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*sshlayer.ForwardStatus, error) {
+	// localhost in a forward is the server it was saved for: started in
+	// another connection's session it would lead to that one's.
+	a.metaMu.Lock()
+	owner := a.sessionMeta[sess.ID].connectionID
+	a.metaMu.Unlock()
+	if owner != spec.ConnectionID {
+		return nil, errors.New("this forward belongs to another connection than the open session; start it from its own Forwards")
+	}
 	booked := a.tunnelForwardStarting(spec.ConnectionID, spec.ID, sess.ID)
 	st, err := a.startForwardFor(sess, spec, false)
 	if err = booked(err); err != nil {
