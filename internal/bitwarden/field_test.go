@@ -39,7 +39,7 @@ func TestCustomFieldNamedLikeAnOwnOne(t *testing.T) {
 	}
 	// As saved before the list told them apart: the spelling did.
 	for ref, want := range map[string]string{"TOTP": "custom-totp", "Password": "custom-pw", "totp": "custom-totp",
-		"password": "own-pw", "": "own-pw", "username": "root", "api KEY": "custom-api", FieldTotp: "SEED"} {
+		"password": "own-pw", "": "own-pw", "username": "root", "api KEY": "custom-api", "custom:x": "custom-x", FieldTotp: "SEED"} {
 		if got, err := v.Resolve("c-names", ref); err != nil || got != want {
 			t.Errorf("saved %q gives %q, %v; want %q", ref, got, err, want)
 		}

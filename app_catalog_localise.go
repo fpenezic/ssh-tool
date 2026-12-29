@@ -72,30 +72,10 @@ func (a *App) CatalogCopyToLocal(kind, id, targetFolderID string) (*store.Locali
 	if kind != "folders" && kind != "connections" {
 		return nil, fmt.Errorf("only folders and connections can be copied")
 	}
-	folders, err := a.db.ListFolders()
+	res, copied, err := a.copyToLocal(kind, id, targetFolderID)
 	if err != nil {
 		return nil, err
 	}
-	var inherited any
-	if kind == "folders" {
-		inherited = resolver.EffectiveFolderSettings(id, folders)
-	} else {
-		c, err := a.db.GetConnection(id)
-		if err != nil {
-			return nil, err
-		}
-		inherited = resolver.EffectiveOverrides(*c, folders)
-	}
-	b, err := json.Marshal(inherited)
-	if err != nil {
-		return nil, err
-	}
-	nets := a.adoptedNetworks()
-	res, copied, err := a.db.CopyCatalogRows(store.CopySource{Kind: kind, ID: id, Inherited: string(b)}, targetFolderID)
-	if err != nil {
-		return nil, err
-	}
-	a.keepNetworks(nets, copied)
 	for _, cc := range copied {
 		res.PasswordsSkipped += a.copyConnectionSecrets(cc.From, cc.To)
 	}
@@ -104,11 +84,38 @@ func (a *App) CatalogCopyToLocal(kind, id, targetFolderID string) (*store.Locali
 	return res, nil
 }
 
+func (a *App) copyToLocal(kind, id, targetFolderID string) (*store.LocaliseResult, []store.CopiedConnection, error) {
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return nil, nil, err
+	}
+	var inherited any
+	if kind == "folders" {
+		inherited = resolver.EffectiveFolderSettings(id, folders)
+	} else {
+		c, err := a.db.GetConnection(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		inherited = resolver.EffectiveOverrides(*c, folders)
+	}
+	b, err := json.Marshal(inherited)
+	if err != nil {
+		return nil, nil, err
+	}
+	nets := a.adoptedNetworks()
+	res, copied, err := a.db.CopyCatalogRows(store.CopySource{Kind: kind, ID: id, Inherited: string(b)}, targetFolderID)
+	if err == nil {
+		a.keepNetworks(nets, copied)
+	}
+	return res, copied, err
+}
+
 // adoptedNetworks are the catalog connections whose network is "" and which
-// still go through the profile of a bastion in front of them, by id. On a
+// follow a bastion in front of them, by id, with the profile that gives them. On a
 // catalog's row that "" can be the publisher's "nothing set"
 // (resolver.ResolveWith); on a local one it is Direct. "" for a bastion
-// whose own network is a slot not bound here yet.
+// that has none, or whose own is a slot not bound here yet.
 func (a *App) adoptedNetworks() map[string]string {
 	out := map[string]string{}
 	conns, err := a.db.ListConnections(nil)
@@ -126,15 +133,22 @@ func (a *App) adoptedNetworks() map[string]string {
 			continue
 		}
 		rs, err := resolver.ResolveWithRefs(a.db, c, folders)
-		if err != nil || rs.NetworkProfileID == nil {
+		if err != nil || !firstHopIsRef(resolver.EffectiveOverrides(c, folders).JumpHost) {
 			continue
 		}
-		out[c.ID] = *rs.NetworkProfileID
-		if _, unbound := store.ParseCatalogRef(*rs.NetworkProfileID, ""); unbound {
-			out[c.ID] = ""
+		out[c.ID] = ""
+		if net := rs.NetworkProfileID; net != nil {
+			if _, unbound := store.ParseCatalogRef(*net, ""); !unbound {
+				out[c.ID] = *net
+			}
 		}
 	}
 	return out
+}
+
+// firstHopIsRef: the first hop is a saved bastion, whose network is taken over.
+func firstHopIsRef(j *store.JumpHostOverride) bool {
+	return j != nil && j.Kind == "chain" && j.Chain != nil && j.Chain.ConnectionID != nil
 }
 
 // keepNetworks writes nets onto the rows that became local (copied nil: the

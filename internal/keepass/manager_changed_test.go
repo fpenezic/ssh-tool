@@ -1,6 +1,7 @@
 package keepass
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -92,5 +93,38 @@ func TestFetchStartsOverOnAChangedRegistration(t *testing.T) {
 	}
 	if len(f.urls) != 2 || f.urls[1] != "https://b.example.com/x.kdbx" {
 		t.Errorf("fetched %q", f.urls)
+	}
+}
+
+// What the old address answered is not found by the new one when that is out
+// of reach.
+func TestEditedRegistrationDoesNotReadTheOldFile(t *testing.T) {
+	blob, uuid := smallKDBX(t, "m", "pw")
+	f := &gatedFetcher{blob: blob, reached: make(chan struct{}, 1), answer: make(chan struct{})}
+	m, db := newManagerForTest(t, &fakeSecrets{unlocked: true, master: "m"}, f)
+	kdb, err := db.CreateKeepassDatabase(store.KeepassDatabase{Name: "r", Source: store.KeepassWebDAV, URL: "https://a.example.com/x.kdbx", MasterRef: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.refuse = func(used store.KeepassDatabase) error {
+		if used.URL == "https://b.example.com/x.kdbx" {
+			return errors.New("out of reach")
+		}
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := m.Resolve(store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"})
+		done <- err
+	}()
+	<-f.reached
+	kdb.URL = "https://b.example.com/x.kdbx"
+	if _, err := db.UpdateKeepassDatabase(*kdb); err != nil {
+		t.Fatal(err)
+	}
+	m.DeleteCache(kdb.ID)
+	close(f.answer)
+	if err := <-done; err == nil {
+		t.Error("the old address's secret came back for the new one")
 	}
 }
