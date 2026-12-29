@@ -213,6 +213,15 @@ func (d *DB) ReplaceAndPruneIf(folderID string, entries []DynamicEntry, keep []s
 			return err
 		}
 	}
+	// A host linked or pinned while the refresh was fetching has a connection
+	// now: its row does not come back.
+	if _, err := tx.Exec(`
+		DELETE FROM dynamic_entries WHERE folder_id = ?1 AND (
+			external_id IN (SELECT external_id FROM pinned_dynamic_entries WHERE folder_id = ?1)
+			OR external_id IN (SELECT external_id FROM (`+linkSelect+` WHERE l.folder_id = ?1) WHERE local_id <> ''))`,
+		folderID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`
 		UPDATE dynamic_folders
 		SET last_pulled_at = ?, last_error = ''

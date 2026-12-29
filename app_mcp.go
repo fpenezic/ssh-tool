@@ -535,7 +535,7 @@ func (a *App) marksOf(id string) (marks mcpMarks, known bool) {
 		if e != nil { // a link or pin counts before the row, which can be back
 			a.dynSeen.Store(id, [2]string{e.FolderID, e.ExternalID})
 		}
-		cs, err := a.standsFor(id, there)
+		cs, err := a.standsFor(id, e, there)
 		if err != nil {
 			return allMarks, true
 		}
@@ -566,8 +566,9 @@ type dynConn struct {
 // standsFor is what an inventory host used in this run goes by now, all of it:
 // the connection it was linked, pinned or converted to, its row while it is
 // listed, or else what the app remembers of it and the folder it was in. A
-// linked host goes by its folder as well (linkedHostRefusal).
-func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.Connection, error) {
+// linked host goes by its folder as well (linkedHostRefusal), a listed one by
+// its row (nil when it has none).
+func (a *App) standsFor(id string, row *store.DynamicEntry, there func(store.Connection) bool) ([]store.Connection, error) {
 	v, ok := a.dynSeen.Load(id)
 	if !ok {
 		return nil, nil // never used in this run
@@ -598,6 +599,8 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 	}
 	if connID != "" {
 		a.dynMade.Store(host, dynConn{connID, linked}) // the link or pin can go before the session
+	} else if row != nil {
+		return []store.Connection{a.dynamicConnectionFor(row, "")}, nil
 	} else {
 		rows, err := a.db.ListDynamicEntries(host[0])
 		if err != nil {
@@ -617,10 +620,14 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 	if connID != "" {
 		c, err := a.db.GetConnection(connID)
 		if err == nil && c != nil {
+			cs := []store.Connection{*c}
 			if linked {
-				return []store.Connection{*c, inFolder}, nil
+				cs = append(cs, inFolder)
 			}
-			return []store.Connection{*c}, nil
+			if row != nil {
+				cs = append(cs, a.dynamicConnectionFor(row, ""))
+			}
+			return cs, nil
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
