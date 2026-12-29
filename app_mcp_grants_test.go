@@ -323,3 +323,45 @@ func TestMcpFactsOfAnotherMachine(t *testing.T) {
 		t.Errorf("%s, %v", s, err)
 	}
 }
+
+// A session of an inventory host goes by the connection the host was pinned
+// as, and its share ends when the host is gone.
+func TestMcpMarkOfAPinnedHost(t *testing.T) {
+	a := oneShotTestApp(t)
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "cloud"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "hetzner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{
+		{ID: "e1", ExternalID: "1", Name: "web-1", Hostname: "web-1.example.com"},
+		{ID: "e2", ExternalID: "2", Name: "web-2", Hostname: "web-2.example.com"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.sessionMeta["s1"] = sessionMetaEntry{connectionID: "dyn:e1"}
+	a.sessionMeta["s2"] = sessionMetaEntry{connectionID: "dyn:e2"}
+	c, err := a.PinDynamicEntry(PinDynamicEntryInput{EntryID: "e1", FolderID: f.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.ReplaceDynamicEntries(f.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.sessionMarked("s1"); m != 0 {
+		t.Errorf("pinned: %s", m)
+	}
+	if m := a.sessionMarked("s2"); m != markGone || parseMcpMarks(m.String()) != markGone {
+		t.Errorf("gone: %s", m)
+	}
+	ov, on := c.Overrides, true
+	ov.Sensitive = &on
+	if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.sessionMarked("s1"); m != markSensitive {
+		t.Errorf("marked after the pin: %q", m)
+	}
+}

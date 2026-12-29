@@ -464,7 +464,7 @@ func dollarTag(s string, i int) (string, bool) {
 		if c == '$' {
 			return s[i : j+1], true
 		}
-		if !isIdent(c) || (j == i+1 && unicode.IsDigit(c)) {
+		if s[j] < 0x80 && !isIdent(c) || (j == i+1 && unicode.IsDigit(c)) {
 			return "", false
 		}
 	}
@@ -902,7 +902,16 @@ func IsTxControl(engine, stmt string) bool {
 			return true
 		}
 		return false
+	case EngineMySQL:
+		// Without autocommit what follows waits for a COMMIT.
+		if leadKeyword(engine, stmt) == "SET" && strings.Contains(strings.ToUpper(stmt), "AUTOCOMMIT") {
+			return true
+		}
 	case EngineMSSQL:
+		if u := strings.ToUpper(codeOnly(engine, stmt)); !msRoutine(engine, stmt) &&
+			(strings.Contains(u, "IMPLICIT_TRANSACTIONS") || strings.Contains(u, "ANSI_DEFAULTS")) {
+			return true
+		}
 		words := w
 		if blockStmt(engine, stmt) && !msRoutine(engine, stmt) {
 			words = leadWords(engine, stmt, -1)

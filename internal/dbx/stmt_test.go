@@ -164,6 +164,16 @@ func TestIsTxControl(t *testing.T) {
 			t.Errorf("%q not transaction control", s)
 		}
 	}
+	for _, c := range [][2]string{
+		{EngineMySQL, "SET autocommit=0"},
+		{EngineMySQL, "SET sql_mode='', @@session.autocommit = 0"},
+		{EngineMSSQL, "SET IMPLICIT_TRANSACTIONS ON"},
+		{EngineMSSQL, "UPDATE t SET a = 1 SET ANSI_DEFAULTS ON"},
+	} {
+		if !IsTxControl(c[0], c[1]) {
+			t.Errorf("%s %q", c[0], c[1])
+		}
+	}
 	if IsTxControl(EnginePostgres, "SELECT 'BEGIN'") || IsTxControl(EngineMySQL, "UPDATE t SET a = 1") {
 		t.Error("ordinary statement taken for transaction control")
 	}
@@ -441,6 +451,7 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EnginePostgres, `SELECT U&"pg\005fterminate_backend"(1)`},
 		{EnginePostgres, "SELECT pg_catalog.pg_switch_wal()"},
 		{EnginePostgres, "SELECT $$x$$y$$, pg_reload_conf() AS b$$"},
+		{EnginePostgres, "SELECT $\u00e9$ ' $\u00e9$, pg_reload_conf(), $\u00e9$ ' $\u00e9$"},
 		{EnginePostgres, `SELECT 1E'\\', pg_reload_conf(), '`},
 		{EnginePostgres, "SELECT ts_rewrite('a'::tsquery, 'SELECT 1')"},
 		{EnginePostgres, "SELECT pg_try_advisory_lock(1)"},
