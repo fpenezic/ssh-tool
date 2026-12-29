@@ -68,14 +68,20 @@ type openState struct {
 	openedAt time.Time
 	fresh    Freshness
 	file     os.FileInfo // a local database's file, as it was when read
+	halfway  os.FileInfo // that file, later, when it was just saved and did not open
 }
 
-// unchanged reports that the file at path is the one st was read from.
-func (st *openState) unchanged(path string) bool {
+// isFile reports that the file at path is still the one looked at as fi.
+func isFile(path string, fi os.FileInfo) bool {
+	if fi == nil {
+		return false
+	}
 	now, err := os.Stat(path)
-	return err == nil && st.file != nil && os.SameFile(now, st.file) &&
-		now.ModTime().Equal(st.file.ModTime()) && now.Size() == st.file.Size()
+	return err == nil && os.SameFile(now, fi) && now.ModTime().Equal(fi.ModTime()) && now.Size() == fi.Size()
 }
+
+// justSaved: a file this young may still be on its way to the disk.
+func justSaved(fi os.FileInfo) bool { return time.Since(fi.ModTime()).Abs() < 30*time.Second }
 
 // Manager is concurrency-safe. resolve/open take the lock only around map
 // access and the (serialized) open of a given database.
@@ -311,8 +317,12 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		// copy serves on, marked stale. Looked at without m.mu: a network
 		// drive can take its time.
 		if kdb.Source == store.KeepassLocal {
-			if cur.unchanged(kdb.Path) {
+			if isFile(kdb.Path, cur.file) {
 				return reuse(FreshLocal)
+			}
+			// Tried a moment ago: every one of many logins would wait again.
+			if isFile(kdb.Path, cur.halfway) && justSaved(cur.halfway) {
+				return reuse(FreshStale)
 			}
 		} else if time.Since(cur.openedAt) < staleAfter {
 			return reuse(FreshCached)
@@ -345,18 +355,28 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	if kdb.Source == store.KeepassLocal && have && !force {
 		// Perhaps caught while it is being saved. Not for good, though: one
 		// that stays unreadable, or has another password now, is reported.
-		for try := 0; try < 3 && err != nil; try++ {
+		for try := 0; try < 3 && err != nil && justSaved(got.file); try++ {
 			time.Sleep(savePause)
+			if serr := still(); serr != nil {
+				return nil, serr
+			}
 			if again, lerr := m.loadBytes(kdb, false, still); lerr == nil {
 				got = again
 				db, err = Open(got.raw, keyFile, master)
 			}
 		}
-		if err != nil && time.Since(got.file.ModTime()) < 30*time.Second {
+		if err != nil && justSaved(got.file) {
+			m.mu.Lock()
+			cur.halfway = got.file
+			m.mu.Unlock()
 			return reuse(FreshStale)
 		}
 	}
 	if err != nil {
+		// With a password that was changed meanwhile it is no error of the file.
+		if serr := still(); serr != nil {
+			return nil, serr
+		}
 		return nil, err
 	}
 	m.mu.Lock()

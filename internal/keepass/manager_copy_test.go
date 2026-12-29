@@ -152,12 +152,29 @@ func TestLocalFileCaughtHalfSaved(t *testing.T) {
 	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshStale || err != nil {
 		t.Errorf("half saved: %q %q %v", s, fresh, err)
 	}
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(path, old, old); err != nil {
-		t.Fatal(err)
+	began := time.Now()
+	if _, fresh, err := m.Resolve(ref); fresh != FreshStale || err != nil || time.Since(began) > savePause {
+		t.Errorf("the next login: %q %v after %v", fresh, err, time.Since(began))
 	}
-	if _, _, err := m.Resolve(ref); err == nil {
-		t.Error("a file that stays unreadable is not reported")
+	// Changed under Settings while a login is trying: it starts over.
+	write(blob[:len(blob)/3])
+	go func() {
+		time.Sleep(savePause / 2)
+		m.DeleteCache(kdb.ID)
+		_ = os.WriteFile(path, blob, 0o600)
+	}()
+	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {
+		t.Errorf("edited meanwhile: %q %q %v", s, fresh, err)
+	}
+	write(blob[:len(blob)/2])
+	for _, off := range []time.Duration{-time.Hour, time.Hour} {
+		at := time.Now().Add(off)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := m.Resolve(ref); err == nil {
+			t.Errorf("a file that stays unreadable is not reported, saved %v from now", off)
+		}
 	}
 	write(blob)
 	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {
