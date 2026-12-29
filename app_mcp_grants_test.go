@@ -386,14 +386,17 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("marked", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
-	// A refresh that read the links before puts the linked host's row back.
+	// A refresh that read the links before does not put the linked host's row back.
 	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{
 		{ID: "linked", ExternalID: "x-linked", Name: "linked", Hostname: "linked.example.com"},
 		{ID: "back-2", ExternalID: "x-back", Name: "back", Hostname: "back.example.com"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want("row back", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
+	if e, err := a.db.GetDynamicEntry("linked"); err != nil || e != nil {
+		t.Errorf("the linked host is listed again: %v %v", e, err)
+	}
+	want("late refresh", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
 	// A refresh that misses the hosts takes the link and the disabled mark away;
 	// for the open sessions they count.
 	if err := a.db.ReplaceAndPruneIf(f.ID, nil, []string{}, ""); err != nil {
