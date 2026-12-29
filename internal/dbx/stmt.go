@@ -875,10 +875,18 @@ func codeOnly(engine, s string) string {
 	return b.String()
 }
 
-var (
-	myAutocommit   = regexp.MustCompile(`(?i)(?:@@|[\s,.])AUTOCOMMIT\s*:?=`)
-	msImplicitTran = regexp.MustCompile(`(?i)(?:^|[^A-Z_$#@])SET\s+(?:\w+\s*,\s*)*(?:IMPLICIT_TRANSACTIONS|ANSI_DEFAULTS)\s*(?:,\s*\w+\s*)*\s+ON\b`)
-)
+var msImplicitTran = regexp.MustCompile(`(?i)(?:^|[^A-Z_$#@])SET +(?:\w+ *, *)*(?:IMPLICIT_TRANSACTIONS|ANSI_DEFAULTS) *(?:, *\w+ *)* +ON\b`)
+
+// plainSpaces writes every kind of white space, control characters included, as
+// a space.
+func plainSpaces(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
 
 // IsTxControl reports a statement that opens or ends a transaction
 // (BEGIN, START, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE, ABORT). On
@@ -909,11 +917,12 @@ func IsTxControl(engine, stmt string) bool {
 		return false
 	case EngineMySQL:
 		// Without autocommit what follows waits for a COMMIT.
-		if leadKeyword(engine, stmt) == "SET" && myAutocommit.MatchString(codeOnly(engine, strings.ReplaceAll(stmt, "`", ""))) {
+		// Any mention counts: missed, the change would be lost without a word.
+		if leadKeyword(engine, stmt) == "SET" && strings.Contains(strings.ToUpper(stmt), "AUTOCOMMIT") {
 			return true
 		}
 	case EngineMSSQL:
-		if !msRoutine(engine, stmt) && msImplicitTran.MatchString(codeOnly(engine, stmt)) {
+		if !msRoutine(engine, stmt) && msImplicitTran.MatchString(plainSpaces(codeOnly(engine, stmt))) {
 			return true
 		}
 		words := w

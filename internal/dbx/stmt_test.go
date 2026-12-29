@@ -168,6 +168,9 @@ func TestIsTxControl(t *testing.T) {
 		{EngineMySQL, "SET autocommit=0"},
 		{EngineMySQL, "SET `autocommit` = 0"},
 		{EngineMySQL, "SET @@autocommit:=0"},
+		{EngineMySQL, "SET @`it's` = 1, autocommit = 0"},
+		{EngineMySQL, "SET /*!50000autocommit=0*/"},
+		{EngineMSSQL, "SET\u00a0IMPLICIT_TRANSACTIONS\vON"},
 		{EngineMSSQL, "SET ANSI_NULLS, ANSI_DEFAULTS, NOCOUNT ON"},
 		{EngineMySQL, "SET sql_mode='', @@session.autocommit = 0"},
 		{EngineMSSQL, "SET IMPLICIT_TRANSACTIONS ON"},
@@ -178,8 +181,6 @@ func TestIsTxControl(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{
-		{EngineMySQL, "SET @note = 'autocommit = 0'"},
-		{EngineMySQL, "SET @autocommit = 0"},
 		{EngineMSSQL, "INSERT INTO audit SELECT session_id, ansi_defaults FROM sys.dm_exec_sessions"},
 		{EngineMSSQL, "UPDATE t SET ansi_defaults = 1"},
 	} {

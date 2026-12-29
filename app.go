@@ -1085,6 +1085,7 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
+	a.dynMade.Store([2]string{in.FolderID, entry.ExternalID}, conn.ID)
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
 	// Only the row read above: a link made meanwhile (ErrLinkChanged) is
@@ -1221,7 +1222,11 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	// nothing. Links stay, as the folder row does.
 	stands := maps.Clone(made)
 	for ext := range pinned {
-		if id, err := a.db.PinnedConnectionFor(folderID, ext); err == nil && id != "" {
+		id, err := a.db.PinnedConnectionFor(folderID, ext)
+		if err != nil {
+			return 0, errors.Join(err, undo())
+		}
+		if id != "" {
 			stands[ext] = id
 		}
 	}
