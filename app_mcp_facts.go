@@ -537,7 +537,7 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 	}
 	kept := run.Results[:0:0]
 	gone := 0
-	hosts, err := a.inventoryHosts()
+	hosts, err := a.inventoryHosts(fid)
 	if err != nil {
 		return "", err
 	}
@@ -550,6 +550,9 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 		}
 		if slices.ContainsFunc(ids, func(id string) bool { return a.factsSensitiveSkip(id) != "" }) {
 			continue
+		}
+		if len(ids) == 1 {
+			r.ConnectionID = ids[0] // what the ignore lists here go by
 		}
 		kept = append(kept, r)
 	}
@@ -567,21 +570,38 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 	return string(b), err
 }
 
-// inventoryHosts lists the ids of all inventory hosts by name and address.
-func (a *App) inventoryHosts() (map[[2]string][]string, error) {
-	folders, err := a.db.ListDynamicFolders()
+// inventoryHosts lists the ids of the inventory hosts in a folder and below it,
+// by name and address. Only there: a host of the same name and address
+// elsewhere is another one, with marks of its own.
+func (a *App) inventoryHosts(folderID string) (map[[2]string][]string, error) {
+	folders, err := a.db.ListFolders()
 	if err != nil {
 		return nil, err
 	}
+	parent := map[string]string{}
+	for _, f := range folders {
+		if f.ParentID != nil {
+			parent[f.ID] = *f.ParentID
+		}
+	}
 	out := map[[2]string][]string{}
 	for _, f := range folders {
-		entries, err := a.db.ListDynamicEntries(f.FolderID)
+		id := f.ID
+		for guard := 0; id != "" && id != folderID && guard < 1000; guard++ {
+			id = parent[id]
+		}
+		if id != folderID {
+			continue
+		}
+		entries, err := a.db.ListDynamicEntries(f.ID)
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range entries {
-			k := [2]string{e.Name, e.Hostname}
-			out[k] = append(out[k], "dyn:"+e.ID)
+			if e.Hostname != "" {
+				k := [2]string{e.Name, e.Hostname}
+				out[k] = append(out[k], "dyn:"+e.ID)
+			}
 		}
 	}
 	return out, nil

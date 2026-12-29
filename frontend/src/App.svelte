@@ -979,10 +979,17 @@
     toast.err(`This local shell cannot use your connections: ${why}`);
   });
 
+  // A question closed without the user: the taskbar stays lit while another waits.
+  function attentionDone() {
+    if (mcpApprovalStore.pending || shareApprovalStore.pending || planApprovals.length || factsApprovals.length ||
+      authPromptStore.queue.length || hostKeyStore.queue.length || quitPromptCount !== null) return;
+    api.clearAttention().catch(() => {});
+  }
+
   // The connect behind a prompt was cancelled or the prompt timed out.
   EventsOn("auth_prompt_gone", (data: any) => {
     if (data?.prompt_id) authPromptStore.remove(data.prompt_id);
-    if (authPromptStore.queue.length === 0) api.clearAttention().catch(() => {});
+    attentionDone();
   });
 
   // Interactive keyboard-interactive / password prompt (server 2FA or a
@@ -1066,8 +1073,7 @@
     shareApprovalStore.drop(id);
     planApprovals = planApprovals.filter((p) => p.approval_id !== id);
     factsApprovals = factsApprovals.filter((f) => f.approval_id !== id);
-    if (!mcpApprovalStore.pending && !shareApprovalStore.pending && !planApprovals.length && !factsApprovals.length)
-      api.clearAttention().catch(() => {});
+    attentionDone();
   });
   // A run stored outside the dialog (gather_facts over MCP).
   EventsOn("fleet_facts_saved", (data: any) => {
