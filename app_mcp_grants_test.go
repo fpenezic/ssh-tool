@@ -360,7 +360,7 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.LinkDynamicEntry(f.ID, "x-linked", "linked", linked.ID); err != nil {
+	if _, err := a.DynamicEntryLink(f.ID, "linked", linked.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{{ID: "back-2", ExternalID: "x-back", Name: "back", Hostname: "back.example.com"}}); err != nil {
@@ -379,6 +379,18 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("marked", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
+	// A refresh that misses the hosts takes the link away; the disabled mark is
+	// remembered.
+	if err := a.db.ReplaceAndPruneIf(f.ID, nil, []string{"x-back"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := a.db.GetDynamicEntryLink(f.ID, "x-linked"); err != nil || l != nil {
+		t.Fatalf("the link is still there: %v %v", l, err)
+	}
+	want("missed", map[string]mcpMarks{"pinned": markSensitive, "linked": markSensitive, "back": markDisabled})
+	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{{ID: "back-3", ExternalID: "x-back", Name: "back", Hostname: "back.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &store.InheritableSettings{Sensitive: &on}}); err != nil {
 		t.Fatal(err)
 	}
@@ -410,5 +422,11 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	}
 	if m := a.sessionMarked("back"); m != markSensitive {
 		t.Errorf("converted: %q", m)
+	}
+	if err := a.db.DeleteFolder(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.sessionMarked("gone"); m == 0 {
+		t.Error("nothing left of the host, and no question")
 	}
 }
