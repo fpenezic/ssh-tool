@@ -40,6 +40,9 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 	isVar := func(i int) bool {
 		return i+1 < len(line) && (line[i+1] == '_' || line[i+1]|0x20 >= 'a' && line[i+1]|0x20 <= 'z')
 	}
+	if strings.ContainsAny(line, "\u2018\u2019\u201a\u201b\u201c\u201d\u201e") {
+		return nil, false // PowerShell takes these for quotes
+	}
 	for i := 0; i < len(line); i++ {
 		switch c := line[i]; c {
 		case ' ', '\t':

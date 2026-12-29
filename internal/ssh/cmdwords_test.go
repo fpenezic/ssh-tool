@@ -37,6 +37,8 @@ func TestShellSyntaxAsks(t *testing.T) {
 		"cat <",
 		"cat < < x",
 		"uniq data*",
+		"echo \"a\u201d ; rm x ; echo \u201cb\"",
+		"echo 'a\u2019 ; rm x ; echo \u2018b'",
 		`echo ^"a & echo b > c & rem ^"`,
 		"test -v 'a[$(touch pwn)]'",
 		"test -v 'a[$x]'",

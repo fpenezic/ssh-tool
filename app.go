@@ -130,6 +130,9 @@ type App struct {
 
 	metaMu      sync.Mutex
 	sessionMeta map[string]sessionMetaEntry
+	// pinnedAs: the connection an inventory host was pinned as, by its "dyn:" id.
+	// Sessions opened before keep that id, and go by the connection's marks.
+	pinnedAs sync.Map
 
 	// mcp holds the MCP bridge state (per-session grants + pending command
 	// approvals). See app_mcp.go. Nil-safe: initialised in initialise().
@@ -1079,6 +1082,7 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
+	a.pinnedAs.Store("dyn:"+in.EntryID, conn.ID)
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
 	// Only the row read above: a link made meanwhile (ErrLinkChanged) is

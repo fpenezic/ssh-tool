@@ -442,6 +442,7 @@ type mcpMarks uint8
 const (
 	markSensitive mcpMarks = 1 << iota
 	markDisabled
+	markGone // an inventory host whose settings, marks included, are not here
 )
 
 func (m mcpMarks) String() string {
@@ -452,13 +453,16 @@ func (m mcpMarks) String() string {
 	if m&markDisabled != 0 {
 		out = append(out, "disabled")
 	}
+	if m&markGone != 0 {
+		out = append(out, "gone from the inventory")
+	}
 	return strings.Join(out, " and ")
 }
 
 // parseMcpMarks reads what String wrote.
 func parseMcpMarks(s string) mcpMarks {
 	var m mcpMarks
-	for _, one := range []mcpMarks{markSensitive, markDisabled} {
+	for _, one := range []mcpMarks{markSensitive, markDisabled, markGone} {
 		if strings.Contains(s, one.String()) {
 			m |= one
 		}
@@ -502,10 +506,10 @@ func (a *App) sessionMarked(sessionID string) mcpMarks {
 
 // offLimits reports whether a saved connection or inventory host is marked
 // sensitive or disabled itself, whatever its jump chain.
-func (a *App) offLimits(id string) bool { return a.marksOf(id) != 0 }
+func (a *App) offLimits(id string) bool { return a.marksOf(id)&^markGone != 0 }
 
 // marksOf is the marks of a saved connection, inventory host or quick connect,
-// its folders' included. One that is not there has none; one that cannot be
+// its folders' included. A saved one that is not there has none; one that cannot be
 // read counts as having all.
 func (a *App) marksOf(id string) mcpMarks {
 	const unknown = markSensitive | markDisabled
@@ -522,7 +526,12 @@ func (a *App) marksOf(id string) mcpMarks {
 			return unknown
 		}
 		if e == nil {
-			return 0
+			if pinned, ok := a.pinnedAs.Load(id); ok {
+				if c, err := a.db.GetConnection(pinned.(string)); err == nil && c != nil {
+					return connMarks(*c, folders)
+				}
+			}
+			return markGone
 		}
 		return connMarks(a.dynamicConnectionFor(e, ""), folders)
 	}
