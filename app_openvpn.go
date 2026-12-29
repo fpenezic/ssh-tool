@@ -277,16 +277,18 @@ func (a *App) NetworkProfileUpdateOpenVPN(id string, in OpenVPNProfileInput) (*N
 	if err != nil {
 		return nil, err
 	}
+	// After the profile stopped naming it: the import above has already
+	// stored the new certificate, so the edit must not stop half way.
+	var keyErr error
+	if dropStaticKey {
+		keyErr = a.vault.Delete(ovpnStaticKeyVaultKey(id))
+	}
 	pairDone()
 	a.tunnelStop(id)
 	a.recordAudit("network.profile.update", id, map[string]string{"name": in.Name, "kind": kindOpenVPN})
 	EventsEmit("network_tunnel_changed", id)
-	// After the profile stopped naming it: the import above has already
-	// stored the new certificate, so the edit must not stop half way.
-	if dropStaticKey {
-		if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
-			return nil, fmt.Errorf("the profile is saved, but its old static key could not be removed from the vault: %w", err)
-		}
+	if keyErr != nil {
+		return nil, fmt.Errorf("the profile is saved, but its old static key could not be removed from the vault: %w", keyErr)
 	}
 	info := a.infoFor(*updated)
 	return &info, nil
