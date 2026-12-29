@@ -618,6 +618,7 @@ func (a *App) catalogSyncNow(id string, background bool) error {
 		_ = a.db.SetCatalogSyncState(id, "", nil, "")
 		a.setCatalogState(id, catStateOK, "")
 		if res.Upserted+res.Removed+res.Kept > 0 || res.Reset {
+			a.mcpSweepGrants()
 			EventsEmit("catalog_changed", map[string]any{"catalog_id": id, "result": res})
 		}
 	case errors.Is(err, catalog.ErrSignedOut):

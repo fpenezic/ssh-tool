@@ -102,9 +102,10 @@ var argsReadOnly = map[string]func(args []string) bool{
 	},
 	"ss":   func(a []string) bool { return !hasShortFlag(a, 'K', 'D') && !longOpt(a, "--kill", "--diag") },
 	"file": func(a []string) bool { return !hasShortFlag(a, 'C') && !longOpt(a, "--compile") },
-	"tree": func(a []string) bool { return !hasShortFlag(a, 'o') },
+	"tree": func(a []string) bool { return !hasShortFlag(a, 'o', 'R') },
 	"sar":  func(a []string) bool { return !hasShortFlag(a, 'o') },
-	"lsof": func(a []string) bool { return !hasShortFlag(a, 'D') }, // may write its device cache
+	"test": func(a []string) bool { return !anyArg(a, "-v", "-R") }, // both evaluate the name they are given
+	"lsof": func(a []string) bool { return !hasShortFlag(a, 'D') },  // may write its device cache
 	"rg":   func(a []string) bool { return !anyArgPrefix(a, "--pre", "--hostname-bin") },
 	"uniq": func(a []string) bool { return len(operands(a)) <= 1 }, // a 2nd operand is the output file
 	"xxd": func(a []string) bool {
@@ -196,7 +197,7 @@ func ipOptPrefix(opt, full string, min int) bool {
 // package tools only display options are known to be harmless.
 var subcommandArgs = map[string]func(args []string) bool{
 	"systemctl": func(a []string) bool { return !hasShortFlag(a, 'H') && !longOpt(a, "--host") }, // runs ssh
-	"kubectl":   func(a []string) bool { return !anyArgPrefix(a, "--kubeconfig", "--cache-dir", "--profile-output") },
+	"kubectl":   func(a []string) bool { return !anyArgPrefix(a, "--kubeconfig", "--cache-dir", "--profile") },
 	"apt":       aptArgsReadOnly,
 	"apt-cache": aptArgsReadOnly,
 	"dpkg":      func(a []string) bool { return len(nonOperands(a[1:])) == 0 },

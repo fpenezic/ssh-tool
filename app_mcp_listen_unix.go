@@ -14,6 +14,9 @@ func listenLocal(addr string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	// stopMcpListener removes it, and only while it is this app's: after a
+	// restart from inside the app the next one may have its own there already.
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
 	// Tighten perms: only the owner may connect.
 	_ = os.Chmod(addr, 0o600)
 	return ln, nil

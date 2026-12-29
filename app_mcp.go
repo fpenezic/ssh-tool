@@ -487,6 +487,10 @@ func (a *App) McpSessionMarked(sessionID string) bool { return a.sessionMarked(s
 // errAccessTaken ends a call whose access changed while it waited.
 var errAccessTaken = errors.New("the user took the access back meanwhile; nothing was done")
 
+// errResultKept: the access went while the call worked. What it did is done,
+// what it read stays here.
+var errResultKept = errors.New("the user took the access back while this ran; its result is not given out")
+
 // mcpStillAllowed looks at the grant again after a question to the user, which
 // may have been open for minutes.
 func (a *App) mcpStillAllowed(sessionID string) error {
@@ -829,7 +833,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 		Explanation: note.Explanation, Risks: note.Risks,
 	})
 	if a.grantLevel(sessionID) == mcpGrantNone {
-		return "", errors.New("the user took the access back while the command ran; its output is not given out")
+		return "", errResultKept
 	}
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)

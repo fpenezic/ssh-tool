@@ -74,6 +74,10 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 			if strings.ContainsAny(text, "&|<>\"\r\n") || strings.HasSuffix(text, `\`) {
 				return nil, false
 			}
+			// bash evaluates some arguments once more (test -v 'a[$(id)]').
+			if strings.Contains(text, "$(") || strings.Contains(text, "${") || strings.Contains(text, "`") {
+				return nil, false
+			}
 			w.WriteString(text)
 			inWord = true
 			i += end + 1

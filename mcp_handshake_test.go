@@ -78,6 +78,20 @@ func TestMcpBridgeAndStrangers(t *testing.T) {
 		}
 	}
 
+	// The files of the next instance, which started before this one stopped.
+	a.startMcpListener()
+	for _, p := range []string{mcpTCPPath(), mcpLocalTokenPath()} {
+		if err := os.WriteFile(p, []byte("next"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.stopMcpListener()
+	for _, p := range []string{mcpTCPPath(), mcpLocalTokenPath(), mcpSocketPath()} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s of the next instance is gone", filepath.Base(p))
+		}
+	}
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

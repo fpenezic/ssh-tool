@@ -333,7 +333,7 @@ func skipNonCode(engine, s string, i int) int {
 		// MySQL and ClickHouse strings take backslash escapes; Postgres
 		// only in E'...'. Oracle, SQL Server and Db2 never.
 		sqlStd := engine == EngineOracle || engine == EngineMSSQL || engine == EngineDB2
-		backslash := engine == EngineMySQL || engine == EngineClickHouse || (!sqlStd && i > 0 && (s[i-1] == 'E' || s[i-1] == 'e'))
+		backslash := engine == EngineMySQL || engine == EngineClickHouse || (!sqlStd && escapePrefix(s, i))
 		return quoted(s, i, '\'', backslash)
 	case c == '[' && engine == EngineMSSQL:
 		return quoted(s, i, ']', false)
@@ -421,8 +421,8 @@ func quoted(s string, i int, q byte, backslash bool) int {
 // after an identifier character is a positional parameter or part of a
 // name ($1, a$b), not a quote.
 func dollarTag(s string, i int) (string, bool) {
-	if i > 0 && (isIdent(rune(s[i-1]))) {
-		return "", false
+	if w := wordBefore(s, i); w != "" && w[0] != '$' && (w[0] < '0' || w[0] > '9') {
+		return "", false // in a name $ is a letter: a$$
 	}
 	for j := i + 1; j < len(s); j++ {
 		c := rune(s[j])
@@ -434,6 +434,21 @@ func dollarTag(s string, i int) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// wordBefore is the run of letters, digits, _ and $ that ends before s[i].
+func wordBefore(s string, i int) string {
+	j := i
+	for j > 0 && (isIdent(rune(s[j-1])) || s[j-1] == '$' || s[j-1] >= 0x80) {
+		j--
+	}
+	return s[j:i]
+}
+
+// escapePrefix: the quote at s[i] opens an E'...' string. The E stands alone
+// (or right after a number): in name'...' it is the end of a type's name.
+func escapePrefix(s string, i int) bool {
+	return strings.EqualFold(strings.TrimLeft(wordBefore(s, i), "0123456789"), "e")
 }
 
 func isIdent(c rune) bool {

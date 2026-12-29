@@ -193,3 +193,27 @@ func TestPlanJumpOffLimits(t *testing.T) {
 		t.Errorf("an open host: %v", err)
 	}
 }
+
+// Nothing is put into a folder that is off limits.
+func TestPlanFolderOffLimits(t *testing.T) {
+	a := planTestApp(t)
+	on := true
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "prod", Settings: store.InheritableSettings{Sensitive: &on}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "web", Hostname: "web.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := planRef{Existing: f.ID}
+	for name, p := range map[string]*mcpPlan{
+		"new connection": {conns: []planConn{{TempID: "a", Name: "x", Host: "h", Folder: in}}},
+		"new folder":     {folders: []planFolder{{TempID: "b", Name: "x", Parent: in}}},
+		"moved":          {editConns: []planEditConn{{ConnID: c.ID, Folder: &in}}},
+	} {
+		if err := a.validatePlanRefs(p); !errors.Is(err, errSensitiveFolder) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

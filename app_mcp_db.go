@@ -383,6 +383,9 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	}
 	out := formatDbResults(res.Results, budget)
 	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, "read")
+	if a.grantLevel(dh.info.ID) == mcpGrantNone {
+		return "", errResultKept
+	}
 	return out, nil
 }
 
@@ -447,6 +450,9 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 	}
 	out := formatDbResults(res.Results, mcpDbDefaultBytes)
 	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, gate, note)
+	if a.grantLevel(dh.info.ID) == mcpGrantNone {
+		return "", errResultKept
+	}
 	return out, nil
 }
 
