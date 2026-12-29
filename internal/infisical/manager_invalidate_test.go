@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -171,5 +172,38 @@ func TestServerChangedForAnotherMachinesCredential(t *testing.T) {
 	m.DeleteCache(srv.ID)
 	if v, _, err := m.Resolve(ref); err == nil {
 		t.Errorf("got %q of the server before the edit", v)
+	}
+}
+
+// The last value outlives a refresh that cannot be written, and a refresh by
+// another server leaves one file.
+func TestCacheReplacedOnlyByANewValue(t *testing.T) {
+	m, _ := newTestManager(t, &fakeInfisical{})
+	m.cacheDir = t.TempDir()
+	ref := store.InfisicalRef{ServerID: "x", ProjectID: "p", Environment: "e", SecretPath: "/", Key: "K"}
+	if err := m.writeCache(ref, "a", "one"); err != nil {
+		t.Fatal(err)
+	}
+	block := m.cachePath(ref, "b") + ".new"
+	if err := os.Mkdir(block, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(block, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.writeCache(ref, "b", "two"); err == nil {
+		t.Fatal("written over a directory")
+	}
+	if v, err := m.readCache(ref); err != nil || v != "one" {
+		t.Errorf("%q, %v", v, err)
+	}
+	if err := os.RemoveAll(block); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.writeCache(ref, "b", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := m.readCache(ref); err != nil || v != "two" || len(m.answeredFiles(ref)) != 1 {
+		t.Errorf("%q, %v, %v", v, err, m.answeredFiles(ref))
 	}
 }

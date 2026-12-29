@@ -97,6 +97,8 @@ type Manager struct {
 	newClient func(ctx context.Context, srv store.InfisicalServer) (*Client, error)
 	cacheDir  string
 
+	cacheMu sync.Mutex // the files in cacheDir
+
 	mu sync.Mutex
 	// gen counts Forgets: what a request brings back after one is dropped.
 	gen    uint64
@@ -481,6 +483,8 @@ func (m *Manager) answeredFiles(ref store.InfisicalRef) []string {
 }
 
 func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
 	path := m.cachePath(ref, ref.ServerID)
 	if from := m.answeredFiles(ref); len(from) > 0 {
 		path = from[0]
@@ -504,10 +508,22 @@ func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string) e
 	if err != nil {
 		return err
 	}
-	// One value per ref, whoever answered before.
-	_ = os.Remove(m.cachePath(ref, ref.ServerID))
-	for _, p := range m.answeredFiles(ref) {
-		_ = os.Remove(p)
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	// The last value stays until the new one is on disk.
+	path := m.cachePath(ref, answeredBy)
+	if err := os.WriteFile(path+".new", sealed, 0o600); err != nil {
+		_ = os.Remove(path + ".new")
+		return err
 	}
-	return os.WriteFile(m.cachePath(ref, answeredBy), sealed, 0o600)
+	if err := os.Rename(path+".new", path); err != nil {
+		return err
+	}
+	// One value per ref, whoever answered before.
+	for _, p := range append(m.answeredFiles(ref), m.cachePath(ref, ref.ServerID)) {
+		if p != path {
+			_ = os.Remove(p)
+		}
+	}
+	return nil
 }

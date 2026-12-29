@@ -2950,6 +2950,8 @@ Three entry points:
    - Select all / Select none / Invert - operate on what's
      visible, not on hidden cross-group members.
 
+A connection dropped from the sidebar onto a pane that broadcasts opens beside it and joins the same groups.
+
 ### How it works
 
 - Groups live on the backend as `map[string]map[string]bool` -
