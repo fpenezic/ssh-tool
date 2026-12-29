@@ -371,6 +371,11 @@ func (d *DB) CredentialUsage(credentialID string) ([]UsageRef, error) {
 			})
 		}
 	}
+	rows, err := d.credentialRowUses(credentialID, folderName, connections)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, rows...)
 	profiles, err := d.ListNetworkProfiles()
 	if err != nil {
 		return nil, err
@@ -412,6 +417,54 @@ func (d *DB) CredentialUsage(credentialID string) ([]UsageRef, error) {
 		rows.Close()
 	}
 	return out, nil
+}
+
+// credentialRowUses finds the uses below a connection or a folder: Become
+// passwords of terminal rows, and what is remembered per inventory host. A
+// host has no node of its own to name (it may not be listed now), so its uses
+// are its folder's, with the host in the role.
+func (d *DB) credentialRowUses(credID string, folderName map[string]string, connections []Connection) ([]UsageRef, error) {
+	byID := make(map[string]*Connection, len(connections))
+	for i := range connections {
+		byID[connections[i].ID] = &connections[i]
+	}
+	rows, err := d.conn.Query(`
+		SELECT 0, connection_id, '', name FROM terminal_sessions WHERE become_auth_ref = ?1
+		UNION ALL
+		SELECT 1, p.folder_id, IFNULL(e.name, p.external_id), '' FROM dynamic_entry_prefs p
+			LEFT JOIN dynamic_entries e ON e.folder_id = p.folder_id AND e.external_id = p.external_id
+			WHERE p.credential_id = ?1
+		UNION ALL
+		SELECT 2, s.folder_id, IFNULL(e.name, s.external_id), s.name FROM dynamic_entry_sessions s
+			LEFT JOIN dynamic_entries e ON e.folder_id = s.folder_id AND e.external_id = s.external_id
+			WHERE s.become_auth_ref = ?1
+		ORDER BY 1, 3, 4`, credID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageRef
+	for rows.Next() {
+		var kind int
+		var owner, host, row string
+		if err := rows.Scan(&kind, &owner, &host, &row); err != nil {
+			return nil, err
+		}
+		u := UsageRef{Kind: "folder", ID: owner, Name: folderName[owner]}
+		switch kind {
+		case 0:
+			u.Kind, u.Role = "connection", "Become in "+row
+			if c := byID[owner]; c != nil {
+				u.Name, u.Hostname = c.Name, c.Hostname
+			}
+		case 1:
+			u.Role = "login of " + host
+		case 2:
+			u.Role = "Become in " + host + " / " + row
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // configCredRoles finds credential references in a provider or
@@ -473,11 +526,15 @@ func settingsUsesCred(s *InheritableSettings, credID string) bool {
 	return false
 }
 
-// serviceCredRoles lists the logins of a connection's services (Kafka,
-// Database) that credID provides. Each is its own "Used by" entry, so a
-// credential used for both SSH and a service shows both roles.
+// serviceCredRoles lists what credID is for besides signing in: the
+// password of a Become switch and the logins of the services (Kafka,
+// Database). Each is its own "Used by" entry, so a credential used for both
+// SSH and a service shows both roles.
 func serviceCredRoles(s *InheritableSettings, credID string) []string {
 	var roles []string
+	if s.BecomeAuthRef != nil && *s.BecomeAuthRef == credID {
+		roles = append(roles, "Become")
+	}
 	if s.KafkaCredentialRef != nil && *s.KafkaCredentialRef == credID {
 		roles = append(roles, "Kafka SASL")
 	}
