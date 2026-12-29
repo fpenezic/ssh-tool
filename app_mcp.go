@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +115,9 @@ const (
 type mcpState struct {
 	mu     sync.Mutex
 	grants map[string]mcpGrantLevel // sessionID -> level
+	// despiteMark: shared by the user while its connection was already marked
+	// sensitive or disabled, so the mark does not end the grant.
+	despiteMark map[string]bool
 
 	// manageStore, when set, lets the LLM create folders/connections and
 	// move/rename existing connections (the create_folder / create_connection
@@ -154,9 +160,10 @@ const mcpActivityOutputCap = 16 * 1024
 
 func newMcpState() *mcpState {
 	return &mcpState{
-		grants:     map[string]mcpGrantLevel{},
-		approvals:  map[string]chan mcpDecision{},
-		factsPicks: map[string][]string{},
+		grants:      map[string]mcpGrantLevel{},
+		despiteMark: map[string]bool{},
+		approvals:   map[string]chan mcpDecision{},
+		factsPicks:  map[string][]string{},
 	}
 }
 
@@ -305,8 +312,10 @@ func (a *App) McpShareSession(sessionID, level string) error {
 	if lvl != mcpGrantReadOnly && lvl != mcpGrantReadRun && lvl != mcpGrantReadRunYolo {
 		return fmt.Errorf("level must be read, read-run or read-run-yolo")
 	}
+	marked := a.sessionMarked(sessionID)
 	a.mcp.mu.Lock()
 	a.mcp.grants[sessionID] = lvl
+	a.mcp.despiteMark[sessionID] = marked
 	a.mcp.mu.Unlock()
 	EventsEmit("mcp_grants_changed", a.McpListGrants())
 	return nil
@@ -316,6 +325,7 @@ func (a *App) McpShareSession(sessionID, level string) error {
 func (a *App) McpUnshareSession(sessionID string) error {
 	a.mcp.mu.Lock()
 	delete(a.mcp.grants, sessionID)
+	delete(a.mcp.despiteMark, sessionID)
 	a.mcp.mu.Unlock()
 	EventsEmit("mcp_grants_changed", a.McpListGrants())
 	return nil
@@ -378,11 +388,64 @@ func mcpNeedSession(id string) error {
 }
 
 // grantLevel returns the current grant for a session (mcpGrantNone if not
-// shared). Used by the tool handlers to authorise each call.
+// shared). Used by the tool handlers to authorise each call. A connection
+// marked sensitive or disabled after it was shared ends the grant.
 func (a *App) grantLevel(sessionID string) mcpGrantLevel {
 	a.mcp.mu.Lock()
-	defer a.mcp.mu.Unlock()
-	return a.mcp.grants[sessionID]
+	lvl, despite := a.mcp.grants[sessionID], a.mcp.despiteMark[sessionID]
+	a.mcp.mu.Unlock()
+	if lvl != mcpGrantNone && !despite && a.sessionMarked(sessionID) {
+		a.clearMcpGrant(sessionID)
+		return mcpGrantNone
+	}
+	return lvl
+}
+
+// mcpSweepGrants ends the grants of sessions whose connection was just marked,
+// so that the app shows it at once and not at the LLM's next call.
+func (a *App) mcpSweepGrants() {
+	if a.mcp == nil {
+		return
+	}
+	a.mcp.mu.Lock()
+	ids := slices.Collect(maps.Keys(a.mcp.grants))
+	a.mcp.mu.Unlock()
+	for _, id := range ids {
+		a.grantLevel(id)
+	}
+}
+
+// sessionMarked: the connection behind an open session (terminal, Kafka or
+// Database tab) is sensitive or disabled now.
+func (a *App) sessionMarked(sessionID string) bool {
+	if a.db == nil {
+		return false
+	}
+	id := ""
+	if kc, err := a.kafkaGet(sessionID); err == nil {
+		id = kc.info.ConnectionID
+	} else if dh, err := a.dbGet(sessionID); err == nil {
+		id = dh.info.ConnectionID
+	} else {
+		id = a.sessionOwner(sessionID, "")
+	}
+	if id == "" || strings.HasPrefix(id, "quick:") {
+		return false
+	}
+	target, _, err := a.sensitiveState(id)
+	return target && err == nil
+}
+
+// errAccessTaken ends a call whose access changed while it waited.
+var errAccessTaken = errors.New("the user took the access back meanwhile; nothing was done")
+
+// mcpStillAllowed looks at the grant again after a question to the user, which
+// may have been open for minutes.
+func (a *App) mcpStillAllowed(sessionID string) error {
+	if !canRun(a.grantLevel(sessionID)) {
+		return errAccessTaken
+	}
+	return nil
 }
 
 // clearMcpGrant drops any grant for a session. Wired into the session-close
@@ -391,6 +454,7 @@ func (a *App) clearMcpGrant(sessionID string) {
 	a.mcp.mu.Lock()
 	_, had := a.mcp.grants[sessionID]
 	delete(a.mcp.grants, sessionID)
+	delete(a.mcp.despiteMark, sessionID)
 	a.mcp.mu.Unlock()
 	if had {
 		EventsEmit("mcp_grants_changed", a.McpListGrants())
@@ -602,6 +666,9 @@ func (a *App) mcpListSessions() []mcpSessionInfo {
 	grants := a.McpListGrants()
 	out := make([]mcpSessionInfo, 0, len(grants))
 	for _, g := range grants {
+		if a.grantLevel(g.SessionID) == mcpGrantNone {
+			continue
+		}
 		out = append(out, mcpSessionInfo{
 			SessionID: g.SessionID, Name: g.Name,
 			Hostname: g.Hostname, Level: g.Level, Kind: g.Kind,
@@ -653,7 +720,7 @@ func (a *App) mcpReadOnlyExtra() []string {
 // mcpRun runs a command on the session's target client via a side channel,
 // gated by the allowlist / approval. Requires a read-run grant. Returns the
 // combined output.
-func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
+func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string) (string, error) {
 	if err := mcpNeedSession(sessionID); err != nil {
 		return "", err
 	}
@@ -690,13 +757,16 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 				})
 				return "", fmt.Errorf("command denied by user")
 			}
+			if err := a.mcpStillAllowed(sessionID); err != nil {
+				return "", err
+			}
 		}
 	}
 	client := sess.TargetClient()
 	if client == nil {
 		return "", fmt.Errorf("session has no live client")
 	}
-	out, err := sshlayer.RunCapture(client, command)
+	out, err := sshlayer.RunCapture(ctx, client, command)
 	exit := "ok"
 	if err != nil {
 		exit = "error"
@@ -706,8 +776,14 @@ func (a *App) mcpRun(sessionID, command, explanation string) (string, error) {
 		Command: command, Output: out, Exit: exit, Gate: gate,
 		Explanation: note.Explanation, Risks: note.Risks,
 	})
+	if a.grantLevel(sessionID) == mcpGrantNone {
+		return "", errors.New("the user took the access back while the command ran; its output is not given out")
+	}
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)
+	}
+	if err != nil {
+		return out + fmt.Sprintf("\n[the command did not end well: %v]", err), nil
 	}
 	return out, nil
 }
@@ -753,6 +829,9 @@ func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 				Explanation: note.Explanation, Risks: note.Risks,
 			})
 			return "", fmt.Errorf("typing denied by user")
+		}
+		if err := a.mcpStillAllowed(sessionID); err != nil {
+			return "", err
 		}
 	}
 	if err := sess.Write([]byte(text)); err != nil {
@@ -1176,6 +1255,10 @@ func (a *App) mcpConnect(connectionID, level string) (string, error) {
 			Kind: "connect", Session: label, Command: label, Gate: "denied",
 		})
 		return "", fmt.Errorf("connect denied by user")
+	}
+	// The question may have been open for a while.
+	if err := a.llmSensitiveRefusal(uiConnectionID); err != nil {
+		return "", err
 	}
 
 	res, err := connect()

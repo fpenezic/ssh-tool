@@ -1837,6 +1837,9 @@ func (a *App) planCommit() (string, error) {
 		})
 		return "", fmt.Errorf("plan rejected by user")
 	}
+	if !a.mcpManageAllowed() { // switched off while the question was open
+		return "", errManageOff
+	}
 
 	// p is already detached, so a failed (rolled back) commit cannot be
 	// re-committed either.

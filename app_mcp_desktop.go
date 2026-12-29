@@ -821,7 +821,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 			"return its output. Read-only commands run immediately; anything that could " +
 			"change state prompts the user to approve first.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpRunArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpRun(in.sid(), in.Command, in.Explanation)
+		out, err := a.mcpRun(ctx, in.sid(), in.Command, in.Explanation)
 		if err != nil {
 			return errResult(err), nil, nil
 		}

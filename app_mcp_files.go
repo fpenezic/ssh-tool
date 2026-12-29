@@ -33,6 +33,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -91,24 +92,44 @@ func mcpSanitizeSegment(s string) string {
 // mcpDownloadDest builds the local path a download writes to and creates its
 // parent. Collisions get a -2, -3, ... suffix rather than overwriting: the LLM
 // pulling the same filename from two hosts must not silently clobber the first
-// copy, which in a forensics context would be destroying evidence.
-func mcpDownloadDest(sessionID, remotePath string) (string, error) {
+// copy, which in a forensics context would be destroying evidence. The working
+// file (PartSuffix) counts as taken too: it may be an earlier download of that
+// name. The name is this download's until release, also before the file exists.
+func mcpDownloadDest(sessionID, remotePath string) (dest string, release func(), err error) {
 	dir := filepath.Join(mcpDownloadRoot(), mcpSanitizeSegment(sessionID))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create download dir: %w", err)
+		return "", nil, fmt.Errorf("create download dir: %w", err)
+	}
+	mcpDownloads.Lock()
+	defer mcpDownloads.Unlock()
+	free := func(p string) bool {
+		_, err := os.Lstat(p)
+		return os.IsNotExist(err) && !mcpDownloads.names[p]
 	}
 	base := mcpSanitizeSegment(path.Base(remotePath))
-	dest := filepath.Join(dir, base)
+	dest = filepath.Join(dir, base)
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	for i := 2; i < 1000; i++ {
-		if _, err := os.Stat(dest); os.IsNotExist(err) {
-			return dest, nil
+		if part := dest + sshlayer.PartSuffix; free(dest) && free(part) {
+			mcpDownloads.names[dest], mcpDownloads.names[part] = true, true
+			return dest, func() {
+				mcpDownloads.Lock()
+				defer mcpDownloads.Unlock()
+				delete(mcpDownloads.names, dest)
+				delete(mcpDownloads.names, part)
+			}, nil
 		}
 		dest = filepath.Join(dir, fmt.Sprintf("%s-%d%s", stem, i, ext))
 	}
-	return "", fmt.Errorf("too many copies of %s already downloaded", base)
+	return "", nil, fmt.Errorf("too many copies of %s already downloaded", base)
 }
+
+// mcpDownloads are the local names downloads under way have taken.
+var mcpDownloads = struct {
+	sync.Mutex
+	names map[string]bool
+}{names: map[string]bool{}}
 
 // mcpFileSession resolves a session for the file tools: it must be shared at
 // read-run (the same bar `run` sets, since these tools are the SFTP spelling of
@@ -342,13 +363,21 @@ func (a *App) mcpDownloadFile(sessionID, remotePath string, cancel <-chan struct
 			})
 			return "", fmt.Errorf("download denied by user")
 		}
+		if err := a.mcpStillAllowed(sessionID); err != nil {
+			return "", err
+		}
 		gate = "approved"
 	}
 
-	dest, err := mcpDownloadDest(sessionID, remotePath)
+	dest, release, err := mcpDownloadDest(sessionID, remotePath)
 	if err != nil {
+		a.recordActivity(McpActivity{
+			SessionID: sessionID, Session: name, Kind: "file",
+			Command: prompt, Output: err.Error(), Exit: "error", Gate: gate,
+		})
 		return "", err
 	}
+	defer release()
 	// Feed the same aggregate the UI transfers use, so an LLM pulling a large
 	// file still fills the taskbar bar - this is exactly the case where the
 	// user is not looking at the app and wants to know something is happening.

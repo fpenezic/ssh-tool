@@ -1584,6 +1584,7 @@ func (a *App) saveCatalogConnectionEdit(existing *store.Connection, in store.Upd
 // updateConnection is every app path's UpdateConnection: a catalog row's
 // settings go to its local layer, its owned fields are refused.
 func (a *App) updateConnection(in store.UpdateConnection) (*store.Connection, error) {
+	defer a.mcpSweepGrants()
 	existing, err := a.db.GetConnection(in.ID)
 	if err != nil {
 		return nil, err

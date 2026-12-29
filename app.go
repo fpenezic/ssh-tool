@@ -811,6 +811,7 @@ type FoldersUpdateInput struct {
 }
 
 func (a *App) FoldersUpdate(in FoldersUpdateInput) (*store.Folder, error) {
+	defer a.mcpSweepGrants()
 	// A catalog's root may be placed (parent, order) like a local folder;
 	// anything else about it stays a catalog edit.
 	if in.Name == nil && in.Settings == nil && (in.ParentID != nil || in.ClearParent || in.SortOrder != nil) && a.db.IsCatalogRoot(in.ID) {

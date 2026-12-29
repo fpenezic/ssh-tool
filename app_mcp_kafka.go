@@ -209,6 +209,9 @@ func (a *App) mcpOpenKafka(connectionID, level string) (string, error) {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "denied"})
 		return "", fmt.Errorf("open denied by user")
 	}
+	if err := a.llmSensitiveRefusal(connectionID); err != nil {
+		return "", err
+	}
 	info, err := a.KafkaOpen(connectionID)
 	if err != nil {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "approved", Exit: "error", Output: err.Error()})
@@ -397,6 +400,9 @@ func (a *App) mcpKafkaConsume(ctx context.Context, in mcpKafkaConsumeArgs) (stri
 		return len(state.Messages)
 	}
 	for len(matched) < maxMsgs {
+		if a.grantLevel(kc.info.ID) == mcpGrantNone {
+			return "", errAccessTaken
+		}
 		if take() > 0 {
 			continue
 		}
@@ -586,6 +592,9 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 	}
 	command := fmt.Sprintf("produce to %s partition=%d key=%s value=%s headers=%v",
 		in.Topic, req.Partition, optText(in.Key), optText(in.Value), in.Headers)
+	// The question has the whole record: what is approved is what is written.
+	question := fmt.Sprintf("produce to %s partition=%d key=%s value=%s headers=%q",
+		in.Topic, req.Partition, fullText(in.Key), fullText(in.Value), in.Headers)
 	name := kc.info.Name + " (Kafka)"
 	gate := "yolo"
 	note := approvalNote{Explanation: in.Explanation}
@@ -596,9 +605,12 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 		if err := mcpNeedExplanation(in.Explanation); err != nil {
 			return "", err
 		}
-		if a.requestApproval(kc.info.ID, name, "run", command, note) != mcpDecisionRun {
+		if a.requestApproval(kc.info.ID, name, "run", question, note) != mcpDecisionRun {
 			a.mcpKafkaActivity(kc, command, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("produce denied by user")
+		}
+		if err := a.mcpStillAllowed(kc.info.ID); err != nil {
+			return "", err
 		}
 		gate = "approved"
 	}
@@ -612,13 +624,21 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 	return out, nil
 }
 
+func fullText(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return strconv.Quote(*s)
+}
+
+// optText is fullText cut for the activity list, with what is left out.
 func optText(s *string) string {
 	if s == nil {
 		return "null"
 	}
 	v := *s
 	if len(v) > 200 {
-		v = v[:200] + "..."
+		return strconv.Quote(v[:200]) + fmt.Sprintf("... (%d bytes)", len(v))
 	}
 	return strconv.Quote(v)
 }
