@@ -105,6 +105,8 @@ func TestIsDangerous(t *testing.T) {
 	dangerous := []string{
 		// Recursive delete of root-ish / wildcard targets.
 		"rm -rf /",
+		"rm -rf \u201c/\u201d",
+		"rm \u2013rf\u00a0/",
 		"rm -rf /*",
 		"rm -fr /",
 		"rm -r --force /",

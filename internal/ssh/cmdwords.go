@@ -1,6 +1,9 @@
 package ssh
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // shellWord is one word as the remote shell will see it, quotes removed.
 // dynamic: the shell may still turn it into other words ($VAR, a glob
@@ -11,6 +14,16 @@ type shellWord struct {
 	// glob: it may become several words, none of them an option.
 	glob bool
 }
+
+// shellSigns writes the typographic quotes, dashes and spaces PowerShell takes
+// for the plain ones as those.
+var shellSigns = strings.NewReplacer(
+	"\u2018", "'", "\u2019", "'", "\u201a", "'", "\u201b", "'",
+	"\u201c", `"`, "\u201d", `"`, "\u201e", `"`,
+	"\u2013", "-", "\u2014", "-", "\u2015", "-",
+	"\u00a0", " ", "\u1680", " ", "\u2000", " ", "\u2001", " ", "\u2002", " ", "\u2003", " ", "\u2004", " ",
+	"\u2005", " ", "\u2006", " ", "\u2007", " ", "\u2008", " ", "\u2009", " ", "\u200a", " ", "\u202f", " ",
+	"\u205f", " ", "\u3000", " ", "\u0085", " ", "\v", " ", "\f", " ")
 
 // shellSegments cuts a line into commands and words the way a POSIX shell
 // does. ok is false for syntax this small grammar does not cover: the caller
@@ -40,8 +53,10 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 	isVar := func(i int) bool {
 		return i+1 < len(line) && (line[i+1] == '_' || line[i+1]|0x20 >= 'a' && line[i+1]|0x20 <= 'z')
 	}
-	if strings.ContainsAny(line, "\u2018\u2019\u201a\u201b\u201c\u201d\u201e") {
-		return nil, false // PowerShell takes these for quotes
+	if shellSigns.Replace(line) != line || strings.ContainsFunc(line, func(r rune) bool {
+		return r != ' ' && r != '\t' && r != '\n' && r != '\r' && (unicode.IsSpace(r) || unicode.IsControl(r))
+	}) {
+		return nil, false
 	}
 	for i := 0; i < len(line); i++ {
 		switch c := line[i]; c {

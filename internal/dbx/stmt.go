@@ -875,6 +875,11 @@ func codeOnly(engine, s string) string {
 	return b.String()
 }
 
+var (
+	myAutocommit   = regexp.MustCompile(`(?i)(?:@@|[\s,.])AUTOCOMMIT\s*:?=`)
+	msImplicitTran = regexp.MustCompile(`(?i)(?:^|[^A-Z_$#@])SET\s+(?:\w+\s*,\s*)*(?:IMPLICIT_TRANSACTIONS|ANSI_DEFAULTS)\s*(?:,\s*\w+\s*)*\s+ON\b`)
+)
+
 // IsTxControl reports a statement that opens or ends a transaction
 // (BEGIN, START, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE, ABORT). On
 // Oracle BEGIN opens a PL/SQL block. On SQL Server only BEGIN TRAN
@@ -904,12 +909,11 @@ func IsTxControl(engine, stmt string) bool {
 		return false
 	case EngineMySQL:
 		// Without autocommit what follows waits for a COMMIT.
-		if leadKeyword(engine, stmt) == "SET" && strings.Contains(strings.ToUpper(stmt), "AUTOCOMMIT") {
+		if leadKeyword(engine, stmt) == "SET" && myAutocommit.MatchString(codeOnly(engine, strings.ReplaceAll(stmt, "`", ""))) {
 			return true
 		}
 	case EngineMSSQL:
-		if u := strings.ToUpper(codeOnly(engine, stmt)); !msRoutine(engine, stmt) &&
-			(strings.Contains(u, "IMPLICIT_TRANSACTIONS") || strings.Contains(u, "ANSI_DEFAULTS")) {
+		if !msRoutine(engine, stmt) && msImplicitTran.MatchString(codeOnly(engine, stmt)) {
 			return true
 		}
 		words := w

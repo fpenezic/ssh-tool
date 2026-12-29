@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	neturl "net/url"
@@ -130,9 +131,11 @@ type App struct {
 
 	metaMu      sync.Mutex
 	sessionMeta map[string]sessionMetaEntry
-	// pinnedAs: the connection an inventory host was pinned as, by its "dyn:" id.
-	// Sessions opened before keep that id, and go by the connection's marks.
-	pinnedAs sync.Map
+	// dynSeen: which host ([2]string of folder and external id) a "dyn:" id used
+	// in this run stands for. An open session keeps the id when the host's row is
+	// gone (standsFor). dynMade: the connection a host became when its folder was
+	// turned into an ordinary one.
+	dynSeen, dynMade sync.Map
 
 	// mcp holds the MCP bridge state (per-session grants + pending command
 	// approvals). See app_mcp.go. Nil-safe: initialised in initialise().
@@ -1082,7 +1085,6 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 	} else if n > 0 {
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
-	a.pinnedAs.Store("dyn:"+in.EntryID, conn.ID)
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
 	// Only the row read above: a link made meanwhile (ErrLinkChanged) is
@@ -1217,8 +1219,17 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	// The inventory goes, pins included: with it gone "the dynamic source" is
 	// no concept any more, and an unpin would refresh a folder that pulls
 	// nothing. Links stay, as the folder row does.
+	stands := maps.Clone(made)
+	for ext := range pinned {
+		if id, err := a.db.PinnedConnectionFor(folderID, ext); err == nil && id != "" {
+			stands[ext] = id
+		}
+	}
 	if err := a.db.RetireDynamicFolder(folderID, made); err != nil {
 		return 0, errors.Join(err, undo())
+	}
+	for ext, id := range stands { // for the sessions open on them
+		a.dynMade.Store([2]string{folderID, ext}, id)
 	}
 	go a.rematerialiseCatalogs() // a catalog's jump host may have been one of them
 	done = true
