@@ -67,10 +67,11 @@ func claimProfile(path string, handOver func() bool, wait, every time.Duration) 
 			log.Printf("profile lock: %v (continuing without)", err)
 			return true, nil
 		}
-		if !errors.Is(err, errProfileInUse) {
-			return false, fmt.Errorf("the profile cannot be locked: %w", err)
-		}
+		// Any other error may pass too: a virus scanner has the file open.
 		if time.Now().After(deadline) {
+			if !errors.Is(err, errProfileInUse) {
+				err = fmt.Errorf("the profile cannot be locked: %w", err)
+			}
 			return false, err
 		}
 		time.Sleep(every)

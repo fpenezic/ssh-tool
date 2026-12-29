@@ -399,4 +399,22 @@ func TestFailedRotationLeavesNoName(t *testing.T) {
 	if now, err := db.GetCredential(c.ID); err != nil || now.VaultKey != nil || len(s.Vault.Accounts()) != 0 {
 		t.Errorf("%+v %v, stored %v", now, err, s.Vault.Accounts())
 	}
+	// Locked before it could be taken back, it stays named.
+	cred, err := db.GetCredential(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo, err := s.swapSecret(cred, "x", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Vault.Lock(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := undo(errors.New("no row")); err == nil {
+		t.Error("no error")
+	}
+	if now, err := db.GetCredential(c.ID); err != nil || now.VaultKey == nil {
+		t.Errorf("a stored secret nobody names: %+v %v", now, err)
+	}
 }

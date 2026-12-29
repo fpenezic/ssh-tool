@@ -94,6 +94,9 @@ func platformPreflight() bool {
 	relaunched := os.Getenv("SSH_TOOL_WAIT_PID") != ""
 	parentPort := readInstanceLockPort()
 	waitForParentExit()
+	// Not for what this one starts in turn: an ssh-tool run from a local shell
+	// here is no relaunch.
+	_ = os.Unsetenv("SSH_TOOL_WAIT_PID")
 
 	// Single-instance guard. Every launch hands its argv to the running
 	// instance and exits, not just the ones carrying a deep link: launching

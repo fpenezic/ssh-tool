@@ -88,6 +88,17 @@ func TestFetchedDatabaseThatCannotBeStored(t *testing.T) {
 	if s, _, err := m.Resolve(store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}); s != "pw" || err != nil {
 		t.Errorf("offline: %q %v", s, err)
 	}
+	// A server out of reach is not asked again for every login.
+	m.open[kdb.ID].openedAt = time.Now().Add(-2 * staleAfter)
+	tries := len(f.asked)
+	for i := 0; i < 3; i++ {
+		if s, _, err := m.Resolve(store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}); s != "pw" || err != nil {
+			t.Errorf("offline: %q %v", s, err)
+		}
+	}
+	if n := len(f.asked) - tries; n != 1 {
+		t.Errorf("asked %d times", n)
+	}
 	f.asked = f.asked[:asked]
 	if len(f.asked) != 2 || f.asked[1] != "" {
 		t.Errorf("etags sent: %q", f.asked)
