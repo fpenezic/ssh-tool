@@ -48,13 +48,18 @@ type DB struct {
 // file. Either may be empty, but not both. The decrypted content lives only in
 // the returned DB (and the caller's original blob, which the caller owns and
 // should keep encrypted at rest).
-func Open(raw, keyFile []byte, master string) (*DB, error) {
+func Open(raw, keyFile []byte, master string) (_ *DB, err error) {
+	// The decoder panics on some damaged files, one cut short among them.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("keepass: the file is damaged or incomplete: %v", r)
+		}
+	}()
 	if master == "" && len(keyFile) == 0 {
 		return nil, errors.New("keepass: need a master password or a key file")
 	}
 
 	var creds *kp.DBCredentials
-	var err error
 	switch {
 	case len(keyFile) > 0 && master != "":
 		creds, err = kp.NewPasswordAndKeyDataCredentials(master, keyFile)

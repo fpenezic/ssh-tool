@@ -282,6 +282,9 @@ func TestRotationForgetsARememberedPassphraseItCannotRenew(t *testing.T) {
 	if notRemembered == nil {
 		t.Error("no word about the remembered passphrase")
 	}
+	if raw, _ := os.ReadFile(SidecarPath(v.VaultPath()) + ".tmp"); len(raw) != 0 {
+		t.Error("the new one was left behind")
+	}
 	if p, _ := ReadSidecar(v.VaultPath()); p != "" {
 		t.Error("the old passphrase is still remembered")
 	}
@@ -335,5 +338,46 @@ func TestCreateWaitsForTheHeldPair(t *testing.T) {
 	done()
 	if err := <-made; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A damaged entry does not stop a pull that brings the account anew.
+func TestMergeRepairsADamagedEntry(t *testing.T) {
+	src, v := newVaultAt(t, "master"), newVaultAt(t, "master")
+	if err := src.Put("cred:a", "theirs"); err != nil {
+		t.Fatal(err)
+	}
+	v.file.file.Entries["cred:a"] = vaultItem{NonceB64: b64encode([]byte{1}), CTB64: b64encode([]byte("x"))}
+	if _, _, err := v.Get("cred:a"); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("reading it: %v", err)
+	}
+	if err := v.MergeSnapshotVault(src.VaultPath(), "master", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := onDisk(t, v, "cred:a"); got != "theirs" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A sidecar that cannot take its place leaves no copy of the passphrase.
+func TestUnplacedSidecarIsRemoved(t *testing.T) {
+	v := newVaultAt(t, "master")
+	side := SidecarPath(v.VaultPath())
+	if err := os.MkdirAll(filepath.Join(side, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSidecar(v.VaultPath(), "master"); err == nil {
+		t.Error("reported as remembered")
+	}
+	if _, err := os.Stat(side + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("left behind: %v", err)
+	}
+	// One an earlier version left goes with the rest.
+	if err := os.WriteFile(side+".tmp", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = DeleteSidecar(v.VaultPath())
+	if _, err := os.Stat(side + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("still there: %v", err)
 	}
 }

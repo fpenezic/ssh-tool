@@ -121,10 +121,14 @@ func writeSidecarFile(vaultPath string, sc sidecarFile) error {
 	}
 	path := SidecarPath(vaultPath)
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
+	err = os.WriteFile(tmp, data, 0o600)
+	if err == nil {
+		err = replaceFile(tmp, path)
 	}
-	return replaceFile(tmp, path)
+	if err != nil {
+		_ = dropSecretFile(tmp) // it opens the vault as the sidecar would
+	}
+	return err
 }
 
 // ReadSidecar attempts to decrypt the sidecar; returns the passphrase or
@@ -254,18 +258,25 @@ func SidecarStrength(vaultPath string) SidecarStrengthKind {
 // require the passphrase on next launch.
 func DeleteSidecar(vaultPath string) error {
 	path := SidecarPath(vaultPath)
+	if err := errors.Join(dropSecretFile(path), dropSecretFile(path+".tmp")); err != nil {
+		return fmt.Errorf("the passphrase remembered on this machine could not be removed: %w", err)
+	}
+	return nil
+}
+
+// dropSecretFile removes path, or at least what is in it.
+func dropSecretFile(path string) error {
 	err := os.Remove(path)
 	if err == nil || os.IsNotExist(err) {
 		return nil
 	}
-	// The file may stay; what is in it may not.
 	if fi, serr := os.Lstat(path); serr == nil && fi.Mode().IsRegular() {
 		_ = os.Chmod(path, 0o600)
 		if os.Truncate(path, 0) == nil {
 			return nil
 		}
 	}
-	return fmt.Errorf("the passphrase remembered on this machine could not be removed: %w", err)
+	return err
 }
 
 // deriveMachineKey: SHA-256(app_salt | "|machine=" | machine_id | "|user=" | user).

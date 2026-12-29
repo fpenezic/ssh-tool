@@ -177,3 +177,17 @@ func TestResolveTextSkipsAttachments(t *testing.T) {
 		t.Errorf("text field: %q, %v", s, err)
 	}
 }
+
+// A file cut short is an error, or whole but for its end mark.
+func TestOpenCutShort(t *testing.T) {
+	blob, uuid := smallKDBX(t, "m", "pw")
+	for n := 0; n < len(blob); n += 7 {
+		db, err := Open(blob[:n], nil, "m")
+		if err != nil {
+			continue
+		}
+		if pw, err := db.Resolve(uuid, FieldPassword); pw != "pw" || err != nil {
+			t.Errorf("%d of %d bytes opened: %q %v", n, len(blob), pw, err)
+		}
+	}
+}

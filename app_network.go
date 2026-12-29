@@ -1378,7 +1378,8 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 // non-empty, replaces its whole configuration (and vault secrets).
 // A running tunnel is stopped so the next connect uses the new config.
 func (a *App) NetworkProfileUpdate(id, name, confText string) (*NetworkProfileInfo, error) {
-	defer creds.EditPair()()
+	pairDone := creds.EditPair()
+	defer pairDone()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
@@ -1421,6 +1422,7 @@ func (a *App) NetworkProfileUpdate(id, name, confText string) (*NetworkProfileIn
 	if err != nil {
 		return nil, err
 	}
+	pairDone()
 	a.tunnelStop(id)
 	// Its networks and DNS domains changed: the app proxy reads them anew
 	// instead of from its cache.
