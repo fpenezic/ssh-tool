@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 )
@@ -212,5 +213,16 @@ func TestCacheReplacedOnlyByANewValue(t *testing.T) {
 	}
 	if v, _ := m.readCache(ref); v != "two" {
 		t.Errorf("%q", v)
+	}
+	// One left behind by a crash.
+	old := m.cachePath(ref, "a")
+	if err := os.WriteFile(old, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, time.Now(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := m.readCache(ref); v != "two" {
+		t.Errorf("the older value: %q", v)
 	}
 }
