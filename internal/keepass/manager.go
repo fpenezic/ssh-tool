@@ -328,6 +328,9 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		// drive can take its time.
 		if kdb.Source == store.KeepassLocal {
 			if isFile(kdb.Path, cur.file) {
+				m.mu.Lock()
+				cur.failed, cur.failingSince, cur.saving = nil, time.Time{}, false
+				m.mu.Unlock()
 				return reuse(FreshLocal)
 			}
 			// Tried a moment ago: every one of many logins would wait again.
@@ -362,12 +365,12 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		return nil, err
 	}
 	db, err := Open(got.raw, keyFile, master)
-	if kdb.Source == store.KeepassLocal && have && err != nil {
+	if kdb.Source == store.KeepassLocal && have && !force && err != nil {
 		// Perhaps caught while it is being saved: then it changes as we look,
 		// or its time is recent (by the clock of its drive, which may be off).
 		// One that stays unreadable, or has another password now, is reported.
 		first := got.file
-		for try := 0; try < 3 && err != nil && !force && !sameState(first, cur.failed); try++ {
+		for try := 0; try < 3 && err != nil && !sameState(first, cur.failed); try++ {
 			time.Sleep(savePause)
 			if serr := still(); serr != nil {
 				return nil, serr
@@ -385,7 +388,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 				cur.failingSince = time.Now()
 			}
 			m.mu.Unlock()
-			if !force && cur.savingStill() {
+			if cur.savingStill() {
 				log.Printf("keepass: %s does not open, perhaps it is being saved; the open copy is used: %v", kdb.Name, err)
 				return reuse(FreshStale)
 			}
