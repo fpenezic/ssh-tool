@@ -421,8 +421,8 @@ func TestSplitMSSQLGoBound(t *testing.T) {
 	}
 }
 
-// Texts the server reads otherwise than the plain eye: each was tried on a
-// server and wrote there on a read-only connection.
+// Texts a server reads otherwise than they look; checked against PostgreSQL 17,
+// MySQL 8.4, MariaDB 11 and SQL Server 2022.
 func TestCheckReadOnlyServerReading(t *testing.T) {
 	for _, c := range []struct{ engine, sql string }{
 		{EngineMSSQL, "SELECT 1COMMIT SELECT 1DELETE FROM t"},
