@@ -420,3 +420,42 @@ func TestSplitMSSQLGoBound(t *testing.T) {
 		t.Fatalf("10 x GO 3: %d statements", n)
 	}
 }
+
+// Texts the server reads otherwise than the plain eye: each was tried on a
+// server and wrote there on a read-only connection.
+func TestCheckReadOnlyServerReading(t *testing.T) {
+	for _, c := range []struct{ engine, sql string }{
+		{EngineMSSQL, "SELECT 1COMMIT SELECT 1DELETE FROM t"},
+		{EngineMSSQL, "SELECT 1e0EXEC sp_who"},
+		{EngineMSSQL, "SELECT 0xUSE master"},
+		{EngineMSSQL, "SELECT $1EXEC sp_who"},
+		{EngineMSSQL, "SELECT 1 --\r COMMIT DELETE FROM t"},
+		{EnginePostgres, "SELECT 1 --\r, pg_terminate_backend(1)"},
+		{EngineMySQL, "SELECT 1 /*!99999 ' */ INTO OUTFILE '/tmp/x' -- '"},
+		{EngineMySQL, "SELECT 1 /*!999999 ' */ INTO OUTFILE '/tmp/x' -- '"},
+		{EngineMySQL, "SELECT 1 /*M! INTO OUTFILE '/tmp/x' */"},
+		{EngineMySQL, "SELECT 1 --\x01 '\n INTO OUTFILE '/tmp/x' -- '"},
+		{EnginePostgres, "SELECT pg_terminate_backend(1)"},
+		{EnginePostgres, `SELECT "pg_terminate_backend"(1)`},
+		{EnginePostgres, `SELECT U&"pg\005fterminate_backend"(1)`},
+		{EnginePostgres, "SELECT pg_catalog.pg_switch_wal()"},
+		{EnginePostgres, "SELECT dblink_exec('dbname=x', 'DELETE FROM t')"},
+		{EnginePostgres, "SELECT query_to_xml('SELECT pg_reload_conf()', true, false, '')"},
+	} {
+		if CheckReadOnly(c.engine, c.sql) == nil {
+			t.Errorf("%s: %q passes", c.engine, c.sql)
+		}
+	}
+	for _, c := range []struct{ engine, sql string }{
+		{EngineMSSQL, "SELECT 0x12DBCC, 0xABCDEF, 1e5, 1.5e-3 FROM t2 WHERE a1_delete = 3 AND [1delete] = '1delete'"},
+		{EngineMSSQL, "SELECT TOP 10 1AS one FROM t -- 1DELETE"},
+		{EngineMySQL, "SELECT /*+ MAX_EXECUTION_TIME(1000) */ '/*! x */', 1--1 FROM t"},
+		{EngineMySQL, "SELECT 1 -- it's\n, 2"},
+		{EnginePostgres, "SELECT pid, query FROM pg_stat_activity WHERE query LIKE '%pg_terminate_backend%'"},
+		{EnginePostgres, `SELECT pg_size_pretty(pg_database_size('x')), "created" FROM pg_stat_replication`},
+	} {
+		if err := CheckReadOnly(c.engine, c.sql); err != nil {
+			t.Errorf("%s: %q: %v", c.engine, c.sql, err)
+		}
+	}
+}

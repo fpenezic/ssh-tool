@@ -3,6 +3,7 @@ package dbx
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -287,17 +288,22 @@ func skipNonCode(engine, s string, i int) int {
 	c := s[i]
 	switch {
 	case c == '-' && strings.HasPrefix(s[i:], "--"):
-		// MySQL takes "--" as a comment only before whitespace: "--1" is
-		// minus minus one, and what follows is code.
-		if engine == EngineMySQL && i+2 < len(s) && !unicode.IsSpace(rune(s[i+2])) {
+		// MySQL takes "--" as a comment only before whitespace or a control
+		// character: "--1" is minus minus one, and what follows is code.
+		if engine == EngineMySQL && i+2 < len(s) && s[i+2] > ' ' && s[i+2] != 0x7f {
 			return i
+		}
+		if engine == EnginePostgres || engine == EngineMSSQL {
+			if j := strings.IndexAny(s[i:], "\r\n"); j >= 0 { // a lone CR ends it there
+				return i + j + 1
+			}
 		}
 		return lineEnd(s, i)
 	case c == '#' && (engine == EngineMySQL || engine == EngineClickHouse || engine == EngineOpenSearch):
 		return lineEnd(s, i)
 	case c == '/' && strings.HasPrefix(s[i:], "//") && engine == EngineOpenSearch:
 		return lineEnd(s, i)
-	case c == '/' && strings.HasPrefix(s[i:], "/*!") && engine == EngineMySQL:
+	case engine == EngineMySQL && executableComment(s[i:]):
 		// An executable comment is code to MySQL ("SELECT 1 /*!INTO
 		// OUTFILE ...*/"), so it is not skipped like a comment.
 		return i
@@ -346,6 +352,11 @@ func skipNonCode(engine, s string, i int) int {
 		}
 	}
 	return i
+}
+
+// executableComment: s starts with /*! or, on MariaDB, /*M!.
+func executableComment(s string) bool {
+	return strings.HasPrefix(s, "/*!") || strings.HasPrefix(s, "/*M!")
 }
 
 // oraQQuote reads Oracle's alternative quoting at the quote i: q'[...]',
@@ -503,6 +514,66 @@ func msWriteWord(words map[string]bool) string {
 	for _, w := range msWriteWords {
 		if words[w] {
 			return w
+		}
+	}
+	// T-SQL ends a number where it no longer reads as one: 1DELETE is 1 and
+	// DELETE. No unbracketed name starts with a digit.
+	for w := range words {
+		n := strings.TrimPrefix(w, "$")
+		if n == "" || n[0] < '0' || n[0] > '9' {
+			continue
+		}
+		n = msHex.ReplaceAllString(n, "")
+		for _, k := range msWriteWords {
+			if strings.HasSuffix(n, k) {
+				return k
+			}
+		}
+	}
+	return ""
+}
+
+var msHex = regexp.MustCompile(`^0X[0-9A-F]*`)
+
+// pgEffectFuncs do something a READ ONLY transaction neither refuses nor
+// undoes: end other sessions, touch the server, or run SQL given as text
+// (which hides any of the others). The ones with a * are prefixes. It is a
+// list, so functions of the database's own stay out: what the login may do is
+// the real limit.
+var pgEffectFuncs = []string{
+	"pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile", "pg_switch_wal", "pg_switch_xlog",
+	"pg_logical_emit_message", "pg_promote", "pg_create_*", "pg_drop_*", "pg_backup_*", "pg_start_backup", "pg_stop_backup",
+	"pg_copy_*", "pg_replication_*", "pg_logical_slot_*", "pg_wal_replay_*", "pg_stat_reset*", "pg_stat_statements_reset",
+	"pg_file_*", "lo_export", "lo_import", "dblink*", "query_to_xml*", "ts_stat", "crosstab*", "connectby", "xpath_table",
+}
+
+// pgEffectFunc is the first of pgEffectFuncs a statement calls, by a plain or
+// a quoted name, or "".
+func pgEffectFunc(stmt string) string {
+	names := []string{}
+	for w := range codeWords(EnginePostgres, stmt) {
+		names = append(names, strings.ToLower(w))
+	}
+	for i := 0; i < len(stmt); {
+		n := skipNonCode(EnginePostgres, stmt, i)
+		if n <= i {
+			i++
+			continue
+		}
+		if stmt[i] == '"' {
+			if i > 0 && stmt[i-1] == '&' && strings.Contains(stmt[i:n], `\`) {
+				return `an escaped name (U&"...")`
+			}
+			names = append(names, strings.Trim(stmt[i:n], `"`))
+		}
+		i = n
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		for _, f := range pgEffectFuncs {
+			if p, ok := strings.CutSuffix(f, "*"); name == f || ok && strings.HasPrefix(name, p) {
+				return name
+			}
 		}
 	}
 	return ""
@@ -716,7 +787,16 @@ func sqlCheckReadOnly(engine, stmt string) error {
 	if !sqlIsRead(engine, stmt) {
 		return fmt.Errorf("read-only connection: this %s writes (a data-changing WITH, EXPLAIN ANALYZE or SELECT ... INTO)", strings.ToLower(k))
 	}
+	if engine == EnginePostgres {
+		if f := pgEffectFunc(stmt); f != "" {
+			return fmt.Errorf("read-only connection: %s is not allowed (it has an effect no read-only transaction holds back)", f)
+		}
+	}
 	if engine == EngineMySQL {
+		if code := codeOnly(engine, stmt); strings.Contains(code, "/*!") || strings.Contains(code, "/*M!") {
+			// Whether the server runs its text depends on the version.
+			return fmt.Errorf("read-only connection: executable comments (/*! ... */) are not allowed")
+		}
 		// SELECT ... INTO OUTFILE / DUMPFILE writes a file on the server,
 		// which no transaction mode stops.
 		code := strings.ToUpper(codeOnly(engine, stmt))
