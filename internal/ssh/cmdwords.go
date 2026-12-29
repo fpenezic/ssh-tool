@@ -8,6 +8,8 @@ import "strings"
 type shellWord struct {
 	text    string
 	dynamic bool
+	// glob: it may become several words, none of them an option.
+	glob bool
 }
 
 // shellSegments cuts a line into commands and words the way a POSIX shell
@@ -16,16 +18,21 @@ type shellWord struct {
 func shellSegments(line string) (segs [][]shellWord, ok bool) {
 	var seg []shellWord
 	var w strings.Builder
-	inWord, dyn := false, false
+	inWord, dyn, glob, file, lost := false, false, false, false, false
 	endWord := func() {
 		if inWord {
-			seg = append(seg, shellWord{w.String(), dyn})
+			if !file { // what follows < is a file, wherever it stands
+				seg = append(seg, shellWord{w.String(), dyn, glob})
+			}
+			file = false
 			w.Reset()
-			inWord, dyn = false, false
+			inWord, dyn, glob = false, false, false
 		}
 	}
 	endSeg := func() {
 		endWord()
+		lost = lost || file // "<" without a name
+		file = false
 		if len(seg) > 0 {
 			segs, seg = append(segs, seg), nil
 		}
@@ -45,11 +52,16 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 			}
 			i++
 			endSeg()
-		case '<': // plain input redirection: the file name becomes its own word
+		case '<': // plain input redirection
 			if i+1 < len(line) && strings.IndexByte("<>&(", line[i+1]) >= 0 {
 				return nil, false
 			}
+			// "2<file": the number belongs to the redirection.
+			if lost = lost || file || inWord && strings.Trim(w.String(), "0123456789") == ""; lost {
+				return nil, false
+			}
 			endWord()
+			file = true
 		case '\'':
 			end := strings.IndexByte(line[i+1:], '\'')
 			if end < 0 {
@@ -99,13 +111,16 @@ func shellSegments(line string) (segs [][]shellWord, ok bool) {
 			}
 			w.WriteByte(c)
 		default:
-			if strings.IndexByte("*?[", c) >= 0 && (w.Len() == 0 || w.String()[0] == '-') {
-				dyn = true // may expand to a file named like an option
+			if strings.IndexByte("*?[", c) >= 0 {
+				if w.Len() == 0 || w.String()[0] == '-' {
+					dyn = true // may expand to a file named like an option
+				}
+				glob = true
 			}
 			inWord = true
 			w.WriteByte(c)
 		}
 	}
 	endSeg()
-	return segs, true
+	return segs, !lost
 }

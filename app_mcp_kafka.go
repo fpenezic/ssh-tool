@@ -99,7 +99,7 @@ func (a *App) registerKafkaTools(server *mcp.Server) {
 			"share it with you. The user is asked to approve. Returns the session id the " +
 			"kafka_* tools take as session.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpOpenKafkaArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpOpenKafka(in.ConnectionID, in.Level))
+		return mcpText(a.mcpOpenKafka(ctx, in.ConnectionID, in.Level))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -144,7 +144,7 @@ func (a *App) registerKafkaTools(server *mcp.Server) {
 		Description: "Send one record to a topic of a shared (read-run) Kafka session. The user " +
 			"approves each record unless the share is auto-run. Refused on read-only connections.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaProduceArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpKafkaProduce(in))
+		return mcpText(a.mcpKafkaProduce(ctx, in))
 	})
 }
 
@@ -186,7 +186,7 @@ func (a *App) mcpKafkaActivity(kc *kafkaCluster, command, output string, err err
 	a.recordActivity(e)
 }
 
-func (a *App) mcpOpenKafka(connectionID, level string) (string, error) {
+func (a *App) mcpOpenKafka(ctx context.Context, connectionID, level string) (string, error) {
 	lvl := mcpGrantReadOnly
 	if mcpGrantLevel(level) == mcpGrantReadRun {
 		lvl = mcpGrantReadRun
@@ -205,7 +205,7 @@ func (a *App) mcpOpenKafka(connectionID, level string) (string, error) {
 		}
 	}
 	label += " (Kafka)"
-	if a.requestApproval("", label, "connect", string(lvl)) != mcpDecisionRun {
+	if a.requestApproval(ctx, "", label, "connect", string(lvl)) != mcpDecisionRun {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "denied"})
 		return "", fmt.Errorf("open denied by user")
 	}
@@ -217,10 +217,13 @@ func (a *App) mcpOpenKafka(connectionID, level string) (string, error) {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "approved", Exit: "error", Output: err.Error()})
 		return "", err
 	}
-	_ = a.McpShareSession(info.ID, string(lvl))
+	shareErr := a.mcpShareOpened(info.ID, lvl)
 	a.recordActivity(McpActivity{SessionID: info.ID, Session: label, Kind: "connect", Command: label, Gate: "approved", Exit: "ok"})
 	// The frontend adds the tab (DetailPane does it for its own opens).
 	EventsEmit("mcp_kafka_opened", info)
+	if shareErr != nil {
+		return "", shareErr
+	}
 	return fmt.Sprintf("opened: session_id=%s (%s), shared at level=%s, read_only=%v",
 		info.ID, label, lvl, info.ReadOnly), nil
 }
@@ -561,7 +564,7 @@ func (a *App) mcpKafkaGroup(in mcpKafkaGroupArgs) (string, error) {
 	return b.String(), nil
 }
 
-func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
+func (a *App) mcpKafkaProduce(ctx context.Context, in mcpKafkaProduceArgs) (string, error) {
 	kc, lvl, err := a.mcpKafkaCluster(in.sid())
 	if err != nil {
 		return "", err
@@ -605,7 +608,7 @@ func (a *App) mcpKafkaProduce(in mcpKafkaProduceArgs) (string, error) {
 		if err := mcpNeedExplanation(in.Explanation); err != nil {
 			return "", err
 		}
-		if a.requestApproval(kc.info.ID, name, "run", question, note) != mcpDecisionRun {
+		if a.requestApproval(ctx, kc.info.ID, name, "run", question, note) != mcpDecisionRun {
 			a.mcpKafkaActivity(kc, command, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("produce denied by user")
 		}

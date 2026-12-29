@@ -445,6 +445,12 @@ func IsReadOnly(command string, extra []string) bool {
 		// where no argument matters.
 		dynamic := slices.ContainsFunc(words[1:], func(w shellWord) bool { return w.dynamic })
 
+		// A second operand is a file they write to, or an address to set: one
+		// word that may become two.
+		if (lead == "uniq" || lead == "xxd" || lead == "ifconfig") && slices.ContainsFunc(words[1:], func(w shellWord) bool { return w.glob }) {
+			dynamic = true
+		}
+
 		if mutationTokens[lead] {
 			return false
 		}
@@ -659,11 +665,17 @@ func IsDangerous(command string) bool {
 		return true
 	}
 
-	command = dangerText(command)
-	if dangerBlockDeviceRedirect.MatchString(command) || dangerDDToDevice.MatchString(command) {
-		return true
+	for _, text := range dangerText(command) {
+		if dangerBlockDeviceRedirect.MatchString(text) || dangerDDToDevice.MatchString(text) || dangerousSegments(text) {
+			return true
+		}
 	}
-	for _, seg := range splitSegments(command) {
+	return false
+}
+
+// dangerousSegments: one of the commands in text is catastrophic.
+func dangerousSegments(text string) bool {
+	for _, seg := range splitSegments(text) {
 		fields := strings.Fields(seg)
 		if len(fields) == 0 {
 			continue
@@ -687,12 +699,18 @@ func IsDangerous(command string) bool {
 
 // dangerText is a command line for the word checks: quotes and backslashes
 // dropped, and what starts another command (&, a subshell, a substitution)
-// turned into a segment break. Braces stay, for ${HOME}. A false hit costs a
-// question.
-func dangerText(command string) string { return dangerTextReplacer.Replace(command) }
+// turned into a segment break. In quotes such a sign can be part of a name
+// ('/tmp/a&b') or of a command given to sh -c, so the callers look at both
+// readings. Braces stay, for ${HOME}. A false hit costs a question.
+func dangerText(command string) []string {
+	return []string{dangerTextReplacer.Replace(command), dangerNamesReplacer.Replace(command)}
+}
 
-var dangerTextReplacer = strings.NewReplacer("\\\n", "", `\`, "", `"`, "", "'", "",
-	"$(", ";", "(", ";", ")", ";", "`", ";", "&", ";")
+var (
+	dangerTextReplacer = strings.NewReplacer("\\\n", "", `\`, "", `"`, "", "'", "",
+		"$(", ";", "(", ";", ")", ";", "`", ";", "&", ";")
+	dangerNamesReplacer = strings.NewReplacer("\\\n", "", `\`, "", `"`, "", "'", "")
+)
 
 // dangerToken undoes the quoting a shell would: "$HOME", '/' and \rm are
 // $HOME, / and rm to the classifier.

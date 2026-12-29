@@ -297,6 +297,19 @@ type McpGrantInfo struct {
 // ("read", "read-run" or "read-run-yolo"). Sharing a session that isn't in the
 // pool is rejected so a grant can't dangle without a session.
 func (a *App) McpShareSession(sessionID, level string) error {
+	return a.mcpShare(sessionID, level, true)
+}
+
+// mcpShareOpened shares a session the LLM asked to open. A mark set while it
+// opened is not overridden by that: the session stays with the user.
+func (a *App) mcpShareOpened(sessionID string, lvl mcpGrantLevel) error {
+	if a.sessionMarked(sessionID) {
+		return errors.New("it is open in the app, but not shared: the user marked the connection meanwhile")
+	}
+	return a.mcpShare(sessionID, string(lvl), false)
+}
+
+func (a *App) mcpShare(sessionID, level string, byUser bool) error {
 	if strings.HasPrefix(sessionID, "kafka:") {
 		if _, err := a.kafkaGet(sessionID); err != nil {
 			return fmt.Errorf("Kafka tab not open")
@@ -312,7 +325,7 @@ func (a *App) McpShareSession(sessionID, level string) error {
 	if lvl != mcpGrantReadOnly && lvl != mcpGrantReadRun && lvl != mcpGrantReadRunYolo {
 		return fmt.Errorf("level must be read, read-run or read-run-yolo")
 	}
-	marked := a.sessionMarked(sessionID)
+	marked := byUser && a.sessionMarked(sessionID)
 	a.mcp.mu.Lock()
 	a.mcp.grants[sessionID] = lvl
 	a.mcp.despiteMark[sessionID] = marked
@@ -394,9 +407,18 @@ func (a *App) grantLevel(sessionID string) mcpGrantLevel {
 	a.mcp.mu.Lock()
 	lvl, despite := a.mcp.grants[sessionID], a.mcp.despiteMark[sessionID]
 	a.mcp.mu.Unlock()
-	if lvl != mcpGrantNone && !despite && a.sessionMarked(sessionID) {
+	if lvl == mcpGrantNone {
+		return lvl
+	}
+	switch marked := a.sessionMarked(sessionID); {
+	case marked && !despite:
 		a.clearMcpGrant(sessionID)
 		return mcpGrantNone
+	case !marked && despite:
+		// Unmarked since: the next mark counts again.
+		a.mcp.mu.Lock()
+		a.mcp.despiteMark[sessionID] = false
+		a.mcp.mu.Unlock()
 	}
 	return lvl
 }
@@ -432,8 +454,29 @@ func (a *App) sessionMarked(sessionID string) bool {
 	if id == "" || strings.HasPrefix(id, "quick:") {
 		return false
 	}
-	target, _, err := a.sensitiveState(id)
-	return target && err == nil
+	return a.offLimits(id)
+}
+
+// offLimits reports whether a saved connection or inventory host is marked
+// sensitive or disabled itself, whatever its jump chain. One that is not there
+// is not; when it cannot be read, it is.
+func (a *App) offLimits(id string) bool {
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return true
+	}
+	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
+		e, err := a.db.GetDynamicEntry(entryID)
+		if err != nil || e == nil {
+			return err != nil
+		}
+		return connSensitive(a.dynamicConnectionFor(e, ""), folders)
+	}
+	c, err := a.db.GetConnection(id)
+	if err != nil || c == nil {
+		return err != nil && !errors.Is(err, store.ErrNotFound)
+	}
+	return connSensitive(*c, folders)
 }
 
 // McpSessionMarked reports whether the connection behind an open session is
@@ -551,7 +594,7 @@ func clipExplanation(s string) string {
 // requestApproval emits an approval request and blocks until the user responds,
 // the timeout fires, or the app shuts down (both default to deny). Mirrors the
 // host-key challenge flow (app.go makeHostKeyCallback).
-func (a *App) requestApproval(sessionID, sessionName, kind, command string, note ...approvalNote) mcpDecision {
+func (a *App) requestApproval(ctx context.Context, sessionID, sessionName, kind, command string, note ...approvalNote) mcpDecision {
 	id := uuid.NewString()
 	ch := make(chan mcpDecision, 1)
 	a.mcp.approvalsMu.Lock()
@@ -580,6 +623,8 @@ func (a *App) requestApproval(sessionID, sessionName, kind, command string, note
 	select {
 	case d := <-ch:
 		return approvalFor(kind, d)
+	case <-ctx.Done(): // the client gave up on the call: nothing to approve
+		return mcpDecisionDeny
 	case <-a.ctx.Done():
 		return mcpDecisionDeny
 	case <-time.After(mcpApprovalTimeout):
@@ -753,7 +798,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 			if err := mcpNeedExplanation(explanation); err != nil {
 				return "", err
 			}
-			switch a.requestApproval(sessionID, name, "run", command, note) {
+			switch a.requestApproval(ctx, sessionID, name, "run", command, note) {
 			case mcpDecisionRun, mcpDecisionType:
 				gate = "approved"
 			default:
@@ -798,7 +843,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 // mcpType asks the user to approve injecting text into the live PTY, then (on
 // approve) writes it WITHOUT a trailing newline so it sits at the prompt for
 // the user to review and press Enter. Requires a read-run grant.
-func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
+func (a *App) mcpType(ctx context.Context, sessionID, text, explanation string) (string, error) {
 	if err := mcpNeedSession(sessionID); err != nil {
 		return "", err
 	}
@@ -828,7 +873,7 @@ func (a *App) mcpType(sessionID, text, explanation string) (string, error) {
 		if err := mcpNeedExplanation(explanation); err != nil {
 			return "", err
 		}
-		decision := a.requestApproval(sessionID, name, "type", text, note)
+		decision := a.requestApproval(ctx, sessionID, name, "type", text, note)
 		if decision != mcpDecisionType && decision != mcpDecisionRun {
 			a.recordActivity(McpActivity{
 				SessionID: sessionID, Session: name, Kind: "type",
@@ -1204,7 +1249,7 @@ func mcpConnectGrant(level string) mcpGrantLevel {
 // for a dynamic-inventory host (as returned by list_connections). The two are
 // resolved to a common (name, hostname, folder, connect-func) shape and share
 // the approval + post-connect wiring below.
-func (a *App) mcpConnect(connectionID, level string) (string, error) {
+func (a *App) mcpConnect(ctx context.Context, connectionID, level string) (string, error) {
 	lvl := mcpConnectGrant(level)
 
 	var (
@@ -1257,7 +1302,7 @@ func (a *App) mcpConnect(connectionID, level string) (string, error) {
 	}
 	// For a connect the request's command is the access the session will
 	// get, so the modal shows it next to the host.
-	if a.requestApproval("", label, "connect", string(lvl)) != mcpDecisionRun {
+	if a.requestApproval(ctx, "", label, "connect", string(lvl)) != mcpDecisionRun {
 		a.recordActivity(McpActivity{
 			Kind: "connect", Session: label, Command: label, Gate: "denied",
 		})
@@ -1276,9 +1321,8 @@ func (a *App) mcpConnect(connectionID, level string) (string, error) {
 		})
 		return "", fmt.Errorf("connect: %w", err)
 	}
-	// Auto-share the freshly opened session so the LLM can act on it. Ignore a
-	// share error (session exists; sharing is best-effort convenience).
-	_ = a.McpShareSession(res.SessionID, string(lvl))
+	// Auto-share the freshly opened session so the LLM can act on it.
+	shareErr := a.mcpShareOpened(res.SessionID, lvl)
 	a.recordActivity(McpActivity{
 		SessionID: res.SessionID, Session: label, Kind: "connect",
 		Command: label, Gate: "approved", Exit: "ok",
@@ -1295,6 +1339,9 @@ func (a *App) mcpConnect(connectionID, level string) (string, error) {
 		"hostname":      hostname,
 	})
 
+	if shareErr != nil {
+		return "", shareErr
+	}
 	return fmt.Sprintf("connected: session_id=%s (%s), shared at level=%s",
 		res.SessionID, label, lvl), nil
 }

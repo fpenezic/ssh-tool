@@ -30,6 +30,14 @@ func TestShellSyntaxAsks(t *testing.T) {
 		`cat "$(id)"`,
 		"cat a # comment",
 		"$LS",
+		// What follows < is a file, never the command.
+		"<test rm -rf project",
+		"< echo touch marker",
+		"git <status push",
+		"cat <",
+		"cat < < x",
+		"uniq data*",
+		"xxd dump?",
 		// Other shells: cmd.exe has no single quotes, fish escapes in them.
 		"echo 'a & del x'",
 		"echo 'a | del x'",
@@ -90,6 +98,8 @@ func TestQuotedReadsAutoRun(t *testing.T) {
 		`docker ps --format '{{.Names}} {{.Status}}'`,
 		"grep 'a;b' file && wc -l < file",
 		"cat /var/log/*.log",
+		"<file wc -l",
+		"sort <in -r",
 		"ls *.txt",
 		"echo $HOME",
 		`grep "$USER" /etc/passwd`,
@@ -122,6 +132,7 @@ func TestIsDangerousSeesPastGrouping(t *testing.T) {
 		`sh -c "rm -rf /"`, `sudo sh -c "rm -rf /etc"`, "(cd / && rm -rf *)",
 		`r\m -rf /`, `rm -rf "/usr"/*`, "rm --recurs /etc", "rm -rf ${HOME}",
 		`echo x > "/dev/sda"`,
+		"rm -rf '/tmp/a&b' /etc",
 	} {
 		if !IsDangerous(c) {
 			t.Errorf("IsDangerous(%q) = false", c)
@@ -133,5 +144,11 @@ func TestIsDangerousSeesPastGrouping(t *testing.T) {
 		if IsDangerous(c) {
 			t.Errorf("IsDangerous(%q) = true", c)
 		}
+	}
+}
+
+func TestShellRisksKeepsNamesWhole(t *testing.T) {
+	if r := ShellRisks("git -C '/tmp/a&b' push"); len(r) == 0 {
+		t.Error("the push is not mentioned")
 	}
 }

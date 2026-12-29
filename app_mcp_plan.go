@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"regexp"
@@ -492,7 +491,7 @@ func (a *App) planOffLimits(p *mcpPlan) error {
 		if id == "" {
 			continue
 		}
-		if err := a.llmSensitiveRefusal(id); errors.Is(err, errSensitiveTarget) {
+		if a.offLimits(id) {
 			return errSensitiveConn
 		}
 	}

@@ -817,7 +817,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 		Description: "Type text into the user's live terminal for a shared (read-run) session, " +
 			"WITHOUT pressing Enter, so the user can review and submit it. Prompts the user to approve.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTypeArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpType(in.sid(), in.Text, in.Explanation)
+		out, err := a.mcpType(ctx, in.sid(), in.Text, in.Explanation)
 		if err != nil {
 			return errResult(err), nil, nil
 		}
@@ -859,7 +859,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 			"keep. The user is asked to approve, and the destination folder is fixed - you " +
 			"cannot choose where it lands.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpDownloadFileArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpDownloadFile(in.sid(), in.Path, ctx.Done())
+		out, err := a.mcpDownloadFile(ctx, in.sid(), in.Path)
 		if err != nil {
 			return errResult(err), nil, nil
 		}
@@ -887,7 +887,7 @@ func (a *App) buildMcpServer() *mcp.Server {
 			"share it with you so you can work on it. The user is asked to approve before the " +
 			"session opens. Returns the new session id (pass it as session).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpConnectArgs) (*mcp.CallToolResult, any, error) {
-		out, err := a.mcpConnect(in.ConnectionID, in.Level)
+		out, err := a.mcpConnect(ctx, in.ConnectionID, in.Level)
 		if err != nil {
 			return errResult(err), nil, nil
 		}

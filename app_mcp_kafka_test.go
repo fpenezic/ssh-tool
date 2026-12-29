@@ -130,12 +130,12 @@ func TestMcpKafkaProduceGrants(t *testing.T) {
 	in := mcpKafkaProduceArgs{mcpSession: mcpSession{Session: sid}, Topic: "events", Value: &v}
 
 	_ = a.McpShareSession(sid, "read")
-	if _, err := a.mcpKafkaProduce(in); err == nil || !strings.Contains(err.Error(), "read-run") {
+	if _, err := a.mcpKafkaProduce(context.Background(), in); err == nil || !strings.Contains(err.Error(), "read-run") {
 		t.Fatalf("produce on a read share: %v", err)
 	}
 	// Yolo writes without a prompt.
 	_ = a.McpShareSession(sid, "read-run-yolo")
-	out, err := a.mcpKafkaProduce(in)
+	out, err := a.mcpKafkaProduce(context.Background(), in)
 	if err != nil || !strings.HasPrefix(out, "produced to events") {
 		t.Fatalf("yolo produce: %q %v", out, err)
 	}
@@ -149,7 +149,7 @@ func TestMcpKafkaProduceReadOnlyConnection(t *testing.T) {
 	a, sid := mcpKafkaApp(t, true)
 	_ = a.McpShareSession(sid, "read-run-yolo")
 	v := "x"
-	if _, err := a.mcpKafkaProduce(mcpKafkaProduceArgs{mcpSession: mcpSession{Session: sid}, Topic: "events", Value: &v}); err != errKafkaReadOnly {
+	if _, err := a.mcpKafkaProduce(context.Background(), mcpKafkaProduceArgs{mcpSession: mcpSession{Session: sid}, Topic: "events", Value: &v}); err != errKafkaReadOnly {
 		t.Fatalf("err = %v, want read-only", err)
 	}
 }
