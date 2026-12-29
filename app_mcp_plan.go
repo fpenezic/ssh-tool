@@ -1444,7 +1444,7 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 			}
 			ch = append(ch, fmt.Sprintf("icon: %s -> %s", from, to))
 		}
-		if e.IconColor != nil && e.Icon == nil && e.IconImage == nil {
+		if e.IconColor != nil && e.IconImage == nil {
 			ch = append(ch, fmt.Sprintf("icon colour: %s -> %s",
 				strDeref(cur.IconColor, "(default)"), orNone(*e.IconColor)))
 		}

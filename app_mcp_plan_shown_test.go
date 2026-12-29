@@ -114,6 +114,23 @@ func TestPlanBookmarksOfExistingForward(t *testing.T) {
 	}
 }
 
+// An icon and its colour set together are both in the approval.
+func TestPlanPreviewShowsIconAndColour(t *testing.T) {
+	a := planTestApp(t)
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "web", Hostname: "web.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, color := "database", "red"
+	if err := a.planEditConnection(editConnInput{ConnID: c.ID, Icon: &icon, IconColor: &color}); err != nil {
+		t.Fatal(err)
+	}
+	pv := a.buildPlanPreview(a.getOrInitPlan())
+	if s := strings.Join(pv.Edits[0].Changes, "\n"); !strings.Contains(s, icon) || !strings.Contains(s, color) {
+		t.Errorf("%s", s)
+	}
+}
+
 // The approval names the port of a bastion and where a remote forward listens.
 func TestPlanPreviewShowsPortsAndListener(t *testing.T) {
 	a := planTestApp(t)
