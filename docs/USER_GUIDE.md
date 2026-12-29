@@ -1672,16 +1672,7 @@ the database and Kafka:
   this host carries every connection, and the address resolves there.
   *Direct / from the jump host*: dialed from the connection's last jump
   host, or from this machine over its network profile.
-- **Writes** - *Read-only*: every statement runs in a READ ONLY transaction
-  that is rolled back, and only `SELECT`, `WITH`, `SHOW`, `EXPLAIN`,
-  `VALUES`, `TABLE` and `DESCRIBE` are sent at all (on MySQL a DDL statement
-  would otherwise commit on its own and escape the transaction;
-  `SELECT ... INTO OUTFILE` is refused too, and so are MySQL's executable
-  comments `/*! ... */` and PostgreSQL functions that act outside the
-  transaction, such as `pg_terminate_backend`). It is a strong guard, but the
-  real guarantee is a login with read-only grants - use one for production.
-  `EXPLAIN ANALYZE` (also spelled `ANALYSE`, or with the option quoted) runs the statement, so it counts as a write.
-  Oracle, SQL Server and Db2 differ, see their sections.
+- **Writes** - *Read-only*: every statement runs in a READ ONLY transaction that is rolled back, and only `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE` and `DESCRIBE` are sent at all (on MySQL a DDL statement would otherwise commit on its own and escape the transaction; `SELECT ... INTO OUTFILE` is refused too, and so are MySQL's executable comments `/*! ... */` and PostgreSQL's own functions that act outside the transaction, such as `pg_terminate_backend`; what a function of your own does is not looked at). It is a strong guard, but the real guarantee is a login with read-only grants - use one for production. `EXPLAIN ANALYZE` (also spelled `ANALYSE`, or with the option quoted) runs the statement, so it counts as a write. Oracle, SQL Server and Db2 differ, see their sections.
 - **TLS** - *Require* (encrypted, certificate not checked) or *Verify
   certificate* (it must match the address's host name), end to end inside
   the tunnel.
@@ -2213,7 +2204,7 @@ SSH session so it can help you debug - read what's on screen, pull
 logs, propose and run commands. It is **off by default** and
 desktop-only.
 
-Connections marked **Sensitive** (on them or on a folder above them, see [Connection editor](#connection-editor)) are off limits in every LLM tool: not listed, not opened, not changed, not used as a jump host. The LLM cannot change a folder that is sensitive or holds a sensitive connection either, since its settings flow down to those hosts. A session you already share is taken back when you mark its connection. Sharing a session of a marked connection by hand is possible: the app asks first, and the share lasts as long as the session.
+Connections marked **Sensitive** (on them or on a folder above them, see [Connection editor](#connection-editor)) are off limits in every LLM tool: not listed, not opened, not changed, not used as a jump host. The LLM cannot change a folder that is sensitive or holds a sensitive connection either, since its settings flow down to those hosts. A session you already share is taken back when you mark its connection. Sharing a session of a marked connection by hand is possible: the app asks first, and the share lasts until the session closes or the connection gets another mark.
 **Disabled** connections, folders and inventory hosts get the same treatment, so the LLM never sees a host you parked and cannot enable it again; only you can, in the app.
 
 Setup, once:
@@ -2291,7 +2282,7 @@ What the LLM can do:
   until a connect) and open one. Opening a session always asks you to
   approve first, and the new session is then shared with the LLM
   automatically so it can start working.
-- **list_facts / gather_facts / facts_history / facts_snapshot** - for a status or health report over many servers ("write the monthly report for the Hetzner folder"). `gather_facts` runs Gather facts on a folder (or listed hosts) with the fixed, read-only fact snippets - never the custom column. Before anything connects you get one approval listing every host (untick the ones to leave out), every fact and the exact script. A folder run is stored in that folder's report history, so it also shows under Gather facts > Report. The LLM gets the folder's report settings with the results (thresholds, expected failed units) and is told to apply them. `facts_history` and `facts_snapshot` read stored runs without connecting, e.g. to compare with last month; hosts that are not in the app any more are left out there.
+- **list_facts / gather_facts / facts_history / facts_snapshot** - for a status or health report over many servers ("write the monthly report for the Hetzner folder"). `gather_facts` runs Gather facts on a folder (or listed hosts) with the fixed, read-only fact snippets - never the custom column. Before anything connects you get one approval listing every host (untick the ones to leave out), every fact and the exact script. A folder run is stored in that folder's report history, so it also shows under Gather facts > Report. The LLM gets the folder's report settings with the results (thresholds, expected failed units) and is told to apply them. `facts_history` and `facts_snapshot` read stored runs without connecting, e.g. to compare with last month; the snapshot leaves out hosts that are not in the app any more, the counts in the history include them.
 
 **Create connections in bulk (Allow manage).** The Share-with-LLM
 popover has an *Allow manage (create connections)* toggle. It is off by

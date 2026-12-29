@@ -1087,6 +1087,7 @@ func (a *App) PinDynamicEntry(in PinDynamicEntryInput) (*store.Connection, error
 		log.Printf("pin %s: copied %d forwards", conn.ID, n)
 	}
 	a.dynMade.Store([2]string{in.FolderID, entry.ExternalID}, dynConn{id: conn.ID})
+	defer a.mcpSweepGrants()
 	// A dormant link (its catalog connection gone for now) would take the
 	// host back if the record returned: the pin, now made, supersedes it.
 	// Only the row read above: a link made meanwhile (ErrLinkChanged) is
