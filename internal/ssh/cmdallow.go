@@ -3,6 +3,7 @@ package ssh
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -85,31 +86,52 @@ var argsReadOnly = map[string]func(args []string) bool{
 		return !anyArg(a, "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
 	},
 	"sort": func(a []string) bool {
-		return !hasShortFlag(a, 'o') && !anyArgPrefix(a, "--output", "--compress-program")
+		return !hasShortFlag(a, 'o') && !longOpt(a, "--output", "--compress-program")
 	},
-	"date": func(a []string) bool { return !hasShortFlag(a, 's') && !anyArgPrefix(a, "--set") },
+	"date": dateArgsReadOnly,
 	"hostname": func(a []string) bool {
-		return len(nonFlagArgs(a)) == 0 && !hasShortFlag(a, 'F', 'b') && !anyArgPrefix(a, "--file", "--boot")
+		return len(operands(a)) == 0 && !hasShortFlag(a, 'F', 'b') && !longOpt(a, "--file", "--boot")
 	},
 	"dmesg": func(a []string) bool {
-		return !hasShortFlag(a, 'c', 'C', 'D', 'E', 'n') && !anyArgPrefix(a, "--clear", "--read-clear", "--console")
+		return !hasShortFlag(a, 'c', 'C', 'D', 'E', 'n') &&
+			!longOpt(a, "--clear", "--read-clear", "--console-on", "--console-off", "--console-level")
 	},
 	"journalctl": func(a []string) bool {
-		return !anyArgPrefix(a, "--vacuum", "--rotate", "--flush", "--sync", "--relinquish-var", "--smart-relinquish-var", "--setup-keys", "--update-catalog")
+		return !longOpt(a, "--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate", "--flush", "--sync", "--relinquish-var",
+			"--smart-relinquish-var", "--setup-keys", "--update-catalog", "--cursor-file")
 	},
-	"ss":   func(a []string) bool { return !hasShortFlag(a, 'K') && !anyArgPrefix(a, "--kill") },
-	"file": func(a []string) bool { return !hasShortFlag(a, 'C') && !anyArgPrefix(a, "--compile") },
+	"ss":   func(a []string) bool { return !hasShortFlag(a, 'K', 'D') && !longOpt(a, "--kill", "--diag") },
+	"file": func(a []string) bool { return !hasShortFlag(a, 'C') && !longOpt(a, "--compile") },
 	"tree": func(a []string) bool { return !hasShortFlag(a, 'o') },
 	"sar":  func(a []string) bool { return !hasShortFlag(a, 'o') },
-	"rg":   func(a []string) bool { return !anyArgPrefix(a, "--pre") },
-	"uniq": func(a []string) bool { return len(nonFlagArgs(a)) <= 1 }, // a 2nd operand is the output file
+	"lsof": func(a []string) bool { return !hasShortFlag(a, 'D') }, // may write its device cache
+	"rg":   func(a []string) bool { return !anyArgPrefix(a, "--pre", "--hostname-bin") },
+	"uniq": func(a []string) bool { return len(operands(a)) <= 1 }, // a 2nd operand is the output file
 	"xxd": func(a []string) bool {
-		return len(nonFlagArgs(a)) <= 1 && !hasShortFlag(a, 'r') && !anyArgPrefix(a, "-revert")
+		return len(operands(a)) <= 1 && !hasShortFlag(a, 'r') && !anyArgPrefix(a, "-revert")
 	},
-	"mount":    func(a []string) bool { return len(nonFlagArgs(a)) == 0 && !hasShortFlag(a, 'a') },
-	"ifconfig": func(a []string) bool { return len(nonFlagArgs(a)) <= 1 },
-	"env":      func(a []string) bool { return len(a) == 0 }, // env CMD runs CMD
-	"ip":       ipArgsReadOnly,
+	"mount": func(a []string) bool { return onlyFlags(a, "-l", "-v", "-V") },
+	"ifconfig": func(a []string) bool { // "-promisc" and the like are settings
+		return len(operands(a)) <= 1 && onlyFlags(nonOperands(a), "-a", "-s", "-v")
+	},
+	"env": func(a []string) bool { return len(a) == 0 }, // env CMD runs CMD
+	"ip":  ipArgsReadOnly,
+}
+
+// dateArgsReadOnly: an operand is a format (+...) or else the time to set.
+func dateArgsReadOnly(a []string) bool {
+	if hasShortFlag(a, 's') || longOpt(a, "--set") {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		switch arg := a[i]; {
+		case arg == "-d", arg == "-r", arg == "-f", arg == "-ud", arg == "--date", arg == "--reference", arg == "--file":
+			i++ // its value
+		case arg == "--" || !strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "+"):
+			return false
+		}
+	}
+	return true
 }
 
 // ipArgsReadOnly is an allowlist, not a denylist: iproute2 accepts any
@@ -169,12 +191,57 @@ func ipOptPrefix(opt, full string, min int) bool {
 	return len(opt) >= min && strings.HasPrefix(full, opt)
 }
 
+// subcommandArgs vets all arguments of a subcommand tool, whatever the verb:
+// options that write, or name a program or a config that names one. For the
+// package tools only display options are known to be harmless.
+var subcommandArgs = map[string]func(args []string) bool{
+	"systemctl": func(a []string) bool { return !hasShortFlag(a, 'H') && !longOpt(a, "--host") }, // runs ssh
+	"kubectl":   func(a []string) bool { return !anyArgPrefix(a, "--kubeconfig", "--cache-dir", "--profile-output") },
+	"apt":       aptArgsReadOnly,
+	"apt-cache": aptArgsReadOnly,
+	"dpkg":      func(a []string) bool { return len(nonOperands(a[1:])) == 0 },
+	"rpm": func(a []string) bool {
+		return onlyFlags(nonOperands(a[1:]), "-a", "-i", "-l", "-c", "-d", "-R", "-s", "--all", "--info", "--list", "--changelog",
+			"--requires", "--provides", "--scripts", "--last")
+	},
+	"pip":  pipArgsReadOnly,
+	"pip3": pipArgsReadOnly,
+	"npm": func(a []string) bool {
+		return knownOptions(a, "-g", "--global", "-a", "--all", "--depth", "--json", "--long", "-l", "--parseable", "-p", "--omit", "--prod")
+	},
+}
+
+func aptArgsReadOnly(a []string) bool {
+	return !hasShortFlag(a, 'o', 'c') && !longOpt(a, "--option", "--config-file")
+}
+
+func pipArgsReadOnly(a []string) bool {
+	return knownOptions(a, "-o", "--outdated", "-u", "--uptodate", "-f", "--files", "-v", "--verbose", "--user", "--local", "-l",
+		"--not-required", "--format", "--pre", "--all")
+}
+
+// knownOptions: every option, up to its "=", is one of allowed.
+func knownOptions(args []string, allowed ...string) bool {
+	for _, o := range nonOperands(args) {
+		name, _, _ := strings.Cut(o, "=")
+		if !slices.Contains(allowed, name) {
+			return false
+		}
+	}
+	return true
+}
+
 // subArgsReadOnly vets the arguments after an allowed subcommand verb where
 // the verb has a writing form (git branch NAME creates a branch).
 var subArgsReadOnly = map[string]map[string]func(args []string) bool{
 	"git": {
 		"config": func(a []string) bool {
-			return anyArg(a, "--get", "--get-all", "--get-regexp", "--list", "-l") &&
+			if len(a) > 0 && anyArg(a[:1], "--global", "--system", "--local") {
+				a = a[1:]
+			}
+			// The read option in front: "config KEY VALUE --get" and
+			// "config -- KEY -l" set KEY.
+			return len(a) > 0 && anyArg(a[:1], "--get", "--get-all", "--get-regexp", "--list", "-l") &&
 				!anyArg(a, "--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "--edit", "-e")
 		},
 		"branch": func(a []string) bool {
@@ -198,7 +265,53 @@ var subArgsReadOnly = map[string]map[string]func(args []string) bool{
 }
 
 func gitDiffArgsReadOnly(a []string) bool {
-	return !anyArgPrefix(a, "--output", "--ext-diff")
+	return !longOpt(a, "--output", "--ext-diff")
+}
+
+// longOpt reports whether an argument is one of the long options, or a GNU
+// abbreviation of one (--out=x for --output).
+func longOpt(args []string, full ...string) bool {
+	for _, a := range args {
+		name, _, _ := strings.Cut(a, "=")
+		if len(name) < 3 || !strings.HasPrefix(name, "--") {
+			continue
+		}
+		for _, f := range full {
+			if strings.HasPrefix(f, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// operands are the arguments that are no options: a lone "-" (standard
+// input) and all after "--" count.
+func operands(args []string) []string {
+	var out []string
+	for i, a := range args {
+		if a == "--" {
+			return append(out, args[i+1:]...)
+		}
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// nonOperands are the options.
+func nonOperands(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a != "-" && strings.HasPrefix(a, "-") {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func anyArg(args []string, want ...string) bool {
@@ -293,17 +406,8 @@ func IsReadOnly(command string, extra []string) bool {
 		return false
 	}
 
-	// Structural rejections: any output redirection, command substitution,
-	// backgrounding, or process substitution makes intent opaque -> prompt.
-	// (`<` input redirection is fine for reads, but `>`/`>>` write files.)
-	// "${" too: ${VAR:=value} assigns in the shared shell (PS0 or
-	// PROMPT_COMMAND set that way runs code before every later command).
-	for _, bad := range []string{">", ">>", "$(", "${", "`", "&", "<(", ">("} {
-		if strings.Contains(command, bad) {
-			return false
-		}
-	}
-
+	// Redirection, substitution, backgrounding and whatever else the word
+	// parser does not know (shellSegments) make intent opaque -> prompt.
 	extraSet := map[string]bool{}
 	for _, e := range extra {
 		if e = strings.TrimSpace(e); e != "" {
@@ -312,14 +416,14 @@ func IsReadOnly(command string, extra []string) bool {
 	}
 
 	// Split into pipeline/sequence segments; EVERY segment must be read-only.
-	segments := splitSegments(command)
-	if len(segments) == 0 {
+	segments, parsed := shellSegments(command)
+	if !parsed || len(segments) == 0 {
 		return false
 	}
 	for _, seg := range segments {
-		fields := strings.Fields(seg)
-		if len(fields) == 0 {
-			return false
+		fields := make([]string, len(seg))
+		for i, w := range seg {
+			fields[i] = w.text
 		}
 		cmd := stripEnvAssignments(fields)
 		if len(cmd) == 0 {
@@ -333,6 +437,13 @@ func IsReadOnly(command string, extra []string) bool {
 			}
 		}
 		lead, args := cmd[0], cmd[1:]
+		words := seg[len(fields)-len(cmd):]
+		if words[0].dynamic {
+			return false
+		}
+		// An argument the shell may still turn into another one is fine only
+		// where no argument matters.
+		dynamic := slices.ContainsFunc(words[1:], func(w shellWord) bool { return w.dynamic })
 
 		if mutationTokens[lead] {
 			return false
@@ -341,7 +452,7 @@ func IsReadOnly(command string, extra []string) bool {
 			continue
 		}
 		if readOnlyCommands[lead] {
-			if check, ok := argsReadOnly[lead]; ok && !check(args) {
+			if check, ok := argsReadOnly[lead]; ok && (dynamic || !check(args)) {
 				return false
 			}
 			continue
@@ -350,7 +461,10 @@ func IsReadOnly(command string, extra []string) bool {
 			// Need a subcommand and it must be an inspect verb. Find the first
 			// non-flag-ish token after the command for tools like git/systemctl;
 			// for dpkg/rpm the verb IS a flag, so just check any token matches.
-			if !segmentSubcommandOK(args, verbs) {
+			if dynamic || !segmentSubcommandOK(args, verbs) {
+				return false
+			}
+			if check, ok := subcommandArgs[lead]; ok && !check(args) {
 				return false
 			}
 			if check, ok := subArgsReadOnly[lead][args[0]]; ok && !check(args[1:]) {
@@ -366,9 +480,8 @@ func IsReadOnly(command string, extra []string) bool {
 // splitSegments breaks a command line on the shell operators that chain
 // separate commands: |, ||, &&, ; and a newline (the remote shell runs each
 // line as its own command; missing it let "ls\nrm -rf x" classify as ls).
-// Quote handling is intentionally minimal -
-// a read-only classifier errs toward "not read-only", and any exotic quoting
-// that hides an operator just means we prompt, which is the safe default.
+// It knows no quotes: IsDangerous drops them before (dangerText), IsReadOnly
+// has a parser of its own (shellSegments).
 func splitSegments(command string) []string {
 	// Normalise the two-char operators to a single sentinel first, then split
 	// on the sentinel and the single-char separators.
@@ -472,7 +585,7 @@ func rootishTarget(tok string) bool {
 // --recursive, or a combined short flag containing r like -rf / -fr).
 func hasRecursiveFlag(fields []string) bool {
 	for _, f := range fields {
-		if f == "--recursive" || f == "--recursive=true" {
+		if f == "--recursive=true" || len(f) > 2 && strings.HasPrefix("--recursive", f) {
 			return true
 		}
 		if len(f) >= 2 && f[0] == '-' && f[1] != '-' {
@@ -546,6 +659,10 @@ func IsDangerous(command string) bool {
 		return true
 	}
 
+	command = dangerText(command)
+	if dangerBlockDeviceRedirect.MatchString(command) || dangerDDToDevice.MatchString(command) {
+		return true
+	}
 	for _, seg := range splitSegments(command) {
 		fields := strings.Fields(seg)
 		if len(fields) == 0 {
@@ -567,6 +684,15 @@ func IsDangerous(command string) bool {
 	}
 	return false
 }
+
+// dangerText is a command line for the word checks: quotes and backslashes
+// dropped, and what starts another command (&, a subshell, a substitution)
+// turned into a segment break. Braces stay, for ${HOME}. A false hit costs a
+// question.
+func dangerText(command string) string { return dangerTextReplacer.Replace(command) }
+
+var dangerTextReplacer = strings.NewReplacer("\\\n", "", `\`, "", `"`, "", "'", "",
+	"$(", ";", "(", ";", ")", ";", "`", ";", "&", ";")
 
 // dangerToken undoes the quoting a shell would: "$HOME", '/' and \rm are
 // $HOME, / and rm to the classifier.
