@@ -175,19 +175,53 @@ func TestLocalFileCaughtHalfSaved(t *testing.T) {
 	}
 	savePause = 100 * time.Millisecond
 	write(blob[:len(blob)/2])
-	// Whatever the clock of its drive says.
-	for _, off := range []time.Duration{-time.Hour, time.Hour} {
+	stale := func(when string) {
+		t.Helper()
+		if _, fresh, err := m.Resolve(ref); fresh != FreshStale || err != nil {
+			t.Errorf("%s: %q %v", when, fresh, err)
+		}
+	}
+	reported := func(when string) {
+		t.Helper()
+		if _, _, err := m.Resolve(ref); err == nil {
+			t.Errorf("%s: a file that stays unreadable is not reported", when)
+		}
+	}
+	touch := func(off time.Duration) {
+		t.Helper()
 		at := time.Now().Add(off)
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
-		if _, fresh, err := m.Resolve(ref); fresh != FreshStale || err != nil {
-			t.Errorf("half saved %v from now: %q %v", off, fresh, err)
-		}
-		m.open[kdb.ID].halfwayAt = time.Now().Add(-saveTime)
-		if _, _, err := m.Resolve(ref); err == nil {
-			t.Errorf("a file that stays unreadable is not reported, saved %v from now", off)
-		}
+	}
+	stale("just saved")
+	m.open[kdb.ID].failingSince = time.Now().Add(-saveTime)
+	reported("later")
+	touch(0)
+	reported("later, and touched again")
+	// A good open starts anew.
+	write(blob)
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	write(blob[:len(blob)/2])
+	touch(-time.Hour)
+	reported("finished an hour ago")
+	write(blob)
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	// Changing as we look, by a clock an hour off.
+	write(blob[:len(blob)/2])
+	touch(-time.Hour)
+	go func() {
+		time.Sleep(savePause * 3 / 2)
+		_ = os.WriteFile(path, blob[:len(blob)*2/3], 0o600)
+		_ = os.Chtimes(path, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
+	}()
+	stale("being saved")
+	if _, err := m.Refresh(kdb.ID); err == nil {
+		t.Error("a refresh hides the error")
 	}
 	write(blob)
 	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {

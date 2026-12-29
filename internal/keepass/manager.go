@@ -68,11 +68,19 @@ type openState struct {
 	openedAt time.Time
 	fresh    Freshness
 	file     os.FileInfo // a local database's file, as it was when read
-	// halfway is that file, later, in a state that did not open: caught while
-	// it was saved, or for good. Its age counts from when it was seen here; a
-	// network drive has a clock of its own.
-	halfway   os.FileInfo
-	halfwayAt time.Time
+	// failed is that file, later, in the last state that did not open, and
+	// failingSince when the first such one was seen; a good open starts anew.
+	// saving: failed was caught while it was being saved.
+	failed       os.FileInfo
+	failingSince time.Time
+	saving       bool
+}
+
+// savingStill reports that the open copy may stand in for a file caught while it
+// is saved. Once per failure, however often the file changes: an entry deleted
+// there must not go on signing in.
+func (st *openState) savingStill() bool {
+	return st.saving && time.Since(st.failingSince) < saveTime
 }
 
 // isFile reports that the file at path is still the one looked at as fi.
@@ -323,7 +331,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 				return reuse(FreshLocal)
 			}
 			// Tried a moment ago: every one of many logins would wait again.
-			if time.Since(cur.halfwayAt) < saveTime && isFile(kdb.Path, cur.halfway) {
+			if cur.savingStill() && isFile(kdb.Path, cur.failed) {
 				return reuse(FreshStale)
 			}
 		} else if time.Since(cur.openedAt) < staleAfter {
@@ -354,11 +362,12 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		return nil, err
 	}
 	db, err := Open(got.raw, keyFile, master)
-	if kdb.Source == store.KeepassLocal && have && !force {
-		// Perhaps caught while it is being saved. Not for good, though: one
-		// that stays unreadable, or has another password now, is reported.
-		known := err != nil && sameState(got.file, cur.halfway)
-		for try := 0; try < 3 && err != nil && !known; try++ {
+	if kdb.Source == store.KeepassLocal && have && err != nil {
+		// Perhaps caught while it is being saved: then it changes as we look,
+		// or its time is recent (by the clock of its drive, which may be off).
+		// One that stays unreadable, or has another password now, is reported.
+		first := got.file
+		for try := 0; try < 3 && err != nil && !force && !sameState(first, cur.failed); try++ {
 			time.Sleep(savePause)
 			if serr := still(); serr != nil {
 				return nil, serr
@@ -368,11 +377,18 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 				db, err = Open(got.raw, keyFile, master)
 			}
 		}
-		if err != nil && !known {
+		if err != nil {
 			m.mu.Lock()
-			cur.halfway, cur.halfwayAt = got.file, time.Now()
+			cur.saving = !sameState(first, got.file) || time.Since(got.file.ModTime()).Abs() < saveTime
+			cur.failed = got.file
+			if cur.failingSince.IsZero() {
+				cur.failingSince = time.Now()
+			}
 			m.mu.Unlock()
-			return reuse(FreshStale)
+			if !force && cur.savingStill() {
+				log.Printf("keepass: %s does not open, perhaps it is being saved; the open copy is used: %v", kdb.Name, err)
+				return reuse(FreshStale)
+			}
 		}
 	}
 	if err != nil {
