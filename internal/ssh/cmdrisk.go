@@ -35,7 +35,11 @@ func ShellRisks(command string) []string {
 	if riskPipeShell.MatchString(command) {
 		add("pipes text into a shell, which runs it")
 	}
-	for _, seg := range splitSegments(dangerText(command)) {
+	var segs []string
+	for _, text := range dangerText(command) {
+		segs = append(segs, splitSegments(text)...)
+	}
+	for _, seg := range segs {
 		fields := strings.Fields(seg)
 		if len(fields) == 0 {
 			continue

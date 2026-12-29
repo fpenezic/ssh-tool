@@ -676,14 +676,17 @@ func (s *Server) Kick(shareID, remoteIP string) {
 func (s *Server) StopAll() {
 	s.mu.Lock()
 	shares := make([]string, 0, len(s.byID))
+	var all []*guestConn
 	for id := range s.byID {
 		shares = append(shares, id)
+		all = append(all, s.conns[id]...)
 	}
 	srv := s.srv
 	s.srv = nil
 	s.bind = ""
 	s.mu.Unlock()
 
+	endAll(all, ByeAppClosing) // of every share at once
 	for _, id := range shares {
 		s.stopShare(id, ByeAppClosing)
 	}

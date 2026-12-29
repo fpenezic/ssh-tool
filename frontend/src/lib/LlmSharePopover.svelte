@@ -65,17 +65,19 @@
   }
 
   async function share(lvl: McpGrantLevel) {
-    if (!sessionId) return;
+    // The one the question is about, also when the pane shows another by then.
+    const sid = sessionId;
+    if (!sid) return;
     try {
-      if (!level && (await api.mcpSessionMarked(sessionId)) &&
+      if (!level && (await api.mcpSessionMarked(sid)) &&
         !(await showConfirm({
           title: "Share it all the same?",
           message: "This connection is marked Sensitive (or disabled), so the LLM does not see it. Sharing this session overrides that for as long as the session is open.",
           okLabel: "Share",
           danger: true,
         }))) return;
-      await api.mcpShareSession(sessionId, lvl);
-      level = lvl;
+      await api.mcpShareSession(sid, lvl);
+      if (sid === sessionId) level = lvl;
     } catch (e) { err = String((e as any)?.message ?? e); }
   }
 

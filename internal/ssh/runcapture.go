@@ -49,9 +49,34 @@ func RunCapture(ctx context.Context, client *ssh.Client, command string) (string
 	if client == nil {
 		return "", fmt.Errorf("no live ssh client")
 	}
-	sess, err := client.NewSession()
-	if err != nil {
-		return "", fmt.Errorf("run session: %w", err)
+	// Nothing starts for a call that is over, and a server that does not
+	// answer the request for a session does not hold it.
+	type opened struct {
+		sess *ssh.Session
+		err  error
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	got := make(chan opened, 1)
+	go func() {
+		s, err := client.NewSession()
+		got <- opened{s, err}
+	}()
+	var sess *ssh.Session
+	select {
+	case o := <-got:
+		if o.err != nil {
+			return "", fmt.Errorf("run session: %w", o.err)
+		}
+		sess = o.sess
+	case <-ctx.Done():
+		go func() {
+			if o := <-got; o.sess != nil { // it came late, or the connection ended
+				_ = o.sess.Close()
+			}
+		}()
+		return "", ctx.Err()
 	}
 	defer sess.Close()
 	defer context.AfterFunc(ctx, func() { _ = sess.Close() })()

@@ -85,7 +85,7 @@ func (a *App) registerDbTools(server *mcp.Server) {
 		Description: "Open the Database tab of a connection marked (db) in list_connections and " +
 			"share it with you. The user is asked to approve. Returns the session id the db_* tools take as session.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpOpenDbArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpOpenDb(in.ConnectionID, in.DatabaseID, in.Level))
+		return mcpText(a.mcpOpenDb(ctx, in.ConnectionID, in.DatabaseID, in.Level))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -179,7 +179,7 @@ func scrubRedacted(explanation, redacted string) string {
 	return redactedExplanationNote
 }
 
-func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {
+func (a *App) mcpOpenDb(ctx context.Context, connectionID, targetID, level string) (string, error) {
 	lvl := mcpGrantReadOnly
 	if mcpGrantLevel(level) == mcpGrantReadRun {
 		lvl = mcpGrantReadRun
@@ -209,7 +209,7 @@ func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {
 		label += " / " + name
 	}
 	label += " (Database)"
-	if a.requestApproval("", label, "connect", string(lvl)) != mcpDecisionRun {
+	if a.requestApproval(ctx, "", label, "connect", string(lvl)) != mcpDecisionRun {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "denied"})
 		return "", fmt.Errorf("open denied by user")
 	}
@@ -221,10 +221,13 @@ func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "approved", Exit: "error", Output: err.Error()})
 		return "", err
 	}
-	_ = a.McpShareSession(info.ID, string(lvl))
+	shareErr := a.mcpShareOpened(info.ID, lvl)
 	a.recordActivity(McpActivity{SessionID: info.ID, Session: label, Kind: "connect", Command: label, Gate: "approved", Exit: "ok"})
 	// The frontend adds the tab.
 	EventsEmit("mcp_db_opened", info)
+	if shareErr != nil {
+		return "", shareErr
+	}
 	return fmt.Sprintf("opened: session_id=%s (%s, %s at %s, database %q), shared at level=%s, read_only=%v",
 		info.ID, label, info.Engine, info.Addr, info.Database, lvl, info.ReadOnly), nil
 }
@@ -426,7 +429,7 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 		if err := mcpNeedExplanation(in.Explanation); err != nil {
 			return "", err
 		}
-		if a.requestApproval(dh.info.ID, dh.info.Name+" (Database)", "run", command, note) != mcpDecisionRun {
+		if a.requestApproval(ctx, dh.info.ID, dh.info.Name+" (Database)", "run", command, note) != mcpDecisionRun {
 			a.mcpDbActivity(dh, in.SQL, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("statements denied by user")
 		}

@@ -27,6 +27,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -334,9 +335,9 @@ func mcpTextPrefix(data []byte, truncated bool) ([]byte, bool) {
 // is why we stat before asking - "the LLM wants to pull 12 GB" is a decision
 // the user should get to make.
 //
-// cancel is wired to the tool call's context, so an LLM client that gives up on
+// ctx is the tool call's, so an LLM client that gives up on
 // a slow transfer actually stops it instead of leaving it streaming.
-func (a *App) mcpDownloadFile(sessionID, remotePath string, cancel <-chan struct{}) (string, error) {
+func (a *App) mcpDownloadFile(ctx context.Context, sessionID, remotePath string) (string, error) {
 	lvl := a.grantLevel(sessionID)
 	sess, err := a.mcpFileSession(sessionID, "download_file "+remotePath)
 	if err != nil {
@@ -356,7 +357,7 @@ func (a *App) mcpDownloadFile(sessionID, remotePath string, cancel <-chan struct
 		remotePath, mcpHumanBytes(st.Size))
 	gate := "yolo"
 	if lvl != mcpGrantReadRunYolo {
-		if a.requestApproval(sessionID, name, "file", prompt) == mcpDecisionDeny {
+		if a.requestApproval(ctx, sessionID, name, "file", prompt) == mcpDecisionDeny {
 			a.recordActivity(McpActivity{
 				SessionID: sessionID, Session: name, Kind: "file",
 				Command: prompt, Gate: "denied",
@@ -384,7 +385,7 @@ func (a *App) mcpDownloadFile(sessionID, remotePath string, cancel <-chan struct
 	transferID := uuid.NewString()
 	written, err := sess.SftpDownload(remotePath, dest, func(done, total int64) {
 		a.transferProgress(transferID, done, total)
-	}, cancel)
+	}, ctx.Done())
 	a.transferFinished(transferID, err != nil)
 	if err != nil {
 		// A cancelled or failed transfer leaves a partial .part behind. The UI

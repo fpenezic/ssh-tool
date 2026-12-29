@@ -439,6 +439,10 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EnginePostgres, `SELECT "pg_terminate_backend"(1)`},
 		{EnginePostgres, `SELECT U&"pg\005fterminate_backend"(1)`},
 		{EnginePostgres, "SELECT pg_catalog.pg_switch_wal()"},
+		{EnginePostgres, `SELECT U&"pg!005fterminate_backend"(1) UESCAPE '!'`},
+		{EnginePostgres, "SELECT PG_Terminate_Backend /* x */ -- y\n (1)"},
+		{EnginePostgres, `SELECT pg_catalog . "pg_reload_conf" ()`},
+		{EnginePostgres, "SELECT 1 FROM pg_replication_origin_drop('x')"},
 		{EnginePostgres, "SELECT dblink_exec('dbname=x', 'DELETE FROM t')"},
 		{EnginePostgres, "SELECT query_to_xml('SELECT pg_reload_conf()', true, false, '')"},
 	} {
@@ -452,6 +456,9 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EngineMySQL, "SELECT /*+ MAX_EXECUTION_TIME(1000) */ '/*! x */', 1--1 FROM t"},
 		{EngineMySQL, "SELECT 1 -- it's\n, 2"},
 		{EnginePostgres, "SELECT pid, query FROM pg_stat_activity WHERE query LIKE '%pg_terminate_backend%'"},
+		{EnginePostgres, "SELECT slot_name, active FROM pg_replication_slots WHERE (active)"},
+		{EnginePostgres, "SELECT * FROM pg_file_settings"},
+		{EnginePostgres, "SELECT crosstab, dblink FROM t WHERE name IN ('pg_reload_conf', 'x')"},
 		{EnginePostgres, `SELECT pg_size_pretty(pg_database_size('x')), "created" FROM pg_stat_replication`},
 	} {
 		if err := CheckReadOnly(c.engine, c.sql); err != nil {

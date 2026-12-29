@@ -3,7 +3,6 @@ package dbx
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -548,33 +547,40 @@ var pgEffectFuncs = []string{
 }
 
 // pgEffectFunc is the first of pgEffectFuncs a statement calls, by a plain or
-// a quoted name, or "".
+// a quoted name, or "". Only a name before a "(" is a call: pg_replication_slots
+// is a view.
 func pgEffectFunc(stmt string) string {
-	names := []string{}
-	for w := range codeWords(EnginePostgres, stmt) {
-		names = append(names, strings.ToLower(w))
-	}
+	name, isName := "", false // the last name, while nothing but space followed
 	for i := 0; i < len(stmt); {
 		n := skipNonCode(EnginePostgres, stmt, i)
-		if n <= i {
-			i++
-			continue
-		}
-		if stmt[i] == '"' {
-			if i > 0 && stmt[i-1] == '&' && strings.Contains(stmt[i:n], `\`) {
-				return `an escaped name (U&"...")`
+		switch {
+		case n > i && stmt[i] == '"':
+			if i > 1 && stmt[i-1] == '&' && (stmt[i-2] == 'U' || stmt[i-2] == 'u') {
+				return `a name written as U&"..."` // it can spell anything
 			}
-			names = append(names, strings.Trim(stmt[i:n], `"`))
-		}
-		i = n
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		for _, f := range pgEffectFuncs {
-			if p, ok := strings.CutSuffix(f, "*"); name == f || ok && strings.HasPrefix(name, p) {
-				return name
+			name, isName = strings.ReplaceAll(strings.Trim(stmt[i:n], `"`), `""`, `"`), true
+		case n > i && stmt[i] != '-' && stmt[i] != '/':
+			isName = false // a string
+		case n > i: // a comment is a space
+		case stmt[i] == '(':
+			if isName {
+				for _, f := range pgEffectFuncs {
+					if p, ok := strings.CutSuffix(f, "*"); name == f || ok && strings.HasPrefix(name, p) {
+						return name
+					}
+				}
 			}
+			isName = false
+		case isIdent(rune(stmt[i])) || stmt[i] >= 0x80:
+			for n = i + 1; n < len(stmt) && (isIdent(rune(stmt[n])) || stmt[n] >= 0x80 || stmt[n] == '$'); n++ {
+			}
+			// The prefix of a string or quoted name (E'', U&"") is no name.
+			name, isName = strings.ToLower(stmt[i:n]), true
+		case unicode.IsSpace(rune(stmt[i])):
+		default:
+			isName = false
 		}
+		i = max(n, i+1)
 	}
 	return ""
 }

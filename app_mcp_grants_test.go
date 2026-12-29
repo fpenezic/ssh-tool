@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -49,7 +50,7 @@ func TestMcpAccessTakenBackDuringQuestion(t *testing.T) {
 			t.Fatal(err)
 		}
 		answerMcp(a, take)
-		if _, err := a.mcpKafkaProduce(in); !errors.Is(err, errAccessTaken) {
+		if _, err := a.mcpKafkaProduce(context.Background(), in); !errors.Is(err, errAccessTaken) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -174,5 +175,72 @@ func TestMcpDownloadNamesApart(t *testing.T) {
 	defer done3()
 	if second+sshlayer.PartSuffix == first || second == third {
 		t.Errorf("%s, %s, %s", first, second, third)
+	}
+}
+
+// The mark counts whatever else is wrong with the connection, for a share and
+// for a plan.
+func TestMcpMarkCountsWithABrokenJump(t *testing.T) {
+	a, sid := mcpKafkaApp(t, false)
+	kc, _ := a.kafkaGet(sid)
+	c, _ := a.db.GetConnection(kc.info.ConnectionID)
+	if err := a.McpShareSession(sid, "read"); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	ov := c.Overrides
+	ov.Sensitive, ov.JumpHost = &on, jumpConnOverride("gone")
+	if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.McpListGrants()) != 0 {
+		t.Error("the share goes on")
+	}
+	if err := a.planOffLimits(&mcpPlan{editConns: []planEditConn{{ConnID: c.ID}}}); !errors.Is(err, errSensitiveConn) {
+		t.Errorf("plan: %v", err)
+	}
+}
+
+// Only the user overrides a mark, and only the mark that was there.
+func TestMcpOverrideOfAMark(t *testing.T) {
+	a, sid := mcpKafkaApp(t, false)
+	kc, _ := a.kafkaGet(sid)
+	mark := func(on bool) {
+		c, _ := a.db.GetConnection(kc.info.ConnectionID)
+		ov := c.Overrides
+		ov.Sensitive = &on
+		if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(true)
+	if err := a.mcpShareOpened(sid, mcpGrantReadOnly); err == nil || a.grantLevel(sid) != mcpGrantNone {
+		t.Errorf("opened by the LLM and marked meanwhile: %v", err)
+	}
+	if err := a.McpShareSession(sid, "read"); err != nil || a.grantLevel(sid) != mcpGrantReadOnly {
+		t.Errorf("by the user: %v", err)
+	}
+	mark(false)
+	mark(true)
+	if a.grantLevel(sid) != mcpGrantNone {
+		t.Error("a new mark does not end the share")
+	}
+}
+
+// A call the client gave up on asks nothing any more.
+func TestMcpQuestionEndsWithTheCall(t *testing.T) {
+	a := newResolveTestApp(t)
+	a.mcp = newMcpState()
+	a.ctx = context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	answerMcp(a, cancel)
+	if d := a.requestApproval(ctx, "s", "s", "run", "x"); d != mcpDecisionDeny {
+		// The answer came in the same moment: the command must not start then.
+		if _, err := sshlayer.RunCapture(ctx, nil, "x"); err == nil {
+			t.Errorf("%s", d)
+		}
+	}
+	if len(a.mcp.approvals) != 0 {
+		t.Error("the question is still open")
 	}
 }
