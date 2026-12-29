@@ -2518,23 +2518,31 @@ func (a *App) VaultAutoUnlock() (bool, error) {
 	return ok, nil
 }
 
-func (a *App) VaultLock(forgetSidecar bool) {
-	a.lockVault(forgetSidecar)
+// VaultLock locks the vault, and with forgetSidecar ends auto-unlock.
+// The vault is locked whatever is returned; the text is a warning, for when the
+// next start would still open it without the passphrase.
+func (a *App) VaultLock(forgetSidecar bool) string {
+	warning := ""
+	if err := a.lockVault(forgetSidecar); err != nil {
+		warning = fmt.Sprintf("The vault is locked, but the next start will open it without asking: %v", err)
+	}
 	a.catalogVaultLocked()
 	a.ciRunnerStopOnLock()
 	a.forgetKeepass()
 	a.forgetBitwarden()
 	a.forgetInfisical()
-	a.recordAudit("vault.lock", "", map[string]string{"forget_sidecar": boolStr(forgetSidecar)})
+	a.recordAudit("vault.lock", "", map[string]string{"forget_sidecar": boolStr(forgetSidecar && warning == "")})
+	return warning
 }
 
 // lockVault also takes back the copy of this machine's secrets a pulled vault
 // waits with, when auto-unlock goes: it opens without the passphrase too.
-func (a *App) lockVault(forgetSidecar bool) {
-	a.vault.Lock(forgetSidecar)
+func (a *App) lockVault(forgetSidecar bool) error {
+	err := a.vault.Lock(forgetSidecar)
 	if forgetSidecar {
 		a.refreshStagedOwn()
 	}
+	return err
 }
 
 func boolStr(b bool) string {
@@ -2546,14 +2554,21 @@ func boolStr(b bool) string {
 
 // VaultChangePassphrase rotates the master passphrase. Vault must be
 // unlocked. The old passphrase is independently re-verified against
-// the on-disk file before any mutation.
-func (a *App) VaultChangePassphrase(oldPassphrase, newPassphrase string) error {
-	if err := a.vault.ChangePassphrase(oldPassphrase, newPassphrase); err != nil {
+// the on-disk file before any mutation. The returned text is a warning about
+// auto-unlock; the passphrase is changed then too.
+func (a *App) VaultChangePassphrase(oldPassphrase, newPassphrase string) (string, error) {
+	notRemembered, err := a.vault.ChangePassphrase(oldPassphrase, newPassphrase)
+	if err != nil {
 		a.recordAudit("vault.rotate.failed", "", map[string]string{"error": err.Error()})
-		return err
+		return "", err
 	}
 	a.recordAudit("vault.rotate", "", nil)
-	return nil
+	refreshRememberedPass(newPassphrase)
+	if notRemembered == nil {
+		return "", nil
+	}
+	a.refreshStagedOwn()
+	return fmt.Sprintf("Auto-unlock is off now: the new passphrase could not be remembered on this machine (%v). Until you unlock with Remember again, the next start asks for it and automatic backups are skipped.", notRemembered), nil
 }
 
 // ----- Backup -----
@@ -2583,7 +2598,7 @@ func (a *App) BackupsCreate(in BackupCreateInput) (*BackupCreateResult, error) {
 	if dest == "" {
 		dest = filepath.Join(backup.DefaultDir(store.DataDir()), backup.SuggestedFilename(time.Now()))
 	}
-	if err := backup.Create(dest, store.DefaultPath(), creds.DefaultPath(), in.Passphrase, appVersion); err != nil {
+	if err := backup.CreateOwn(dest, store.DefaultPath(), creds.DefaultPath(), in.Passphrase, appVersion); err != nil {
 		a.recordAudit("backup.create.failed", filepath.Base(dest), map[string]string{"error": err.Error()})
 		return nil, err
 	}
@@ -2594,6 +2609,31 @@ func (a *App) BackupsCreate(in BackupCreateInput) (*BackupCreateResult, error) {
 type BackupRestoreInput struct {
 	SrcPath    string `json:"src_path"`
 	Passphrase string `json:"passphrase"`
+	// CurrentPassphrase is the vault's present one, for the safety copy; only
+	// needed when Passphrase is not that one (errCurrentPassphrase).
+	CurrentPassphrase string `json:"current_passphrase"`
+}
+
+// errCurrentPassphrase: the frontend knows it by its text and asks.
+var errCurrentPassphrase = errors.New("current passphrase needed")
+
+// livePassphrase is the one of candidates, or else the one remembered on this
+// machine, that opens the vault in use; the first candidate when none does.
+func (a *App) livePassphrase(candidates ...string) string {
+	for _, p := range append(candidates, a.localAutoUnlockPass()) {
+		if a.opensVault(p) {
+			return p
+		}
+	}
+	return candidates[0]
+}
+
+func (a *App) opensVault(passphrase string) bool {
+	if passphrase == "" {
+		return false
+	}
+	_, err := creds.UnlockVault(creds.DefaultPath(), passphrase)
+	return err == nil
 }
 
 // BackupsRestore overwrites the live store.db + vault.enc with the
@@ -2604,9 +2644,25 @@ func (a *App) BackupsRestore(in BackupRestoreInput) error {
 	if in.Passphrase == "" {
 		return fmt.Errorf("passphrase required")
 	}
+	// The safety copy holds what is here now, so it gets the passphrase that
+	// counts now, which after a change is not the one of an older backup.
+	live := in.CurrentPassphrase
+	if live == "" {
+		live = a.livePassphrase(in.Passphrase)
+	}
+	if !a.opensVault(live) {
+		if in.CurrentPassphrase != "" {
+			return fmt.Errorf("that is not the vault's current passphrase")
+		}
+		// Nothing to ask for before the backup itself opens.
+		if err := backup.Opens(in.SrcPath, in.Passphrase); err != nil {
+			return err
+		}
+		return errCurrentPassphrase
+	}
 	// A local backup is this machine's own file: its catalog shadow is
 	// trusted as it is.
-	err := backup.RestoreWith(in.SrcPath, in.Passphrase, store.DefaultPath(), creds.DefaultPath(), a.stagePrepare(store.ShadowTrust{}))
+	err := backup.RestoreWith(in.SrcPath, in.Passphrase, live, store.DefaultPath(), creds.DefaultPath(), a.stagePrepare(store.ShadowTrust{}))
 	if err == nil && strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
 		// A pending repush belongs to the profile being replaced; the
 		// restored backup takes the usual clean baseline at the next start
@@ -3549,7 +3605,7 @@ func (a *App) SyncPull() (*syncer.PullResult, error) {
 		return nil, err
 	}
 	defer dav.Close()
-	res, err := syncer.Pull(dav, phrase, store.DefaultPath(), creds.DefaultPath(), func(m *syncer.Meta) backup.PrepareStore {
+	res, err := syncer.Pull(dav, phrase, a.livePassphrase(phrase), store.DefaultPath(), creds.DefaultPath(), func(m *syncer.Meta) backup.PrepareStore {
 		return a.stagePrepare(store.ShadowTrust{FromSync: true, Nonce: m.CatalogShadow})
 	})
 	if err != nil {
@@ -3645,8 +3701,16 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	// rule decides whether the snapshot's catalog shadow is taken back or
 	// this machine's catalog data is kept (an older app pushed it).
 	trust := store.ShadowTrust{FromSync: true, Nonce: meta.CatalogShadow}
+	// Before the baseline below is taken: the import changes the vault. What
+	// fails here fails again, and is reported, where it matters.
+	_ = a.vault.SettleOwn()
 	// Not while a catalog pass writes the same rows.
 	a.catRT().apply.Lock()
+	// From the store's rows to the secrets they name, and to the baseline: a
+	// credential saved meanwhile waits, and is an edit to push.
+	pairDone := creds.HoldPair()
+	defer pairDone()
+	had := a.vault.Accounts()
 	mirrorInfo, err := a.db.MirrorFromWith(storeTmp, trust)
 	a.catRT().apply.Unlock()
 	if err != nil {
@@ -3680,7 +3744,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		// decrypt the snapshot vault in place, fall back to a staged
 		// swap on restart.
 		restartNeeded = true
-	} else if err := a.vault.MergeSnapshotVault(vaultTmp, localPass); err != nil {
+	} else if err := a.vault.MergeSnapshotVault(vaultTmp, localPass, had); err != nil {
 		if !errors.Is(err, creds.ErrWrongPassphrase) {
 			// Not a different passphrase (a file the OS would not let us
 			// replace): the restart-time swap would replace this machine's
@@ -3699,6 +3763,8 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		log.Printf("sync live pull: vault merge needs restart: %v", err)
 		restartNeeded = true
 	}
+	baseline := a.syncFingerprint()
+	pairDone()
 
 	if !restartNeeded {
 		// Store and vault are both applied in place: a stage a failed
@@ -3744,7 +3810,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 			}
 			return nil, fmt.Errorf("keep this machine's own secrets: %w (pull again)", err)
 		}
-		if err := backup.StageVaultOnly(tmpEnvPath, phrase, store.DefaultPath(), creds.DefaultPath(), own); err != nil {
+		if err := backup.StageVaultOnly(tmpEnvPath, phrase, a.livePassphrase(phrase), store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 			return nil, fmt.Errorf("stage vault for restart: %w", err)
 		}
 	}
@@ -3761,7 +3827,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		// reads as never synced).
 		writeSyncStamp(syncRepushPrefix + "kept-terminal-sessions")
 	} else {
-		a.recordSyncPushedFingerprint()
+		writeSyncStamp(baseline)
 	}
 	if restartNeeded && !waits {
 		// One of this machine's secrets that changed between the copy and the
@@ -5458,6 +5524,7 @@ func (a *App) LocalShellList() []LocalShellInfo {
 // SetConnectionPassword stores a per-connection password in the vault and
 // records the vault-key reference on the connection row.
 func (a *App) SetConnectionPassword(connectionID, password string) error {
+	defer creds.EditPair()()
 	vaultKey := "conn_pass:" + connectionID
 	if err := a.vault.Put(vaultKey, password); err != nil {
 		return fmt.Errorf("vault put: %w", err)
@@ -5468,6 +5535,7 @@ func (a *App) SetConnectionPassword(connectionID, password string) error {
 // ClearConnectionPassword removes the per-connection password from the vault
 // and clears the vault-key reference.
 func (a *App) ClearConnectionPassword(connectionID string) error {
+	defer creds.EditPair()()
 	conn, err := a.db.GetConnection(connectionID)
 	if err != nil {
 		return err
@@ -7048,6 +7116,7 @@ func (a *App) ImportArchive(req ImportArchiveRequest) (*exporter.ImportSummary, 
 	if err != nil {
 		return nil, err
 	}
+	defer creds.EditPair()()
 	return exporter.Apply(a.db, arc, exporter.ImportOptions{
 		Conflict:         exporter.ConflictMode(req.Conflict),
 		DryRun:           req.DryRun,

@@ -733,6 +733,7 @@ func (a *App) VncSessionList() ([]VncSession, error) {
 // SetConnectionVncPassword stores the RFB password for a connection in
 // the vault and records the key on the connection row.
 func (a *App) SetConnectionVncPassword(connectionID, password string) error {
+	defer creds.EditPair()()
 	vaultKey := "conn_vnc_pass:" + connectionID
 	if err := a.vault.Put(vaultKey, password); err != nil {
 		return fmt.Errorf("vault put: %w", err)
@@ -742,6 +743,7 @@ func (a *App) SetConnectionVncPassword(connectionID, password string) error {
 
 // ClearConnectionVncPassword removes the stored VNC password.
 func (a *App) ClearConnectionVncPassword(connectionID string) error {
+	defer creds.EditPair()()
 	conn, err := a.db.GetConnection(connectionID)
 	if err != nil {
 		return err

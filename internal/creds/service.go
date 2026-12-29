@@ -38,9 +38,9 @@ type Service struct {
 	// another one in the vault, whatever becomes of the rest of the rotation.
 	Replaced func(id string)
 
-	// One key rotation at a time: a failed one puts the previous key back,
-	// which must not be a key another rotation has replaced meanwhile.
-	rotateKeyMu sync.Mutex
+	// One rotation at a time: a failed one puts the previous secret back,
+	// which must not be one another rotation has replaced meanwhile.
+	rotateMu sync.Mutex
 }
 
 // CreateInput is a tagged union; the same shape we used in Rust IPC.
@@ -138,6 +138,7 @@ func hintStr(p *string) string {
 }
 
 func (s *Service) Create(in CreateInput) (*CreateResult, error) {
+	defer EditPair()()
 	switch in.Kind {
 	case "password":
 		return s.createPassword(in)
@@ -638,6 +639,7 @@ func (s *Service) createOpkssh(in CreateInput) (*CreateResult, error) {
 
 // Delete refuses to remove a credential still referenced anywhere.
 func (s *Service) Delete(id string) error {
+	defer s.rotating()() // a rotation would store its secret for a row that is gone
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return err
@@ -703,8 +705,7 @@ func (s *Service) RevealSecret(id string) (string, error) {
 // generateNew=true: fresh keypair (preserves key type from config).
 // generateNew=false: import provided privateOpenSSH PEM.
 func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, passphrase *string) (*store.CredentialRef, error) {
-	s.rotateKeyMu.Lock()
-	defer s.rotateKeyMu.Unlock()
+	defer s.rotating()()
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return nil, err
@@ -746,52 +747,16 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 		newFingerprint = parsed.FingerprintSha256
 	}
 
-	vk := VaultAccountKey(cred.ID)
-	if cred.VaultKey != nil {
-		vk = *cred.VaultKey
-	}
-	// The vault and the row are two writes. If the row does not follow, the
-	// old key goes back, or connects would sign with a key whose public half
-	// is not the one shown and copied to hosts.
-	// An old entry that cannot be read does not stop the rotation: replacing
-	// it is how such a credential is repaired.
-	prev, hadPrev, err := s.Vault.Get(vk)
-	if err != nil {
-		hadPrev = false
-	}
 	note := "key rotated (generated)"
 	if !generateNew {
 		note = "key rotated (imported)"
 	}
-	// A key replaced by mistake would be gone for good without this.
-	forget := func() {}
-	if hadPrev && prev != "" && prev != newPrivate {
-		if forget, err = s.keepPreviousSecret(id, prev, note); err != nil {
-			return nil, fmt.Errorf("the old key could not be kept, so it was not replaced: %w", err)
-		}
-	}
-	if err := s.Vault.Put(vk, newPrivate); err != nil {
-		forget()
+	// If the row does not follow, the old key goes back, or connects would
+	// sign with a key whose public half is not the one shown and copied to
+	// hosts.
+	undo, err := s.swapSecret(cred, newPrivate, note)
+	if err != nil {
 		return nil, err
-	}
-	undo := func(err error) error {
-		var uerr error
-		if hadPrev && !errors.Is(err, store.ErrNotFound) { // deleted meanwhile: nothing to keep
-			uerr = s.Vault.Put(vk, prev)
-		} else {
-			uerr = s.Vault.Delete(vk)
-		}
-		if uerr != nil {
-			s.replaced(id)
-			return fmt.Errorf("%w; the previous key could not be put back either: %v", err, uerr)
-		}
-		forget()
-		return err
-	}
-	if cred.VaultKey == nil {
-		if err := s.DB.SetCredentialVaultKey(id, vk); err != nil {
-			return nil, undo(err)
-		}
 	}
 
 	newCfg := make(map[string]any)
@@ -809,19 +774,8 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 	}); err != nil {
 		return nil, undo(err)
 	}
-	// The new key is in use from here on, so nothing below fails the rotation.
-	s.replaced(id)
-	if err := s.DB.TouchCredentialRotated(id); err != nil {
-		log.Printf("rotate key: rotation time: %v", err)
-	}
-	_, _ = s.DB.AppendHistory(id, note, "user", false)
-	s.pruneSecretHistory(id)
-
-	if now, err := s.DB.GetCredential(id); err == nil {
-		return now, nil
-	}
-	cred.VaultKey, cred.Config, cred.PublicKey = &vk, newCfg, &newPublic
-	return cred, nil
+	cred.Config, cred.PublicKey = newCfg, &newPublic
+	return s.swapped(cred, note), nil
 }
 
 // secretHistoryRetention is how many previous secrets we keep
@@ -832,23 +786,78 @@ func (s *Service) RotateKey(id string, generateNew bool, privateOpenSSH string, 
 // the configurable retention slider lands.
 const secretHistoryRetention = 5
 
-// snapshotPreviousSecret seals the current value of vaultAccount as
-// a new history entry and prunes old entries past secretHistoryRetention.
-// Best-effort: the snapshot failure is logged but does NOT block the
-// rotation itself - a missing previous value (cred never set, vault
-// locked) shouldn't deny the user their rotation. The retention prune
-// is also best-effort for the same reason.
-func (s *Service) snapshotPreviousSecret(credID, liveVaultAccount, note string) {
-	prev, ok, err := s.Vault.Get(liveVaultAccount)
-	if err != nil || !ok || prev == "" {
-		// Nothing to snapshot (first-time set, locked vault, etc.).
-		return
+// rotating is held by whatever replaces or removes a stored secret.
+func (s *Service) rotating() (done func()) {
+	s.rotateMu.Lock()
+	edited := EditPair()
+	return func() {
+		edited()
+		s.rotateMu.Unlock()
 	}
-	if _, err := s.keepPreviousSecret(credID, prev, note); err != nil {
-		log.Printf("secret history: %v", err)
-		return
+}
+
+// swapSecret puts next in the place of cred's secret and names it in the row
+// (cred follows). The previous one is kept in the history under note first
+// ("" keeps none): when that fails nothing is replaced. The vault and the row
+// are two writes, so undo takes the swap back when a later step fails, and
+// returns that step's error. Call it with rotating held.
+func (s *Service) swapSecret(cred *store.CredentialRef, next, note string) (undo func(error) error, err error) {
+	vk := VaultAccountKey(cred.ID)
+	if cred.VaultKey != nil {
+		vk = *cred.VaultKey
 	}
-	s.pruneSecretHistory(credID)
+	// An old entry that cannot be read does not stop the rotation: replacing
+	// it is how such a credential is repaired.
+	prev, hadPrev, err := s.Vault.Get(vk)
+	if err != nil {
+		hadPrev = false
+	}
+	forget := func() {}
+	if note != "" && hadPrev && prev != "" && prev != next {
+		if forget, err = s.keepPreviousSecret(cred.ID, prev, note); err != nil {
+			return nil, fmt.Errorf("the old secret could not be kept, so it was not replaced: %w", err)
+		}
+	}
+	if err := s.Vault.Put(vk, next); err != nil {
+		forget()
+		return nil, err
+	}
+	undo = func(err error) error {
+		var uerr error
+		if hadPrev && !errors.Is(err, store.ErrNotFound) { // deleted meanwhile: nothing to keep
+			uerr = s.Vault.Put(vk, prev)
+		} else {
+			uerr = s.Vault.Delete(vk)
+		}
+		if uerr != nil {
+			s.replaced(cred.ID)
+			return fmt.Errorf("%w; the previous secret could not be put back either: %v", err, uerr)
+		}
+		forget()
+		return err
+	}
+	if cred.VaultKey == nil {
+		if err := s.DB.SetCredentialVaultKey(cred.ID, vk); err != nil {
+			return nil, undo(err)
+		}
+		cred.VaultKey = &vk
+	}
+	return undo, nil
+}
+
+// swapped is what every rotation ends with. The new secret is in use by now,
+// so nothing here fails it.
+func (s *Service) swapped(cred *store.CredentialRef, note string) *store.CredentialRef {
+	s.replaced(cred.ID)
+	if err := s.DB.TouchCredentialRotated(cred.ID); err != nil {
+		log.Printf("rotate: rotation time: %v", err)
+	}
+	_, _ = s.DB.AppendHistory(cred.ID, note, "user", false)
+	s.pruneSecretHistory(cred.ID)
+	if now, err := s.DB.GetCredential(cred.ID); err == nil {
+		return now
+	}
+	return cred
 }
 
 // keepPreviousSecret stores prev as a history entry; forget takes it out again.
@@ -938,6 +947,7 @@ func (s *Service) RevealSecretHistory(historyID string) (string, error) {
 // DeleteSecretHistoryEntry purges one snapshot from both DB + vault.
 // Useful for explicit "forget this rotation" UX.
 func (s *Service) DeleteSecretHistoryEntry(historyID string) error {
+	defer EditPair()()
 	// The secret first: once the row is gone nothing names the vault entry
 	// any more, so one that did not go could not be removed again.
 	h, err := s.DB.GetSecretHistory(historyID)
@@ -962,6 +972,7 @@ func (s *Service) RotatePassword(id, newPassword string) (*store.CredentialRef, 
 	if newPassword == "" {
 		return nil, fmt.Errorf("validation: password is empty")
 	}
+	defer s.rotating()()
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return nil, err
@@ -969,40 +980,23 @@ func (s *Service) RotatePassword(id, newPassword string) (*store.CredentialRef, 
 	if cred.Kind != store.CredPassword {
 		return nil, fmt.Errorf("rotate_password only works on password credentials")
 	}
-	vk := VaultAccountKey(cred.ID)
-	if cred.VaultKey != nil {
-		vk = *cred.VaultKey
-	}
-	// Snapshot the OLD value (if any) before we overwrite it. Must
-	// run BEFORE Put so the value we read is still the previous one.
-	s.snapshotPreviousSecret(id, vk, "password rotated")
-	if err := s.Vault.Put(vk, newPassword); err != nil {
+	const note = "password rotated"
+	if _, err := s.swapSecret(cred, newPassword, note); err != nil {
 		return nil, err
 	}
-	s.replaced(id)
-	if cred.VaultKey == nil {
-		if err := s.DB.SetCredentialVaultKey(id, vk); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.DB.TouchCredentialRotated(id); err != nil {
-		return nil, err
-	}
-	_, _ = s.DB.AppendHistory(id, "password rotated", "user", false)
-	return s.DB.GetCredential(id)
+	return s.swapped(cred, note), nil
 }
 
 // RotateAPIToken replaces the token id (config) and/or the token
 // secret (vault) for an api_token credential. Pass tokenID=nil to
 // leave the id unchanged; pass an empty newSecret to leave the
-// vault secret unchanged. At least one must be set.
+// vault secret unchanged. At least one must be set. Both or neither: an id
+// next to the other's secret signs in nowhere.
 func (s *Service) RotateAPIToken(id string, tokenID *string, newSecret string) (*store.CredentialRef, error) {
+	defer s.rotating()()
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return nil, err
-	}
-	if cred == nil {
-		return nil, fmt.Errorf("credential %s not found", id)
 	}
 	if cred.Kind != store.CredAPIToken {
 		return nil, fmt.Errorf("rotate_api_token only works on api_token credentials")
@@ -1010,43 +1004,28 @@ func (s *Service) RotateAPIToken(id string, tokenID *string, newSecret string) (
 	if tokenID == nil && newSecret == "" {
 		return nil, fmt.Errorf("validation: nothing to rotate")
 	}
-
+	const note = "api token secret rotated"
+	undo := func(err error) error { return err }
+	if newSecret != "" {
+		if undo, err = s.swapSecret(cred, newSecret, note); err != nil {
+			return nil, err
+		}
+	}
 	if tokenID != nil {
 		cfg := map[string]any{}
 		for k, v := range cred.Config {
 			cfg[k] = v
 		}
 		cfg["token_id"] = *tokenID
-		if _, err := s.DB.UpdateCredential(store.UpdateCredential{
-			ID:     id,
-			Config: &cfg,
-		}); err != nil {
-			return nil, err
+		if err := s.DB.WriteCredential(store.UpdateCredential{ID: id, Config: &cfg}); err != nil {
+			return nil, undo(err)
 		}
+		cred.Config = cfg
 	}
-
 	if newSecret != "" {
-		vk := VaultAccountKey(cred.ID)
-		if cred.VaultKey != nil {
-			vk = *cred.VaultKey
-		}
-		s.snapshotPreviousSecret(id, vk, "api token secret rotated")
-		if err := s.Vault.Put(vk, newSecret); err != nil {
-			return nil, err
-		}
-		if cred.VaultKey == nil {
-			if err := s.DB.SetCredentialVaultKey(id, vk); err != nil {
-				return nil, err
-			}
-		}
-		if err := s.DB.TouchCredentialRotated(id); err != nil {
-			return nil, err
-		}
-		_, _ = s.DB.AppendHistory(id, "api token secret rotated", "user", false)
-	} else if tokenID != nil {
-		_, _ = s.DB.AppendHistory(id, "api token id updated", "user", false)
+		return s.swapped(cred, note), nil
 	}
-
+	_, _ = s.DB.AppendHistory(id, "api token id updated", "user", false)
 	return s.DB.GetCredential(id)
 }
 

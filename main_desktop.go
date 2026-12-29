@@ -113,14 +113,25 @@ func platformPreflight() bool {
 	// anywhere. (They also fight over the MCP listener and each run their own
 	// backup scheduler.)
 	//
-	// The relaunch child is the one exception: waitForParentExit() above has
-	// already blocked until the old instance released store.db, so there is
-	// nothing left to hand off to - and handing off to a dying listener is
-	// exactly the race that env var exists to avoid.
-	if os.Getenv("SSH_TOOL_WAIT_PID") == "" {
-		if trySendToRunning(os.Args[1:]) {
-			return true
+	// The relaunch child is the one exception: handing off to the dying
+	// listener of the instance it replaces is exactly the race that env var
+	// exists to avoid, so it waits for the profile instead.
+	relaunched := time.Time{}
+	if os.Getenv("SSH_TOOL_WAIT_PID") != "" {
+		relaunched = time.Now()
+	}
+	mine, err := claimProfile(profileLockPath(), func() bool {
+		// The one that started us may still be on its way out, port and all.
+		if !relaunched.IsZero() && time.Since(relaunched) < 10*time.Second {
+			return false
 		}
+		return trySendToRunning(os.Args[1:])
+	}, 20*time.Second, 200*time.Millisecond)
+	if err != nil {
+		refuseSecondInstance(err)
+	}
+	if !mine {
+		return true
 	}
 
 	// WSL workarounds. Same as v2; the underlying GTK/WebKit stack still

@@ -83,7 +83,7 @@ func TestStaleOwnSecretsWithdrawTheStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
+	if err := backup.StageVaultOnly(snap, "phrase", "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 		t.Fatal(err)
 	}
 	_ = a.setSyncGeneration(7)
@@ -164,7 +164,7 @@ func TestPulledVaultWithoutAutoUnlock(t *testing.T) {
 	if err != nil || !v.MaySealOwn() {
 		t.Fatal(err)
 	}
-	if err := backup.StageVaultOnly(snap, "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
+	if err := backup.StageVaultOnly(snap, "phrase", "phrase", store.DefaultPath(), creds.DefaultPath(), own); err != nil {
 		t.Fatal(err)
 	}
 	a.stagedTransport = "webdav"

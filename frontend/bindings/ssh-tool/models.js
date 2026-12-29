@@ -669,6 +669,15 @@ export class BackupRestoreInput {
              */
             this["passphrase"] = "";
         }
+        if (!("current_passphrase" in $$source)) {
+            /**
+             * CurrentPassphrase is the vault's present one, for the safety copy; only
+             * needed when Passphrase is not that one (errCurrentPassphrase).
+             * @member
+             * @type {string}
+             */
+            this["current_passphrase"] = "";
+        }
 
         Object.assign(this, $$source);
     }

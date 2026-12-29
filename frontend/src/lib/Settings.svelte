@@ -3362,12 +3362,12 @@
     lockBusy = true;
     lockNotice = null;
     try {
-      await api.vaultLock(true);
-      lockNotice = "Vault locked.";
+      const warning = await api.vaultLock(true);
+      lockNotice = warning || "Vault locked.";
       vaultState.markLocked();
       // Tell the rest of the app so VaultGate re-prompts.
       window.dispatchEvent(new CustomEvent("vault-lock-now"));
-      setTimeout(() => { lockNotice = null; }, 2500);
+      if (!warning) setTimeout(() => { lockNotice = null; }, 2500);
     } catch (e: any) {
       lockNotice = `Lock failed: ${errMsg(e)}`;
     } finally {
@@ -3392,8 +3392,9 @@
     if (rotateNew === rotateOld) { rotateError = "New passphrase is identical to current one."; return; }
     rotateBusy = true;
     try {
-      await api.vaultChangePassphrase(rotateOld, rotateNew);
+      const warning = await api.vaultChangePassphrase(rotateOld, rotateNew);
       rotateNotice = "Master passphrase rotated. All credentials re-encrypted with the new key.";
+      if (warning) rotateNotice += ` ${warning}`;
       rotateOld = ""; rotateNew = ""; rotateConfirm = "";
     } catch (e: any) {
       rotateError = errMsg(e);
@@ -3802,7 +3803,21 @@
     if (!pp) return;
     backupBusy = true;
     try {
-      await api.backupsRestore(b.path, pp);
+      try {
+        await api.backupsRestore(b.path, pp);
+      } catch (e: any) {
+        // The backup is from before the vault passphrase was changed.
+        if (errMsg(e) !== "current passphrase needed") throw e;
+        const now = await showPrompt(
+          "This backup has another passphrase than your vault has now. Enter the vault's current passphrase too: the safety copy of the current state is sealed with it.",
+          { password: true },
+        );
+        if (!now) {
+          backupError = "Restore cancelled.";
+          return;
+        }
+        await api.backupsRestore(b.path, pp, now);
+      }
       backupNotice = "Restore staged. Quit and reopen the app to complete it - the new store and vault are applied at the next start.";
     } catch (e: any) {
       backupError = errMsg(e);

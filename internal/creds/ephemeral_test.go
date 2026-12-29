@@ -12,7 +12,7 @@ import "testing"
 // PutEphemeral is the escape hatch. Get must not be able to tell an
 // ephemeral entry from a cached one, or the caller would re-login anyway.
 func TestPutEphemeralIsVisibleToGet(t *testing.T) {
-	v := &Vault{memory: map[string][]byte{}}
+	v := NewVault()
 
 	// Confirm the premise: a locked vault (no file) rejects a normal Put.
 	if err := v.Put("opkssh:cert", "pem"); err == nil {
@@ -39,7 +39,7 @@ func TestPutEphemeralIsVisibleToGet(t *testing.T) {
 // Overwriting must wipe the previous buffer rather than leaving cert
 // material in memory, matching what Put does.
 func TestPutEphemeralOverwrites(t *testing.T) {
-	v := &Vault{memory: map[string][]byte{}}
+	v := NewVault()
 
 	v.PutEphemeral("k", "first")
 	v.PutEphemeral("k", "second")

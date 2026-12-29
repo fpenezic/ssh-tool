@@ -64,7 +64,7 @@ func TestMergeSnapshotVaultSkipsCatalogTokens(t *testing.T) {
 		}
 	}
 
-	if err := live.MergeSnapshotVault(srcPath, pass); err != nil {
+	if err := live.MergeSnapshotVault(srcPath, pass, live.Accounts()); err != nil {
 		t.Fatalf("merge: %v", err)
 	}
 	get := func(acct string) (string, bool) {

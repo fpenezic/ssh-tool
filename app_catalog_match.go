@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"ssh-tool/internal/catalog"
+	"ssh-tool/internal/creds"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
 )
@@ -1404,6 +1405,7 @@ func (a *App) matchCopySecrets(l, c *store.Connection, j *matchJournal, n, skipp
 			skipped++
 			return
 		}
+		defer creds.EditPair()()
 		v, ok, err := a.vault.Get(*from)
 		if err != nil || !ok {
 			skipped++
@@ -1446,6 +1448,7 @@ var matchSaveJournal = saveMatchJournalsTx
 // matchDropCopy takes back one password copy: the catalog row's reference
 // (conn_pass:<id> / conn_vnc_pass:<id>) and the vault entry.
 func (a *App) matchDropCopy(key string) {
+	defer creds.EditPair()()
 	col := "password_vault_key"
 	if strings.HasPrefix(key, "conn_vnc_pass:") {
 		col = "vnc_password_vault_key"

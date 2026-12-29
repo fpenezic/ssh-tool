@@ -125,10 +125,10 @@ func TestVaultChangePassphrase(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Wrong old passphrase is rejected.
-	if err := v.ChangePassphrase("nope", "new"); err == nil {
+	if _, err := v.ChangePassphrase("nope", "new"); err == nil {
 		t.Fatal("ChangePassphrase should reject a wrong old passphrase")
 	}
-	if err := v.ChangePassphrase("old", "new"); err != nil {
+	if _, err := v.ChangePassphrase("old", "new"); err != nil {
 		t.Fatalf("ChangePassphrase: %v", err)
 	}
 	v.Lock(false)

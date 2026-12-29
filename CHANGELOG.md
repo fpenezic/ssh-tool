@@ -7,6 +7,41 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+The vault, its backups and a pulled profile stay whole when something happens in between: a save during a sync pull, a full disk, a lock at the wrong moment, a second start of the app.
+
+### Vault
+
+- Changing a password or an API token keeps the previous one under Previous secrets first. When that cannot be stored, the change fails and the old secret stays. The ID and the secret of an API key are changed together or not at all.
+- After a password was changed, every new login uses the new one.
+- **Lock now** says so when the passphrase remembered on this machine could not be removed. Changing the master passphrase turns auto-unlock off, with a message, when the new one cannot be remembered.
+- Only one ssh-tool runs on a profile at a time, also when it is started twice in quick succession. The second start hands over to the first.
+
+### Sync
+
+- A password or key saved while a pull is being applied stays, and goes out with the next push.
+- The secrets of a pull are written in one step. When the vault is locked or the disk is full in the middle, the vault stays as it was and the pull counts as not done.
+
+### Backup and restore
+
+- A backup holds the connections and the secrets as of the same moment.
+- The safety copy made before a restore is sealed with the passphrase the vault has now. Restoring a backup from before a passphrase change asks for both.
+- Automatic backups are made only with the passphrase the vault has now.
+- A restore that was cut off (a full disk, the app stopped at the wrong moment) is finished or dropped at the next start.
+
+### KeePass and Bitwarden
+
+- A local KeePass file is read again once it was saved, so an entry deleted there no longer signs in. When the file is out of reach, the copy already open serves on until the vault locks.
+- An answer from the server that is no KeePass database, such as a sign-in page, leaves the offline copy in place.
+- Locking the vault or syncing waits for a Bitwarden item list or login that is being read.
+
+### Export
+
+- An export with credentials includes the ones picked for one-time codes, Kafka and databases.
+
+---
+
 ## [1.8.2] - An LLM asks more, logins and tunnels stay with their server
 
 Logins, tunnels and broadcast input stay with the server they were meant for, and an LLM you share sessions with asks in more cases than before, with a question that shows everything. If you share sessions with an LLM, or use read-only database connections, update.

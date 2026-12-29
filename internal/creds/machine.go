@@ -62,8 +62,8 @@ func SidecarPath(vaultPath string) string {
 
 // SidecarExists is a cheap check.
 func SidecarExists(vaultPath string) bool {
-	_, err := os.Stat(SidecarPath(vaultPath))
-	return err == nil
+	fi, err := os.Stat(SidecarPath(vaultPath))
+	return err == nil && fi.Size() > 0 // see DeleteSidecar
 }
 
 // WriteSidecar encrypts `passphrase` with a machine-bound key and
@@ -139,6 +139,9 @@ func ReadSidecar(vaultPath string) (string, error) {
 			return "", nil
 		}
 		return "", err
+	}
+	if len(raw) == 0 { // see DeleteSidecar
+		return "", nil
 	}
 	var sc sidecarFile
 	if err := json.Unmarshal(raw, &sc); err != nil {
@@ -250,11 +253,19 @@ func SidecarStrength(vaultPath string) SidecarStrengthKind {
 // DeleteSidecar removes the auto-unlock file. Used when the user wants to
 // require the passphrase on next launch.
 func DeleteSidecar(vaultPath string) error {
-	err := os.Remove(SidecarPath(vaultPath))
-	if err != nil && !os.IsNotExist(err) {
-		return err
+	path := SidecarPath(vaultPath)
+	err := os.Remove(path)
+	if err == nil || os.IsNotExist(err) {
+		return nil
 	}
-	return nil
+	// The file may stay; what is in it may not.
+	if fi, serr := os.Lstat(path); serr == nil && fi.Mode().IsRegular() {
+		_ = os.Chmod(path, 0o600)
+		if os.Truncate(path, 0) == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("the passphrase remembered on this machine could not be removed: %w", err)
 }
 
 // deriveMachineKey: SHA-256(app_salt | "|machine=" | machine_id | "|user=" | user).

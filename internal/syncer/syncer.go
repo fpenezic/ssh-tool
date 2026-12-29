@@ -206,9 +206,11 @@ type PullResult struct {
 // next start - live SQLite files can't be swapped in-process on
 // Windows). The caller tells the user to restart.
 //
+// livePassphrase seals the safety copy of what is here now (backup.RestoreWith).
+//
 // prepare (optional) gets the pulled meta and returns the PrepareStore step
 // for the staging, so the caller can apply its catalog rules to the file.
-func Pull(dav Transport, passphrase, storeDBPath, vaultEncPath string, prepare func(*Meta) backup.PrepareStore) (*PullResult, error) {
+func Pull(dav Transport, passphrase, livePassphrase, storeDBPath, vaultEncPath string, prepare func(*Meta) backup.PrepareStore) (*PullResult, error) {
 	if passphrase == "" {
 		return nil, fmt.Errorf("sync passphrase is not set")
 	}
@@ -254,7 +256,7 @@ func Pull(dav Transport, passphrase, storeDBPath, vaultEncPath string, prepare f
 	if prepare != nil {
 		ps = prepare(meta)
 	}
-	if err := backup.RestoreWith(tmpPath, passphrase, storeDBPath, vaultEncPath, ps); err != nil {
+	if err := backup.RestoreWith(tmpPath, passphrase, livePassphrase, storeDBPath, vaultEncPath, ps); err != nil {
 		return nil, err
 	}
 	return &PullResult{Generation: meta.Generation, Device: meta.Device, UpdatedAt: meta.UpdatedAt}, nil

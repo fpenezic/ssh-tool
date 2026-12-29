@@ -255,6 +255,10 @@ func (v *UnlockedVault) replaceOwn(own map[string]string) (before, after string,
 	return fingerprintOf(prev), fingerprintOf(next), nil
 }
 
+// SettleOwn is settleOwn for whoever is about to note the vault's state: the
+// import would change it.
+func (v *Vault) SettleOwn() error { return v.settleOwn() }
+
 // settleOwn runs before a machine-local account is read or written: accounts
 // still waiting (their import failed at the unlock) go in first. Read before,
 // it would be the other machine's; written before, the next unlock would put

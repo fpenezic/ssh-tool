@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"ssh-tool/internal/catalog"
+	"ssh-tool/internal/creds"
 	"ssh-tool/internal/resolver"
 	"ssh-tool/internal/store"
 )
@@ -221,6 +222,7 @@ func (a *App) copyConnectionSecrets(from, to string) int {
 	// Not a.SetConnectionVncPassword: VNC is desktop-only (app_vnc.go), and
 	// a copy made on a phone still carries the password to a synced desktop.
 	one(c.VncPasswordVaultKey, func(id, pw string) error {
+		defer creds.EditPair()()
 		key := "conn_vnc_pass:" + id
 		if err := a.vault.Put(key, pw); err != nil {
 			return fmt.Errorf("vault put: %w", err)
