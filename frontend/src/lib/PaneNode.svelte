@@ -224,8 +224,8 @@
     const conn = tree.connectionById(connId);
     if (!conn) return;
 
-    const targetWasBroadcasting =
-      node.kind === "pane" && broadcast.hasInAnyGroup(node.sessionId);
+    const target = node.kind === "pane" ? node.sessionId : "";
+    const targetGroups = broadcast.groupsOf(target);
 
     if (!(await askOpen([connId])) || !(await askShareOpen(tabId, conn.name))) return;
     const untrack = connectionActions.trackConnect(connId);
@@ -241,9 +241,7 @@
       const direction = (zone === "left" || zone === "right") ? "horizontal" : "vertical";
       const side = (zone === "right" || zone === "bottom") ? "b" : "a";
       paneTabs.splitPane(tabId, node.id, direction, r.session_id, side);
-      if (targetWasBroadcasting) {
-        broadcast.add(r.session_id).catch(console.warn);
-      }
+      void broadcast.joinGroupsOf(target, targetGroups, r.session_id);
     } catch (err) {
       console.error("drop connect failed", err);
     } finally {

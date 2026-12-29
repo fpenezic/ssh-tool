@@ -32,7 +32,10 @@
   }
   let { connection }: Props = $props();
 
-  let specs = $state<PortForward[]>([]);
+  // The view stays mounted while the selection changes: a list is shown (and
+  // its Start works) only for the connection it was read for.
+  let loaded = $state<{ owner: string; list: PortForward[] }>({ owner: "", list: [] });
+  const specs = $derived(loaded.owner === connection.id ? loaded.list : []);
   let active = $state<ForwardStatus[]>([]);
   let err = $state<string | null>(null);
 
@@ -90,7 +93,7 @@
     try {
       const list = (await api.forwardsList(connId)) ?? [];
       if (gen !== reloadGen || connId !== connection.id) return;
-      specs = list;
+      loaded = { owner: connId, list };
       // The forward being edited is gone (deleted here or elsewhere): its
       // form would only fail to save, and a failed save blocks leaving.
       if (editingForwardId && !specs.some((s) => s.id === editingForwardId)) cancelForm();
@@ -951,7 +954,7 @@
     </div>
   {/if}
 
-  {#if specs.length === 0 && !showAdd}
+  {#if loaded.owner === connection.id && specs.length === 0 && !showAdd}
     <div class="empty">
       No forwards yet. Click <strong>+ Add</strong> to create one.
     </div>
