@@ -180,8 +180,9 @@ func TestServerChangedForAnotherMachinesCredential(t *testing.T) {
 func TestCacheReplacedOnlyByANewValue(t *testing.T) {
 	m, _ := newTestManager(t, &fakeInfisical{})
 	m.cacheDir = t.TempDir()
+	still := func() error { return nil }
 	ref := store.InfisicalRef{ServerID: "x", ProjectID: "p", Environment: "e", SecretPath: "/", Key: "K"}
-	if err := m.writeCache(ref, "a", "one"); err != nil {
+	if err := m.writeCache(ref, "a", "one", still); err != nil {
 		t.Fatal(err)
 	}
 	block := m.cachePath(ref, "b") + ".new"
@@ -191,7 +192,7 @@ func TestCacheReplacedOnlyByANewValue(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(block, "f"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.writeCache(ref, "b", "two"); err == nil {
+	if err := m.writeCache(ref, "b", "two", still); err == nil {
 		t.Fatal("written over a directory")
 	}
 	if v, err := m.readCache(ref); err != nil || v != "one" {
@@ -200,10 +201,16 @@ func TestCacheReplacedOnlyByANewValue(t *testing.T) {
 	if err := os.RemoveAll(block); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.writeCache(ref, "b", "two"); err != nil {
+	if err := m.writeCache(ref, "b", "two", still); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := m.readCache(ref); err != nil || v != "two" || len(m.answeredFiles(ref)) != 1 {
 		t.Errorf("%q, %v, %v", v, err, m.answeredFiles(ref))
+	}
+	if err := m.writeCache(ref, "b", "three", func() error { return errChanged }); err == nil {
+		t.Error("written for a registration that is gone")
+	}
+	if v, _ := m.readCache(ref); v != "two" {
+		t.Errorf("%q", v)
 	}
 }

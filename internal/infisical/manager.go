@@ -212,7 +212,7 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 		return "", "", err
 	}
 	// Best-effort seal for the next outage.
-	_ = m.writeCache(ref, srv.ID, val)
+	_ = m.writeCache(ref, srv.ID, val, func() error { return m.current(gen, *srv) })
 	_ = m.store.TouchInfisicalUsed(srv.ID, time.Now().Unix())
 	return val, FreshFetched, nil
 }
@@ -344,6 +344,8 @@ func (m *Manager) DeleteCache(serverID string) {
 	m.mu.Unlock()
 	// Every file of this server, and those it answered under the id another
 	// machine knows it by (cachePath).
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
 	entries, err := os.ReadDir(m.cacheDir)
 	if err != nil {
 		return
@@ -500,7 +502,10 @@ func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
 	return string(plain), nil
 }
 
-func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string) error {
+// writeCache keeps value as the ref's last one, unless still says that the
+// server's registration is another one by now: DeleteCache takes the same lock
+// after an edit, so nothing of the old server comes back behind it.
+func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string, still func() error) error {
 	if err := os.MkdirAll(m.cacheDir, 0o700); err != nil {
 		return err
 	}
@@ -510,6 +515,9 @@ func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string) e
 	}
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
+	if err := still(); err != nil {
+		return err
+	}
 	// The last value stays until the new one is on disk.
 	path := m.cachePath(ref, answeredBy)
 	if err := os.WriteFile(path+".new", sealed, 0o600); err != nil {
