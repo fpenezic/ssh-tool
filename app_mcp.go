@@ -628,7 +628,11 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
-		return nil, nil // deleted, and its marks with it
+		// Deleted. In a folder that still has its inventory that unpins the
+		// host, which goes by the folder again.
+		if df, err := a.db.GetDynamicFolder(host[0]); err != nil || df == nil {
+			return nil, err
+		}
 	}
 	return []store.Connection{inFolder}, nil
 }

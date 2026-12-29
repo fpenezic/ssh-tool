@@ -336,7 +336,7 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []store.DynamicEntry
-	for _, n := range []string{"pinned", "linked", "back", "gone"} {
+	for _, n := range []string{"pinned", "linked", "back", "gone", "unpinned"} {
 		rows = append(rows, store.DynamicEntry{ID: n, ExternalID: "x-" + n, Name: n, Hostname: n + ".example.com"})
 		a.sessionMeta[n] = sessionMetaEntry{connectionID: "dyn:" + n}
 	}
@@ -354,6 +354,13 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	want("listed", nil)
 	pinned, err := a.PinDynamicEntry(PinDynamicEntryInput{EntryID: "pinned", FolderID: f.ID})
 	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err := a.PinDynamicEntry(PinDynamicEntryInput{EntryID: "unpinned", FolderID: f.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ConnectionsDelete(brief.ID); err != nil {
 		t.Fatal(err)
 	}
 	linked, err := a.db.CreateConnection(store.NewConnection{Name: "linked", Hostname: "linked.example.com"})

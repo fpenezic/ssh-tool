@@ -1127,6 +1127,7 @@ func (a *App) UnpinConnection(connectionID string) (string, error) {
 	if err := a.db.DeleteConnection(connectionID); err != nil {
 		return "", err
 	}
+	a.mcpSweepGrants()
 	// FK cascade already nuked the pin row; explicit cleanup is a
 	// belt-and-braces no-op in case the cascade ever moves.
 	_ = a.db.DeletePinByConnection(connectionID)
@@ -1694,7 +1695,11 @@ func (a *App) FoldersDelete(id string) error {
 	if isDyn, _ := a.db.IsDynamicFolder(id); isDyn && a.inventory != nil {
 		a.inventory.Stop(id)
 	}
-	return a.db.DeleteFolder(id)
+	if err := a.db.DeleteFolder(id); err != nil {
+		return err
+	}
+	a.mcpSweepGrants()
+	return nil
 }
 
 // ----- Connections -----
@@ -1839,6 +1844,7 @@ func (a *App) ConnectionsDelete(id string) error {
 	if err := a.db.DeleteConnection(id); err != nil {
 		return err
 	}
+	a.mcpSweepGrants()
 	// A jump slot may have been bound to it.
 	go a.rematerialiseCatalogs()
 	return nil
