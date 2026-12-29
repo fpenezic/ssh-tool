@@ -33,7 +33,11 @@ func (a *App) CatalogRemoveKeepLocal(id string) (*store.LocaliseResult, error) {
 	if err := catalog.Materialise(a.db, id, ext); err != nil {
 		log.Printf("catalog %s: materialise before keep: %v", cat.Name, err)
 	}
+	nets := a.adoptedNetworks()
 	res, err := a.db.KeepCatalogLocal(id)
+	if err == nil {
+		a.keepNetworks(nets, nil)
+	}
 	rt.apply.Unlock()
 	if err != nil {
 		return nil, err
@@ -86,16 +90,73 @@ func (a *App) CatalogCopyToLocal(kind, id, targetFolderID string) (*store.Locali
 	if err != nil {
 		return nil, err
 	}
+	nets := a.adoptedNetworks()
 	res, copied, err := a.db.CopyCatalogRows(store.CopySource{Kind: kind, ID: id, Inherited: string(b)}, targetFolderID)
 	if err != nil {
 		return nil, err
 	}
+	a.keepNetworks(nets, copied)
 	for _, cc := range copied {
 		res.PasswordsSkipped += a.copyConnectionSecrets(cc.From, cc.To)
 	}
 	a.recordAudit("catalog.copy_local", id, map[string]string{"kind": kind, "connections": strconv.Itoa(res.Connections)})
 	EventsEmit("catalog_changed", map[string]any{})
 	return res, nil
+}
+
+// adoptedNetworks are the catalog connections whose network is "" and which
+// still go through the profile of a bastion in front of them, by id. On a
+// catalog's row that "" can be the publisher's "nothing set"
+// (resolver.ResolveWith); on a local one it is Direct.
+func (a *App) adoptedNetworks() map[string]string {
+	out := map[string]string{}
+	conns, err := a.db.ListConnections(nil)
+	if err != nil {
+		log.Printf("catalog: networks: %v", err)
+		return out
+	}
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		log.Printf("catalog: networks: %v", err)
+		return out
+	}
+	for _, c := range conns {
+		if own := c.Overrides.NetworkProfileID; c.CatalogID == nil || own == nil || *own != "" {
+			continue
+		}
+		rs, err := resolver.ResolveWithRefs(a.db, c, folders)
+		if err != nil || rs.NetworkProfileID == nil {
+			continue
+		}
+		if _, unbound := store.ParseCatalogRef(*rs.NetworkProfileID, ""); !unbound {
+			out[c.ID] = *rs.NetworkProfileID
+		}
+	}
+	return out
+}
+
+// keepNetworks writes nets onto the rows that became local (copied nil: the
+// same rows, else their copies), so that they connect as they did.
+func (a *App) keepNetworks(nets map[string]string, copied []store.CopiedConnection) {
+	if copied == nil {
+		for id := range nets {
+			copied = append(copied, store.CopiedConnection{From: id, To: id})
+		}
+	}
+	for _, cc := range copied {
+		net, ok := nets[cc.From]
+		if !ok {
+			continue
+		}
+		c, err := a.db.GetConnection(cc.To)
+		if err != nil || c.CatalogID != nil {
+			continue
+		}
+		c.Overrides.NetworkProfileID = &net
+		if _, err := a.db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &c.Overrides}); err != nil {
+			log.Printf("catalog: network of %s: %v", c.Name, err)
+		}
+	}
 }
 
 // copyConnectionSecrets copies a connection's stored SSH and VNC passwords

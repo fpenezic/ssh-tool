@@ -1621,6 +1621,7 @@ func (a *App) isCatalogConnection(id string) bool {
 func (a *App) CatalogKeepLocal(kind, id string) error {
 	rt := a.catRT()
 	rt.apply.Lock()
+	nets := a.adoptedNetworks()
 	var err error
 	switch kind {
 	case "connections":
@@ -1629,6 +1630,9 @@ func (a *App) CatalogKeepLocal(kind, id string) error {
 		err = catalog.KeepFolderLocal(a.db, id)
 	default:
 		err = fmt.Errorf("unknown record kind %q", kind)
+	}
+	if err == nil {
+		a.keepNetworks(nets, nil)
 	}
 	rt.apply.Unlock()
 	if err == nil {

@@ -12,7 +12,10 @@ func TestCustomFieldNamedLikeAnOwnOne(t *testing.T) {
 	addCiphers(t, &f, cipherItem{ID: "c-names", Type: 1, Name: encStr(t, "names", f.userKey),
 		Login: &loginData{Username: encStr(t, "root", f.userKey), Password: encStr(t, "own-pw", f.userKey), Totp: encStr(t, "SEED", f.userKey)},
 		Fields: []fieldData{fld("TOTP", "custom-totp"), fld("Password", "custom-pw"), fld("username", "custom-user"),
-			fld("PrivateKey", "custom-key"), fld("custom:x", "custom-x"), fld("API key", "custom-api")}})
+			fld("PrivateKey", "custom-key"), fld("custom:x", "custom-x"), fld("API key", "custom-api"), {Name: encStr(t, "Linked", f.userKey), Type: 3}}})
+	// Saved before, from a linked field: the item's own.
+	addCiphers(t, &f, cipherItem{ID: "c-link", Type: 1, Name: encStr(t, "link", f.userKey), Login: &loginData{Password: encStr(t, "own-pw", f.userKey)},
+		Fields: []fieldData{{Name: encStr(t, "Password", f.userKey), Type: 3}}})
 	v, err := OpenVault(f.sync, testMaster)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +43,9 @@ func TestCustomFieldNamedLikeAnOwnOne(t *testing.T) {
 		if got, err := v.Resolve("c-names", ref); err != nil || got != want {
 			t.Errorf("saved %q gives %q, %v; want %q", ref, got, err, want)
 		}
+	}
+	if got, err := v.Resolve("c-link", "Password"); err != nil || got != "own-pw" {
+		t.Errorf("linked Password gives %q, %v", got, err)
 	}
 	// Without such a custom field, one's own by any spelling, but never the
 	// code secret: that is only for the code itself.
