@@ -559,6 +559,13 @@ func (a *App) marksOf(id string) (marks mcpMarks, known bool) {
 	return connMarks(*c, folders), true
 }
 
+// dynConn is the connection an inventory host became: linked to it, or pinned
+// or converted, when it stands alone.
+type dynConn struct {
+	id     string
+	linked bool
+}
+
 // standsFor is what an inventory host whose cached row is gone goes by now, all
 // of it: the connection it was linked, pinned or converted to, its new row when
 // it came back, or else what the app remembers of it and the folder it was in. A
@@ -593,7 +600,7 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 		return nil, err
 	}
 	if connID != "" {
-		a.dynMade.Store(host, connID) // the link or pin can go before the session
+		a.dynMade.Store(host, dynConn{connID, linked}) // the link or pin can go before the session
 	} else {
 		rows, err := a.db.ListDynamicEntries(host[0])
 		if err != nil {
@@ -606,7 +613,8 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 		}
 		if made, ok := a.dynMade.Load(host); ok {
 			// Its link went with a refresh, or its folder is gone.
-			connID, linked = made.(string), there(inFolder)
+			d := made.(dynConn)
+			connID, linked = d.id, d.linked && there(inFolder)
 		}
 	}
 	if connID != "" {
