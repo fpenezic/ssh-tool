@@ -284,7 +284,8 @@ session with kind=db. A Database tab the user shares from the app shows up in
   foreign keys and DDL. Read it before writing a query against a table.
 - `db_query(session, sql, database, max_rows)` - read statements only
   (SELECT, WITH, SHOW, EXPLAIN, VALUES, TABLE, DESCRIBE), always run in a
-  read-only transaction that is rolled back, whatever the connection allows.
+  read-only transaction that is rolled back, whatever the connection allows. On
+  Redis name the database in `database`; `SELECT` is refused.
   Start with a LIMIT and the columns you need: tables often hold personal
   data (names, emails, addresses), so read what the task needs, not whole
   tables.

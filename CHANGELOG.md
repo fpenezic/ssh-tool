@@ -9,7 +9,26 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-Logins, tunnels and broadcast input stay with the server they were meant for, also when a jump host, a renamed connection or an edit made meanwhile is involved.
+Logins, tunnels and broadcast input stay with the server they were meant for, and an LLM you share sessions with asks in more cases than before, with a question that shows everything. If you share sessions with an LLM, or use read-only database connections, update.
+
+### LLM access (MCP)
+
+- **Read + run** runs a command without asking only when the app understands every word of it as the server's shell will. Anything else asks: parentheses, backslashes, comments, options that write or start a program. Quoted patterns such as `grep -E "a|b"` now run at once.
+- The approval shows the whole of what happens: the complete Kafka record, the port of a bastion, where a remote forward listens, old and new bookmarks. Invisible and direction-changing characters are written out.
+- A click counts for one question only, questions wait in line, and one that nobody waits for any more closes.
+- What you take back while a question is open stays taken back. Marking a connection **Sensitive** ends the share of its open session.
+- Changing only the icon or its colour through the LLM no longer blocks the app.
+- A command that fails says so in its result, endless output no longer fills the memory, and two downloads never share a local file.
+- Quitting the app removes the bridge's address and token files. If your LLM client cannot connect after the update, restart it once.
+
+### Databases
+
+- Read-only connections refuse more: executable comments on MySQL and MariaDB, keywords glued to a number on SQL Server, and PostgreSQL functions that end sessions, touch the server or run SQL from a text.
+
+### Session sharing
+
+- **Stop** and **Kick** cut every guest off at once. Each guest asks in a dialog of their own.
+- With full control, a change of your layout no longer types stray characters into a session.
 
 ### Connections
 
