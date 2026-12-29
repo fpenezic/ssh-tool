@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ssh-tool/internal/dbx"
@@ -92,14 +93,14 @@ func (a *App) registerDbTools(server *mcp.Server) {
 		Name:        "db_list_tables",
 		Description: "List the databases of a shared Database session and the tables and views of one of them, with row estimates and sizes.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpDbTablesArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpDbTables(in))
+		return a.mcpKept(in.sid())(a.mcpDbTables(in))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "db_describe_table",
 		Description: "Describe a table or view: columns with types, nullability and defaults, indexes, foreign keys and the DDL.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpDbTableArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpDbDescribe(in))
+		return a.mcpKept(in.sid())(a.mcpDbDescribe(in))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -121,7 +122,8 @@ func (a *App) registerDbTools(server *mcp.Server) {
 		Description: "Run statements that change data or schema on a shared (read-run) Database " +
 			"session. The user approves each call unless the share is auto-run. Refused on " +
 			"read-only connections. Each statement commits on its own; BEGIN / COMMIT / ROLLBACK " +
-			"are not available.",
+			"are not available. Every call has a session of its own on the named database: temporary " +
+			"tables, settings and USE last until the end of the call, so put what needs them in one call.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpDbExecuteArgs) (*mcp.CallToolResult, any, error) {
 		return mcpText(a.mcpDbExecute(ctx, in))
 	})
@@ -366,17 +368,14 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if err := mcpDbStays(dh, in.SQL); err != nil {
-		return "", err
-	}
 	rows := kafkaCap(in.MaxRows, mcpDbDefaultRows, mcpDbMaxRows)
 	budget := kafkaCap(in.MaxBytes, mcpDbDefaultBytes, mcpDbMaxBytes)
 	// The LLM has no Stop: its call ending (given up, or the timeout)
 	// stops the statement on the server.
 	ctx, cancel := context.WithTimeout(ctx, mcpDbRunTimeout)
 	defer cancel()
-	res, err := a.dbRun(ctx, dh.info.ID, mcpDbSessionKey, dh.defaultDatabase(in.Database), in.SQL,
-		dbx.RunOptions{MaxRows: rows, ReadOnly: true}, "mcp")
+	res, err := a.mcpDbRun(ctx, dh, dh.defaultDatabase(in.Database), in.SQL,
+		dbx.RunOptions{MaxRows: rows, ReadOnly: true})
 	if err != nil {
 		a.mcpDbActivity(dh, in.SQL, "", err, "read")
 		return "", err
@@ -389,14 +388,14 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	return out, nil
 }
 
-// mcpDbStays refuses a statement that switches the database (Redis SELECT,
-// USE): it would stay with the session, and the next question would name
-// another database than the one its statement runs on.
-func mcpDbStays(dh *dbHandle, script string) error {
-	if w := dbx.SwitchesDatabase(dh.info.Engine, script); w != "" {
-		return fmt.Errorf("%s is not available here: name the database in the database argument", w)
-	}
-	return nil
+// mcpDbRun runs a script in a session of its own, opened on database and
+// closed after it. What a script leaves behind in its session (USE, SET SCHEMA,
+// a Redis SELECT) then never reaches the next one, whose approval names the
+// database it runs on.
+func (a *App) mcpDbRun(ctx context.Context, dh *dbHandle, database, script string, opts dbx.RunOptions) (*DbRunResult, error) {
+	key := mcpDbSessionKey + ":" + uuid.NewString()
+	defer dh.h.CloseSession(key)
+	return a.dbRun(ctx, dh.info.ID, key, database, script, opts, "mcp")
 }
 
 func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, error) {
@@ -418,9 +417,6 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 		if dbx.IsTxControl(dh.info.Engine, s.Text) {
 			return "", fmt.Errorf("transaction control (%s) is not available: each statement commits on its own", strings.Fields(s.Text)[0])
 		}
-	}
-	if err := mcpDbStays(dh, in.SQL); err != nil {
-		return "", err
 	}
 	database := dh.defaultDatabase(in.Database)
 	command := in.SQL
@@ -444,7 +440,7 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, mcpDbRunTimeout)
 	defer cancel()
-	res, err := a.dbRun(ctx, dh.info.ID, mcpDbSessionKey, database, in.SQL, dbx.RunOptions{MaxRows: mcpDbDefaultRows}, "mcp")
+	res, err := a.mcpDbRun(ctx, dh, database, in.SQL, dbx.RunOptions{MaxRows: mcpDbDefaultRows})
 	if err != nil {
 		a.mcpDbActivity(dh, in.SQL, "", err, gate, note)
 		return "", err

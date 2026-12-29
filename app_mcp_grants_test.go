@@ -12,7 +12,6 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
-	"ssh-tool/internal/dbx"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
 )
@@ -106,32 +105,6 @@ func TestMcpProduceShowsTheWholeRecord(t *testing.T) {
 	}
 	if s := optText(&v); strings.Contains(s, "TAIL") || !strings.Contains(s, "304 bytes") {
 		t.Errorf("activity: %s", s)
-	}
-}
-
-func TestMcpDbStaysOnItsDatabase(t *testing.T) {
-	for _, c := range []struct {
-		engine, sql string
-		bad         bool
-	}{
-		{dbx.EngineRedis, "SELECT 5", true},
-		{dbx.EngineRedis, `"select" 5`, true},
-		{dbx.EngineRedis, "PING\nSELECT 1", true},
-		{dbx.EngineRedis, "GET SELECT", false},
-		{dbx.EnginePostgres, "SELECT 1", false},
-		{dbx.EngineMySQL, "USE billing", true},
-		{dbx.EngineMySQL, "/* x */ use `billing`; DELETE FROM t", true},
-		{dbx.EngineMySQL, "SELECT * FROM t USE INDEX (a)", false},
-		{dbx.EngineMSSQL, "USE billing", true},
-		{dbx.EngineMSSQL, "UPDATE t SET a = 1 USE [billing] DELETE FROM t", true},
-		{dbx.EngineMSSQL, "SELECT 1USE billing", true},
-		{dbx.EngineMSSQL, "SELECT * FROM t OPTION (USE HINT ('X'))", false},
-		{dbx.EngineMSSQL, "SELECT 'USE billing' AS [use]", false},
-	} {
-		err := mcpDbStays(&dbHandle{info: DbHandleInfo{Engine: c.engine}}, c.sql)
-		if (err != nil) != c.bad {
-			t.Errorf("%s %q: %v", c.engine, c.sql, err)
-		}
 	}
 }
 
@@ -317,8 +290,21 @@ func TestMcpFactsOfAnotherMachine(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	// The same name and address in another folder is another host.
+	other, err := a.db.CreateFolder(store.NewFolder{Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: other.ID, Provider: "hetzner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.ReplaceDynamicEntries(other.ID, []store.DynamicEntry{
+		{ID: "other-3", ExternalID: "3", Name: "web-3", Hostname: "192.0.2.3"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	s, err := a.mcpFactsSnapshot("cloud", "")
-	if err != nil || !strings.Contains(s, "web-1") || strings.Contains(s, "web-2") || strings.Contains(s, "web-3") {
+	if err != nil || !strings.Contains(s, "dyn:here-1") || strings.Contains(s, "web-2") || strings.Contains(s, "web-3") {
 		t.Errorf("%s, %v", s, err)
 	}
 }

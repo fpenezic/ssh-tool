@@ -97,10 +97,15 @@ func TestMcpDbQueryAndExecute(t *testing.T) {
 	if err != nil || !strings.Contains(out, "INSERT 0 2") {
 		t.Fatalf("execute: %q %v", out, err)
 	}
-	// Same session: the temp table is there for the next query.
-	out, err = a.mcpDbQuery(context.Background(), mcpDbQueryArgs{mcpSession: mcpSession{Session: sid}, SQL: "SELECT count(*) FROM mcp_t"})
-	if err != nil || !strings.Contains(out, "count\n2\n") {
-		t.Fatalf("query after execute: %q %v", out, err)
+	// A session per call: what one leaves in it does not reach the next.
+	for _, sql := range []string{"SELECT count(*) FROM mcp_t", "SHOW search_path"} {
+		if _, err := a.mcpDbExecute(context.Background(), mcpDbExecuteArgs{mcpSession: mcpSession{Session: sid}, SQL: "SET search_path = elsewhere"}); err != nil {
+			t.Fatal(err)
+		}
+		out, err = a.mcpDbQuery(context.Background(), mcpDbQueryArgs{mcpSession: mcpSession{Session: sid}, SQL: sql})
+		if err != nil || strings.Contains(out, "elsewhere") || strings.Contains(out, "count\n2\n") {
+			t.Fatalf("%s after execute: %q %v", sql, out, err)
+		}
 	}
 }
 

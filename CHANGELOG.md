@@ -23,6 +23,7 @@ Logins, tunnels and broadcast input stay with the server they were meant for, an
 
 ### Databases
 
+- Every database call of an LLM has a session of its own on the database its approval names. Temporary tables and settings last until the end of the call.
 - Read-only connections refuse more: executable comments on MySQL and MariaDB, keywords glued to a number on SQL Server, and PostgreSQL functions that end sessions, touch the server or run SQL from a text.
 
 ### Session sharing

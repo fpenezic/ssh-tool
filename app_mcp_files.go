@@ -240,7 +240,7 @@ func (a *App) mcpListFiles(sessionID, remotePath string) (string, error) {
 		SessionID: sessionID, Session: name, Kind: "file",
 		Command: "list_files " + resolved, Output: out, Exit: "ok", Gate: "auto",
 	})
-	if a.grantLevel(sessionID) == mcpGrantNone {
+	if !canRun(a.grantLevel(sessionID)) {
 		return "", errResultKept
 	}
 	return out, nil
@@ -288,7 +288,7 @@ func (a *App) mcpReadFile(sessionID, remotePath string, maxBytes int) (string, e
 		return "", err
 	}
 
-	if a.grantLevel(sessionID) == mcpGrantNone {
+	if !canRun(a.grantLevel(sessionID)) {
 		return "", errResultKept
 	}
 
@@ -390,9 +390,30 @@ func (a *App) mcpDownloadFile(ctx context.Context, sessionID, remotePath string)
 	// file still fills the taskbar bar - this is exactly the case where the
 	// user is not looking at the app and wants to know something is happening.
 	transferID := uuid.NewString()
+	// It lasts as long as the call and the share do.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if !canRun(a.grantLevel(sessionID)) {
+					stop()
+				}
+			}
+		}
+	}()
 	written, err := sess.SftpDownload(remotePath, dest, func(done, total int64) {
 		a.transferProgress(transferID, done, total)
 	}, ctx.Done())
+	if err == nil && !canRun(a.grantLevel(sessionID)) {
+		_ = os.Remove(dest)
+		err = errResultKept
+	}
 	a.transferFinished(transferID, err != nil)
 	if err != nil {
 		// A cancelled or failed transfer leaves a partial .part behind. The UI

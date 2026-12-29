@@ -851,32 +851,6 @@ func codeOnly(engine, s string) string {
 	return b.String()
 }
 
-var useWord = regexp.MustCompile(`(?:^|[^A-Z_$#@])USE\b\s*(\w*)`)
-
-// SwitchesDatabase names the statement in script that changes the session's
-// database for what comes after it (SELECT on Redis, USE), or "".
-func SwitchesDatabase(engine, script string) string {
-	for _, st := range Split(engine, script) {
-		switch engine {
-		case EngineRedis:
-			if args, err := rdArgs(st.Text); err == nil && len(args) > 0 && strings.EqualFold(args[0], "SELECT") {
-				return "SELECT"
-			}
-		case EngineMSSQL: // anywhere in a batch, but not OPTION (USE HINT / PLAN)
-			for _, m := range useWord.FindAllStringSubmatch(strings.ToUpper(codeOnly(engine, st.Text)), -1) {
-				if m[1] != "HINT" && m[1] != "PLAN" {
-					return "USE"
-				}
-			}
-		case EngineMySQL, EngineClickHouse:
-			if leadKeyword(engine, st.Text) == "USE" || strings.Contains(codeOnly(engine, st.Text), "/*") {
-				return "USE"
-			}
-		}
-	}
-	return ""
-}
-
 // IsTxControl reports a statement that opens or ends a transaction
 // (BEGIN, START, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE, ABORT). On
 // Oracle BEGIN opens a PL/SQL block. On SQL Server only BEGIN TRAN

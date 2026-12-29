@@ -106,14 +106,14 @@ func (a *App) registerKafkaTools(server *mcp.Server) {
 		Name:        "kafka_list_topics",
 		Description: "List the topics of a shared Kafka session with partitions, replication factor and retained message count.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaTopicsArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpKafkaTopics(in))
+		return a.mcpKept(in.sid())(a.mcpKafkaTopics(in))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "kafka_describe_topic",
 		Description: "Describe one topic: partitions with leader, replicas, ISR and offsets, and the configs set on the topic.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaTopicArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpKafkaDescribeTopic(in))
+		return a.mcpKept(in.sid())(a.mcpKafkaDescribeTopic(in))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -129,14 +129,14 @@ func (a *App) registerKafkaTools(server *mcp.Server) {
 		Name:        "kafka_list_groups",
 		Description: "List the consumer groups of a shared Kafka session with state, members and total lag.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaSessionArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpKafkaGroups(in.sid()))
+		return a.mcpKept(in.sid())(a.mcpKafkaGroups(in.sid()))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "kafka_describe_group",
 		Description: "Describe one consumer group: members, and committed offset, end offset and lag per partition.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaGroupArgs) (*mcp.CallToolResult, any, error) {
-		return mcpText(a.mcpKafkaGroup(in))
+		return a.mcpKept(in.sid())(a.mcpKafkaGroup(in))
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -146,6 +146,17 @@ func (a *App) registerKafkaTools(server *mcp.Server) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpKafkaProduceArgs) (*mcp.CallToolResult, any, error) {
 		return mcpText(a.mcpKafkaProduce(ctx, in))
 	})
+}
+
+// mcpKept is mcpText for what was read from a shared session: it is given out
+// only while the share still holds.
+func (a *App) mcpKept(sessionID string) func(string, error) (*mcp.CallToolResult, any, error) {
+	return func(s string, err error) (*mcp.CallToolResult, any, error) {
+		if err == nil && a.grantLevel(sessionID) == mcpGrantNone {
+			err = errResultKept
+		}
+		return mcpText(s, err)
+	}
 }
 
 func mcpText(s string, err error) (*mcp.CallToolResult, any, error) {
