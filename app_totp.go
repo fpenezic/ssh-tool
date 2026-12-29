@@ -46,7 +46,7 @@ func (a *App) externalTOTPSecretErr(ctx context.Context, cred *store.CredentialR
 		get := func(field string) string {
 			r := *ref
 			r.Field = field
-			s, _, err := a.keepass.Resolve(r)
+			s, _, err := a.keepass.ResolveText(r) // not an attachment called otp
 			if err != nil {
 				// A blank or absent optional field is "no TOTP here", not a
 				// read failure; the database or entry being unreadable is.

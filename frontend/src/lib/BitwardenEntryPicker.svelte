@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { bitwardenFieldLabel } from "./bitwardenField";
   import { errMsg } from "./connectErrors";
   import { clickOutside } from "./clickOutside";
   import {
@@ -238,7 +239,7 @@
               <span class="field-label">Field</span>
               <select bind:value={selField}>
                 {#each fieldsFor(selCipher) as f}
-                  <option value={f}>{f}{isKeyField(f) ? " (key)" : ""}</option>
+                  <option value={f}>{bitwardenFieldLabel(f)}{isKeyField(f) ? " (key)" : ""}</option>
                 {/each}
               </select>
               <span class="field-note">

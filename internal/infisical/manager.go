@@ -73,9 +73,15 @@ var ErrVaultLocked = errors.New("infisical: vault is locked")
 // errUnauthorized is returned by the client on a 401 so the manager re-logs in.
 var errUnauthorized = errors.New("infisical: unauthorized")
 
+// errChanged: the registration was edited (or removed) while a request for it
+// was on its way; what came back belongs to the old one.
+var errChanged = errors.New("infisical: the server's registration was changed meanwhile, try again")
+
 type tokenState struct {
 	token   string
 	expires time.Time
+	// What it was issued by and for: it is sent nowhere else.
+	url, keyRef string
 }
 
 // Manager is concurrency-safe.
@@ -91,7 +97,9 @@ type Manager struct {
 	newClient func(ctx context.Context, srv store.InfisicalServer) (*Client, error)
 	cacheDir  string
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// gen counts Forgets: what a request brings back after one is dropped.
+	gen    uint64
 	tokens map[string]tokenState // serverID -> cached access token
 	// alias: a server id not registered here (a credential from another
 	// machine) -> the registered server that answered it last.
@@ -125,7 +133,33 @@ func NewManagerWithClient(db *store.DB, secrets SecretReader, sealer Sealer, loo
 func (m *Manager) Forget() {
 	m.mu.Lock()
 	m.tokens = make(map[string]tokenState)
+	m.gen++
 	m.mu.Unlock()
+}
+
+func (m *Manager) generation() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.gen
+}
+
+// current says why a request started at gen for srv must not go on: the vault
+// was locked since, or the registration is another one now.
+func (m *Manager) current(gen uint64, srv store.InfisicalServer) error {
+	if m.generation() != gen || !m.secrets.Unlocked() {
+		return ErrVaultLocked
+	}
+	now, err := m.store.GetInfisicalServer(srv.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return errChanged
+		}
+		return err
+	}
+	if now.ServerURL != srv.ServerURL || now.APIKeyRef != srv.APIKeyRef {
+		return errChanged
+	}
+	return nil
 }
 
 // Resolve reads the secret for a credential reference straight from the server,
@@ -140,6 +174,7 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 	if !m.secrets.Unlocked() {
 		return "", "", ErrVaultLocked
 	}
+	gen := m.generation()
 	path := ref.SecretPath
 	if path == "" {
 		path = "/"
@@ -161,10 +196,16 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 		val, ferr = m.fetchSecret(ctx, *srv, ref.ProjectID, ref.Environment, path, ref.Key)
 	}
 	if ferr != nil {
+		if errors.Is(ferr, ErrVaultLocked) || errors.Is(ferr, errChanged) {
+			return "", "", ferr
+		}
 		if cached, cerr := m.readCache(ref); cerr == nil {
 			return cached, FreshStale, nil
 		}
 		return "", "", ferr
+	}
+	if err := m.current(gen, *srv); err != nil {
+		return "", "", err
 	}
 	// Best-effort seal for the next outage.
 	_ = m.writeCache(ref, val)
@@ -303,12 +344,16 @@ func (m *Manager) DeleteCache(serverID string) {
 
 // fetchSecret reads one secret, retrying once after a re-login on 401.
 func (m *Manager) fetchSecret(ctx context.Context, srv store.InfisicalServer, projectID, env, path, key string) (string, error) {
+	gen := m.generation()
 	token, err := m.token(ctx, srv)
 	if err != nil {
 		return "", err
 	}
 	cl, err := m.newClient(ctx, srv)
 	if err != nil {
+		return "", err
+	}
+	if err := m.current(gen, srv); err != nil { // the VPN on the way may have taken a while
 		return "", err
 	}
 	val, err := cl.ReadSecret(token, projectID, env, path, key)
@@ -347,7 +392,7 @@ func (m *Manager) listSecretsRetry(ctx context.Context, cl *Client, srv store.In
 // none is held or the cached one is near expiry.
 func (m *Manager) token(ctx context.Context, srv store.InfisicalServer) (string, error) {
 	m.mu.Lock()
-	if ts, ok := m.tokens[srv.ID]; ok && time.Until(ts.expires) > tokenRefreshMargin {
+	if ts, ok := m.tokens[srv.ID]; ok && ts.url == srv.ServerURL && ts.keyRef == srv.APIKeyRef && time.Until(ts.expires) > tokenRefreshMargin {
 		tok := ts.token
 		m.mu.Unlock()
 		return tok, nil
@@ -358,16 +403,24 @@ func (m *Manager) token(ctx context.Context, srv store.InfisicalServer) (string,
 
 // relogin performs a fresh login and caches the token with its expiry.
 func (m *Manager) relogin(ctx context.Context, srv store.InfisicalServer) (string, error) {
-	creds, err := m.lookup(srv.APIKeyRef)
-	if err != nil {
-		return "", err
-	}
+	gen := m.generation()
 	cl, err := m.newClient(ctx, srv)
 	if err != nil {
 		return "", err
 	}
+	creds, err := m.lookup(srv.APIKeyRef)
+	if err != nil {
+		return "", err
+	}
+	// After the key was read: it may already be the one of an edited server.
+	if err := m.current(gen, srv); err != nil {
+		return "", err
+	}
 	tok, expiresIn, err := cl.Login(creds)
 	if err != nil {
+		return "", err
+	}
+	if err := m.current(gen, srv); err != nil {
 		return "", err
 	}
 	ttl := time.Duration(expiresIn) * time.Second
@@ -375,8 +428,11 @@ func (m *Manager) relogin(ctx context.Context, srv store.InfisicalServer) (strin
 		ttl = 30 * time.Minute // defensive default when the server omits expiresIn
 	}
 	m.mu.Lock()
-	m.tokens[srv.ID] = tokenState{token: tok, expires: time.Now().Add(ttl)}
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	if m.gen != gen {
+		return "", ErrVaultLocked
+	}
+	m.tokens[srv.ID] = tokenState{token: tok, expires: time.Now().Add(ttl), url: srv.ServerURL, keyRef: srv.APIKeyRef}
 	return tok, nil
 }
 

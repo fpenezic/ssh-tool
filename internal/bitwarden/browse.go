@@ -15,7 +15,7 @@ type CipherInfo struct {
 	IsSSHKey    bool     `json:"is_ssh_key"`
 	HasPassword bool     `json:"has_password"`
 	HasTotp     bool     `json:"has_totp"`
-	CustomKeys  []string `json:"custom_keys"`
+	CustomKeys  []string `json:"custom_keys"` // as a reference names them (customRef)
 	Attachments []string `json:"attachments"`
 }
 
@@ -163,7 +163,7 @@ func (v *Vault) cipherInfo(c *cipherItem) CipherInfo {
 	}
 	for _, f := range it.Fields {
 		if n, e := it.text(f.Name); e == nil && n != "" {
-			info.CustomKeys = append(info.CustomKeys, n)
+			info.CustomKeys = append(info.CustomKeys, customRef(n))
 		}
 	}
 	for _, a := range c.Attachments {

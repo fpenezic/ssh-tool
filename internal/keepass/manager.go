@@ -37,7 +37,8 @@ const staleAfter = 5 * time.Minute
 // Fetcher pulls a remote .kdbx. Implementations wrap the WebDAV / SFTP
 // transports. etagIn is the validator from the last successful fetch (may be
 // empty); notModified=true means the remote confirmed the cached copy is
-// current and data is nil.
+// current and data is nil. It returns ErrChanged when the registration is no
+// longer the one it was given by the time it has read the secret for it.
 type Fetcher interface {
 	Fetch(db store.KeepassDatabase, etagIn string) (data []byte, etagOut string, notModified bool, err error)
 }
@@ -88,10 +89,25 @@ type Manager struct {
 	dbGen map[string]uint64
 }
 
-// current reports that neither a Forget nor this database's DeleteCache
-// ran since gen / dgen were read. Caller holds m.mu.
-func (m *Manager) current(id string, gen, dgen uint64) bool {
-	return m.gen == gen && m.dbGen[id] == dgen
+// current is nil when neither a Forget nor this database's DeleteCache ran
+// since gen / dgen were read, and otherwise says which. Caller holds m.mu.
+func (m *Manager) current(id string, gen, dgen uint64) error {
+	switch {
+	case m.gen != gen:
+		return ErrVaultLocked
+	case m.dbGen[id] != dgen:
+		return ErrChanged
+	}
+	return nil
+}
+
+// relabel replaces an open database's state by one with another freshness: the
+// one before may still be read by who got it. Caller holds m.mu.
+func (m *Manager) relabel(id string, st *openState, fresh Freshness) *openState {
+	cp := *st
+	cp.fresh = fresh
+	m.open[id] = &cp
+	return &cp
 }
 
 // dbLock is the open lock of one database.
@@ -134,6 +150,16 @@ func (m *Manager) Forget() {
 // database as needed. The returned Freshness lets the caller surface where the
 // secret came from (and warn when it's stale-because-offline).
 func (m *Manager) Resolve(ref store.KeepassRef) (secret string, fresh Freshness, err error) {
+	return m.resolve(ref, (*DB).Resolve)
+}
+
+// ResolveText is Resolve for a field of the entry alone: an attachment of
+// that name is not one.
+func (m *Manager) ResolveText(ref store.KeepassRef) (secret string, fresh Freshness, err error) {
+	return m.resolve(ref, (*DB).ResolveText)
+}
+
+func (m *Manager) resolve(ref store.KeepassRef, field func(*DB, string, string) (string, error)) (secret string, fresh Freshness, err error) {
 	if !m.secrets.Unlocked() {
 		return "", "", ErrVaultLocked
 	}
@@ -154,7 +180,7 @@ func (m *Manager) Resolve(ref store.KeepassRef) (secret string, fresh Freshness,
 	} else if st, err = m.ensureOpen(*kdb, false); err != nil {
 		return "", "", err
 	}
-	sec, err := st.db.Resolve(ref.EntryUUID, ref.Field)
+	sec, err := field(st.db, ref.EntryUUID, ref.Field)
 	if err != nil {
 		return "", st.fresh, err
 	}
@@ -231,6 +257,9 @@ func (m *Manager) Browse(dbID string) ([]GroupInfo, error) {
 // mirroring the SSH layer's ErrVaultLockedT.
 var ErrVaultLocked = errors.New("keepass: vault is locked")
 
+// ErrChanged: the registration was edited while the database was being opened.
+var ErrChanged = errors.New("keepass: the database's registration was changed meanwhile, try again")
+
 // ensureOpen returns a decrypted database, fetching/re-opening per the
 // freshness policy. force=true always re-fetches (manual refresh).
 func (m *Manager) ensureOpen(kdb store.KeepassDatabase, force bool) (*openState, error) {
@@ -239,7 +268,22 @@ func (m *Manager) ensureOpen(kdb store.KeepassDatabase, force bool) (*openState,
 	lk := m.dbLock(kdb.ID)
 	lk.Lock()
 	defer lk.Unlock()
+	for try := 0; ; try++ {
+		// As it is now: it may have been edited while this one waited.
+		now, err := m.store.GetKeepassDatabase(kdb.ID)
+		if err != nil {
+			return nil, fmt.Errorf("keepass: database %s: %w", kdb.ID, err)
+		}
+		st, err := m.openNow(*now, force)
+		if try < 3 && errors.Is(err, ErrChanged) {
+			continue
+		}
+		return st, err
+	}
+}
 
+// openNow is ensureOpen for the registration as just read, under its lock.
+func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, error) {
 	m.mu.Lock()
 	cur, have := m.open[kdb.ID]
 	gen, dgen := m.gen, m.dbGen[kdb.ID]
@@ -249,26 +293,33 @@ func (m *Manager) ensureOpen(kdb store.KeepassDatabase, force bool) (*openState,
 			return cur, nil // local file: opened == current
 		}
 		if time.Since(cur.openedAt) < staleAfter {
-			cur.fresh = FreshCached
+			st := m.relabel(kdb.ID, cur, FreshCached)
 			m.mu.Unlock()
-			return cur, nil
+			return st, nil
 		}
 		// Stale: fall through to a freshness re-check.
 	}
 	m.mu.Unlock()
 
-	raw, fresh, err := m.loadBytes(kdb, force || have)
+	keep := func() error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.current(kdb.ID, gen, dgen)
+	}
+	raw, fresh, err := m.loadBytes(kdb, force || have, keep)
+	if errors.Is(err, ErrChanged) {
+		return nil, err
+	}
 	if err != nil {
 		// If a re-check failed but we still hold a decrypted copy, keep serving
 		// it and mark it stale rather than breaking an in-flight connect.
 		if have {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			if m.current(kdb.ID, gen, dgen) {
-				cur.fresh = FreshStale
-				return cur, nil
+			if err := m.current(kdb.ID, gen, dgen); err != nil {
+				return nil, err
 			}
-			return nil, ErrVaultLocked
+			return m.relabel(kdb.ID, cur, FreshStale), nil
 		}
 		return nil, err
 	}
@@ -283,8 +334,8 @@ func (m *Manager) ensureOpen(kdb store.KeepassDatabase, force bool) (*openState,
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.current(kdb.ID, gen, dgen) {
-		return nil, ErrVaultLocked // locked meanwhile: do not store it
+	if err := m.current(kdb.ID, gen, dgen); err != nil {
+		return nil, err // do not store it
 	}
 	st := &openState{db: db, openedAt: time.Now(), fresh: fresh}
 	m.open[kdb.ID] = st
@@ -294,7 +345,9 @@ func (m *Manager) ensureOpen(kdb store.KeepassDatabase, force bool) (*openState,
 // loadBytes returns the encrypted .kdbx bytes and their freshness. For local
 // sources it reads the file. For remote sources it fetches (conditional GET
 // when recheck is set and an ETag exists), falling back to the on-disk cache.
-func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool) ([]byte, Freshness, error) {
+// An answer that comes when keep refuses is not cached: the database was
+// edited or the vault locked meanwhile.
+func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func() error) ([]byte, Freshness, error) {
 	if kdb.Source == store.KeepassLocal {
 		b, err := os.ReadFile(kdb.Path)
 		if err != nil {
@@ -308,6 +361,12 @@ func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool) ([]byte, Fr
 		etagIn = kdb.LastETag
 	}
 	data, etagOut, notModified, err := m.fetcher.Fetch(kdb, etagIn)
+	if errors.Is(err, ErrChanged) {
+		return nil, "", err
+	}
+	if err := keep(); err != nil {
+		return nil, "", err
+	}
 	if err != nil {
 		// Remote unreachable: use the cache if we have one.
 		if cached, cerr := m.readCache(kdb.ID); cerr == nil {

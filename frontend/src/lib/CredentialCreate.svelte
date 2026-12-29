@@ -2,6 +2,7 @@
   import TagInput from "./TagInput.svelte";
   import ExpiryInput from "./ExpiryInput.svelte";
   import { credentials, selection } from "./stores.svelte";
+  import { bitwardenFieldLabel } from "./bitwardenField";
   import { errMsg } from "./connectErrors";
   import { toast } from "./toast.svelte";
   import { copyText } from "./clipboard";
@@ -728,7 +729,7 @@
                 <label>Field
                   <select bind:value={bwField}>
                     {#each bwFieldOptions as f}
-                      <option value={f}>{f}</option>
+                      <option value={f}>{bitwardenFieldLabel(f)}</option>
                     {/each}
                   </select>
                 </label>

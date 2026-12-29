@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Field names a resolvable value inside a cipher.
 const (
 	FieldPassword   = "password"
 	FieldUsername   = "username"
-	FieldTotp       = "totp"
+	FieldTotp       = "\x00totp"   // for the one-time code; not a value a credential can name
 	FieldPrivateKey = "privatekey" // SSH-key item private key
 )
 
@@ -146,9 +147,56 @@ func (v *Vault) findCipher(id string) *cipherItem {
 	return nil
 }
 
+// customPrefix marks a custom field in a reference whose name would be read
+// as one of the item's own fields.
+const customPrefix = "custom:"
+
+// customRef is what a picker saves for the custom field called name.
+func customRef(name string) string {
+	switch n := normalizeField(name); {
+	case n == FieldPassword, n == FieldUsername, n == FieldPrivateKey, n == "totp", strings.HasPrefix(n, customPrefix):
+		return customPrefix + name
+	}
+	return name
+}
+
+// customField is the encrypted value of the custom field called name; one
+// spelled exactly so goes before one that differs in case. "" for none.
+func (it *openItem) customField(name string) string {
+	enc := ""
+	for _, f := range it.Fields {
+		n, err := it.text(f.Name)
+		switch {
+		case err != nil:
+		case n == name:
+			return f.Value
+		case enc == "" && equalFold(n, name):
+			enc = f.Value
+		}
+	}
+	return enc
+}
+
+// ownField is the encrypted value of one of the item's own fields.
+func (it *openItem) ownField(field string) string {
+	switch {
+	case field == FieldPassword && it.Login != nil:
+		return it.Login.Password
+	case field == FieldUsername && it.Login != nil:
+		return it.Login.Username
+	case field == FieldTotp && it.Login != nil:
+		return it.Login.Totp
+	case field == FieldPrivateKey && it.SSHKey != nil:
+		return it.SSHKey.PrivateKey
+	}
+	return ""
+}
+
 // Resolve decrypts the requested field of a cipher. field is one of the Field
-// constants, or a custom field name (matched case-insensitively against the
-// cipher's Fields), or an attachment file name (not yet fetched - see manager).
+// constants or what the picker saves for a custom field (customRef). Before
+// there was a prefix a custom "Password" was saved as such, while the item's
+// own fields were always saved in lower case: any other spelling is a custom
+// field first. The TOTP secret is given out for FieldTotp alone.
 func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	c := v.findCipher(cipherID)
 	if c == nil {
@@ -164,34 +212,16 @@ func (v *Vault) Resolve(cipherID, field string) (string, error) {
 	}
 
 	var enc string
-	switch normalizeField(field) {
-	case FieldPassword:
-		if it.Login != nil {
-			enc = it.Login.Password
-		}
-	case FieldUsername:
-		if it.Login != nil {
-			enc = it.Login.Username
-		}
-	case FieldTotp:
-		if it.Login != nil {
-			enc = it.Login.Totp
-		}
-	case FieldPrivateKey:
-		if it.SSHKey != nil {
-			enc = it.SSHKey.PrivateKey
-		}
+	switch field {
+	case FieldPassword, FieldUsername, FieldPrivateKey, FieldTotp:
+		enc = it.ownField(field)
 	default:
-		// Custom field by name.
-		for _, f := range it.Fields {
-			name, derr := it.text(f.Name)
-			if derr != nil {
-				continue
-			}
-			if equalFold(name, field) {
-				enc = f.Value
-				break
-			}
+		if name, ok := strings.CutPrefix(field, customPrefix); ok {
+			enc = it.customField(name)
+			break
+		}
+		if enc = it.customField(field); enc == "" {
+			enc = it.ownField(normalizeField(field))
 		}
 	}
 	if enc == "" {
