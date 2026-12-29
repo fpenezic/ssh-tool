@@ -455,6 +455,28 @@ func (a *App) planOffLimits(p *mcpPlan) error {
 			return errSensitiveFolder
 		}
 	}
+	// Nor may anything be put into one: it would inherit its login there.
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return err
+	}
+	into := []string{}
+	for _, f := range p.folders {
+		into = append(into, f.Parent.Existing)
+	}
+	for _, c := range p.conns {
+		into = append(into, c.Folder.Existing)
+	}
+	for _, e := range p.editConns {
+		if e.Folder != nil {
+			into = append(into, e.Folder.Existing)
+		}
+	}
+	for _, id := range into {
+		if id != "" && folderSensitive(id, folders) {
+			return errSensitiveFolder
+		}
+	}
 	conns := []string{}
 	jumps := []string{}
 	for _, f := range p.folders {

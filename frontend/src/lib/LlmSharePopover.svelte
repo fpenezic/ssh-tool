@@ -69,7 +69,7 @@
     const sid = sessionId;
     if (!sid) return;
     try {
-      if (!level && (await api.mcpSessionMarked(sid)) &&
+      if ((await api.mcpSessionMarked(sid)) &&
         !(await showConfirm({
           title: "Share it all the same?",
           message: "This connection is marked Sensitive (or disabled), so the LLM does not see it. Sharing this session overrides that for as long as the session is open.",

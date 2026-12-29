@@ -80,6 +80,7 @@ func (a *App) startMcpListener() {
 	if err := os.WriteFile(mcpLocalTokenPath(), []byte(a.mcpLocalToken), 0o600); err != nil {
 		log.Printf("mcp bridge: write token file: %v", err)
 		_ = ln.Close()
+		_ = os.Remove(addr)
 		a.mcpListener = nil
 		a.mcpLocalToken = ""
 		return
@@ -191,18 +192,27 @@ func (a *App) checkMcpTCPToken(c net.Conn, br *bufio.Reader) bool {
 	return mcpGreetBridge(c, br, want)
 }
 
+// fileHolds: the file has this text, so this instance wrote it last.
+func fileHolds(path, text string) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && string(b) == text
+}
+
 // stopMcpListener tears down both listeners (setting toggled off / shutdown).
 func (a *App) stopMcpListener() {
 	a.mcpListenerMu.Lock()
 	defer a.mcpListenerMu.Unlock()
 	if a.mcpListener != nil {
+		ours := fileHolds(mcpLocalTokenPath(), a.mcpLocalToken)
 		_ = a.mcpListener.Close()
 		a.mcpListener = nil
 		a.mcpLocalToken = ""
 		closeMcpConns(a.mcpConns)
 		a.mcpConns = nil
-		_ = os.Remove(mcpLocalTokenPath())
-		_ = os.Remove(mcpSocketPath()) // on Windows a file with the address
+		if ours {
+			_ = os.Remove(mcpLocalTokenPath())
+			_ = os.Remove(mcpSocketPath()) // on Windows a file with the address
+		}
 		log.Printf("mcp bridge: stopped")
 	}
 	a.stopMcpTCPLocked()
@@ -211,12 +221,15 @@ func (a *App) stopMcpListener() {
 // stopMcpTCPLocked tears down just the TCP leg. Caller holds mcpListenerMu.
 func (a *App) stopMcpTCPLocked() {
 	if a.mcpTCPListener != nil {
+		ours := fileHolds(mcpTCPPath(), a.mcpTCPListener.Addr().String()+"\n"+a.mcpTCPToken)
 		_ = a.mcpTCPListener.Close()
 		a.mcpTCPListener = nil
 		a.mcpTCPToken = ""
 		closeMcpConns(a.mcpTCPConns)
 		a.mcpTCPConns = nil
-		_ = os.Remove(mcpTCPPath())
+		if ours {
+			_ = os.Remove(mcpTCPPath())
+		}
 		log.Printf("mcp bridge: tcp stopped")
 	}
 }

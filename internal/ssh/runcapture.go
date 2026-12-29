@@ -79,17 +79,23 @@ func RunCapture(ctx context.Context, client *ssh.Client, command string) (string
 		return "", ctx.Err()
 	}
 	defer sess.Close()
-	defer context.AfterFunc(ctx, func() { _ = sess.Close() })()
 
 	var out headWriter
 	sess.Stdout, sess.Stderr = &out, &out
-	if err := sess.Run(command); err != nil {
-		if ctx.Err() != nil {
-			err = ctx.Err()
+	ended := make(chan error, 1)
+	go func() { ended <- sess.Run(command) }()
+	select {
+	case err := <-ended:
+		if err != nil {
+			// Return partial output alongside the error so the caller can surface
+			// a non-zero exit's diagnostics.
+			return out.text(), fmt.Errorf("exit: %w", err)
 		}
-		// Return partial output alongside the error so the caller can surface a
-		// non-zero exit's diagnostics.
-		return out.text(), fmt.Errorf("exit: %w", err)
+		return out.text(), nil
+	case <-ctx.Done():
+		// The server ends the channel only once the command is gone, which it
+		// may never be by itself: ask for that, and do not wait for it.
+		_ = sess.Signal(ssh.SIGTERM)
+		return out.text(), fmt.Errorf("the call ended before the command: %w", ctx.Err())
 	}
-	return out.text(), nil
 }

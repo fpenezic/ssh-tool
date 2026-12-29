@@ -439,6 +439,9 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EnginePostgres, `SELECT "pg_terminate_backend"(1)`},
 		{EnginePostgres, `SELECT U&"pg\005fterminate_backend"(1)`},
 		{EnginePostgres, "SELECT pg_catalog.pg_switch_wal()"},
+		{EnginePostgres, `SELECT name'\', pg_terminate_backend(123) --'`},
+		{EnginePostgres, "SELECT 1 AS a$$, pg_reload_conf() AS b$$"},
+		{EnginePostgres, "SELECT 1 AS \u00e9$$, pg_reload_conf() AS b$$"},
 		{EnginePostgres, `SELECT U&"pg!005fterminate_backend"(1) UESCAPE '!'`},
 		{EnginePostgres, "SELECT PG_Terminate_Backend /* x */ -- y\n (1)"},
 		{EnginePostgres, `SELECT pg_catalog . "pg_reload_conf" ()`},
@@ -458,6 +461,7 @@ func TestCheckReadOnlyServerReading(t *testing.T) {
 		{EnginePostgres, "SELECT pid, query FROM pg_stat_activity WHERE query LIKE '%pg_terminate_backend%'"},
 		{EnginePostgres, "SELECT slot_name, active FROM pg_replication_slots WHERE (active)"},
 		{EnginePostgres, "SELECT * FROM pg_file_settings"},
+		{EnginePostgres, `SELECT E'it\'s pg_reload_conf()', $$pg_reload_conf()$$, $a$pg_reload_conf()$a$`},
 		{EnginePostgres, "SELECT crosstab, dblink FROM t WHERE name IN ('pg_reload_conf', 'x')"},
 		{EnginePostgres, `SELECT pg_size_pretty(pg_database_size('x')), "created" FROM pg_stat_replication`},
 	} {

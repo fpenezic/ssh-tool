@@ -285,6 +285,10 @@ func (a *App) mcpReadFile(sessionID, remotePath string, maxBytes int) (string, e
 		return "", err
 	}
 
+	if a.grantLevel(sessionID) == mcpGrantNone {
+		return "", errResultKept
+	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s", remotePath, mcpHumanBytes(st.Size))
 	if int64(len(data)) < st.Size {

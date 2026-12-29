@@ -3761,6 +3761,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		"mode":       "live",
 	})
 	a.catalogAfterProfilePull()
+	a.mcpSweepGrants()
 	EventsEmit("profile_reloaded", meta.Generation)
 	return &SyncPullLiveResult{
 		Generation:         meta.Generation,
@@ -3887,6 +3888,7 @@ func (a *App) SyncAdoptVault(passphrase string) (string, error) {
 		a.inventory.VaultUnlocked() // folders whose token came only now
 	}
 	a.recordAudit("sync.vault_adopted", "", nil)
+	a.mcpSweepGrants()
 	EventsEmit("profile_reloaded", 0)
 	return warning, nil
 }
