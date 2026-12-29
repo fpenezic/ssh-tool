@@ -319,6 +319,11 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		if err := m.current(kdb.ID, gen, dgen); err != nil {
 			return nil, err
 		}
+		if fresh == FreshStale {
+			// The next look waits as after any open, or every login would
+			// wait for a server that is out of reach.
+			cur.openedAt = time.Now()
+		}
 		return m.relabel(kdb.ID, cur, fresh), nil
 	}
 	if have && !force {
@@ -362,11 +367,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 
 	if have && got.fresh == FreshStale {
 		// The open one is never older than the copy on disk, and newer when
-		// that could not be stored. The next look waits as after any open, or
-		// every login would wait for a server that is out of reach.
-		m.mu.Lock()
-		cur.openedAt = time.Now()
-		m.mu.Unlock()
+		// that could not be stored.
 		return reuse(FreshStale)
 	}
 
