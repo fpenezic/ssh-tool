@@ -3,7 +3,7 @@
 // are written out, so that what is read is what is there.
 const HIDDEN =
   // An emoji's variation selector stays: it only chooses the drawing.
-  /(?<!\p{Extended_Pictographic})\uFE0F|(?!\uFE0F)[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|[\u0000-\u0008\u000B-\u001F\u007F-\u009F]|(?! )\p{Zs}/gu;
+  /(?<!\p{Extended_Pictographic})\uFE0F(?!\u20E3)|(?!\uFE0F)[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|[\u0000-\u0008\u000B-\u001F\u007F-\u009F]|(?! )\p{Zs}/gu;
 
 export function showHidden(s: string): string {
   return s.replace(HIDDEN, (c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);

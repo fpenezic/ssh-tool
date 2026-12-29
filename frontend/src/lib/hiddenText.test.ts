@@ -10,7 +10,7 @@ test("what shows nothing or turns the text around is written out", () => {
 });
 
 test("ordinary text stays, in any language", () => {
-  const s = "ls -la\n\tžćš 日本 \u{1F600} \u2764\uFE0F e\u0301 | grep 'x'";
+  const s = "ls -la\n\tžćš 日本 \u{1F600} \u2764\uFE0F 1\uFE0F\u20E3 e\u0301 | grep 'x'";
   expect(showHidden(s)).toBe(s);
 });
 
