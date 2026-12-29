@@ -7,7 +7,7 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.2] - An LLM asks more, logins and tunnels stay with their server
 
 Logins, tunnels and broadcast input stay with the server they were meant for, and an LLM you share sessions with asks in more cases than before, with a question that shows everything. If you share sessions with an LLM, or use read-only database connections, update.
 
@@ -16,14 +16,14 @@ Logins, tunnels and broadcast input stay with the server they were meant for, an
 - **Read + run** runs a command without asking only when the app understands every word of it as the server's shell will. Anything else asks: parentheses, backslashes, comments, options that write or start a program. Quoted patterns such as `grep -E "a|b"` now run at once.
 - The approval shows the whole of what happens: the complete Kafka record, the port of a bastion, where a remote forward listens, old and new bookmarks. Invisible and direction-changing characters are written out.
 - A click counts for one question only, questions wait in line, and one that nobody waits for any more closes.
-- What you take back while a question is open stays taken back. Marking a connection **Sensitive** ends the share of its open session.
+- What you take back while a question is open stays taken back. Marking a connection **Sensitive**, or disabling or deleting it, ends the share of its open session. Sharing a session of a marked connection by hand asks first and names the mark.
 - Changing only the icon or its colour through the LLM no longer blocks the app.
 - A command that fails says so in its result, endless output no longer fills the memory, and two downloads never share a local file.
 - Quitting the app removes the bridge's address and token files. If your LLM client cannot connect after the update, restart it once.
 
 ### Databases
 
-- Every database call of an LLM has a session of its own on the database its approval names. Temporary tables and settings last until the end of the call.
+- Every database call of an LLM has a session of its own on the database its approval names. Temporary tables and settings last until the end of the call. A script that turns autocommit off is refused, and one that leaves a transaction open says that its changes were rolled back.
 - Read-only connections refuse more: executable comments on MySQL and MariaDB, keywords glued to a number on SQL Server, and PostgreSQL functions that end sessions, touch the server or run SQL from a text.
 
 ### Session sharing
@@ -37,6 +37,7 @@ Logins, tunnels and broadcast input stay with the server they were meant for, an
 - **Network: Direct** stays direct when the connection goes through a saved bastion that has a network profile. If you relied on the bastion's VPN there, set Network to Inherit or pick the profile.
 - A connection dropped on a pane that broadcasts joins the groups of that pane.
 - A forward starts only in a session of its own connection, and the Forwards list shows nothing of the previous connection while the next one loads.
+- A host of a dynamic folder linked or pinned while the folder was refreshing no longer shows up a second time next to its connection.
 
 ### Local shell
 
