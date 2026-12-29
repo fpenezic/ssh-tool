@@ -530,10 +530,10 @@ func (s *chSession) inTx() bool { return false }
 // not at all.
 type noDial struct{}
 
-// close ends the session on the server, with its temporary tables, if the way
-// there is still open: closing a tab must not connect anew (a tunnel, a login
-// question). Otherwise, after a stopped statement or on an older server, the
-// session ends with its timeout.
+// close ends the session on the server, with its temporary tables, when a
+// request just before left its connection open, as the LLM's calls do, each with
+// a session of its own. It must not connect anew (a tunnel, a login question);
+// any other session, such as an idle query tab's, ends with its timeout.
 func (s *chSession) close() {
 	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), noDial{}, true), 5*time.Second)
 	defer cancel()

@@ -430,6 +430,16 @@ func TestMcpMarkOfAGoneHost(t *testing.T) {
 	if m := a.sessionMarked("back"); m != markSensitive {
 		t.Errorf("converted, folder disabled: %q", m)
 	}
+	for _, c := range conns {
+		if c.Name == "back" {
+			if err := a.db.DeleteConnection(c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if m := a.sessionMarked("back"); m != allMarks {
+		t.Errorf("its connection deleted: %q", m)
+	}
 	if err := a.db.DeleteFolder(f.ID); err != nil {
 		t.Fatal(err)
 	}
