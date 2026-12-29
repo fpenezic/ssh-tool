@@ -628,6 +628,7 @@ func (a *App) standsFor(id string, there func(store.Connection) bool) ([]store.C
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
+		return nil, nil // deleted, and its marks with it
 	}
 	return []store.Connection{inFolder}, nil
 }
