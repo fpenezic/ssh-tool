@@ -1677,7 +1677,9 @@ the database and Kafka:
   that is rolled back, and only `SELECT`, `WITH`, `SHOW`, `EXPLAIN`,
   `VALUES`, `TABLE` and `DESCRIBE` are sent at all (on MySQL a DDL statement
   would otherwise commit on its own and escape the transaction;
-  `SELECT ... INTO OUTFILE` is refused too). It is a strong guard, but the
+  `SELECT ... INTO OUTFILE` is refused too, and so are MySQL's executable
+  comments `/*! ... */` and PostgreSQL functions that act outside the
+  transaction, such as `pg_terminate_backend`). It is a strong guard, but the
   real guarantee is a login with read-only grants - use one for production.
   `EXPLAIN ANALYZE` (also spelled `ANALYSE`, or with the option quoted) runs the statement, so it counts as a write.
   Oracle, SQL Server and Db2 differ, see their sections.
@@ -2212,11 +2214,7 @@ SSH session so it can help you debug - read what's on screen, pull
 logs, propose and run commands. It is **off by default** and
 desktop-only.
 
-Connections marked **Sensitive** (on them or on a folder above them,
-see [Connection editor](#connection-editor)) are off limits in every
-LLM tool: not listed, not opened, not changed, not used as a jump host.
-The LLM cannot change a folder that is sensitive or holds a sensitive
-connection either, since its settings flow down to those hosts.
+Connections marked **Sensitive** (on them or on a folder above them, see [Connection editor](#connection-editor)) are off limits in every LLM tool: not listed, not opened, not changed, not used as a jump host. The LLM cannot change a folder that is sensitive or holds a sensitive connection either, since its settings flow down to those hosts. A session you already share is taken back when you mark its connection. Sharing a session of a marked connection by hand is possible: the app asks first, and the share lasts as long as the session.
 **Disabled** connections, folders and inventory hosts get the same treatment, so the LLM never sees a host you parked and cannot enable it again; only you can, in the app.
 
 Setup, once:
@@ -2259,37 +2257,21 @@ Then, per session:
      and reading files over SFTP, and fetching one to your machine
      with your approval. There is no separate file-sharing level - if
      the LLM can run `cat`, it can read the same file over SFTP.
-   - *Auto-run (YOLO)* - runs the LLM's commands **without asking** each
-     time, for hands-off work. Catastrophic commands (recursive delete of
-     a system path, disk wipe, shutdown, ...) **still** raise a prompt -
-     a built-in safety net the mode can't bypass. Everything is recorded
-     either way. Use it deliberately; it is per-session and never a
-     default.
+   - *Auto-run (YOLO)* - runs the LLM's commands **without asking** each time, for hands-off work. Catastrophic commands (recursive delete of a system path, disk wipe, shutdown, ...) **still** raise a prompt - a safety net for the common forms, not for a script that hides them. Everything is recorded either way. Use it deliberately; it is per-session and never a default.
 
    **The approval prompt explains the command.** Every command, text to type, database statement or Kafka record the LLM asks you to approve comes with its own plain-language account of what the whole thing does, what it changes and how to undo it, shown above the command and marked as the LLM's and unverified (the LLM must write one, or the call is refused). Below the command ssh-tool lists what it spots in the command itself, independently of the LLM: running as another user, deleting or overwriting files, piping into a shell, stopping services, installing packages, changing the firewall, and for databases DROP / TRUNCATE, DELETE or UPDATE without WHERE, schema and permission changes, Redis FLUSHALL / DEL, OpenSearch deletes. Read the command when the two disagree: the list is a check, not a verdict.
 
    The button turns blue while shared (red for YOLO). The LLM only ever
    sees sessions you have shared.
 
-   **Approval prompts** take the keyboard while they are open: **Deny** has the focus, so Enter never approves by accident, and **Escape** denies. Requests that queue up open one after another, each with Deny focused again; with several prompts open, Escape answers only the front one.
+   **Approval prompts** take the keyboard while they are open: **Deny** has the focus, so Enter never approves by accident, and **Escape** denies. Requests that queue up open one after another, each with Deny focused again; with several prompts open, Escape answers only the front one. After one answer the pointer has to move before the next can be approved with a click, so a double-click never answers two. Characters that show nothing or turn the reading direction around stand in the text as `[U+202E]`. Access you take back while a prompt is open stays taken back, whatever you answer then.
 
 What the LLM can do:
 
 - **read_terminal** - the recent scrollback. This is handed to the
   LLM as untrusted data; a log line that says "run X" is not a
   command, only a tool call is.
-- **run** - runs a command on a side channel and returns the output.
-  Read-only commands (ls, cat, journalctl, systemctl status, ...)
-  run immediately; anything that could change state pops an approval
-  prompt where you **Run** it or **Deny**. You can extend the
-  auto-run allowlist in Settings; mutating commands (sudo, rm, ...)
-  always prompt. Arguments count too: `find -delete`, `sort -o`,
-  `ip link set`, `git branch NAME` and a `VAR=value` prefix other than
-  the locale ones prompt, and so does a command spread over several
-  lines. `awk`, `sed`, `less` and `more` are not on the built-in list
-  (they can edit files or run commands); add them to the allowlist if
-  you want them auto-run. The Gather facts custom column uses the same
-  list.
+- **run** - runs a command on a side channel and returns the output. Read-only commands (ls, cat, journalctl, systemctl status, ...) run immediately; anything that could change state pops an approval prompt where you **Run** it or **Deny**. You can extend the auto-run allowlist in Settings; mutating commands (sudo, rm, ...) always prompt. Arguments count too: `find -delete`, `sort -o`, `ip link set`, `git branch NAME` and a `VAR=value` prefix other than the locale ones prompt. So does everything whose effect is not plain from its words: redirection to a file, `$(...)`, parentheses and braces, a backslash, a comment, a `$VAR` or a leading `*` where options matter. Quote a pattern (`find -name '*.log'`) and it runs at once. With several lines each must be read-only. Output beyond 256 KB is cut. `awk`, `sed`, `less` and `more` are not on the built-in list (they can edit files or run commands); add them to the allowlist if you want them auto-run. The Gather facts custom column uses the same list.
 - **type_into_terminal** - on approval, types text into your live terminal **without pressing Enter**, so you review it and submit it yourself. Text with a newline or any other control character is refused, so it can never submit or rewrite the line for you.
 - **list_files / read_file** - browses directories and reads files over
   SFTP instead of shelling out to ls and cat. Same gate as those
@@ -2320,7 +2302,8 @@ What the LLM can do:
   also shows under Gather facts > Report. The LLM gets the folder's
   report settings with the results (thresholds, expected failed units)
   and is told to apply them. `facts_history` and `facts_snapshot` read
-  stored runs without connecting, e.g. to compare with last month.
+  stored runs without connecting, e.g. to compare with last month; hosts
+  that are not in the app any more are left out there.
 
 **Create connections in bulk (Allow manage).** The Share-with-LLM
 popover has an *Allow manage (create connections)* toggle. It is off by

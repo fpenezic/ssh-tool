@@ -212,7 +212,9 @@ novel.
     TOFU pattern exactly (register a channel, emit `mcp_approval_request`,
     select on channel/ctx/2-min timeout -> default deny). Read-only
     classification is `internal/ssh/cmdallow.go` `IsReadOnly` (conservative:
-    unknown -> prompt). Scrollback returned to the LLM is framed as
+    unknown -> prompt): it checks the words `shellSegments` (`cmdwords.go`)
+    makes of the line, never `strings.Fields`, and asks for any syntax that
+    parser does not know. Scrollback returned to the LLM is framed as
     UNTRUSTED data - it is not an instruction channel; only a run/type
     tool call touches the host, and that is allowlisted-or-gated.
     THREE grant levels (`app_mcp.go`): `read`, `read-run` (exec+type,
@@ -2359,6 +2361,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 238. **What belongs to a row but should survive an older app goes into `app_settings`.** (`internal/store/snippet_targets.go`) An app from before a new column mirrors the snapshot without it and pushes the loss back; a setting it does not know it carries along. Such a setting must be signed in `ContentFingerprint` by hand, and only when there is one, or auto-sync never sees the edit (or pushes after an upgrade).
 
 239. **`Username` and `AuthRef` in `ResolvedSettings` are also the jump hosts'.** (`internal/store/models.go`, `buildHopChain`) A hop without a login of its own inherits them, so whatever is meant for the server alone goes into the `Target*` fields (`TargetUser`, `TargetAuthRef`, `TargetNoCred`, ...), never over the two; read the server's own credential through `TargetCredential()`. `NetworkProfileID` nil has two meanings as well: `NetworkDirect` tells a picked Direct from nothing picked, and only the second takes over a saved bastion's profile. On a catalog's connection `""` can also be the publisher's "nothing set" (copies of bastions), so there it still takes it over; the frontend's `networkOf` follows the same rule, and a row that becomes local gets that profile written onto it (`keepNetworks`). A reference to a Bitwarden custom field that shares its name with an own field is `custom:<name>`; `FieldTotp` is no value a credential can hold. A new column that names a credential belongs in `CredentialUsage`, or Delete lets go of one in use.
+
+240. **A grant, a mark or a name read before a question is old once it is answered.** (`app_mcp.go`) Every MCP tool that asks reads the grant again afterwards (`mcpStillAllowed`, `llmSensitiveRefusal`, `mcpManageAllowed`, `planOffLimits`), and a question must show all that is written: `optText` is for the activity list, `fullText` for the question. Inside `db.WithTx` nothing may read through `a.db`: the store has one connection, so the read waits for ever. An approval dialog needs three things: a `{#key}` per request, `StrayClick` on the button that approves, and `showHidden` around text from outside. Database read-only checks go by how the server reads a statement (a lone CR ends a comment on PostgreSQL and SQL Server, not on MySQL); try a new rule on the server, not on the manual.
 
 
 ---
