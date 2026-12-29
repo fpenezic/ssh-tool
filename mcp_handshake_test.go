@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,14 @@ func TestMcpGreeting(t *testing.T) {
 // app leaves no address behind.
 func TestMcpBridgeAndStrangers(t *testing.T) {
 	useTempDataDir(t)
+	if runtime.GOOS == "darwin" { // a socket's path has at most 104 bytes
+		dir, err := os.MkdirTemp("/tmp", "mcp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		t.Setenv("HOME", dir)
+	}
 	a := newActivityTestApp(t)
 	a.ctx = context.Background()
 	if err := os.MkdirAll(filepath.Dir(mcpTCPPath()), 0o700); err != nil {

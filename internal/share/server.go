@@ -638,20 +638,34 @@ func (s *Server) Stop(shareID string) {
 
 func (s *Server) stopShare(shareID, reason string) {
 	s.mu.Lock()
+	conns, ok := s.removeLocked(shareID)
+	s.mu.Unlock()
+	if ok {
+		s.ended([]string{shareID}, conns, reason)
+	}
+}
+
+// removeLocked takes a share out, so that no guest gets in any more, and
+// returns the guests it had. Caller holds s.mu.
+func (s *Server) removeLocked(shareID string) ([]*guestConn, bool) {
 	sh := s.byID[shareID]
 	if sh == nil {
-		s.mu.Unlock()
-		return
+		return nil, false
 	}
 	delete(s.byID, shareID)
 	delete(s.byToken, sh.token)
 	conns := s.conns[shareID]
 	delete(s.conns, shareID)
-	s.mu.Unlock()
+	return conns, true
+}
 
+// ended says goodbye to the guests of shares that were taken out.
+func (s *Server) ended(shareIDs []string, conns []*guestConn, reason string) {
 	endAll(conns, reason)
-	if s.audit.Stop != nil {
-		s.audit.Stop(shareID)
+	for _, id := range shareIDs {
+		if s.audit.Stop != nil {
+			s.audit.Stop(id)
+		}
 	}
 	go s.onChange()
 }
@@ -678,17 +692,17 @@ func (s *Server) StopAll() {
 	shares := make([]string, 0, len(s.byID))
 	var all []*guestConn
 	for id := range s.byID {
+		conns, _ := s.removeLocked(id)
 		shares = append(shares, id)
-		all = append(all, s.conns[id]...)
+		all = append(all, conns...)
 	}
 	srv := s.srv
 	s.srv = nil
 	s.bind = ""
 	s.mu.Unlock()
 
-	endAll(all, ByeAppClosing) // of every share at once
-	for _, id := range shares {
-		s.stopShare(id, ByeAppClosing)
+	if len(shares) > 0 {
+		s.ended(shares, all, ByeAppClosing) // of every share at once
 	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

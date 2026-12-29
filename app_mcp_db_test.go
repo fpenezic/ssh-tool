@@ -52,7 +52,7 @@ func TestMcpDbNeedsShare(t *testing.T) {
 	if _, err := a.mcpDbQuery(context.Background(), mcpDbQueryArgs{mcpSession: mcpSession{Session: sid}, SQL: "SELECT 1"}); err == nil {
 		t.Fatal("unshared Database session readable")
 	}
-	if err := a.McpShareSession(sid, "read"); err != nil {
+	if err := a.McpShareSession(sid, "read", ""); err != nil {
 		t.Fatal(err)
 	}
 	g := a.McpListGrants()
@@ -69,7 +69,7 @@ func TestMcpDbNeedsShare(t *testing.T) {
 // read-run, refuses transaction control, and runs.
 func TestMcpDbQueryAndExecute(t *testing.T) {
 	a, sid := mcpDbApp(t, false)
-	if err := a.McpShareSession(sid, "read"); err != nil {
+	if err := a.McpShareSession(sid, "read", ""); err != nil {
 		t.Fatal(err)
 	}
 	out, err := a.mcpDbQuery(context.Background(), mcpDbQueryArgs{mcpSession: mcpSession{Session: sid}, SQL: "SELECT 1 AS one, NULL AS nothing, 'a\tb' AS tab; DELETE FROM pg_class"})
@@ -87,7 +87,7 @@ func TestMcpDbQueryAndExecute(t *testing.T) {
 	if _, err := a.mcpDbExecute(context.Background(), mcpDbExecuteArgs{mcpSession: mcpSession{Session: sid}, SQL: "CREATE TEMP TABLE t (a int)"}); err == nil || !strings.Contains(err.Error(), "read-run") {
 		t.Fatalf("execute on a read share: %v", err)
 	}
-	if err := a.McpShareSession(sid, "read-run-yolo"); err != nil {
+	if err := a.McpShareSession(sid, "read-run-yolo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.mcpDbExecute(context.Background(), mcpDbExecuteArgs{mcpSession: mcpSession{Session: sid}, SQL: "BEGIN; CREATE TEMP TABLE t (a int)"}); err == nil || !strings.Contains(err.Error(), "transaction control") {
@@ -111,7 +111,7 @@ func TestMcpDbQueryAndExecute(t *testing.T) {
 
 func TestMcpDbExecuteReadOnlyConnection(t *testing.T) {
 	a, sid := mcpDbApp(t, true)
-	if err := a.McpShareSession(sid, "read-run-yolo"); err != nil {
+	if err := a.McpShareSession(sid, "read-run-yolo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.mcpDbExecute(context.Background(), mcpDbExecuteArgs{mcpSession: mcpSession{Session: sid}, SQL: "CREATE TEMP TABLE t (a int)"}); err == nil || !strings.Contains(err.Error(), "read-only") {

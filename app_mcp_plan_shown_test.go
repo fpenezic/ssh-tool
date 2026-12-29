@@ -134,7 +134,7 @@ func TestPlanPreviewShowsIconAndColour(t *testing.T) {
 // The approval names the port of a bastion and where a remote forward listens.
 func TestPlanPreviewShowsPortsAndListener(t *testing.T) {
 	a := planTestApp(t)
-	c, err := a.planAddConnection(planConnInput{Name: "app", Host: "10.0.0.1", JumpHost: "gw.example.com", JumpPort: 2222})
+	c, err := a.planAddConnection(planConnInput{Name: "app", Host: "app.example.com", JumpHost: "gw.example.com", JumpPort: 2222})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,11 +185,11 @@ func TestPlanJumpOffLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ref := range []string{"dyn:e-secret", "dyn:" + secret + ":e-secret", "dyn:" + secret + "/42", "dyn:" + secret + "/gone", vault.ID, through.ID} {
-		if _, err := a.planAddConnection(planConnInput{Name: "x", Host: "10.0.0.1", JumpConnection: ref}); !errors.Is(err, errSensitiveConn) {
+		if _, err := a.planAddConnection(planConnInput{Name: "x", Host: "app.example.com", JumpConnection: ref}); !errors.Is(err, errSensitiveConn) {
 			t.Errorf("%s: %v", ref, err)
 		}
 	}
-	if _, err := a.planAddConnection(planConnInput{Name: "x", Host: "10.0.0.1", JumpConnection: "dyn:" + open + "/42"}); err != nil {
+	if _, err := a.planAddConnection(planConnInput{Name: "x", Host: "app.example.com", JumpConnection: "dyn:" + open + "/42"}); err != nil {
 		t.Errorf("an open host: %v", err)
 	}
 }

@@ -87,13 +87,14 @@ func TestMcpDownloadDestStaysInSandbox(t *testing.T) {
 func TestMcpDownloadDestNoClobber(t *testing.T) {
 	useTempDataDir(t)
 
-	first, _, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
+	first, release, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(first, []byte("evidence"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	release() // done: only the file itself holds the name now
 	second, _, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
 	if err != nil {
 		t.Fatal(err)

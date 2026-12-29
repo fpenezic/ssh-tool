@@ -2056,19 +2056,8 @@ func (a *App) writePlan(p *mcpPlan) (string, error) {
 	if err := a.planOffLimits(p); err != nil {
 		return "", err
 	}
-	// Read before for the same reason: the icon a one-field edit keeps, and
-	// which bookmarks of a forward stand in the tree.
-	iconNow := map[string]store.Connection{}
-	for _, e := range p.editConns {
-		if e.Icon == nil && e.IconColor == nil {
-			continue
-		}
-		c, err := a.db.GetConnection(e.ConnID)
-		if err != nil {
-			return "", fmt.Errorf("read the icon of %q: %w", e.ConnID, err)
-		}
-		iconNow[e.ConnID] = *c
-	}
+	// Read before for the same reason: which bookmarks of a forward stand in
+	// the tree.
 	for i, bm := range p.bookmarks {
 		if bm.Forward.Existing == "" {
 			continue
@@ -2365,9 +2354,12 @@ func (a *App) writePlan(p *mcpPlan) (string, error) {
 				// only one of them has to carry the other's current value
 				// through - otherwise changing just the colour would silently
 				// drop the icon it was meant to colour.
-				cur := iconNow[e.ConnID] // not read here: the tx has the only connection
-				name, color := strDeref(cur.IconName, ""), strDeref(cur.IconColor, "")
-				hasImage := strDeref(cur.IconImageID, "") != ""
+				// Read through the tx, which has the only connection.
+				name, color, image, err := a.db.ConnectionIconTx(tx, e.ConnID)
+				if err != nil {
+					return fmt.Errorf("read the icon of %q: %w", e.ConnID, err)
+				}
+				hasImage := image != ""
 				if e.Icon != nil {
 					name = *e.Icon
 				}

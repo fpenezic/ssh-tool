@@ -3623,7 +3623,8 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("apply profile: %w", err)
 	}
-	a.pulledVault = nil // an earlier pull's is older than this store
+	defer a.mcpSweepGrants() // also when a later step fails: the marks are here
+	a.pulledVault = nil      // an earlier pull's is older than this store
 	// Snapshots leave cached catalog images out and the rows that wore
 	// them without the pointer: point them at this machine's copies.
 	EventsEmit("catalog_changed", map[string]any{})
@@ -3761,7 +3762,6 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		"mode":       "live",
 	})
 	a.catalogAfterProfilePull()
-	a.mcpSweepGrants()
 	EventsEmit("profile_reloaded", meta.Generation)
 	return &SyncPullLiveResult{
 		Generation:         meta.Generation,

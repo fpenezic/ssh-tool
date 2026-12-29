@@ -115,9 +115,9 @@ const (
 type mcpState struct {
 	mu     sync.Mutex
 	grants map[string]mcpGrantLevel // sessionID -> level
-	// despiteMark: shared by the user while its connection was already marked
-	// sensitive or disabled, so the mark does not end the grant.
-	despiteMark map[string]bool
+	// despiteMark: the marks the user was asked about and shared the session
+	// all the same. Any other mark ends the share.
+	despiteMark map[string]mcpMarks
 
 	// manageStore, when set, lets the LLM create folders/connections and
 	// move/rename existing connections (the create_folder / create_connection
@@ -161,7 +161,7 @@ const mcpActivityOutputCap = 16 * 1024
 func newMcpState() *mcpState {
 	return &mcpState{
 		grants:      map[string]mcpGrantLevel{},
-		despiteMark: map[string]bool{},
+		despiteMark: map[string]mcpMarks{},
 		approvals:   map[string]chan mcpDecision{},
 		factsPicks:  map[string][]string{},
 	}
@@ -295,21 +295,10 @@ type McpGrantInfo struct {
 
 // McpShareSession grants the LLM access to a live session at the given level
 // ("read", "read-run" or "read-run-yolo"). Sharing a session that isn't in the
-// pool is rejected so a grant can't dangle without a session.
-func (a *App) McpShareSession(sessionID, level string) error {
-	return a.mcpShare(sessionID, level, true)
-}
-
-// mcpShareOpened shares a session the LLM asked to open. A mark set while it
-// opened is not overridden by that: the session stays with the user.
-func (a *App) mcpShareOpened(sessionID string, lvl mcpGrantLevel) error {
-	if a.sessionMarked(sessionID) {
-		return errors.New("it is open in the app, but not shared: the user marked the connection meanwhile")
-	}
-	return a.mcpShare(sessionID, string(lvl), false)
-}
-
-func (a *App) mcpShare(sessionID, level string, byUser bool) error {
+// pool is rejected so a grant can't dangle without a session. despite names the
+// marks the user was asked about (McpSessionMarked); with another one on the
+// connection it is not shared.
+func (a *App) McpShareSession(sessionID, level, despite string) error {
 	if strings.HasPrefix(sessionID, "kafka:") {
 		if _, err := a.kafkaGet(sessionID); err != nil {
 			return fmt.Errorf("Kafka tab not open")
@@ -325,13 +314,25 @@ func (a *App) mcpShare(sessionID, level string, byUser bool) error {
 	if lvl != mcpGrantReadOnly && lvl != mcpGrantReadRun && lvl != mcpGrantReadRunYolo {
 		return fmt.Errorf("level must be read, read-run or read-run-yolo")
 	}
-	marked := byUser && a.sessionMarked(sessionID)
+	marked := a.sessionMarked(sessionID)
+	if marked&^parseMcpMarks(despite) != 0 {
+		return fmt.Errorf("the connection is marked %s: confirm sharing it", marked)
+	}
 	a.mcp.mu.Lock()
 	a.mcp.grants[sessionID] = lvl
 	a.mcp.despiteMark[sessionID] = marked
 	a.mcp.mu.Unlock()
 	EventsEmit("mcp_grants_changed", a.McpListGrants())
 	return nil
+}
+
+// mcpShareOpened shares a session the LLM asked to open. A mark set while it
+// opened is not overridden by that: the session stays with the user.
+func (a *App) mcpShareOpened(sessionID string, lvl mcpGrantLevel) error {
+	if a.sessionMarked(sessionID) != 0 {
+		return errors.New("it is open in the app, but not shared: the user marked the connection meanwhile")
+	}
+	return a.McpShareSession(sessionID, string(lvl), "")
 }
 
 // McpUnshareSession revokes a session's grant.
@@ -404,23 +405,65 @@ func mcpNeedSession(id string) error {
 // shared). Used by the tool handlers to authorise each call. A connection
 // marked sensitive or disabled after it was shared ends the grant.
 func (a *App) grantLevel(sessionID string) mcpGrantLevel {
-	a.mcp.mu.Lock()
-	lvl, despite := a.mcp.grants[sessionID], a.mcp.despiteMark[sessionID]
-	a.mcp.mu.Unlock()
-	if lvl == mcpGrantNone {
-		return lvl
-	}
-	switch marked := a.sessionMarked(sessionID); {
-	case marked && !despite:
-		a.clearMcpGrant(sessionID)
-		return mcpGrantNone
-	case !marked && despite:
-		// Unmarked since: the next mark counts again.
+	for {
 		a.mcp.mu.Lock()
-		a.mcp.despiteMark[sessionID] = false
+		lvl, despite := a.mcp.grants[sessionID], a.mcp.despiteMark[sessionID]
 		a.mcp.mu.Unlock()
+		if lvl == mcpGrantNone {
+			return lvl
+		}
+		marked := a.sessionMarked(sessionID)
+		ends := marked&^despite != 0
+		if !ends && marked == despite {
+			return lvl
+		}
+		a.mcp.mu.Lock()
+		if a.mcp.grants[sessionID] != lvl || a.mcp.despiteMark[sessionID] != despite {
+			a.mcp.mu.Unlock()
+			continue // shared anew meanwhile: that one counts
+		}
+		if !ends {
+			// A mark is gone: when it comes back, it counts again.
+			a.mcp.despiteMark[sessionID] = marked
+			a.mcp.mu.Unlock()
+			return lvl
+		}
+		delete(a.mcp.grants, sessionID)
+		delete(a.mcp.despiteMark, sessionID)
+		a.mcp.mu.Unlock()
+		EventsEmit("mcp_grants_changed", a.McpListGrants())
+		return mcpGrantNone
 	}
-	return lvl
+}
+
+// mcpMarks are the marks that keep a connection from the LLM.
+type mcpMarks uint8
+
+const (
+	markSensitive mcpMarks = 1 << iota
+	markDisabled
+)
+
+func (m mcpMarks) String() string {
+	var out []string
+	if m&markSensitive != 0 {
+		out = append(out, "Sensitive")
+	}
+	if m&markDisabled != 0 {
+		out = append(out, "disabled")
+	}
+	return strings.Join(out, " and ")
+}
+
+// parseMcpMarks reads what String wrote.
+func parseMcpMarks(s string) mcpMarks {
+	var m mcpMarks
+	for _, one := range []mcpMarks{markSensitive, markDisabled} {
+		if strings.Contains(s, one.String()) {
+			m |= one
+		}
+	}
+	return m
 }
 
 // mcpSweepGrants ends the grants of sessions whose connection was just marked,
@@ -439,9 +482,9 @@ func (a *App) mcpSweepGrants() {
 
 // sessionMarked: the connection behind an open session (terminal, Kafka or
 // Database tab) is sensitive or disabled now.
-func (a *App) sessionMarked(sessionID string) bool {
+func (a *App) sessionMarked(sessionID string) mcpMarks {
 	if a.db == nil {
-		return false
+		return 0
 	}
 	id := ""
 	if kc, err := a.kafkaGet(sessionID); err == nil {
@@ -452,40 +495,63 @@ func (a *App) sessionMarked(sessionID string) bool {
 		id = a.sessionOwner(sessionID, "")
 	}
 	if id == "" {
-		return false
+		return 0
 	}
-	return a.offLimits(id)
+	return a.marksOf(id)
 }
 
 // offLimits reports whether a saved connection or inventory host is marked
-// sensitive or disabled itself, whatever its jump chain. One that is not there
-// is not; when it cannot be read, it is.
-func (a *App) offLimits(id string) bool {
+// sensitive or disabled itself, whatever its jump chain.
+func (a *App) offLimits(id string) bool { return a.marksOf(id) != 0 }
+
+// marksOf is the marks of a saved connection, inventory host or quick connect,
+// its folders' included. One that is not there has none; one that cannot be
+// read counts as having all.
+func (a *App) marksOf(id string) mcpMarks {
+	const unknown = markSensitive | markDisabled
 	folders, err := a.db.ListFolders()
 	if err != nil {
-		return true
+		return unknown
 	}
 	if q, ok := a.quick.get(id); ok { // it inherits from the folder it was opened in
-		return connSensitive(q, folders)
+		return connMarks(q, folders)
 	}
 	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
 		e, err := a.db.GetDynamicEntry(entryID)
-		if err != nil || e == nil {
-			return err != nil
+		if err != nil {
+			return unknown
 		}
-		return connSensitive(a.dynamicConnectionFor(e, ""), folders)
+		if e == nil {
+			return 0
+		}
+		return connMarks(a.dynamicConnectionFor(e, ""), folders)
 	}
 	c, err := a.db.GetConnection(id)
-	if err != nil || c == nil {
-		return err != nil && !errors.Is(err, store.ErrNotFound)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return unknown
 	}
-	return connSensitive(*c, folders)
+	if err != nil || c == nil {
+		return 0
+	}
+	return connMarks(*c, folders)
 }
 
-// McpSessionMarked reports whether the connection behind an open session is
-// marked sensitive or disabled, which sharing it by hand overrides: the app
-// asks before.
-func (a *App) McpSessionMarked(sessionID string) bool { return a.sessionMarked(sessionID) }
+func connMarks(c store.Connection, folders []store.Folder) mcpMarks {
+	rs := resolver.ResolveWith(c, folders)
+	var m mcpMarks
+	if rs.Sensitive {
+		m |= markSensitive
+	}
+	if rs.Disabled {
+		m |= markDisabled
+	}
+	return m
+}
+
+// McpSessionMarked names the marks (sensitive, disabled) on the connection behind
+// an open session, "" for none. The app asks about them before the user shares
+// it, and passes them on to McpShareSession.
+func (a *App) McpSessionMarked(sessionID string) string { return a.sessionMarked(sessionID).String() }
 
 // errAccessTaken ends a call whose access changed while it waited.
 var errAccessTaken = errors.New("the user took the access back meanwhile; nothing was done")

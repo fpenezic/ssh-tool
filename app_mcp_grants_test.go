@@ -45,9 +45,9 @@ func TestMcpAccessTakenBackDuringQuestion(t *testing.T) {
 	in := mcpKafkaProduceArgs{mcpSession: mcpSession{Session: sid}, Topic: "events", Value: &v, Explanation: "x"}
 	for name, take := range map[string]func(){
 		"unshared":  func() { _ = a.McpUnshareSession(sid) },
-		"read only": func() { _ = a.McpShareSession(sid, "read") },
+		"read only": func() { _ = a.McpShareSession(sid, "read", "") },
 	} {
-		if err := a.McpShareSession(sid, "read-run"); err != nil {
+		if err := a.McpShareSession(sid, "read-run", ""); err != nil {
 			t.Fatal(err)
 		}
 		answerMcp(a, take)
@@ -73,7 +73,7 @@ func TestMcpAccessTakenBackDuringQuestion(t *testing.T) {
 // spite of the mark stays shared.
 func TestMcpMarkEndsGrant(t *testing.T) {
 	a, sid := mcpKafkaApp(t, false)
-	if err := a.McpShareSession(sid, "read"); err != nil {
+	if err := a.McpShareSession(sid, "read", ""); err != nil {
 		t.Fatal(err)
 	}
 	kc, _ := a.kafkaGet(sid)
@@ -90,7 +90,7 @@ func TestMcpMarkEndsGrant(t *testing.T) {
 	if _, err := a.mcpKafkaTopics(mcpKafkaTopicsArgs{mcpSession: mcpSession{Session: sid}}); err == nil {
 		t.Error("the topics are still readable")
 	}
-	if err := a.McpShareSession(sid, "read"); err != nil {
+	if err := a.McpShareSession(sid, "read", a.McpSessionMarked(sid)); err != nil {
 		t.Fatal(err)
 	}
 	if s := a.mcpListSessions(); len(s) != 1 {
@@ -172,7 +172,7 @@ func TestMcpMarkCountsWithABrokenJump(t *testing.T) {
 	a, sid := mcpKafkaApp(t, false)
 	kc, _ := a.kafkaGet(sid)
 	c, _ := a.db.GetConnection(kc.info.ConnectionID)
-	if err := a.McpShareSession(sid, "read"); err != nil {
+	if err := a.McpShareSession(sid, "read", ""); err != nil {
 		t.Fatal(err)
 	}
 	on := true
@@ -205,13 +205,28 @@ func TestMcpOverrideOfAMark(t *testing.T) {
 	if err := a.mcpShareOpened(sid, mcpGrantReadOnly); err == nil || a.grantLevel(sid) != mcpGrantNone {
 		t.Errorf("opened by the LLM and marked meanwhile: %v", err)
 	}
-	if err := a.McpShareSession(sid, "read"); err != nil || a.grantLevel(sid) != mcpGrantReadOnly {
+	if err := a.McpShareSession(sid, "read", ""); err == nil || a.grantLevel(sid) != mcpGrantNone {
+		t.Errorf("marked after the app looked: %v", err)
+	}
+	if err := a.McpShareSession(sid, "read", a.McpSessionMarked(sid)); err != nil || a.grantLevel(sid) != mcpGrantReadOnly {
 		t.Errorf("by the user: %v", err)
 	}
 	mark(false)
 	mark(true)
 	if a.grantLevel(sid) != mcpGrantNone {
 		t.Error("a new mark does not end the share")
+	}
+	if err := a.McpShareSession(sid, "read", a.McpSessionMarked(sid)); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := a.db.GetConnection(kc.info.ConnectionID)
+	ov, on := c.Overrides, true
+	ov.Disabled = &on
+	if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if a.grantLevel(sid) != mcpGrantNone {
+		t.Error("the other mark does not end the share")
 	}
 }
 
@@ -250,14 +265,14 @@ func TestMcpMarkOfAQuickConnect(t *testing.T) {
 	}
 	a.quick.put(store.Connection{ID: "quick:x", FolderID: &f.ID})
 	a.sessionMeta["s"] = sessionMetaEntry{connectionID: "quick:x"}
-	if a.sessionMarked("s") {
+	if a.sessionMarked("s") != 0 {
 		t.Error("marked before")
 	}
 	on := true
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &store.InheritableSettings{Sensitive: &on}}); err != nil {
 		t.Fatal(err)
 	}
-	if !a.sessionMarked("s") {
+	if a.sessionMarked("s") == 0 {
 		t.Error("the folder's mark does not count")
 	}
 }
