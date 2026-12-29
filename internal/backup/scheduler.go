@@ -124,7 +124,7 @@ func (s *Scheduler) runOnce() {
 	}
 
 	dest := filepath.Join(bDir, autoBackupFilename(now))
-	if err := Create(dest, c.StoreDBPath, c.VaultEncPath, pp, c.AppVersion); err != nil {
+	if err := CreateOwn(dest, c.StoreDBPath, c.VaultEncPath, pp, c.AppVersion); err != nil {
 		emit(c.OnEvent, "error", fmt.Sprintf("auto-backup create: %v", err))
 		return
 	}

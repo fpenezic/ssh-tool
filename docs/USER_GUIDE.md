@@ -935,6 +935,8 @@ entry does).
 - The cached file is stored encrypted (it is the original KeePass
   blob, worthless without the vault-held master).
 
+A **local** file is read again on the next connect once it was saved. When it is out of reach (a removed drive), the copy already open is used until the vault locks.
+
 Decrypted databases live in memory only and are **wiped the moment the
 vault locks**, exactly like the vault's own secrets.
 
@@ -4098,8 +4100,8 @@ Reachability dots on connection rows in open folders; see *Liveness probe* in se
 ### Security > Vault
 
 - **Auto-lock after idle (minutes)** - 0 = never (default). Mouse movement, key presses and scrolling reset the timer. On timeout the vault locks while open SSH sessions and port forwards keep running. After a lock the next unlock asks for the master passphrase even when the auto-unlock sidecar is there, until you unlock explicitly - otherwise the lock would be invisible.
-- **Unlock vault** / **Lock now** - Lock now forgets the in-memory key and the auto-unlock sidecar, so the next launch asks for the passphrase too.
-- **Change master passphrase** - current, new and confirm. Re-encrypts every secret with a key from the new passphrase and refreshes the auto-unlock sidecar. Existing backups still need the old passphrase: make a fresh backup right after.
+- **Unlock vault** / **Lock now** - Lock now forgets the in-memory key and the auto-unlock sidecar, so the next launch asks for the passphrase too. Should the sidecar resist removal, a message says that the next launch still opens the vault by itself.
+- **Change master passphrase** - current, new and confirm. Re-encrypts every secret with a key from the new passphrase and refreshes the auto-unlock sidecar (if that cannot be written, auto-unlock is turned off and a message says so). Existing backups still need the old passphrase: make a fresh backup right after.
 - Where the platform keeps the auto-unlock sidecar in the older format (its key can fall back to the hostname), a warning says so; Lock now removes the sidecar.
 
 ### Security > External secrets
@@ -4118,10 +4120,10 @@ A local, append-only record of sensitive operations: vault unlock / lock / passp
 
 The vault, the SQLite store, and all settings are bundled into a single encrypted file sealed with your vault master passphrase (Argon2id 64 MiB / XChaCha20-Poly1305). Backups land in `<DataDir>/backups/`. The SQLite snapshot is taken via `VACUUM INTO`, so it's consistent even mid-write.
 
-- **Automatic daily backup** - when on, a background scheduler takes a backup at app start and then once every 24h. It needs the auto-unlock sidecar to recover the passphrase without prompting; if the vault is locked and no sidecar is set up, the run is silently skipped.
+- **Automatic daily backup** - when on, a background scheduler takes a backup at app start and then once every 24h. It needs the auto-unlock sidecar to recover the passphrase without prompting; if the vault is locked and no sidecar is set up, the run is silently skipped. A remembered passphrase that no longer opens the vault makes no backup either, and nothing older is pruned for it.
 - **Keep last N** - auto-backups (`ssh-tool-auto-*`) and pre-restore safety snapshots (`pre-restore-*` directories, written before every restore) are pruned to the same N (default 7). Manual backups (`ssh-tool-backup-*`) are never auto-deleted.
 - **Create backup now** - manual snapshot button.
-- **Restore** - decrypts the chosen backup, verifies its embedded SHA-256 checksums, snapshots the current store + vault to `backups/pre-restore-<ts>/` as a safety undo, then **stages** the new files in `<DataDir>/pending-restore/`. The actual swap runs at the next app start, before SQLite reopens the store - in-process Windows file handles otherwise reject the overwrite. Quit and reopen the app to complete the restore. The auto-unlock sidecar is invalidated by the swap.
+- **Restore** - decrypts the chosen backup, verifies its embedded SHA-256 checksums, snapshots the current store + vault to `backups/pre-restore-<ts>/` as a safety undo, then **stages** the new files in `<DataDir>/pending-restore/`. The actual swap runs at the next app start, before SQLite reopens the store - in-process Windows file handles otherwise reject the overwrite. Quit and reopen the app to complete the restore. The auto-unlock sidecar is invalidated by the swap. The safety copy is sealed with the passphrase the vault has now; when the backup is from before you changed it, Restore asks for both.
 - **Delete** - removes a backup file from the list.
 
 The backups directory is intentionally next to the live data so crash-recovery doesn't depend on external storage. For off-site safety, copy the `.sshtool-backup` files elsewhere - they are fully self-contained and verified by the passphrase + checksums on restore.

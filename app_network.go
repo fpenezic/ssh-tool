@@ -1159,6 +1159,7 @@ func (a *App) NetworkProfileCreate(name, confText string) (*NetworkProfileInfo, 
 	if err != nil {
 		return nil, err
 	}
+	defer creds.EditPair()()
 	row, err := a.db.CreateNetworkProfile(name, cfg)
 	if err != nil {
 		return nil, err
@@ -1377,6 +1378,7 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 // non-empty, replaces its whole configuration (and vault secrets).
 // A running tunnel is stopped so the next connect uses the new config.
 func (a *App) NetworkProfileUpdate(id, name, confText string) (*NetworkProfileInfo, error) {
+	defer creds.EditPair()()
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
@@ -1458,6 +1460,7 @@ func (a *App) NetworkProfileDelete(id string) error {
 	stopLocalProxy(id)
 	// Also when a secret below cannot be removed and the profile stays.
 	defer EventsEmit("network_tunnel_changed", id)
+	defer creds.EditPair()()
 	if err := a.vault.Delete(localProxyVaultKey(id)); err != nil {
 		return err
 	}

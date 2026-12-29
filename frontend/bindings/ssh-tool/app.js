@@ -6604,10 +6604,11 @@ export function VaultAutoUnlock() {
 /**
  * VaultChangePassphrase rotates the master passphrase. Vault must be
  * unlocked. The old passphrase is independently re-verified against
- * the on-disk file before any mutation.
+ * the on-disk file before any mutation. The returned text is a warning about
+ * auto-unlock; the passphrase is changed then too.
  * @param {string} oldPassphrase
  * @param {string} newPassphrase
- * @returns {$CancellablePromise<void>}
+ * @returns {$CancellablePromise<string>}
  */
 export function VaultChangePassphrase(oldPassphrase, newPassphrase) {
     return $Call.ByID(3598395459, oldPassphrase, newPassphrase);
@@ -6623,8 +6624,10 @@ export function VaultInit(passphrase, rememberOnMachine) {
 }
 
 /**
+ * The vault is locked whatever is returned; the text is a warning, for when the
+ * next start would still open it without the passphrase.
  * @param {boolean} forgetSidecar
- * @returns {$CancellablePromise<void>}
+ * @returns {$CancellablePromise<string>}
  */
 export function VaultLock(forgetSidecar) {
     return $Call.ByID(3103429952, forgetSidecar);

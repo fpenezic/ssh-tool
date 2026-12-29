@@ -210,6 +210,7 @@ func (c *OpenVPNConfig) normalize() {
 
 // NetworkProfileCreateOpenVPN imports an .ovpn as a new profile.
 func (a *App) NetworkProfileCreateOpenVPN(in OpenVPNProfileInput) (*NetworkProfileInfo, error) {
+	defer creds.EditPair()()
 	if strings.TrimSpace(in.ConfigText) == "" {
 		return nil, errors.New("import an .ovpn configuration first")
 	}
@@ -239,6 +240,7 @@ func (a *App) NetworkProfileCreateOpenVPN(in OpenVPNProfileInput) (*NetworkProfi
 // NetworkProfileUpdateOpenVPN edits a profile; a new ConfigText replaces
 // the configuration (and its static key), else the stored one stays.
 func (a *App) NetworkProfileUpdateOpenVPN(id string, in OpenVPNProfileInput) (*NetworkProfileInfo, error) {
+	defer creds.EditPair()()
 	a.secretEditMu.Lock()
 	defer a.secretEditMu.Unlock()
 	row, err := a.db.GetNetworkProfile(id)

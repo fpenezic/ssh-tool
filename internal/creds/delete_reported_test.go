@@ -45,7 +45,7 @@ func TestFailedVaultDeleteIsReported(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	mergeErr := v.MergeSnapshotVault(empty, "master")
+	mergeErr := v.MergeSnapshotVault(empty, "master", v.Accounts())
 	histErr := s.DeleteSecretHistoryEntry(hist[0].ID)
 	delErr := s.Delete(id)
 	_ = os.Chmod(dir, 0o700)

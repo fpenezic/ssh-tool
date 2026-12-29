@@ -2,6 +2,7 @@ package backup
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"ssh-tool/internal/creds"
 )
 
 // seedStoreVal is seedStore with a caller-chosen marker value so a swap can be
@@ -288,7 +291,7 @@ func TestApplyPendingVaultOnly(t *testing.T) {
 	if err := Restore(dest, "pw", storePath, vaultPath); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
+	if err := StageVaultOnly(dest, "pw", "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatalf("StageVaultOnly: %v", err)
 	}
 	if !PendingVaultOnly(storePath) {
@@ -356,7 +359,7 @@ func TestFailedStageKeepsSyncPaused(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
+	if err := StageVaultOnly(dest, "pw", "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(pending, stagingFlag)); !os.IsNotExist(err) {
@@ -405,7 +408,7 @@ func TestClearStaleStagingSupersedesVaultStage(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
+	if err := StageVaultOnly(dest, "pw", "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := ClearStaleStaging(storePath); err != nil {
@@ -442,7 +445,7 @@ func TestClearStaleStagingReportsAStuckStage(t *testing.T) {
 	if err := Create(dest, storePath, vaultPath, "pw", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := StageVaultOnly(dest, "pw", storePath, vaultPath, nil); err != nil {
+	if err := StageVaultOnly(dest, "pw", "pw", storePath, vaultPath, nil); err != nil {
 		t.Fatal(err)
 	}
 	pending := filepath.Join(dir, PendingDir)
@@ -452,5 +455,180 @@ func TestClearStaleStagingReportsAStuckStage(t *testing.T) {
 	defer os.Chmod(pending, 0o700)
 	if err := ClearStaleStaging(storePath); err == nil {
 		t.Fatal("a stage that could not be withdrawn was reported as cleared")
+	}
+}
+
+// stagedRestore stages a backup marked "from-backup" over a live "live" pair,
+// both with real vaults: the backup's under "old", the live one under "now".
+func stagedRestore(t *testing.T) (dir, storePath, vaultPath string) {
+	t.Helper()
+	dir = t.TempDir()
+	storePath, vaultPath = filepath.Join(dir, "store.db"), filepath.Join(dir, "vault.enc")
+	dest := filepath.Join(dir, "elsewhere", "snap"+backupExt)
+	for _, m := range []struct{ marker, pass string }{{"from-backup", "old"}, {"live", "now"}} {
+		for _, f := range []string{storePath, vaultPath} {
+			if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		}
+		seedStoreVal(t, storePath, m.marker)
+		if _, err := creds.InitVault(vaultPath, m.pass); err != nil {
+			t.Fatal(err)
+		}
+		if m.pass == "old" {
+			if err := CreateOwn(dest, storePath, vaultPath, m.pass, "test"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := RestoreWith(dest, "old", "now", storePath, vaultPath, nil); err != nil {
+		t.Fatal(err)
+	}
+	return dir, storePath, vaultPath
+}
+
+// The safety copy holds the present state, so it opens with the present
+// passphrase and not with the older backup's.
+func TestSafetyCopyHasThePresentPassphrase(t *testing.T) {
+	dir, _, _ := stagedRestore(t)
+	copies, err := filepath.Glob(filepath.Join(dir, "backups", snapshotDir+"-*"+backupExt))
+	if err != nil || len(copies) != 1 {
+		t.Fatal(copies, err)
+	}
+	if err := Opens(copies[0], "old"); !errors.Is(err, ErrWrongPassphrase) {
+		t.Errorf("with the old one: %v", err)
+	}
+	storeCopy, vaultCopy, err := Extract(copies[0], "now")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(storeCopy)
+	defer os.Remove(vaultCopy)
+	if got := markerOf(t, storeCopy); got != "live" {
+		t.Errorf("it holds %q", got)
+	}
+	if _, err := creds.UnlockVault(vaultCopy, "now"); err != nil {
+		t.Error(err)
+	}
+}
+
+// A restore's flag that was not written to its end is not a restore, and does
+// not keep the app from starting.
+func TestCutShortReadyIsDropped(t *testing.T) {
+	for name, keep := range map[string]float64{"empty": 0, "half": 0.5} {
+		t.Run(name, func(t *testing.T) {
+			dir, storePath, vaultPath := stagedRestore(t)
+			flag := filepath.Join(dir, PendingDir, "READY")
+			raw, err := os.ReadFile(flag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(flag, raw[:int(float64(len(raw))*keep)], 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 2; i++ {
+				if applied, err := ApplyPending(storePath, vaultPath); applied || err != nil {
+					t.Fatalf("start %d: %v %v", i, applied, err)
+				}
+			}
+			if got := markerOf(t, storePath); got != "live" {
+				t.Errorf("the store is %q", got)
+			}
+		})
+	}
+}
+
+// Stopped anywhere in the cleanup, the next start finds a restored pair.
+func TestRestoreStoppedInItsCleanup(t *testing.T) {
+	files := []string{"READY", "store.db.enc", "vault.enc.enc"}
+	for name, gone := range map[string][]string{
+		"flag first": files[:1], "flag and store": files[:2],
+		// As versions before did it.
+		"store first": files[1:2], "both files": files[1:],
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, storePath, vaultPath := stagedRestore(t)
+			kept := map[string][]byte{}
+			for _, f := range files {
+				raw, err := os.ReadFile(filepath.Join(dir, PendingDir, f))
+				if err != nil {
+					t.Fatal(err)
+				}
+				kept[f] = raw
+			}
+			if applied, err := ApplyPending(storePath, vaultPath); !applied || err != nil {
+				t.Fatal(applied, err)
+			}
+			for _, f := range gone {
+				delete(kept, f)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, PendingDir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for f, raw := range kept {
+				if err := os.WriteFile(filepath.Join(dir, PendingDir, f), raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := 0; i < 2; i++ {
+				if _, err := ApplyPending(storePath, vaultPath); err != nil {
+					t.Fatalf("start %d: %v", i, err)
+				}
+			}
+			if got := markerOf(t, storePath); got != "from-backup" {
+				t.Errorf("the store is %q", got)
+			}
+			if _, err := creds.UnlockVault(vaultPath, "old"); err != nil {
+				t.Error(err)
+			}
+			if StagePending(storePath) {
+				t.Error("still pending")
+			}
+		})
+	}
+}
+
+// An automatic backup under a passphrase the vault no longer has is not made,
+// and nothing is pruned for it.
+func TestAutoBackupNeedsThePresentPassphrase(t *testing.T) {
+	dir := t.TempDir()
+	storePath, vaultPath := filepath.Join(dir, "store.db"), filepath.Join(dir, "vault.enc")
+	seedStoreVal(t, storePath, "live")
+	if _, err := creds.InitVault(vaultPath, "now"); err != nil {
+		t.Fatal(err)
+	}
+	bDir := DefaultDir(dir)
+	if err := os.MkdirAll(bDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-100 * time.Hour)
+	for _, n := range []string{"1", "2"} {
+		p := filepath.Join(bDir, autoBackupPrefix+n+backupExt)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass, events := "old", []string{}
+	s := New()
+	s.SetConfig(SchedulerConfig{Enabled: true, KeepLast: 1, StoreDBPath: storePath, VaultEncPath: vaultPath,
+		GetPassphrase: func() (string, error) { return pass, nil }, OnEvent: func(kind, _ string) { events = append(events, kind) }})
+	count := func() int {
+		l, err := filepath.Glob(filepath.Join(bDir, "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l)
+	}
+	s.runOnce()
+	if n := count(); n != 2 || len(events) != 1 || events[0] != "error" {
+		t.Errorf("%d files, events %v", n, events)
+	}
+	pass = "now"
+	s.runOnce()
+	if n := count(); n != 1 || events[len(events)-1] != "run" {
+		t.Errorf("%d files, events %v", n, events)
 	}
 }

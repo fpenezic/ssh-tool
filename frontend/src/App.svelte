@@ -469,9 +469,10 @@
   });
   EventsOn("tray_lock_vault", async () => {
     try {
-      await api.vaultLock(true);
+      const warning = await api.vaultLock(true);
       window.dispatchEvent(new CustomEvent("vault-lock-now"));
-      toast.ok("Vault locked");
+      if (warning) toast.err(warning);
+      else toast.ok("Vault locked");
     } catch (e) { console.error("tray lock failed", e); }
   });
 
@@ -696,9 +697,10 @@
         if (!ok) return;
         // Forget the sidecar so the next launch prompts too - same
         // semantics as the status-bar lock.
-        await api.vaultLock(true);
+        const warning = await api.vaultLock(true);
         window.dispatchEvent(new CustomEvent("vault-lock-now"));
-        toast.ok("Vault locked");
+        if (warning) toast.err(warning);
+        else toast.ok("Vault locked");
       },
     },
     {

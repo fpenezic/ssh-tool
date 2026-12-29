@@ -12,6 +12,7 @@
 package backup
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -115,12 +116,23 @@ func Create(destPath, storeDBPath, vaultEncPath, passphrase, appVersion string) 
 	return CreateWithNonce(destPath, storeDBPath, vaultEncPath, passphrase, appVersion, store.NewShadowNonce())
 }
 
+// CreateOwn is Create under the vault's own passphrase: refused when passphrase
+// does not open the very vault that goes into the backup, whose store it would
+// otherwise seal with one that no longer counts.
+func CreateOwn(destPath, storeDBPath, vaultEncPath, passphrase, appVersion string) error {
+	return create(destPath, storeDBPath, vaultEncPath, passphrase, appVersion, store.NewShadowNonce(), true)
+}
+
 // CreateWithNonce is Create with the catalog shadow nonce given by the
 // caller: sync push writes the same nonce into its meta.json, so a later
 // pull can tell this snapshot's shadow tables from stale ones
 // (store.ShadowSnapshot). The snapshot copy is shadowed before sealing;
 // the live store is never touched.
 func CreateWithNonce(destPath, storeDBPath, vaultEncPath, passphrase, appVersion, shadowNonce string) error {
+	return create(destPath, storeDBPath, vaultEncPath, passphrase, appVersion, shadowNonce, false)
+}
+
+func create(destPath, storeDBPath, vaultEncPath, passphrase, appVersion, shadowNonce string, own bool) error {
 	if passphrase == "" {
 		return errors.New("backup: empty passphrase")
 	}
@@ -138,8 +150,22 @@ func CreateWithNonce(destPath, storeDBPath, vaultEncPath, passphrase, appVersion
 	_ = os.Remove(tmpDBPath) // VACUUM INTO refuses to overwrite
 	defer os.Remove(tmpDBPath)
 
+	// The two files as of one moment: a row without its secret (deleted in
+	// between) would be restored as a credential that has none.
+	release := creds.HoldPair()
+	defer release()
 	if err := sqliteSnapshot(storeDBPath, tmpDBPath); err != nil {
 		return fmt.Errorf("backup: store snapshot: %w", err)
+	}
+	vaultBytes, err := os.ReadFile(vaultEncPath)
+	if err != nil {
+		return fmt.Errorf("backup: read vault: %w", err)
+	}
+	release()
+	if own {
+		if err := creds.PassphraseOpens(vaultBytes, passphrase); err != nil {
+			return fmt.Errorf("backup: the vault: %w", err)
+		}
 	}
 	if err := store.ShadowSnapshot(tmpDBPath, shadowNonce); err != nil {
 		return fmt.Errorf("backup: shadow catalog rows: %w", err)
@@ -148,10 +174,6 @@ func CreateWithNonce(destPath, storeDBPath, vaultEncPath, passphrase, appVersion
 	storeBytes, err := os.ReadFile(tmpDBPath)
 	if err != nil {
 		return fmt.Errorf("backup: read store snap: %w", err)
-	}
-	vaultBytes, err := os.ReadFile(vaultEncPath)
-	if err != nil {
-		return fmt.Errorf("backup: read vault: %w", err)
 	}
 
 	env := Envelope{
@@ -256,17 +278,29 @@ func prepareStage(storeBytes []byte, prepare PrepareStore) ([]byte, error) {
 	return os.ReadFile(stage)
 }
 
+// Opens is nil when passphrase opens the backup at srcPath.
+func Opens(srcPath, passphrase string) error {
+	raw, err := os.ReadFile(srcPath)
+	if err != nil {
+		return err
+	}
+	_, err = decodeAndDecrypt(raw, passphrase)
+	return err
+}
+
 // Restore decrypts srcPath with passphrase, verifies checksums, snapshots
 // the current live store.db + vault.enc into <dataDir>/backups/pre-restore-
 // <timestamp>/, and stages the new files in <dataDir>/pending-restore/.
 // The actual swap happens in ApplyPending at the next app start.
 func Restore(srcPath, passphrase, storeDBPath, vaultEncPath string) error {
-	return RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath, nil)
+	return RestoreWith(srcPath, passphrase, passphrase, storeDBPath, vaultEncPath, nil)
 }
 
-// RestoreWith is Restore with a PrepareStore step before staging.
-func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, prepare, false, nil)
+// RestoreWith is Restore with a PrepareStore step before staging. passphrase
+// opens srcPath; livePassphrase, the one of the vault in use, seals the safety
+// copy of what is here now.
+func RestoreWith(srcPath, passphrase, livePassphrase, storeDBPath, vaultEncPath string, prepare PrepareStore) error {
+	return restore(srcPath, passphrase, livePassphrase, storeDBPath, vaultEncPath, prepare, false, nil)
 }
 
 // StageVaultOnly stages only the vault of srcPath for the next start: the
@@ -277,15 +311,15 @@ func RestoreWith(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare 
 // own (may be nil) are the accounts that belong to this machine, sealed
 // (creds.SealOwnAccounts): the swap puts them next to the new vault, whose
 // first unlock takes them in.
-func StageVaultOnly(srcPath, passphrase, storeDBPath, vaultEncPath string, own []byte) error {
-	return restore(srcPath, passphrase, storeDBPath, vaultEncPath, nil, true, own)
+func StageVaultOnly(srcPath, passphrase, livePassphrase, storeDBPath, vaultEncPath string, own []byte) error {
+	return restore(srcPath, passphrase, livePassphrase, storeDBPath, vaultEncPath, nil, true, own)
 }
 
 // stageMu keeps a stage in progress and ClearStaleStaging apart: the
 // STAGING flag of a running stage is not stale.
 var stageMu sync.Mutex
 
-func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool, own []byte) error {
+func restore(srcPath, passphrase, livePassphrase, storeDBPath, vaultEncPath string, prepare PrepareStore, vaultOnly bool, own []byte) error {
 	stageMu.Lock()
 	defer stageMu.Unlock()
 	raw, err := os.ReadFile(srcPath)
@@ -328,7 +362,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	// Safety snapshot of current live files before we even stage.
 	// We bundle them into the SAME encrypted-backup envelope as a
 	// regular Create() snapshot, sealed with the live vault
-	// passphrase that the caller already proved they hold. Earlier
+	// passphrase and not the source's: it holds what is here now. Earlier
 	// versions wrote raw store.db + vault.enc into a pre-restore
 	// directory - that worked but left a plaintext copy of every
 	// stored connection / secret on disk under 0700 dir perms only.
@@ -340,7 +374,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err := os.MkdirAll(filepath.Dir(snapPath), 0o700); err != nil {
 		return fmt.Errorf("backup: snap dir: %w", err)
 	}
-	if err := Create(snapPath, storeDBPath, vaultEncPath, passphrase, "pre-restore"); err != nil {
+	if err := Create(snapPath, storeDBPath, vaultEncPath, livePassphrase, "pre-restore"); err != nil {
 		return fmt.Errorf("backup: pre-restore snapshot: %w", err)
 	}
 
@@ -419,7 +453,7 @@ func restore(srcPath, passphrase, storeDBPath, vaultEncPath string, prepare Prep
 	if err != nil {
 		return fmt.Errorf("backup: marshal ready: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(pending, "READY"), readyJSON, 0o600); err != nil {
+	if err := atomicWrite(filepath.Join(pending, "READY"), readyJSON); err != nil {
 		return fmt.Errorf("backup: ready flag: %w", err)
 	}
 	_ = os.Remove(filepath.Join(pending, stagingFlag))
@@ -644,6 +678,18 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 
 	stagedStore := filepath.Join(pending, "store.db.enc")
 	stagedVault := filepath.Join(pending, "vault.enc.enc")
+	legacyStore := filepath.Join(pending, "store.db")
+	legacyVault := filepath.Join(pending, "vault.enc")
+
+	if cutShort(readyBytes) {
+		// Never written to its end: that stage failed (and said so), and the
+		// live files are the ones to use. STAGING stays, as for any other.
+		log.Printf("backup: the restore's flag is cut short, dropped; nothing was restored")
+		if err := os.Remove(flag); err != nil {
+			return false, fmt.Errorf("backup: drop the flag of a failed stage: %w", err)
+		}
+		return false, nil
+	}
 
 	// READY is JSON now: {sealed_passphrase, source, staged_at}.
 	// Tolerate the legacy plaintext-info READY shape (no sealed
@@ -654,8 +700,6 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 	sealed, sourceMissing := parseReadyFlag(readyBytes)
 	if sourceMissing {
 		// Legacy path: try old filenames + raw read.
-		legacyStore := filepath.Join(pending, "store.db")
-		legacyVault := filepath.Join(pending, "vault.enc")
 		sb, sErr := os.ReadFile(legacyStore)
 		vb, vErr := os.ReadFile(legacyVault)
 		if sErr != nil || vErr != nil {
@@ -666,8 +710,8 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 		if err := writePendingSwap(storeDBPath, vaultEncPath, storeBytes, vaultBytes); err != nil {
 			return false, err
 		}
-		_ = os.Remove(legacyStore)
-		_ = os.Remove(legacyVault)
+	} else if swapped(readyBytes, stagedStore, stagedVault) {
+		log.Printf("backup: the restore was applied already, finishing the cleanup")
 	} else {
 		// The encrypted staged files are the v2 shape's; a legacy READY
 		// has none, so they are read only here. A vault-only stage has no
@@ -725,20 +769,46 @@ func ApplyPending(storeDBPath, vaultEncPath string) (bool, error) {
 				return false, fmt.Errorf("backup: %w", err)
 			}
 		}
-		_ = os.Remove(stagedStore)
-		_ = os.Remove(stagedVault)
-		_ = os.Remove(filepath.Join(pending, ownFile))
 	}
 
 	// Sidecar is invalidated by the swap (different passphrase scope).
-	_ = os.Remove(vaultEncPath + ".local.key")
+	_ = creds.DeleteSidecar(vaultEncPath)
+
+	// READY goes first: with it gone the staged files are only leftovers, while
+	// the other way round the next start would find a restore without its
+	// files. One that stays would be applied again over what is changed from
+	// now on, so that is an error, with everything still there to repeat it.
+	if err := os.Remove(flag); err != nil {
+		return false, fmt.Errorf("backup: the restore is applied, but its flag could not be removed: %w", err)
+	}
+	for _, f := range []string{stagedStore, stagedVault, legacyStore, legacyVault, filepath.Join(pending, ownFile)} {
+		_ = os.Remove(f)
+	}
 
 	// Clean up staging dir (a STAGING left by a stop between READY and its
 	// own removal goes too: the stage it marked is the one just applied).
-	_ = os.Remove(flag)
 	removeStagingFlag(pending)
 	_ = os.Remove(pending) // succeeds only if empty
 	return true, nil
+}
+
+// cutShort reports a READY whose write did not finish. Whole ones are JSON, or
+// the "key=value" lines of old versions.
+func cutShort(raw []byte) bool {
+	s := bytes.TrimLeft(raw, "\x00 \t\r\n")
+	return len(s) == 0 || s[0] == '{' && !json.Valid(raw)
+}
+
+// swapped reports a restore stopped after the swap: its staged store is gone,
+// which earlier versions removed first and only then. A vault-only stage reads
+// no store, so there it is the vault.
+func swapped(ready []byte, stagedStore, stagedVault string) bool {
+	need := stagedStore
+	if readyVaultOnly(ready) {
+		need = stagedVault
+	}
+	_, err := os.Stat(need)
+	return os.IsNotExist(err)
 }
 
 // writePendingSwap is the file-system half of ApplyPending: clear
@@ -978,7 +1048,11 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync() // the name must not reach the disk before the content
+	}
+	if err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 		return err
@@ -991,7 +1065,11 @@ func atomicWrite(path string, data []byte) error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	return os.Rename(tmpPath, path)
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 func b64(b []byte) string {

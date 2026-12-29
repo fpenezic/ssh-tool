@@ -1793,8 +1793,10 @@ export const api = {
   backupsCreate: (passphrase: string, destPath?: string) =>
     nn(G.BackupsCreate({ passphrase, dest_path: destPath ?? "" })) as Promise<BackupCreateResult>,
   backupsList: () => G.BackupsList() as unknown as Promise<BackupInfo[]>,
-  backupsRestore: (srcPath: string, passphrase: string) =>
-    G.BackupsRestore({ src_path: srcPath, passphrase }),
+  // currentPassphrase: when the backup has another one than the vault now
+  // ("current passphrase needed").
+  backupsRestore: (srcPath: string, passphrase: string, currentPassphrase = "") =>
+    G.BackupsRestore({ src_path: srcPath, passphrase, current_passphrase: currentPassphrase }),
   backupsDelete: (path: string) => G.BackupsDelete(path),
   autoBackupPrefsGet: () => G.AutoBackupPrefsGet() as unknown as Promise<AutoBackupPrefs>,
   autoBackupPrefsSet: (prefs: AutoBackupPrefs) => G.AutoBackupPrefsSet(prefs),

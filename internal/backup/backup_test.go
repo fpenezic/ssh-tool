@@ -144,7 +144,7 @@ func TestRestoreWith_PrepareStore(t *testing.T) {
 
 	refuse := errors.New("refused")
 	var seen string
-	err := RestoreWith(dest, "pass", storePath, vaultPath, func(path string) (string, func(), error) {
+	err := RestoreWith(dest, "pass", "pass", storePath, vaultPath, func(path string) (string, func(), error) {
 		db, err := sql.Open("sqlite", path)
 		if err == nil {
 			_ = db.QueryRow(`SELECT v FROM t`).Scan(&seen)
@@ -168,7 +168,7 @@ func TestRestoreWith_PrepareStore(t *testing.T) {
 	_, _ = db.Exec(`CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('replaced')`)
 	db.Close()
 	cleaned := false
-	if err := RestoreWith(dest, "pass", storePath, vaultPath, func(string) (string, func(), error) {
+	if err := RestoreWith(dest, "pass", "pass", storePath, vaultPath, func(string) (string, func(), error) {
 		return other, func() { cleaned = true }, nil
 	}); err != nil {
 		t.Fatal(err)

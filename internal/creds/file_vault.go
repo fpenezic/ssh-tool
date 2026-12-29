@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -278,6 +279,17 @@ func UnlockVault(path, passphrase string) (*UnlockedVault, error) {
 	if err != nil {
 		return nil, err
 	}
+	return unlockBytes(path, raw, passphrase)
+}
+
+// PassphraseOpens is nil when passphrase opens the vault file with these
+// contents.
+func PassphraseOpens(raw []byte, passphrase string) error {
+	_, err := unlockBytes("", raw, passphrase)
+	return err
+}
+
+func unlockBytes(path string, raw []byte, passphrase string) (*UnlockedVault, error) {
 	var f vaultFile
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -350,6 +362,46 @@ func (v *UnlockedVault) Delete(account string) error {
 			v.file.Entries[account] = item
 			return err
 		}
+	}
+	return nil
+}
+
+// merge puts the given secrets in and takes the dropped accounts out, in one
+// write. An entry that holds the same secret already stays as it is sealed.
+func (v *UnlockedVault) merge(take map[string]string, drop []string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.retired {
+		return errRetired
+	}
+	next := maps.Clone(v.file.Entries)
+	changed := false
+	for acct, s := range take {
+		if it, ok := next[acct]; ok {
+			if pt, err := decrypt(v.key, it); err == nil && string(pt) == s {
+				continue
+			}
+		}
+		it, err := encrypt(v.key, []byte(s))
+		if err != nil {
+			return fmt.Errorf("vault: encrypt %s: %w", acct, err)
+		}
+		next[acct], changed = it, true
+	}
+	for _, acct := range drop {
+		if _, ok := next[acct]; ok {
+			delete(next, acct)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	prev := v.file.Entries
+	v.file.Entries = next
+	if err := v.flush(); err != nil {
+		v.file.Entries = prev
+		return err
 	}
 	return nil
 }

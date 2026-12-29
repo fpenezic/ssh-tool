@@ -238,6 +238,7 @@ func (s *Service) createCertificate(in CreateInput) (*CreateResult, error) {
 // imported one (a renewed certificate) and refreshes its metadata and
 // expiry. Every profile that references the credential picks it up.
 func (s *Service) ReplaceCertificate(id string, data, keyData []byte, password string) (*store.CredentialRef, error) {
+	defer s.rotating()()
 	cred, err := s.DB.GetCredential(id)
 	if err != nil {
 		return nil, err
@@ -252,24 +253,15 @@ func (s *Service) ReplaceCertificate(id string, data, keyData []byte, password s
 	if err != nil {
 		return nil, err
 	}
-	vk := VaultAccountKey(cred.ID)
-	if cred.VaultKey != nil {
-		vk = *cred.VaultKey
-	}
-	if err := s.Vault.Put(vk, bundle); err != nil {
+	undo, err := s.swapSecret(cred, bundle, "")
+	if err != nil {
 		return nil, err
 	}
 	cfg := meta.config()
 	exp := meta.NotAfter.Unix()
-	if _, err := s.DB.UpdateCredential(store.UpdateCredential{ID: id, Config: &cfg, ExpiresAt: &exp}); err != nil {
-		return nil, err
+	if err := s.DB.WriteCredential(store.UpdateCredential{ID: id, Config: &cfg, ExpiresAt: &exp}); err != nil {
+		return nil, undo(err)
 	}
-	_ = s.DB.TouchCredentialRotated(id)
-	if cred.VaultKey == nil {
-		if err := s.DB.SetCredentialVaultKey(cred.ID, vk); err != nil {
-			return nil, err
-		}
-	}
-	_, _ = s.DB.AppendHistory(id, "certificate replaced ("+meta.Subject+")", "user", false)
-	return s.DB.GetCredential(id)
+	cred.Config, cred.ExpiresAt = cfg, &exp
+	return s.swapped(cred, "certificate replaced ("+meta.Subject+")"), nil
 }

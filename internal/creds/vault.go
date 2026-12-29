@@ -39,14 +39,17 @@ type Vault struct {
 	// an actual zero step that defeats opportunistic heap reads
 	// from a crash dump or coredump.
 	memory map[string][]byte
-	file   *UnlockedVault // nil when locked
-	path   string         // file vault path on disk
+	// rev counts the writes to each account, so that a read from the file does
+	// not put its value into memory over what was saved while it ran.
+	rev  map[string]uint64
+	file *UnlockedVault // nil when locked
+	path string         // file vault path on disk
 }
 
 // NewVault constructs an empty vault facade. Call SetPath then optionally
 // AutoUnlock / Init / Unlock before storing secrets.
 func NewVault() *Vault {
-	return &Vault{memory: map[string][]byte{}}
+	return &Vault{memory: map[string][]byte{}, rev: map[string]uint64{}}
 }
 
 // wipeBytes overwrites a buffer in place with zeros. Callers
@@ -198,30 +201,33 @@ func (v *Vault) AutoUnlock() (bool, error) {
 // by attempting a full UnlockVault before mutating anything, defending
 // against a stale in-memory key (e.g. machine sidecar drift). On
 // success the sidecar (if present) is refreshed with the new
-// passphrase so AutoUnlock keeps working.
-func (v *Vault) ChangePassphrase(oldPassphrase, newPassphrase string) error {
+// passphrase so AutoUnlock keeps working. When that fails the sidecar goes:
+// notRemembered then says why, and the rotation itself is done.
+func (v *Vault) ChangePassphrase(oldPassphrase, newPassphrase string) (notRemembered, err error) {
 	v.mu.Lock()
 	file := v.file
 	path := v.path
 	v.mu.Unlock()
 	if file == nil {
-		return errors.New("vault is locked")
+		return nil, errors.New("vault is locked")
 	}
 	if newPassphrase == "" {
-		return errors.New("new passphrase is empty")
+		return nil, errors.New("new passphrase is empty")
 	}
 	// Verify old passphrase against the on-disk file independently of
 	// the in-memory key.
 	if _, err := UnlockVault(path, oldPassphrase); err != nil {
-		return err
+		return nil, err
 	}
 	if err := file.ChangePassphrase(newPassphrase); err != nil {
-		return err
+		return nil, err
 	}
 	if SidecarExists(path) {
-		_ = WriteSidecar(path, newPassphrase)
+		if err := WriteSidecar(path, newPassphrase); err != nil {
+			return errors.Join(err, DeleteSidecar(path)), nil
+		}
 	}
-	return nil
+	return nil, nil
 }
 
 // Lock forgets the derived file key and wipes the in-memory plaintext
@@ -234,7 +240,10 @@ func (v *Vault) ChangePassphrase(oldPassphrase, newPassphrase string) error {
 // see zeros, not the plaintext credential. The file vault wrapper is
 // nilled out so any held reference can't keep the derived AEAD key
 // alive past Lock().
-func (v *Vault) Lock(forgetSidecar bool) {
+//
+// The error is about the sidecar alone: the vault is locked then too, but the
+// next launch would open it without the passphrase.
+func (v *Vault) Lock(forgetSidecar bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.file != nil {
@@ -243,8 +252,9 @@ func (v *Vault) Lock(forgetSidecar bool) {
 	v.file = nil
 	v.wipeMemory()
 	if forgetSidecar {
-		_ = DeleteSidecar(v.path)
+		return DeleteSidecar(v.path)
 	}
+	return nil
 }
 
 // wipeMemory drops the mirror. Call with mu held.
@@ -252,6 +262,14 @@ func (v *Vault) wipeMemory() {
 	for k, b := range v.memory {
 		wipeBytes(b)
 		delete(v.memory, k)
+	}
+}
+
+// uncache drops one account from the mirror. Call with mu held.
+func (v *Vault) uncache(account string) {
+	if b, ok := v.memory[account]; ok {
+		wipeBytes(b)
+		delete(v.memory, account)
 	}
 }
 
@@ -274,7 +292,7 @@ func (v *Vault) Put(account, secret string) error {
 		}
 	}
 	v.mu.Lock()
-	gen := v.gen
+	gen, rev := v.gen, v.rev[account]
 	v.mu.Unlock()
 	if err := file.Put(account, secret); err != nil {
 		if errors.Is(err, errRetired) && v.replaced(file) {
@@ -286,18 +304,15 @@ func (v *Vault) Put(account, secret string) error {
 	v.mu.Lock()
 	// Taken over by a pulled vault, or locked (or relocked), while the file write ran: Lock wiped the
 	// mirror, and a locked vault must not hold plaintext.
-	if v.gen != gen {
-		// Contents replaced around this write: the next read takes the file's.
-		if prev, ok := v.memory[account]; ok {
-			wipeBytes(prev)
-			delete(v.memory, account)
-		}
+	if v.gen != gen || v.rev[account] != rev {
+		// Contents replaced around this write, or another write to the same
+		// account: which one the file ended with, the next read finds out.
+		v.uncache(account)
 	} else if v.file == file {
-		if prev, ok := v.memory[account]; ok {
-			wipeBytes(prev)
-		}
+		v.uncache(account)
 		v.memory[account] = []byte(secret)
 	}
+	v.rev[account]++
 	v.mu.Unlock()
 	return nil
 }
@@ -326,10 +341,9 @@ func (v *Vault) replaced(file *UnlockedVault) bool {
 func (v *Vault) PutEphemeral(account, secret string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if prev, ok := v.memory[account]; ok {
-		wipeBytes(prev)
-	}
+	v.uncache(account)
 	v.memory[account] = []byte(secret)
+	v.rev[account]++
 }
 
 // Get consults memory then the file vault. Returns ("", false, nil) when
@@ -349,27 +363,35 @@ func (v *Vault) Get(account string) (string, bool, error) {
 		v.mu.Unlock()
 		return s, true, nil
 	}
-	file, gen := v.file, v.gen
 	v.mu.Unlock()
-
-	if file == nil {
-		return "", false, nil
-	}
-	s, ok, err := file.Get(account)
-	if err != nil {
+	s, ok, keep, err := v.readFile(account)
+	if err != nil || !ok {
 		return "", false, err
 	}
-	if !ok {
-		return "", false, nil
-	}
-	v.mu.Lock()
-	// The same check as Put: no caching into a vault locked meanwhile, nor
-	// of a value read before its contents were replaced.
-	if v.file == file && v.gen == gen {
-		v.memory[account] = []byte(s)
-	}
-	v.mu.Unlock()
+	keep()
 	return s, true, nil
+}
+
+// readFile reads account past the mirror. keep mirrors the value, unless the
+// vault was locked, its contents replaced or the account written since.
+func (v *Vault) readFile(account string) (s string, ok bool, keep func(), err error) {
+	v.mu.Lock()
+	file, gen, rev := v.file, v.gen, v.rev[account]
+	v.mu.Unlock()
+	if file == nil {
+		return "", false, nil, nil
+	}
+	if s, ok, err = file.Get(account); err != nil || !ok {
+		return "", false, nil, err
+	}
+	return s, true, func() {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.file == file && v.gen == gen && v.rev[account] == rev {
+			v.uncache(account)
+			v.memory[account] = []byte(s)
+		}
+	}, nil
 }
 
 // Seal encrypts arbitrary bytes with the unlocked vault's data key, for at-rest
@@ -399,13 +421,21 @@ func (v *Vault) Open(sealed []byte) ([]byte, error) {
 // Delete removes from memory and the file vault (if unlocked).
 func (v *Vault) Delete(account string) error {
 	v.mu.Lock()
-	delete(v.memory, account)
+	v.uncache(account)
+	v.rev[account]++
 	file := v.file
 	v.mu.Unlock()
 
 	if file == nil {
 		return nil
 	}
+	// Again once it is gone from the file: a read in between found it there.
+	defer func() {
+		v.mu.Lock()
+		v.uncache(account)
+		v.rev[account]++
+		v.mu.Unlock()
+	}()
 	if isVaultMachineLocalAccount(account) {
 		if err := v.settleOwn(); err != nil {
 			return err
@@ -429,7 +459,7 @@ func (v *Vault) deleteFrom(file *UnlockedVault, account string) error {
 		}
 		v.mu.Lock()
 		next := v.file
-		delete(v.memory, account)
+		v.uncache(account)
 		v.mu.Unlock()
 		if next == nil || next == file {
 			return err
@@ -463,55 +493,54 @@ func PassphraseAccountKey(credentialID string) string {
 // returns ErrWrongPassphrase and the caller falls back to a staged
 // restart instead of prompting.
 //
-// Mirror semantics: every source account is Put (re-encrypted local);
-// local accounts absent from the source are deleted. Machine-local
-// accounts (isVaultMachineLocalAccount) are skipped in BOTH directions:
-// a pull neither deletes this machine's nor adopts the source's. That
-// matters for anything that rotates: a catalog refresh token is single
+// Mirror semantics: every source account is taken (re-encrypted local), and
+// the accounts in had - those this vault held when the pull began - go when
+// the source lacks them. One saved since then is not the pull's to remove.
+// Machine-local accounts (isVaultMachineLocalAccount) are skipped in BOTH
+// directions: a pull neither deletes this machine's nor adopts the source's.
+// That matters for anything that rotates: a catalog refresh token is single
 // use, and adopting this machine's own token back from an older snapshot
-// would present a used token and end the session at the server. The live
-// vault must be unlocked.
-func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string) error {
-	v.mu.Lock()
-	live := v.file
-	v.mu.Unlock()
-	if live == nil {
-		return errors.New("vault is locked; unlock before merging a pulled profile")
-	}
-
+// would present a used token and end the session at the server.
+//
+// It is one write to the file: locked meanwhile or a full disk, the vault
+// stays as it was and the merge fails, so the pull is not taken for done.
+func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string, had []string) error {
 	src, err := UnlockVault(srcVaultPath, srcPassphrase)
 	if err != nil {
 		return err // ErrWrongPassphrase -> caller falls back to restart
 	}
-
-	srcAccounts := src.Accounts()
-	want := make(map[string]bool, len(srcAccounts))
-	for _, acct := range srcAccounts {
-		want[acct] = true
+	take := map[string]string{}
+	inSource := map[string]bool{}
+	for _, acct := range src.Accounts() {
+		inSource[acct] = true
 		if isVaultMachineLocalAccount(acct) {
 			continue
 		}
-		secret, ok, gerr := src.Get(acct)
-		if gerr != nil || !ok {
-			continue
+		if secret, ok, err := src.Get(acct); err == nil && ok {
+			take[acct] = secret
 		}
-		if err := v.Put(acct, secret); err != nil {
-			return err
+	}
+	var drop []string
+	for _, acct := range had {
+		if !inSource[acct] && !isVaultMachineLocalAccount(acct) {
+			drop = append(drop, acct)
 		}
 	}
 
-	// Delete local secrets the source doesn't have, except machine-local
-	// sync keys (never stored as vault accounts today, but guard anyway).
-	// A delete that did not reach the disk fails the merge: reported as done,
-	// the secret would come back at the next unlock and go out with the next
-	// push. The next pull runs the merge again.
-	for _, acct := range live.Accounts() {
-		if want[acct] || isVaultMachineLocalAccount(acct) {
-			continue
-		}
-		if err := v.Delete(acct); err != nil {
-			return err
-		}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.file == nil {
+		return errors.New("vault is locked; unlock before merging a pulled profile")
+	}
+	if err := v.file.merge(take, drop); err != nil {
+		return err
+	}
+	v.gen++
+	for acct := range take {
+		v.uncache(acct)
+	}
+	for _, acct := range drop {
+		v.uncache(acct)
 	}
 	return nil
 }
@@ -607,10 +636,8 @@ func (v *Vault) deleteStored(account string) error {
 	if v.file == nil {
 		return errors.New("vault is locked; unlock it to remove a saved secret")
 	}
-	if b, ok := v.memory[account]; ok {
-		wipeBytes(b)
-	}
-	delete(v.memory, account)
+	v.uncache(account)
+	v.rev[account]++
 	return v.file.Delete(account)
 }
 
@@ -627,6 +654,9 @@ func DynPasswordAccount(folderID, externalID string) string {
 func DynPasswordPrefix(folderID string) string {
 	return "dyn_pass:" + folderID + ":"
 }
+
+// Accounts lists the stored accounts; nil while the vault is locked.
+func (v *Vault) Accounts() []string { return v.AccountsWithPrefix("") }
 
 // AccountsWithPrefix lists the stored accounts starting with prefix; nil
 // while the vault is locked.
