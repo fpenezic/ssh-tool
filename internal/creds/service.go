@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -645,6 +646,7 @@ func (s *Service) Delete(id string) error {
 	if err != nil {
 		return err
 	}
+	uses = slices.DeleteFunc(uses, func(u store.UsageRef) bool { return u.Unlisted })
 	if len(uses) > 0 {
 		return fmt.Errorf("in use by %d entities; reassign or remove them first", len(uses))
 	}

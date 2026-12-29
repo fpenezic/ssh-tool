@@ -369,15 +369,19 @@ func TestDirectDoesNotAdoptABastionsProfile(t *testing.T) {
 	edge := conn("edge", nil, "edge.example.com", store.InheritableSettings{NetworkProfileID: ptr("wg-1")})
 	mid := conn("mid", nil, "mid.example.com", store.InheritableSettings{NetworkProfileID: ptr(""), JumpHost: refChain("edge")})
 	midUnset := conn("mid2", nil, "mid2.example.com", store.InheritableSettings{JumpHost: refChain("edge")})
-	conns := []store.Connection{edge, mid, midUnset}
+	midCopy := mid // as the publisher sends a bastion that sets no network
+	midCopy.ID, midCopy.CatalogID = "copy", ptr("cat")
+	conns := []store.Connection{edge, mid, midUnset, midCopy}
 	for name, tc := range map[string]struct {
 		c    store.Connection
 		want string
 	}{
-		"set on the connection": {conn("t1", nil, "t.example.com", store.InheritableSettings{NetworkProfileID: ptr(""), JumpHost: refChain("edge")}), ""},
-		"inherited":             {conn("t2", ptr("f"), "t.example.com", store.InheritableSettings{JumpHost: refChain("edge")}), ""},
-		"set on the bastion":    {conn("t3", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid")}), ""},
-		"unset all the way":     {conn("t4", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid2")}), "wg-1"},
+		"set on the connection":                {conn("t1", nil, "t.example.com", store.InheritableSettings{NetworkProfileID: ptr(""), JumpHost: refChain("edge")}), ""},
+		"inherited":                            {conn("t2", ptr("f"), "t.example.com", store.InheritableSettings{JumpHost: refChain("edge")}), ""},
+		"set on the bastion":                   {conn("t3", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid")}), ""},
+		"a catalog's copy of an unset bastion": {conn("t5", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("copy")}), "wg-1"},
+		"opened itself":                        {midCopy, "wg-1"},
+		"unset all the way":                    {conn("t4", nil, "t.example.com", store.InheritableSettings{JumpHost: refChain("mid2")}), "wg-1"},
 	} {
 		rs := ResolveWith(tc.c, folders)
 		if err := ExpandJumpRefs(&rs, tc.c.ID, folders, LookupFrom(conns)); err != nil {

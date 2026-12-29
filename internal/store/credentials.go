@@ -324,6 +324,10 @@ type UsageRef struct {
 	// Role says what the credential is for when that is not the
 	// login itself: "API token", "client cert", "setup key", ...
 	Role string `json:"role,omitempty"`
+	// Unlisted: kept for an inventory host that is not in its folder now
+	// (hidden, pinned, gone), where nobody can change it. Worth knowing, but
+	// no reason to refuse a Delete.
+	Unlisted bool `json:"unlisted,omitempty"`
 }
 
 func (d *DB) CredentialUsage(credentialID string) ([]UsageRef, error) {
@@ -429,13 +433,13 @@ func (d *DB) credentialRowUses(credID string, folderName map[string]string, conn
 		byID[connections[i].ID] = &connections[i]
 	}
 	rows, err := d.conn.Query(`
-		SELECT 0, connection_id, '', name FROM terminal_sessions WHERE become_auth_ref = ?1
+		SELECT 0, connection_id, '', name, 0 FROM terminal_sessions WHERE become_auth_ref = ?1
 		UNION ALL
-		SELECT 1, p.folder_id, IFNULL(e.name, p.external_id), '' FROM dynamic_entry_prefs p
+		SELECT 1, p.folder_id, IFNULL(e.name, p.external_id), '', e.id IS NULL FROM dynamic_entry_prefs p
 			LEFT JOIN dynamic_entries e ON e.folder_id = p.folder_id AND e.external_id = p.external_id
 			WHERE p.credential_id = ?1
 		UNION ALL
-		SELECT 2, s.folder_id, IFNULL(e.name, s.external_id), s.name FROM dynamic_entry_sessions s
+		SELECT 2, s.folder_id, IFNULL(e.name, s.external_id), s.name, e.id IS NULL FROM dynamic_entry_sessions s
 			LEFT JOIN dynamic_entries e ON e.folder_id = s.folder_id AND e.external_id = s.external_id
 			WHERE s.become_auth_ref = ?1
 		ORDER BY 1, 3, 4`, credID)
@@ -447,10 +451,11 @@ func (d *DB) credentialRowUses(credID string, folderName map[string]string, conn
 	for rows.Next() {
 		var kind int
 		var owner, host, row string
-		if err := rows.Scan(&kind, &owner, &host, &row); err != nil {
+		u := UsageRef{Kind: "folder"}
+		if err := rows.Scan(&kind, &owner, &host, &row, &u.Unlisted); err != nil {
 			return nil, err
 		}
-		u := UsageRef{Kind: "folder", ID: owner, Name: folderName[owner]}
+		u.ID, u.Name = owner, folderName[owner]
 		switch kind {
 		case 0:
 			u.Kind, u.Role = "connection", "Become in "+row

@@ -55,7 +55,7 @@ func TestCredentialUsageBecomeAndHosts(t *testing.T) {
 		{Kind: "folder", ID: f.ID, Name: "Cluster", Role: "Become"},
 		{Kind: "connection", ID: c.ID, Name: "app", Hostname: "app.example.com", Role: "Become"},
 		{Kind: "connection", ID: c.ID, Name: "app", Hostname: "app.example.com", Role: "Become in admin"},
-		{Kind: "folder", ID: f.ID, Name: "Cluster", Role: "login of gone"},
+		{Kind: "folder", ID: f.ID, Name: "Cluster", Role: "login of gone", Unlisted: true},
 		{Kind: "folder", ID: f.ID, Name: "Cluster", Role: "login of web-1"},
 		{Kind: "folder", ID: f.ID, Name: "Cluster", Role: "Become in web-1 / admin"},
 	}

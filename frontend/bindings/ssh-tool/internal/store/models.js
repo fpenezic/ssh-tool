@@ -4019,6 +4019,16 @@ export class UsageRef {
              */
             this["role"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Unlisted: kept for an inventory host that is not in its folder now
+             * (hidden, pinned, gone), where nobody can change it. Worth knowing, but
+             * no reason to refuse a Delete.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["unlisted"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

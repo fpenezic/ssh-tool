@@ -67,6 +67,17 @@ it("loginOf knows the port, and the network a jump host brings along", () => {
   expect(changedLogin(loginOf(conn("x", "n", { port: 22 })), loginOf(conn("x", "m", {})))).toEqual(["network_profile_id"]);
 });
 
+it("loginOf takes no jump host's network for Direct", () => {
+  (tree as any).allFolders = [folder("n", null, "N", { network_profile_id: "v" }), folder("d", null, "D", { network_profile_id: "" }), folder("m", null, "M", {})];
+  const via = { jump_host: { kind: "chain", chain: { connection_id: "gate", hostname: "g" } } };
+  (tree as any).allConnections = [conn("gate", "n", {}), { ...conn("copy", "m", { ...via, network_profile_id: "" }), catalog_id: "c" }];
+  expect(loginOf(conn("x", "m", { ...via, network_profile_id: "" }))).not.toHaveProperty("network_profile_id");
+  expect(loginOf(conn("x", "d", via))).not.toHaveProperty("network_profile_id");
+  expect(loginOf(conn("x", "m", via))).toHaveProperty("network_profile_id", "v");
+  // A catalog's "" may be a bastion that had nothing set.
+  expect(loginOf(conn("x", "m", { jump_host: { kind: "chain", chain: { connection_id: "copy" } } }))).toHaveProperty("network_profile_id", "v");
+});
+
 it("setOnAll is what no folder above has a say in", () => {
   const own = (...hosts: object[]) => {
     (tree as any).dynamicEntries = { i: hosts.map((ssh_config, n) => ({ id: String(n), name: String(n), raw: { ssh_config } })) };

@@ -67,6 +67,7 @@ export class CipherInfo {
         }
         if (!("custom_keys" in $$source)) {
             /**
+             * as a reference names them (customRef)
              * @member
              * @type {string[]}
              */

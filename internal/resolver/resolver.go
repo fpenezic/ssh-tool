@@ -55,7 +55,14 @@ func DBLookup(db *store.DB) ConnLookup {
 
 // ResolveWith is pure: same inputs -> same outputs. Used by tests exhaustively.
 func ResolveWith(conn store.Connection, folders []store.Folder) store.ResolvedSettings {
-	return finalize(EffectiveOverrides(conn, folders), conn.Hostname)
+	rs := finalize(EffectiveOverrides(conn, folders), conn.Hostname)
+	// The publisher writes "" onto the copy of a bastion that sets nothing,
+	// so that it takes nothing from its new folder either. On a catalog's
+	// connection it does not tell a picked Direct from that.
+	if own := conn.Overrides.NetworkProfileID; conn.CatalogID != nil && own != nil && *own == "" {
+		rs.NetworkDirect = false
+	}
+	return rs
 }
 
 // EffectiveOverrides is what a connection inherits from its folders merged

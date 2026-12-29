@@ -156,7 +156,7 @@ func (m *Manager) current(gen uint64, srv store.InfisicalServer) error {
 		}
 		return err
 	}
-	if now.ServerURL != srv.ServerURL || now.APIKeyRef != srv.APIKeyRef {
+	if now.ServerURL != srv.ServerURL || now.APIKeyRef != srv.APIKeyRef || now.NetworkProfileID != srv.NetworkProfileID {
 		return errChanged
 	}
 	return nil
@@ -196,7 +196,9 @@ func (m *Manager) ResolveCtx(ctx context.Context, ref store.InfisicalRef) (secre
 		val, ferr = m.fetchSecret(ctx, *srv, ref.ProjectID, ref.Environment, path, ref.Key)
 	}
 	if ferr != nil {
-		if errors.Is(ferr, ErrVaultLocked) || errors.Is(ferr, errChanged) {
+		// ErrVaultLocked also means "this server's key is not stored here":
+		// only a lock, or an edit of the server that was asked, stops it.
+		if m.generation() != gen || !m.secrets.Unlocked() || srv != nil && errors.Is(ferr, errChanged) {
 			return "", "", ferr
 		}
 		if cached, cerr := m.readCache(ref); cerr == nil {
