@@ -456,6 +456,9 @@ type ResolvedSettings struct {
 	// the userspace WireGuard tunnel of this network profile. An
 	// explicit "" override normalizes to nil here.
 	NetworkProfileID *string `json:"network_profile_id"`
+	// NetworkDirect: no profile because Direct was picked, not because
+	// nothing was. A saved bastion's profile is then not taken over.
+	NetworkDirect bool `json:"-"`
 	// TunnelOnly / TunnelAutostart: see InheritableSettings. The SSH layer
 	// reads TunnelOnly as "open no shell"; the app sets it per connect (a
 	// tunnel-only connection can still be opened as a terminal), so the
@@ -506,7 +509,10 @@ type ResolvedSettings struct {
 	// what they take from Username and AuthRef.
 	TargetUser   *string `json:"-"`
 	TargetNoCred bool    `json:"-"`
-	TargetNoOTP  bool    `json:"-"` // nor the one-time code that comes with it
+	// TargetAuthRef is a credential picked for this one connect. Jump hosts
+	// without a credential keep taking AuthRef.
+	TargetAuthRef *string `json:"-"`
+	TargetNoOTP   bool    `json:"-"` // nor the one-time code that comes with it
 }
 
 // CredentialKind / StorageMode mirror the Rust enums.
@@ -650,4 +656,16 @@ type TerminalSessionInput struct {
 	IconName      string  `json:"icon_name"`
 	IconColor     string  `json:"icon_color"`
 	IconImageID   string  `json:"icon_image_id"`
+}
+
+// TargetCredential is the credential the connection's own host is signed in
+// to with, which can differ from what its jump hosts inherit (AuthRef).
+func (s *ResolvedSettings) TargetCredential() *string {
+	switch {
+	case s.TargetNoLogin || s.TargetNoCred:
+		return nil
+	case s.TargetAuthRef != nil:
+		return s.TargetAuthRef
+	}
+	return s.AuthRef
 }

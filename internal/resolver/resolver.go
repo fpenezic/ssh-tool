@@ -292,9 +292,11 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 		env = map[string]string{}
 	}
 	// An explicit "" override means "direct" - normalize to nil so
-	// consumers only branch on non-nil.
+	// consumers only branch on non-nil; NetworkDirect keeps that it was a
+	// choice (ExpandJumpRefs).
 	netProfile := s.NetworkProfileID
-	if netProfile != nil && *netProfile == "" {
+	netDirect := netProfile != nil && *netProfile == ""
+	if netDirect {
 		netProfile = nil
 	}
 	// Same for the credential: an explicit "" on a connection stops the
@@ -357,6 +359,7 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 		VncUseTunnel:       s.VncUseTunnel != nil && *s.VncUseTunnel,
 		VncDefault:         s.VncDefault != nil && *s.VncDefault,
 		NetworkProfileID:   netProfile,
+		NetworkDirect:      netDirect,
 		TunnelOnly:         s.TunnelOnly != nil && *s.TunnelOnly,
 		TunnelAutostart:    s.TunnelAutostart != nil && *s.TunnelAutostart,
 		KafkaEnabled:       s.KafkaEnabled != nil && *s.KafkaEnabled,

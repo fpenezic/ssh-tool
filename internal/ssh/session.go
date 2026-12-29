@@ -604,18 +604,15 @@ func buildHopChain(s *store.ResolvedSettings) []hop {
 			})
 		}
 	}
-	user, authRef := "", s.AuthRef
+	user, authRef := "", s.TargetCredential()
 	if s.Username != nil {
 		user = *s.Username
 	}
 	if s.TargetUser != nil {
 		user = *s.TargetUser
 	}
-	if s.TargetNoCred {
-		authRef = nil
-	}
 	if s.TargetNoLogin {
-		user, authRef = "", nil
+		user = ""
 	}
 	chain = append(chain, hop{
 		Label:    "target " + s.Hostname,
@@ -714,7 +711,7 @@ func connect(
 
 	debug("resolved: host=%s port=%d user=%v auth_ref=%v terminal=%s keepalive=%ds",
 		settings.Hostname, settings.Port, derefStr(settings.Username),
-		derefStr(settings.AuthRef), settings.TerminalType, settings.KeepaliveInterval)
+		derefStr(settings.TargetCredential()), settings.TerminalType, settings.KeepaliveInterval)
 	debug("chain length=%d (hops innermost-first):", len(chain))
 	for i, h := range chain {
 		debug("  hop %d: %s %s@%s:%d auth_ref=%v",

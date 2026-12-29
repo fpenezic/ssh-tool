@@ -41,7 +41,7 @@ func newDbTestApp(t *testing.T) *App {
 
 func dbTestCred(t *testing.T, a *App, user, password string) string {
 	t.Helper()
-	res, err := a.CredentialsCreate(creds.CreateInput{Kind: "password", Name: "db login", DefaultUsername: &user, Password: password})
+	res, err := a.CredentialsCreate(creds.CreateInput{Kind: "password", Name: "db login " + user, DefaultUsername: &user, Password: password})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -180,8 +180,8 @@ func (a *App) prepareBecome(ctx context.Context, settings *store.ResolvedSetting
 	case settings.BecomeMethod == "su":
 	case settings.PasswordOverride != nil:
 		pw = *settings.PasswordOverride
-	case settings.AuthRef != nil:
-		pw, _ = a.credentialPassword(ctx, *settings.AuthRef)
+	case settings.TargetCredential() != nil:
+		pw, _ = a.credentialPassword(ctx, *settings.TargetCredential())
 	}
 	if pw != "" {
 		settings.BecomePassword = &pw
