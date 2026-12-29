@@ -1,0 +1,127 @@
+package keepass
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"ssh-tool/internal/store"
+)
+
+type answer struct {
+	data []byte
+	etag string
+	err  error
+}
+
+type scriptedFetcher struct {
+	next  answer
+	asked []string // the etags sent
+}
+
+func (f *scriptedFetcher) Fetch(_ store.KeepassDatabase, etagIn string) ([]byte, string, bool, error) {
+	f.asked = append(f.asked, etagIn)
+	return f.next.data, f.next.etag, false, f.next.err
+}
+
+// An answer that is no database (a sign-in page) does not take the place of the
+// copy that works offline, nor its etag the place of that copy's.
+func TestUnreadableAnswerKeepsTheOfflineCopy(t *testing.T) {
+	blob, uuid := smallKDBX(t, "m", "pw")
+	f := &scriptedFetcher{next: answer{data: blob, etag: "good"}}
+	m, db := newManagerForTest(t, &fakeSecrets{unlocked: true, master: "m"}, f)
+	kdb, err := db.CreateKeepassDatabase(store.KeepassDatabase{Name: "r", Source: store.KeepassWebDAV, URL: "https://x.example.com/db.kdbx", MasterRef: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	f.next = answer{data: []byte("<html>Sign in</html>"), etag: "bad"}
+	if _, err := m.Refresh(kdb.ID); err == nil {
+		t.Error("a sign-in page was taken for the database")
+	}
+	if now, err := db.GetKeepassDatabase(kdb.ID); err != nil || now.LastETag != "good" {
+		t.Errorf("etag %q, %v", now.LastETag, err)
+	}
+	m.Forget()
+	f.next = answer{err: errors.New("offline")}
+	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshStale || err != nil {
+		t.Errorf("offline: %q %q %v", s, fresh, err)
+	}
+}
+
+// What was fetched is used although it could not be stored, and is fetched
+// again next time.
+func TestFetchedDatabaseThatCannotBeStored(t *testing.T) {
+	blob, uuid := smallKDBX(t, "m", "pw")
+	f := &scriptedFetcher{next: answer{data: blob, etag: "new"}}
+	m, db := newManagerForTest(t, &fakeSecrets{unlocked: true, master: "m"}, f)
+	m.cacheDir = filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(m.cacheDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kdb, err := db.CreateKeepassDatabase(store.KeepassDatabase{Name: "r", Source: store.KeepassWebDAV, URL: "https://x.example.com/db.kdbx", MasterRef: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _, err := m.Resolve(store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}); s != "pw" || err != nil {
+		t.Errorf("%q %v", s, err)
+	}
+	if _, err := m.Refresh(kdb.ID); err != nil {
+		t.Error(err)
+	}
+	if len(f.asked) != 2 || f.asked[1] != "" {
+		t.Errorf("etags sent: %q", f.asked)
+	}
+}
+
+func TestLocalFileIsReadAgainWhenSaved(t *testing.T) {
+	first, uuid := smallKDBX(t, "m", "pw")
+	second, uuid2 := smallKDBX(t, "m", "pw2")
+	path := filepath.Join(t.TempDir(), "db.kdbx")
+	if err := os.WriteFile(path, first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, db := newManagerForTest(t, &fakeSecrets{unlocked: true, master: "m"}, &countingFetcher{})
+	kdb, err := db.CreateKeepassDatabase(store.KeepassDatabase{Name: "l", Source: store.KeepassLocal, Path: path, MasterRef: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}
+	look := func(want string, wantFresh Freshness) {
+		t.Helper()
+		if s, fresh, err := m.Resolve(ref); s != want || fresh != wantFresh || err != nil {
+			t.Errorf("%q %q %v, want %q %q", s, fresh, err, want, wantFresh)
+		}
+	}
+	look("pw", FreshLocal)
+	opened := m.open[kdb.ID].db
+	look("pw", FreshLocal)
+	if m.open[kdb.ID].db != opened {
+		t.Error("opened anew although nothing changed")
+	}
+	// Out of reach and back.
+	if err := os.Rename(path, path+".away"); err != nil {
+		t.Fatal(err)
+	}
+	look("pw", FreshStale)
+	if err := os.Rename(path+".away", path); err != nil {
+		t.Fatal(err)
+	}
+	look("pw", FreshLocal)
+	// Saved the way KeePass does, by a new file in its place, without the entry.
+	if err := os.WriteFile(path+".new", second, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+	if s, _, err := m.Resolve(ref); !errors.Is(err, ErrEntryNotFound) {
+		t.Errorf("a deleted entry still gives %q, %v", s, err)
+	}
+	ref.EntryUUID = uuid2
+	look("pw2", FreshLocal)
+}

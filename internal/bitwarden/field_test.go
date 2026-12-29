@@ -21,7 +21,7 @@ func TestCustomFieldNamedLikeAnOwnOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	var picked []string
-	for _, g := range v.Browse() {
+	for _, g := range browse(t, v) {
 		for _, c := range g.Ciphers {
 			if c.ID == "c-names" {
 				picked = c.CustomKeys

@@ -85,7 +85,7 @@ func TestResolveEmptyField(t *testing.T) {
 func TestBrowseTree(t *testing.T) {
 	f := buildFixture(t)
 	v, _ := OpenVault(f.sync, testMaster)
-	groups := v.Browse()
+	groups := browse(t, v)
 
 	// Expect a personal group + one org group.
 	var personal, org *GroupInfo
@@ -185,7 +185,7 @@ func TestItemKeyCiphers(t *testing.T) {
 		}
 	}
 	names := map[string]CipherInfo{}
-	for _, g := range v.Browse() {
+	for _, g := range browse(t, v) {
 		for _, c := range g.Ciphers {
 			names[c.ID] = c
 		}
@@ -217,7 +217,7 @@ func TestTrashedCipherHiddenFromBrowse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, g := range v.Browse() {
+	for _, g := range browse(t, v) {
 		for _, c := range g.Ciphers {
 			if c.ID == "cipher-trashed" {
 				t.Fatalf("trashed cipher listed in %q", g.Name)

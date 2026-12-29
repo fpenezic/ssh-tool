@@ -38,7 +38,12 @@ type CollectionInfo struct {
 // Browse returns the decrypted tree for the picker: a personal group plus one
 // group per organization, each with its collections and items. Names that fail
 // to decrypt are shown as "<locked>" rather than dropped.
-func (v *Vault) Browse() []GroupInfo {
+func (v *Vault) Browse() ([]GroupInfo, error) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.closed {
+		return nil, errForgotten
+	}
 	// Index collections by org and id.
 	collByOrg := map[string][]collection{}
 	collName := map[string]string{}
@@ -126,7 +131,7 @@ func (v *Vault) Browse() []GroupInfo {
 	for _, id := range orgIDs {
 		out = append(out, *orgGroups[id])
 	}
-	return out
+	return out, nil
 }
 
 func (v *Vault) orgDisplayName(org organization) string {

@@ -20,6 +20,7 @@ package keepass
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -66,6 +67,14 @@ type openState struct {
 	db       *DB
 	openedAt time.Time
 	fresh    Freshness
+	file     os.FileInfo // a local database's file, as it was when read
+}
+
+// unchanged reports that the file at path is the one st was read from.
+func (st *openState) unchanged(path string) bool {
+	now, err := os.Stat(path)
+	return err == nil && st.file != nil && os.SameFile(now, st.file) &&
+		now.ModTime().Equal(st.file.ModTime()) && now.Size() == st.file.Size()
 }
 
 // Manager is concurrency-safe. resolve/open take the lock only around map
@@ -289,10 +298,15 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	gen, dgen := m.gen, m.dbGen[kdb.ID]
 	if have && !force {
 		if kdb.Source == store.KeepassLocal {
-			m.mu.Unlock()
-			return cur, nil // local file: opened == current
-		}
-		if time.Since(cur.openedAt) < staleAfter {
+			// Saved since, it is read again: an entry deleted there must not
+			// go on signing in. Out of reach (a stick pulled out), the open
+			// copy serves on, marked stale.
+			if cur.unchanged(kdb.Path) {
+				st := m.relabel(kdb.ID, cur, FreshLocal)
+				m.mu.Unlock()
+				return st, nil
+			}
+		} else if time.Since(cur.openedAt) < staleAfter {
 			st := m.relabel(kdb.ID, cur, FreshCached)
 			m.mu.Unlock()
 			return st, nil
@@ -301,15 +315,12 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	}
 	m.mu.Unlock()
 
-	keep := func(do func() error) error {
+	still := func() error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if err := m.current(kdb.ID, gen, dgen); err != nil {
-			return err
-		}
-		return do()
+		return m.current(kdb.ID, gen, dgen)
 	}
-	raw, fresh, err := m.loadBytes(kdb, force || have, keep)
+	got, err := m.loadBytes(kdb, force || have, still)
 	if errors.Is(err, ErrChanged) {
 		return nil, err
 	}
@@ -331,7 +342,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	if err != nil {
 		return nil, err
 	}
-	db, err := Open(raw, keyFile, master)
+	db, err := Open(got.raw, keyFile, master)
 	if err != nil {
 		return nil, err
 	}
@@ -340,23 +351,46 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	if err := m.current(kdb.ID, gen, dgen); err != nil {
 		return nil, err // do not store it
 	}
-	st := &openState{db: db, openedAt: time.Now(), fresh: fresh}
+	// Only now does the answer replace the copy on disk: a sign-in page is an
+	// answer too, and the copy is all there is when the server is out of
+	// reach. One that could not be stored is no reason to refuse the login it
+	// was fetched for; the etag stays too, so the next fetch brings it again.
+	if got.fresh == FreshFetched {
+		if err := m.writeCache(kdb.ID, got.raw); err != nil {
+			log.Printf("keepass: the offline copy of %s was not updated: %v", kdb.ID, err)
+		} else {
+			_ = m.store.TouchKeepassFetch(kdb.ID, time.Now().Unix(), got.etag)
+		}
+	}
+	st := &openState{db: db, openedAt: time.Now(), fresh: got.fresh, file: got.file}
 	m.open[kdb.ID] = st
 	return st, nil
+}
+
+// loaded is what loadBytes found.
+type loaded struct {
+	raw   []byte
+	fresh Freshness
+	etag  string      // of fetched bytes
+	file  os.FileInfo // of a local file
 }
 
 // loadBytes returns the encrypted .kdbx bytes and their freshness. For local
 // sources it reads the file. For remote sources it fetches (conditional GET
 // when recheck is set and an ETag exists), falling back to the on-disk cache.
-// keep runs what stores the answer, or refuses: the database was edited or
-// the vault locked meanwhile.
-func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func(do func() error) error) ([]byte, Freshness, error) {
+// still refuses an answer that came too late: the database was edited or the
+// vault locked meanwhile. Fetched bytes are the caller's to store.
+func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, still func() error) (loaded, error) {
 	if kdb.Source == store.KeepassLocal {
-		b, err := os.ReadFile(kdb.Path)
-		if err != nil {
-			return nil, "", fmt.Errorf("keepass: read %s: %w", kdb.Path, err)
+		// Looked at before the read: saved in between, it is read once more.
+		fi, err := os.Stat(kdb.Path)
+		if err == nil {
+			var b []byte
+			if b, err = os.ReadFile(kdb.Path); err == nil {
+				return loaded{raw: b, fresh: FreshLocal, file: fi}, nil
+			}
 		}
-		return b, FreshLocal, nil
+		return loaded{}, fmt.Errorf("keepass: read %s: %w", kdb.Path, err)
 	}
 
 	etagIn := ""
@@ -365,31 +399,27 @@ func (m *Manager) loadBytes(kdb store.KeepassDatabase, recheck bool, keep func(d
 	}
 	data, etagOut, notModified, err := m.fetcher.Fetch(kdb, etagIn)
 	if errors.Is(err, ErrChanged) {
-		return nil, "", err
+		return loaded{}, err
 	}
-	if err := keep(func() error { return nil }); err != nil {
-		return nil, "", err
+	if err := still(); err != nil {
+		return loaded{}, err
 	}
 	if err != nil {
 		// Remote unreachable: use the cache if we have one.
 		if cached, cerr := m.readCache(kdb.ID); cerr == nil {
-			return cached, FreshStale, nil
+			return loaded{raw: cached, fresh: FreshStale}, nil
 		}
-		return nil, "", fmt.Errorf("keepass: fetch %s and no cache: %w", kdb.Name, err)
+		return loaded{}, fmt.Errorf("keepass: fetch %s and no cache: %w", kdb.Name, err)
 	}
 	if notModified {
 		cached, cerr := m.readCache(kdb.ID)
 		if cerr != nil {
-			return nil, "", fmt.Errorf("keepass: remote unchanged but cache missing: %w", cerr)
+			return loaded{}, fmt.Errorf("keepass: remote unchanged but cache missing: %w", cerr)
 		}
 		_ = m.store.TouchKeepassFetch(kdb.ID, time.Now().Unix(), etagOut)
-		return cached, FreshCached, nil
+		return loaded{raw: cached, fresh: FreshCached}, nil
 	}
-	if err := keep(func() error { return m.writeCache(kdb.ID, data) }); err != nil {
-		return nil, "", err
-	}
-	_ = m.store.TouchKeepassFetch(kdb.ID, time.Now().Unix(), etagOut)
-	return data, FreshFetched, nil
+	return loaded{raw: data, fresh: FreshFetched, etag: etagOut}, nil
 }
 
 func (m *Manager) unlockMaterial(kdb store.KeepassDatabase) (master string, keyFile []byte, err error) {
@@ -439,7 +469,16 @@ func (m *Manager) writeCache(dbID string, data []byte) error {
 	}
 	// The cached blob is the encrypted .kdbx; 0600 anyway (defence in depth -
 	// it is worthless without the vault-held master).
-	return os.WriteFile(m.cachePath(dbID), data, 0o600)
+	// Next to it first: a write cut short must not cost the copy there is.
+	tmp := m.cachePath(dbID) + ".tmp"
+	err := os.WriteFile(tmp, data, 0o600)
+	if err == nil {
+		err = os.Rename(tmp, m.cachePath(dbID))
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // DeleteCache removes a database's cached bytes (called when the database is
