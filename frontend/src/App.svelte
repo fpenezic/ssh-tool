@@ -1066,6 +1066,8 @@
     shareApprovalStore.drop(id);
     planApprovals = planApprovals.filter((p) => p.approval_id !== id);
     factsApprovals = factsApprovals.filter((f) => f.approval_id !== id);
+    if (!mcpApprovalStore.pending && !shareApprovalStore.pending && !planApprovals.length && !factsApprovals.length)
+      api.clearAttention().catch(() => {});
   });
   // A run stored outside the dialog (gather_facts over MCP).
   EventsOn("fleet_facts_saved", (data: any) => {
@@ -1609,6 +1611,8 @@
        unlocked in the main process (otherwise the user couldn't have
        opened a tab to detach), so we skip VaultGate entirely. -->
   <DetachedWindow detachedTabKey={detachedTab!} windowName={detachedWindowName} />
+  <!-- Its panes ask too (sharing a marked session with an LLM). -->
+  <ConfirmModal />
   <ToastHost />
   <TooltipHost />
 {:else}

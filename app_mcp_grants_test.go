@@ -109,16 +109,29 @@ func TestMcpProduceShowsTheWholeRecord(t *testing.T) {
 	}
 }
 
-func TestMcpRedisSelectRefused(t *testing.T) {
-	dh := &dbHandle{info: DbHandleInfo{Engine: dbx.EngineRedis}}
-	for s, bad := range map[string]bool{"SELECT 5": true, `"select" 5`: true, "PING\nSELECT 1": true, "GET SELECT": false, "PING": false} {
-		if err := mcpDbNoSelect(dh, s); (err != nil) != bad {
-			t.Errorf("%q: %v", s, err)
+func TestMcpDbStaysOnItsDatabase(t *testing.T) {
+	for _, c := range []struct {
+		engine, sql string
+		bad         bool
+	}{
+		{dbx.EngineRedis, "SELECT 5", true},
+		{dbx.EngineRedis, `"select" 5`, true},
+		{dbx.EngineRedis, "PING\nSELECT 1", true},
+		{dbx.EngineRedis, "GET SELECT", false},
+		{dbx.EnginePostgres, "SELECT 1", false},
+		{dbx.EngineMySQL, "USE billing", true},
+		{dbx.EngineMySQL, "/* x */ use `billing`; DELETE FROM t", true},
+		{dbx.EngineMySQL, "SELECT * FROM t USE INDEX (a)", false},
+		{dbx.EngineMSSQL, "USE billing", true},
+		{dbx.EngineMSSQL, "UPDATE t SET a = 1 USE [billing] DELETE FROM t", true},
+		{dbx.EngineMSSQL, "SELECT 1USE billing", true},
+		{dbx.EngineMSSQL, "SELECT * FROM t OPTION (USE HINT ('X'))", false},
+		{dbx.EngineMSSQL, "SELECT 'USE billing' AS [use]", false},
+	} {
+		err := mcpDbStays(&dbHandle{info: DbHandleInfo{Engine: c.engine}}, c.sql)
+		if (err != nil) != c.bad {
+			t.Errorf("%s %q: %v", c.engine, c.sql, err)
 		}
-	}
-	dh.info.Engine = dbx.EnginePostgres
-	if err := mcpDbNoSelect(dh, "SELECT 1"); err != nil {
-		t.Error(err)
 	}
 }
 
@@ -252,5 +265,60 @@ func TestMcpQuestionEndsWithTheCall(t *testing.T) {
 	}
 	if _, err := sshlayer.RunCapture(ctx, new(gossh.Client), "x"); !errors.Is(err, context.Canceled) {
 		t.Errorf("run: %v", err)
+	}
+}
+
+// A quick connect counts with the folder it was opened in.
+func TestMcpMarkOfAQuickConnect(t *testing.T) {
+	a := oneShotTestApp(t)
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.quick.put(store.Connection{ID: "quick:x", FolderID: &f.ID})
+	a.sessionMeta["s"] = sessionMetaEntry{connectionID: "quick:x"}
+	if a.sessionMarked("s") {
+		t.Error("marked before")
+	}
+	on := true
+	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &store.InheritableSettings{Sensitive: &on}}); err != nil {
+		t.Fatal(err)
+	}
+	if !a.sessionMarked("s") {
+		t.Error("the folder's mark does not count")
+	}
+}
+
+// A run gathered on another machine names inventory hosts by ids of its own:
+// they are found by name and address, and judged by the host that is here.
+func TestMcpFactsOfAnotherMachine(t *testing.T) {
+	a := newResolveTestApp(t)
+	a.mcp = newMcpState()
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "cloud"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "hetzner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{
+		{ID: "here-1", ExternalID: "1", Name: "web-1", Hostname: "192.0.2.1"},
+		{ID: "here-2", ExternalID: "2", Name: "web-2", Hostname: "192.0.2.2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.SetDynamicEntryDisabled(f.ID, "2", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.FactsSaveRun(f.ID, FactsRun{At: time.Now().UnixMilli(), Facts: []string{"kernel"}, Results: []FactsHostResult{
+		{ConnectionID: "dyn:there-1", Name: "web-1", Hostname: "192.0.2.1", State: "ok"},
+		{ConnectionID: "dyn:there-2", Name: "web-2", Hostname: "192.0.2.2", State: "ok"},
+		{ConnectionID: "dyn:there-3", Name: "web-3", Hostname: "192.0.2.3", State: "ok"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.mcpFactsSnapshot("cloud", "")
+	if err != nil || !strings.Contains(s, "web-1") || strings.Contains(s, "web-2") || strings.Contains(s, "web-3") {
+		t.Errorf("%s, %v", s, err)
 	}
 }
