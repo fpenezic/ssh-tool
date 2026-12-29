@@ -23,6 +23,7 @@ import (
 type quickConnStore struct {
 	mu    sync.Mutex
 	conns map[string]store.Connection
+	saved map[string]string // the connection each was saved as
 }
 
 func (q *quickConnStore) get(id string) (store.Connection, bool) {
@@ -30,6 +31,22 @@ func (q *quickConnStore) get(id string) (store.Connection, bool) {
 	defer q.mu.Unlock()
 	c, ok := q.conns[id]
 	return c, ok
+}
+
+// savedAs is the connection a quick connect became, "" while it is none.
+func (q *quickConnStore) savedAs(id string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.saved[id]
+}
+
+func (q *quickConnStore) setSaved(id, connID string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.saved == nil {
+		q.saved = map[string]string{}
+	}
+	q.saved[id] = connID
 }
 
 func (q *quickConnStore) put(c store.Connection) {
@@ -191,7 +208,8 @@ func (a *App) connectQuickCtx(parent context.Context, c store.Connection) (*SshC
 
 // QuickConnectionSave turns a quick connect into a saved connection with the
 // same target, folder and credential, and returns it. Only what the quick
-// connect set itself is written; everything else keeps inheriting.
+// connect set itself is written; everything else keeps inheriting. Its
+// open sessions, and what they reconnect as, belong to the saved one from here.
 func (a *App) QuickConnectionSave(quickID, name string) (*store.Connection, error) {
 	c, ok := a.quick.get(quickID)
 	if !ok {
@@ -200,10 +218,23 @@ func (a *App) QuickConnectionSave(quickID, name string) (*store.Connection, erro
 	if strings.TrimSpace(name) == "" {
 		name = c.Name
 	}
-	return a.db.CreateConnection(store.NewConnection{
+	conn, err := a.db.CreateConnection(store.NewConnection{
 		FolderID:  c.FolderID,
 		Name:      strings.TrimSpace(name),
 		Hostname:  c.Hostname,
 		Overrides: c.Overrides,
 	})
+	if err != nil {
+		return nil, err
+	}
+	a.quick.setSaved(quickID, conn.ID)
+	a.metaMu.Lock()
+	for sid, m := range a.sessionMeta {
+		if m.connectionID == quickID {
+			m.connectionID = conn.ID
+			a.sessionMeta[sid] = m
+		}
+	}
+	a.metaMu.Unlock()
+	return conn, nil
 }

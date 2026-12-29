@@ -18,7 +18,10 @@ type slowLogin struct {
 	got     []string
 	reached chan struct{}
 	answer  chan struct{}
+	once    sync.Once
 }
+
+func (s *slowLogin) release() { s.once.Do(func() { close(s.answer) }) }
 
 func (s *slowLogin) seen() string {
 	s.mu.Lock()
@@ -50,6 +53,7 @@ func startSlowResolve(t *testing.T) (*Manager, store.InfisicalServer, store.Infi
 	if _, err := m.store.UpdateInfisicalServer(a); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(slow.release) // before ts.Close, which waits for the request
 	ref := store.InfisicalRef{ServerID: srv.ID, ProjectID: "p", Environment: "prod", SecretPath: "/", Key: "K"}
 	done := make(chan error, 1)
 	go func() { _, _, err := m.Resolve(ref); done <- err }()
@@ -62,7 +66,7 @@ func startSlowResolve(t *testing.T) (*Manager, store.InfisicalServer, store.Infi
 func TestLockDuringLogin(t *testing.T) {
 	m, srv, _, slow, done := startSlowResolve(t)
 	m.Forget()
-	close(slow.answer)
+	slow.release()
 	if err := <-done; !errors.Is(err, ErrVaultLocked) {
 		t.Errorf("resolve: %v", err)
 	}
@@ -96,7 +100,7 @@ func TestServerChangedDuringLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.DeleteCache(srv.ID)
-	close(slow.answer)
+	slow.release()
 	if err := <-done; err == nil {
 		t.Error("a secret of the old server was returned")
 	}
@@ -144,7 +148,7 @@ func TestNetworkChangedDuringLogin(t *testing.T) {
 	if _, err := m.store.UpdateInfisicalServer(*now); err != nil {
 		t.Fatal(err)
 	}
-	close(slow.answer)
+	slow.release()
 	if err := <-done; err == nil || slow.seen() != "login" {
 		t.Errorf("%v, server got: %s", err, slow.seen())
 	}

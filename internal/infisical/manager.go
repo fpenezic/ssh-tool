@@ -406,11 +406,15 @@ func (m *Manager) token(ctx context.Context, srv store.InfisicalServer) (string,
 // relogin performs a fresh login and caches the token with its expiry.
 func (m *Manager) relogin(ctx context.Context, srv store.InfisicalServer) (string, error) {
 	gen := m.generation()
+	// Without a key there is nothing to bring a VPN up for.
+	if _, err := m.lookup(srv.APIKeyRef); err != nil {
+		return "", err
+	}
 	cl, err := m.newClient(ctx, srv)
 	if err != nil {
 		return "", err
 	}
-	creds, err := m.lookup(srv.APIKeyRef)
+	creds, err := m.lookup(srv.APIKeyRef) // that may have taken a while
 	if err != nil {
 		return "", err
 	}

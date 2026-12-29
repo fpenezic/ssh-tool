@@ -162,6 +162,9 @@ func (v *Vault) cipherInfo(c *cipherItem) CipherInfo {
 		info.IsSSHKey = true
 	}
 	for _, f := range it.Fields {
+		if f.Value == "" { // blank, or linked to one of the item's own
+			continue
+		}
 		if n, e := it.text(f.Name); e == nil && n != "" {
 			info.CustomKeys = append(info.CustomKeys, customRef(n))
 		}

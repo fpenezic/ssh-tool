@@ -7572,6 +7572,11 @@ func (a *App) reconnectConnect(connID string) (*SshConnectResult, error) {
 // connections) and the launch options of a row under the connection or
 // inventory host (named sessions and launchers).
 func (a *App) reconnectConnectCtx(parent context.Context, connID string, launch launchOpts) (*SshConnectResult, error) {
+	if id := a.quick.savedAs(connID); id != "" {
+		if _, err := a.db.GetConnection(id); err == nil {
+			connID = id
+		}
+	}
 	if strings.HasPrefix(connID, "quick:") {
 		c, ok := a.quick.get(connID)
 		if !ok {
