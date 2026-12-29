@@ -17,13 +17,20 @@
   // user sees every host (and can untick some), every fact and the exact
   // script; nothing connects before Approve.
   import { IconBot } from "./iconMap";
+  import { onMount } from "svelte";
   import { modalKeys } from "./modalKeys";
+  import { StrayClick } from "./strayClick";
 
   interface Props {
     req: FactsApprovalRequest;
     onRespond: (approve: boolean, hostIds: string[]) => void;
   }
   let { req, onRespond }: Props = $props();
+
+  // Only a click meant for this question approves it: the one before may just
+  // have been answered by a double-click.
+  const clicks = new StrayClick();
+  onMount(() => clicks.watch());
 
   // One modal per request (App mounts a new one), so the initial host list
   // is the list.
@@ -84,7 +91,7 @@
 
     <footer>
       <button class="btn" data-autofocus onclick={() => onRespond(false, [])}>Deny</button>
-      <button class="btn primary" disabled={kept.length === 0} onclick={() => onRespond(true, kept)}>
+      <button class="btn primary" disabled={kept.length === 0} onclick={(e) => { if (clicks.meant(e)) onRespond(true, kept); }}>
         Gather from {kept.length} host{kept.length === 1 ? "" : "s"}
       </button>
     </footer>

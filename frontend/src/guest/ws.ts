@@ -51,6 +51,8 @@ export type Phase =
 export interface SessionSink {
   // write appends decoded PTY bytes (already watermark-deduped) to the terminal.
   write(data: Uint8Array): void;
+  // replay writes a snapshot: old output whose queries are not to be answered.
+  replay(data: Uint8Array): void;
   // clear resets the terminal (before writing a fresh snapshot on re-manifest,
   // so a re-sync doesn't append a duplicate copy of the scrollback).
   clear(): void;
@@ -186,7 +188,7 @@ export class GuestClient {
     // appending a second copy of it (the duplicated "Last login" lines).
     sink?.clear();
     if (snap.b64) {
-      sink?.write(fromB64(snap.b64));
+      sink?.replay(fromB64(snap.b64));
     }
     // Acknowledge as soon as the snapshot is applied. If the sink isn't
     // registered yet (UI still mounting), the UI calls ready() itself after

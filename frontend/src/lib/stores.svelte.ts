@@ -3099,7 +3099,9 @@ class McpApprovalStore {
     if (this.queue.length === 0) return;
     this.queue = this.queue.slice(1);
   }
-  clearAll() { this.queue = []; }
+  drop(approvalId: string) {
+    this.queue = this.queue.filter((q) => q.approvalId !== approvalId);
+  }
 }
 export const mcpApprovalStore = new McpApprovalStore();
 
@@ -3162,8 +3164,8 @@ class ShareApprovalStore {
     if (this.queue.length === 0) return;
     this.queue = this.queue.slice(1);
   }
-  clearAll() {
-    this.queue = [];
+  drop(approvalId: string) {
+    this.queue = this.queue.filter((q) => q.approvalId !== approvalId);
   }
 }
 export const shareApprovalStore = new ShareApprovalStore();

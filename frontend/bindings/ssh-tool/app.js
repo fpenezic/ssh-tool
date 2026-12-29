@@ -3940,6 +3940,17 @@ export function McpListGrants() {
 }
 
 /**
+ * McpSessionMarked reports whether the connection behind an open session is
+ * marked sensitive or disabled, which sharing it by hand overrides: the app
+ * asks before.
+ * @param {string} sessionID
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function McpSessionMarked(sessionID) {
+    return $Call.ByID(1008402897, sessionID);
+}
+
+/**
  * McpSetManageStore toggles the store-wide "manage" grant that lets the LLM
  * stage folder/connection/forward provisioning plans. Off by default, NOT
  * persisted (dies with the process). Emits mcp_grants_changed so the popover
@@ -4765,7 +4776,8 @@ export function PuttyRegImport(text, rootFolderID) {
 /**
  * QuickConnectionSave turns a quick connect into a saved connection with the
  * same target, folder and credential, and returns it. Only what the quick
- * connect set itself is written; everything else keeps inheriting.
+ * connect set itself is written; everything else keeps inheriting. Its
+ * open sessions, and what they reconnect as, belong to the saved one from here.
  * @param {string} quickID
  * @param {string} name
  * @returns {$CancellablePromise<store$0.Connection | null>}

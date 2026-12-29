@@ -8,6 +8,7 @@
   import { onMount, onDestroy } from "svelte";
   import { api, type McpActivity } from "./api";
   import { EventsOn } from "./wailsRuntime";
+  import { showHidden } from "./hiddenText";
   import { clickOutside } from "./clickOutside";
   import { IconAlertTriangle, IconChevronRight } from "./iconMap";
 
@@ -131,7 +132,7 @@
             {/if}
             <span class="kind {a.kind}">{a.kind}</span>
             {#if !sessionId}<span class="sess">{a.session}</span>{/if}
-            <span class="cmd">{a.command}</span>
+            <span class="cmd">{showHidden(a.command)}</span>
             {#if a.risks?.length}<span class="risk-mark" title="ssh-tool saw risks in this command"><IconAlertTriangle size={11} /></span>{/if}
             {#if a.exit === "error"}<span class="exit err">err</span>
             {:else if a.exit === "ok"}<span class="exit ok">ok</span>{/if}

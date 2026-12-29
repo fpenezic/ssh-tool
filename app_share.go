@@ -128,6 +128,7 @@ func (a *App) requestGuestApproval(shareID, remoteIP, joinCode, fpWords string) 
 		a.shareApprMu.Lock()
 		delete(a.shareApprovals, id)
 		a.shareApprMu.Unlock()
+		EventsEmit("approval_closed", id)
 	}()
 
 	level, tabs := a.shareApprovalContext(shareID)

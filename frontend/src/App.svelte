@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { showHiddenIn } from "./lib/hiddenText";
   import { askOpen } from "./lib/askOpen";
   import { dismiss } from "./lib/dismiss";
   import { terminalSessionRow, treeSessions } from "./lib/treeSessions.svelte";
@@ -137,9 +138,11 @@
   let showShortcuts = $state(false);
   // Pending LLM provisioning-plan approval (mcp_plan_approval_request). Only
   // one is in flight at a time (commit_plan blocks until answered).
-  let planApproval = $state<PlanPreview | null>(null);
+  let planApprovals = $state<PlanPreview[]>([]);
+  const planApproval = $derived(planApprovals[0] ?? null);
   // Pending LLM gather_facts approval (mcp_facts_approval_request).
-  let factsApproval = $state<FactsApprovalRequest | null>(null);
+  let factsApprovals = $state<FactsApprovalRequest[]>([]);
+  const factsApproval = $derived(factsApprovals[0] ?? null);
 
   // Detached-window mode: the backend opens new top-level windows with
   // URL like "/?detached=<tabId>". When that param exists we render a
@@ -1043,7 +1046,8 @@
       "LLM wants to create connections",
       `Review ${cn} connection${cn === 1 ? "" : "s"} the LLM prepared before they are added.`,
     ).catch(() => {});
-    planApproval = data as PlanPreview;
+    // Queued: a newer plan waits instead of replacing the one being read.
+    planApprovals = [...planApprovals, showHiddenIn(data as PlanPreview)];
   });
 
   EventsOn("mcp_facts_approval_request", (data: any) => {
@@ -1054,7 +1058,14 @@
       "LLM wants to gather facts",
       `Review the ${n} host${n === 1 ? "" : "s"} and the facts before anything connects.`,
     ).catch(() => {});
-    factsApproval = data as FactsApprovalRequest;
+    factsApprovals = [...factsApprovals, showHiddenIn(data as FactsApprovalRequest)];
+  });
+  // Nobody waits for an answer any more (timed out, or answered elsewhere).
+  EventsOn("approval_closed", (id: any) => {
+    mcpApprovalStore.drop(id);
+    shareApprovalStore.drop(id);
+    planApprovals = planApprovals.filter((p) => p.approval_id !== id);
+    factsApprovals = factsApprovals.filter((f) => f.approval_id !== id);
   });
   // A run stored outside the dialog (gather_facts over MCP).
   EventsOn("fleet_facts_saved", (data: any) => {
@@ -1968,7 +1979,7 @@
       req={factsApproval}
       onRespond={async (approve, ids) => {
         const r = factsApproval!;
-        factsApproval = null;
+        factsApprovals = factsApprovals.slice(1);
         api.clearAttention().catch(() => {});
         await api.mcpFactsApprovalRespond(r.approval_id, approve, ids);
       }}
@@ -1982,7 +1993,7 @@
       preview={planApproval}
       onRespond={async (decision) => {
         const p = planApproval!;
-        planApproval = null;
+        planApprovals = planApprovals.slice(1);
         api.clearAttention().catch(() => {});
         await api.mcpApprovalRespond(p.approval_id, decision);
       }}
@@ -1991,6 +2002,8 @@
   {/if}
 
   {#if shareApprovalStore.pending}
+    <!-- Keyed: the next guest gets a dialog of its own, focus on Deny. -->
+    {#key shareApprovalStore.pending.approvalId}
     <ShareApprovalModal
       remoteIp={shareApprovalStore.pending.remoteIp}
       joinCode={shareApprovalStore.pending.joinCode}
@@ -2003,6 +2016,7 @@
         await api.shareApprovalRespond(a.approvalId, decision);
       }}
     />
+    {/key}
   {/if}
 
   {#if quitPromptCount !== null}

@@ -2,44 +2,20 @@
   import { confirmModal } from "./confirmModal.svelte.ts";
   import { clickOutside } from "./clickOutside";
   import { claimKeyboard } from "./paneFocus";
+  import { StrayClick } from "./strayClick";
 
   let okBtn = $state<HTMLButtonElement | null>(null);
   let cancelBtn = $state<HTMLButtonElement | undefined>();
   let modalEl = $state<HTMLDivElement | null>(null);
-  // The dialog often opens on a click (the unsaved prompt on a row), and
-  // the second click of a double-click would land on whatever button sits
-  // under the pointer - Discard included. That click carries detail 2 (the
-  // OS double-click interval decides, however long it is set), so the
-  // buttons that act take only a first click; keyboard activation has
-  // detail 0.
-  // Not enough on its own: a WebView may restart the count when the element
-  // under the pointer changes, and the OS interval can be long. So a click
-  // also counts only once the pointer has really moved since the dialog
-  // opened (a double-click's second press comes without moving), or a key
-  // was pressed. Cancel / Stay is always live.
-  let armed = false;
-  let origin: { x: number; y: number } | null = null;
-  function onMove(e: PointerEvent) {
-    if (armed) return;
-    if (!origin) { origin = { x: e.clientX, y: e.clientY }; return; }
-    if (Math.abs(e.clientX - origin.x) + Math.abs(e.clientY - origin.y) > 4) armed = true;
-  }
+  // The dialog often opens on a click (the unsaved prompt on a row): the
+  // buttons that act take no stray one. Cancel / Stay is always live.
+  const clicks = new StrayClick();
   // Esc answers Cancel / Stay wherever focus is: the click that opened
   // the dialog can leave it on an element behind the overlay, out of reach
   // of the dialog's own key handler.
   function onAnyKey(e: KeyboardEvent) {
-    armed = true;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); }
   }
-  // Touch and pen do not move a pointer before a tap: a press that comes
-  // half a second after the dialog opened is not the tail of the tap or
-  // double-tap that opened it.
-  let shownAt = 0;
-  function onDown(e: PointerEvent) {
-    if (e.pointerType !== "mouse" && Date.now() - shownAt >= 500) armed = true;
-  }
-  function single(e: MouseEvent): boolean { return e.detail <= 1 && armed; }
-
   // This component stays mounted and renders nothing until asked, so the
   // claim is tied to `pending` rather than to mounting. Returning the
   // release from the effect means it runs whenever pending flips back.
@@ -52,17 +28,12 @@
   // when it closes.
   $effect(() => {
     if (!confirmModal.pending) return;
-    armed = false;
-    origin = null;
-    shownAt = Date.now();
-    window.addEventListener("pointermove", onMove, true);
-    window.addEventListener("pointerdown", onDown, true);
+    const unwatch = clicks.watch();
     window.addEventListener("keydown", onAnyKey, true);
     const before = document.activeElement as HTMLElement | null;
     setTimeout(() => (confirmModal.pending?.focusCancel ? cancelBtn : okBtn)?.focus(), 0);
     return () => {
-      window.removeEventListener("pointermove", onMove, true);
-      window.removeEventListener("pointerdown", onDown, true);
+      unwatch();
       window.removeEventListener("keydown", onAnyKey, true);
       before?.focus?.();
     };
@@ -70,9 +41,9 @@
 
   // Keyboard activation (Enter on the button: detail 0) is never a stray
   // click, and the overlay's Enter passes no event.
-  function onConfirm(e?: MouseEvent) { if (!e || e.detail === 0 || single(e)) confirmModal.confirm(); }
+  function onConfirm(e?: MouseEvent) { if (!e || clicks.meant(e)) confirmModal.confirm(); }
   function onCancel()  { confirmModal.cancel(); }
-  function onAlt(e: MouseEvent) { if (e.detail === 0 || single(e)) confirmModal.alt(); }
+  function onAlt(e: MouseEvent) { if (clicks.meant(e)) confirmModal.alt(); }
 
   // Tab stays inside the dialog (it is modal: nothing behind it may take
   // focus or keys).

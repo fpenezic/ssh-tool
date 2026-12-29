@@ -12,6 +12,7 @@
   import { toast } from "./toast.svelte.ts";
   import { writeClipboard } from "./clipboard";
   import { EventsOn } from "./wailsRuntime";
+  import { showConfirm } from "./confirmModal.svelte.ts";
 
   interface Props {
     // Empty when the pane has no live session (controls disable).
@@ -66,6 +67,13 @@
   async function share(lvl: McpGrantLevel) {
     if (!sessionId) return;
     try {
+      if (!level && (await api.mcpSessionMarked(sessionId)) &&
+        !(await showConfirm({
+          title: "Share it all the same?",
+          message: "This connection is marked Sensitive (or disabled), so the LLM does not see it. Sharing this session overrides that for as long as the session is open.",
+          okLabel: "Share",
+          danger: true,
+        }))) return;
       await api.mcpShareSession(sessionId, lvl);
       level = lvl;
     } catch (e) { err = String((e as any)?.message ?? e); }

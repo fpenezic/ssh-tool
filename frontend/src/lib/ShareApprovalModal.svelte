@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { StrayClick } from "./strayClick";
   // A browser guest is waiting to join a shared session. Every connection gets
   // its own join code; the host allows only when the guest reads out the code
   // shown here, so a second holder of the link (a different code) is denied.
@@ -12,6 +14,11 @@
     onRespond: (decision: "allow" | "deny") => void | Promise<void>;
   }
   let { remoteIp, joinCode, level, queueLength, onRespond }: Props = $props();
+
+  // Only a click meant for this guest lets them in: the one before may just
+  // have been answered by a double-click.
+  const clicks = new StrayClick();
+  onMount(() => clicks.watch());
 
   const isControl = $derived(level === "control");
 
@@ -51,7 +58,7 @@
 
     <div class="actions">
       <button bind:this={denyBtn} class="deny" onclick={() => onRespond("deny")}>Deny</button>
-      <button class="allow" class:danger={isControl} onclick={() => onRespond("allow")}>
+      <button class="allow" class:danger={isControl} onclick={(e) => { if (clicks.meant(e)) void onRespond("allow"); }}>
         {isControl ? "Allow control" : "Allow"}
       </button>
     </div>

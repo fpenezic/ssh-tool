@@ -743,15 +743,22 @@
     const sids = ctxTargetSessions(tabId);
     tabSelection.clear();
     let ok = 0;
+    const marked: string[] = [];
     for (const sid of sids) {
       const sess = sessions.tabs.find((x) => x.sessionId === sid);
       // Only connected SSH sessions can be shared; skip the rest quietly
       // rather than failing the whole batch on one local shell.
       if (!sess || sess.status !== "connected" || sess.kind === "local" || sess.kind === "vnc") continue;
-      try { await api.mcpShareSession(sid, level); ok++; } catch { /* keep going */ }
+      try {
+        // One marked sensitive is shared on its own, where the app asks.
+        if (await api.mcpSessionMarked(sid)) { marked.push(sess.name); continue; }
+        await api.mcpShareSession(sid, level);
+        ok++;
+      } catch { /* keep going */ }
     }
+    if (marked.length) toast.info(`Not shared, marked Sensitive: ${marked.join(", ")}. Share it from its own pane if you mean to.`, 8000);
     if (ok > 0) toast.ok(`Shared ${ok} session${ok === 1 ? "" : "s"} with the LLM`);
-    else toast.err("No connected SSH session to share");
+    else if (!marked.length) toast.err("No connected SSH session to share");
   }
 
   // Drop selected ids for tabs that no longer exist (closed here, detached to

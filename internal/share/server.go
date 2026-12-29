@@ -533,7 +533,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, share *shareSe
 	go s.onChange()
 	gc.readPump() // blocks until the conn ends
 
-	// Teardown.
+	// Teardown. The hub too: a kill during the attach above ran before it.
+	s.hub.detachAll(gc)
 	s.detachConn(share, gc)
 	if s.audit.Detach != nil {
 		s.audit.Detach(share.info(), remoteIP, time.Since(gc.joinedAt))
@@ -648,9 +649,7 @@ func (s *Server) stopShare(shareID, reason string) {
 	delete(s.conns, shareID)
 	s.mu.Unlock()
 
-	for _, c := range conns {
-		c.kill(reason)
-	}
+	endAll(conns, reason)
 	if s.audit.Stop != nil {
 		s.audit.Stop(shareID)
 	}
@@ -662,11 +661,13 @@ func (s *Server) Kick(shareID, remoteIP string) {
 	s.mu.Lock()
 	conns := s.conns[shareID]
 	s.mu.Unlock()
+	var out []*guestConn
 	for _, c := range conns {
 		if c.remoteIP == remoteIP {
-			c.kill(ByeRevoked)
+			out = append(out, c)
 		}
 	}
+	endAll(out, ByeRevoked)
 	go s.onChange()
 }
 

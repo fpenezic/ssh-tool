@@ -436,6 +436,11 @@ func (a *App) sessionMarked(sessionID string) bool {
 	return target && err == nil
 }
 
+// McpSessionMarked reports whether the connection behind an open session is
+// marked sensitive or disabled, which sharing it by hand overrides: the app
+// asks before.
+func (a *App) McpSessionMarked(sessionID string) bool { return a.sessionMarked(sessionID) }
+
 // errAccessTaken ends a call whose access changed while it waited.
 var errAccessTaken = errors.New("the user took the access back meanwhile; nothing was done")
 
@@ -556,6 +561,7 @@ func (a *App) requestApproval(sessionID, sessionName, kind, command string, note
 		a.mcp.approvalsMu.Lock()
 		delete(a.mcp.approvals, id)
 		a.mcp.approvalsMu.Unlock()
+		EventsEmit("approval_closed", id)
 	}()
 
 	req := McpApprovalRequest{
@@ -613,6 +619,7 @@ func (a *App) requestPlanApproval(preview McpPlanPreview) mcpDecision {
 		a.mcp.approvalsMu.Lock()
 		delete(a.mcp.approvals, id)
 		a.mcp.approvalsMu.Unlock()
+		EventsEmit("approval_closed", id)
 	}()
 
 	EventsEmit("mcp_plan_approval_request", preview)

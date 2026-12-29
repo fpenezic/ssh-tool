@@ -53,6 +53,9 @@ type guestConn struct {
 	// replayed-scrollback query-response injection structurally impossible.
 	readyMu sync.Mutex
 	ready   map[string]bool
+	// revoked is set the moment the host ends this guest, before any network
+	// work: its input is dropped from there on.
+	revoked atomic.Bool
 
 	killOnce sync.Once
 	// slow is set once an overflow has scheduled the slow-kill.
@@ -220,7 +223,8 @@ func (c *guestConn) handleInput(in *Input) error {
 		return errClose
 	}
 	// 3. READY GATE. Input before the guest acknowledged the snapshot is
-	//    dropped - this blocks replayed-scrollback query-response injection.
+	//    dropped. The page itself holds back its terminal's answers to old
+	//    output (GuestTerminal.svelte): here they look like keys.
 	if !c.isReady(in.Sid) {
 		return nil
 	}
@@ -238,6 +242,9 @@ func (c *guestConn) handleInput(in *Input) error {
 	}
 	if c.auditInput != nil {
 		c.auditInput(c.share.info(), c.remoteIP, realID, data)
+	}
+	if c.revoked.Load() {
+		return nil // stopped or kicked meanwhile; kill closes the socket
 	}
 	return sess.Write(data)
 }
@@ -267,6 +274,7 @@ func (c *guestConn) violation(reason string) {
 // kill tears the connection down exactly once: send bye, detach from every
 // session, cancel the context so both pumps exit, close the ws.
 func (c *guestConn) kill(reason string) {
+	c.revoked.Store(true)
 	c.killOnce.Do(func() {
 		if c.ws != nil {
 			// Best-effort bye; the guest may already be gone.
@@ -282,6 +290,21 @@ func (c *guestConn) kill(reason string) {
 			_ = c.ws.Close(byeStatus(reason), reason)
 		}
 	})
+}
+
+// endAll cuts every guest off first and closes the sockets side by side: a
+// goodbye to a guest that does not read takes seconds, and the next one must
+// not go on typing meanwhile.
+func endAll(conns []*guestConn, reason string) {
+	for _, c := range conns {
+		c.revoked.Store(true)
+		c.hub.detachAll(c)
+	}
+	var wg sync.WaitGroup
+	for _, c := range conns {
+		wg.Go(func() { c.kill(reason) })
+	}
+	wg.Wait()
 }
 
 // byeStatus maps a bye reason to a websocket close code so the guest can render
