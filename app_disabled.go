@@ -56,6 +56,7 @@ func (a *App) DynamicEntrySetDisabled(entryID string, disabled bool) error {
 	if err := a.db.SetDynamicEntryDisabled(e.FolderID, e.ExternalID, disabled); err != nil {
 		return err
 	}
+	a.dynOff.Store([2]string{e.FolderID, e.ExternalID}, disabled)
 	a.mcpSweepGrants()
 	action := "dynamic.enable"
 	if disabled {

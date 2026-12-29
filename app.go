@@ -135,7 +135,8 @@ type App struct {
 	// in this run stands for. An open session keeps the id when the host's row is
 	// gone (standsFor). dynMade: the connection a host became when its folder was
 	// turned into an ordinary one.
-	dynSeen, dynMade sync.Map
+	// dynOff: hosts the user disabled or enabled in this run.
+	dynSeen, dynMade, dynOff sync.Map
 
 	// mcp holds the MCP bridge state (per-session grants + pending command
 	// approvals). See app_mcp.go. Nil-safe: initialised in initialise().
@@ -1235,6 +1236,7 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 	}
 	for ext, id := range stands { // for the sessions open on them
 		a.dynMade.Store([2]string{folderID, ext}, id)
+		a.dynOff.Delete([2]string{folderID, ext}) // the connection has the setting now
 	}
 	go a.rematerialiseCatalogs() // a catalog's jump host may have been one of them
 	done = true

@@ -888,6 +888,14 @@ func plainSpaces(s string) string {
 	}, s)
 }
 
+// MyOpenTxProbe is what MySQL and MariaDB refuse (MyOpenTxError) while a
+// transaction is open, the only way to ask any login has. It changes nothing
+// but the next transaction, so use it on a session that is done.
+const (
+	MyOpenTxProbe = "SET TRANSACTION READ WRITE"
+	MyOpenTxError = "ERROR 1568"
+)
+
 // IsTxControl reports a statement that opens or ends a transaction
 // (BEGIN, START, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE, ABORT). On
 // Oracle BEGIN opens a PL/SQL block. On SQL Server only BEGIN TRAN
