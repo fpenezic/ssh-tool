@@ -23,6 +23,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -287,24 +288,11 @@ type request struct {
 	host, user string
 	port       uint16
 
-	// The connection the first channel went to. A forward that stays open must
-	// not end up at another one that got the name meanwhile.
-	mu    sync.Mutex
-	entry *Entry
-}
-
-// target is the connection the name stands for.
-func (r *request) target(find func(string) (Entry, error)) (Entry, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.entry == nil {
-		e, err := find(r.host)
-		if err != nil {
-			return Entry{}, err
-		}
-		r.entry = &e
-	}
-	return *r.entry, nil
+	// What the name stood for when ssh started, or why for nothing. All of its
+	// channels go there: a forward that stays open must not end up at another
+	// connection that got the name meanwhile.
+	entry Entry
+	err   error
 }
 
 var errShellGone = errors.New("this shell no longer belongs to the app, open a new local shell")
@@ -336,6 +324,9 @@ func (m *Manager) greeted(c net.Conn) (*Shell, *request, error) {
 		return nil, nil, errors.New("this works only in the local shell itself, not from another terminal")
 	}
 	r := &request{host: f[2]}
+	m.mu.Lock()
+	r.entry, r.err = m.names.find(r.host)
+	m.mu.Unlock()
 	if p, err := strconv.ParseUint(f[3], 10, 16); err == nil && p != defaultPort {
 		r.port = uint16(p)
 	}
@@ -445,12 +436,29 @@ func (m *Manager) forward(ctx context.Context, sh *Shell, to *request, nc ssh.Ne
 	both.Wait()
 }
 
+// current is e as the tree has it, by its id. fresh reads the tree first, which
+// is otherwise up to namesEvery old. An entry that is gone stays as it was:
+// Check refuses it.
+func (m *Manager) current(e Entry, fresh bool) (Entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if fresh {
+		if err := m.followLocked(); err != nil {
+			return e, err
+		}
+	}
+	if now, ok := m.names.entries[e.ID]; ok {
+		return now, nil
+	}
+	return e, nil
+}
+
 func (m *Manager) open(ctx context.Context, sh *Shell, to *request, kind string, extra []byte) (Entry, ssh.Channel, <-chan *ssh.Request, func(), error) {
-	e, err := to.target(func(host string) (Entry, error) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		return m.names.find(host)
-	})
+	if to.err != nil {
+		return to.entry, nil, nil, nil, to.err
+	}
+	// By the name it has now, when a forward opens a channel much later.
+	e, err := m.current(to.entry, false)
 	if err != nil {
 		return e, nil, nil, nil, err
 	}
@@ -475,6 +483,15 @@ func (m *Manager) open(ctx context.Context, sh *Shell, to *request, kind string,
 		// A yes is for what was asked about: look again after the wait.
 		if waited, err = m.backend.Ask(ctx, sh, e, r); err != nil {
 			return e, nil, nil, nil, err
+		}
+		if waited {
+			now, err := m.current(e, true)
+			if err != nil {
+				return e, nil, nil, nil, err
+			}
+			if now.Name != e.Name || !slices.Equal(now.Folders, e.Folders) {
+				return e, nil, nil, nil, fmt.Errorf("%s was renamed or moved while the question was open, run the command again", e.Name)
+			}
 		}
 	}
 	key := strings.Join([]string{e.ID, r.Key, to.user, strconv.Itoa(int(to.port))}, "\x00")

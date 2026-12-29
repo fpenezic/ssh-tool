@@ -155,6 +155,8 @@ type fakeApp struct {
 	route   string
 	ask     func(Route) bool
 	dialing func(context.Context) error
+	asked   []string // name and route of each question
+	dialled []string // ids
 }
 
 func (f *fakeApp) Entries() ([]Entry, error) {
@@ -173,9 +175,12 @@ func (f *fakeApp) Check(e Entry) error {
 	return nil
 }
 
-func (f *fakeApp) Ask(_ context.Context, _ *Shell, _ Entry, r Route) (bool, error) {
+func (f *fakeApp) Ask(_ context.Context, _ *Shell, e Entry, r Route) (bool, error) {
 	f.mu.Lock()
 	ask := f.ask
+	if ask != nil {
+		f.asked = append(f.asked, e.Name+"|"+r.Key)
+	}
 	f.mu.Unlock()
 	if ask != nil {
 		return ask(r), nil
@@ -183,8 +188,9 @@ func (f *fakeApp) Ask(_ context.Context, _ *Shell, _ Entry, r Route) (bool, erro
 	return false, nil
 }
 
-func (f *fakeApp) Dial(ctx context.Context, _ Entry, _ Route, user string, port uint16) (Conn, error) {
+func (f *fakeApp) Dial(ctx context.Context, e Entry, _ Route, user string, port uint16) (Conn, error) {
 	f.mu.Lock()
+	f.dialled = append(f.dialled, e.ID)
 	f.ports = append(f.ports, port)
 	f.mu.Unlock()
 	if f.dialing != nil {
@@ -1003,13 +1009,86 @@ func TestLooksAgainAfterAsking(t *testing.T) {
 	}
 }
 
+// rename gives the tree other entries; the shells hear of it at once.
+func (r *rig) rename(follow bool, entries ...Entry) {
+	r.app.mu.Lock()
+	r.app.entries = entries
+	r.app.mu.Unlock()
+	if follow {
+		r.m.mu.Lock()
+		defer r.m.mu.Unlock()
+		if err := r.m.followLocked(); err != nil {
+			r.Error(err)
+		}
+	}
+}
+
+// A forward belongs to the connection its name stood for when ssh started,
+// also when nothing went through it until another one got the name.
 func TestForwardStaysWithItsConnection(t *testing.T) {
-	to := &request{host: "app1"}
-	was := func(string) (Entry, error) { return Entry{ID: "old"}, nil }
-	now := func(string) (Entry, error) { return Entry{ID: "new"}, nil }
-	_, _ = to.target(was)
-	if e, _ := to.target(now); e.ID != "old" {
-		t.Errorf("moved to %s", e.ID)
+	r := newRig(t, 10)
+	done := make(chan result, 1)
+	go func() {
+		done <- r.sh("ssh -N -L ./fwd:10.0.0.9:22 app1 & p=$!; while [ ! -e over ]; do sleep 0.1; done; kill $p")
+	}()
+	defer func() {
+		_ = os.WriteFile(filepath.Join(r.dir, "over"), nil, 0o600)
+		<-done
+	}()
+	sock := filepath.Join(r.dir, "fwd")
+	for i := 0; ; i++ {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		if i > 200 {
+			t.Fatal("the forward does not listen")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	r.rename(true, Entry{ID: "1", Name: "app-old"}, Entry{ID: "9", Name: "app1"})
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	_, _ = io.WriteString(c, "x")
+	_, _ = c.Read(make([]byte, 1))
+	r.app.mu.Lock()
+	defer r.app.mu.Unlock()
+	if fmt.Sprint(r.app.dialled) != "[1]" {
+		t.Errorf("went to %v, want 1", r.app.dialled)
+	}
+}
+
+// A yes is for the name that was shown: a connection renamed while the
+// question was open is not opened by it, and is never asked about under its
+// old name.
+func TestRenamedWhileAsking(t *testing.T) {
+	r := newRig(t, 10)
+	yes := map[string]bool{}
+	r.app.ask = func(rt Route) bool {
+		if yes[rt.Key] {
+			return false
+		}
+		yes[rt.Key] = true
+		if len(yes) == 1 {
+			r.rename(false, Entry{ID: "1", Name: "production"})
+			r.app.mu.Lock()
+			r.app.route = "edited"
+			r.app.mu.Unlock()
+		}
+		return true
+	}
+	if got := r.sh("ssh app1 'echo a'"); got.out != "" || !strings.Contains(got.err, "renamed") {
+		t.Errorf("%+v", got)
+	}
+	r.want(r.sh("ssh production 'echo b'"), "b\n", 0)
+	if fmt.Sprintf("%q", r.app.asked[:2]) != `["app1|" "production|edited"]` {
+		t.Errorf("asked about %q", r.app.asked)
+	}
+	if fmt.Sprint(r.app.dialled) != "[1]" {
+		t.Errorf("dialled %v", r.app.dialled)
 	}
 }
 
