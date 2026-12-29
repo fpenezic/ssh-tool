@@ -444,8 +444,15 @@ func Build(
 		}
 		referenced := map[string]bool{}
 		collectAuthRef := func(s store.InheritableSettings) {
-			if s.AuthRef != nil && *s.AuthRef != "" {
-				referenced[*s.AuthRef] = true
+			// Every reference the importer remaps (remapAuthRefInSettings).
+			refs := []*string{s.AuthRef, s.OTPRef, s.KafkaCredentialRef, s.DbCredentialRef}
+			for _, t := range s.DbTargets {
+				refs = append(refs, t.CredentialRef)
+			}
+			for _, r := range refs {
+				if r != nil && *r != "" {
+					referenced[*r] = true
+				}
 			}
 			// A jump chain's hops carry their own logins; the importer
 			// remaps them (remapJumpChain), so they must be in the archive
