@@ -1,10 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -394,7 +398,7 @@ func (a *App) normalizeJumpConnection(raw string) (string, error) {
 		return raw, nil
 	}
 	if _, _, ok := resolver.ParseDynRef(raw); ok {
-		return raw, nil
+		return raw, a.jumpRefRefusal(raw)
 	}
 	if rest, ok := strings.CutPrefix(raw, "dyn:"); ok {
 		entryID := rest
@@ -405,16 +409,102 @@ func (a *App) normalizeJumpConnection(raw string) (string, error) {
 		if err != nil || e == nil || e.ExternalID == "" {
 			return "", fmt.Errorf("no inventory host %q", raw)
 		}
-		return resolver.DynRef(e.FolderID, e.ExternalID), nil
+		ref := resolver.DynRef(e.FolderID, e.ExternalID)
+		return ref, a.jumpRefRefusal(ref)
 	}
 	if c, err := a.db.GetConnection(raw); err != nil || c == nil {
 		return "", fmt.Errorf("no connection with id %q for jump_connection", raw)
-	} else if a.isSensitive(c) {
-		// A hop spends the bastion's credentials just as connecting to it
-		// does, and connect refuses a sensitive connection.
-		return "", errSensitiveConn
 	}
-	return raw, nil
+	return raw, a.jumpRefRefusal(raw)
+}
+
+// jumpRefRefusal says why ref (a saved id or an inventory reference) may not
+// be a jump host the LLM sets: it, or a hop on the way to it, is off limits.
+// A hop spends the bastion's credentials just as connecting to it does.
+func (a *App) jumpRefRefusal(ref string) error {
+	folders, err := a.db.ListFolders()
+	if err != nil {
+		return err
+	}
+	if fid, _, ok := resolver.ParseDynRef(ref); ok && folderSensitive(fid, folders) {
+		return errSensitiveConn // also a host that is not listed now
+	}
+	_, chain, err := a.chainSensitive(store.Connection{Overrides: store.InheritableSettings{JumpHost: jumpConnOverride(ref)}}, folders)
+	if chain {
+		return errSensitiveConn
+	}
+	if err != nil {
+		if _, _, ok := resolver.ParseDynRef(ref); ok {
+			return nil // not in the last refresh: the preview says so
+		}
+		return fmt.Errorf("jump_connection %q: %w", ref, err)
+	}
+	return nil
+}
+
+// planOffLimits refuses a plan that touches what is off limits to the LLM.
+// Asked when the plan is committed and again once the user approved it: a mark
+// may have been set since.
+func (a *App) planOffLimits(p *mcpPlan) error {
+	for _, fs := range p.folderSettings {
+		if a.folderTouchesSensitive(fs.FolderID) {
+			return errSensitiveFolder
+		}
+	}
+	for _, ef := range p.editFolders {
+		if a.folderTouchesSensitive(ef.FolderID) {
+			return errSensitiveFolder
+		}
+	}
+	conns := []string{}
+	jumps := []string{}
+	for _, f := range p.folders {
+		if f.Settings != nil {
+			jumps = append(jumps, f.Settings.JumpConnection)
+		}
+	}
+	for _, fs := range p.folderSettings {
+		jumps = append(jumps, fs.Settings.JumpConnection)
+	}
+	for _, c := range p.conns {
+		jumps = append(jumps, c.JumpConn)
+	}
+	for _, e := range p.editConns {
+		conns = append(conns, e.ConnID)
+		if jh := e.SetSettings.JumpHost; jh != nil && jh.Chain != nil && jh.Chain.ConnectionID != nil {
+			jumps = append(jumps, *jh.Chain.ConnectionID)
+		}
+	}
+	for _, fw := range p.forwards {
+		conns = append(conns, fw.Conn.Existing)
+	}
+	for _, bm := range p.bookmarks {
+		if bm.Forward.Existing == "" {
+			continue
+		}
+		fw, err := a.db.GetPortForward(bm.Forward.Existing)
+		if err != nil || fw == nil {
+			return fmt.Errorf("no forward with id %q; one from this plan needs its tmp: prefix", bm.Forward.Existing)
+		}
+		conns = append(conns, fw.ConnectionID)
+	}
+	for _, id := range conns {
+		if id == "" {
+			continue
+		}
+		if err := a.llmSensitiveRefusal(id); errors.Is(err, errSensitiveTarget) {
+			return errSensitiveConn
+		}
+	}
+	for _, ref := range jumps {
+		if ref == "" || strings.HasPrefix(ref, "tmp:") {
+			continue
+		}
+		if err := a.jumpRefRefusal(ref); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // planJumpLabel names a jump_connection for the plan preview: the staged or
@@ -667,6 +757,11 @@ func (a *App) planSetBookmarks(forward string, bookmarks []store.ProxyBookmark) 
 	}
 	a.mcp.planMu.Lock()
 	defer a.mcp.planMu.Unlock()
+	if ref.Existing != "" {
+		if err := a.planOffLimits(&mcpPlan{bookmarks: []planBookmarks{{Forward: ref}}}); err != nil {
+			return err
+		}
+	}
 	p := a.getOrInitPlan()
 	p.bookmarks = append(p.bookmarks, planBookmarks{Forward: ref, Bookmarks: bookmarks})
 	return nil
@@ -1047,6 +1142,13 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 		return "UNKNOWN folder"
 	}
 
+	jumpText := func(j *planJump, ctx string) string {
+		if j.AuthRef == "" {
+			return jumpLabel(j) + " (signs in with the credential of the server behind it)"
+		}
+		return jumpLabel(j) + " (cred: " + credLabel(j.AuthRef, ctx) + ")"
+	}
+
 	// settingsLines renders a folder-settings block into human-readable lines,
 	// resolving credentials + network profiles to NAMES (never secrets).
 	settingsLines := func(s folderSettingsInput, ctx string) []string {
@@ -1058,14 +1160,7 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 			out = append(out, fmt.Sprintf("port: %d", s.Port))
 		}
 		if s.JumpHost != "" {
-			via := s.JumpHost
-			if s.JumpUser != "" {
-				via = s.JumpUser + "@" + via
-			}
-			if s.JumpAuthRef != "" {
-				via += " (cred: " + credLabel(s.JumpAuthRef, ctx+" jump") + ")"
-			}
-			out = append(out, "via "+via)
+			out = append(out, "via "+jumpText(&planJump{Host: s.JumpHost, Port: s.JumpPort, User: s.JumpUser, AuthRef: s.JumpAuthRef}, ctx+" jump"))
 		}
 		if s.JumpConnection != "" {
 			out = append(out, "via "+a.planJumpLabel(p, s.JumpConnection))
@@ -1156,7 +1251,14 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 			}
 			return fmt.Sprintf("%s:%d -> %s:%d", la, fw.LocalPort, fw.RemoteHost, fw.RemotePort)
 		default: // remote
-			return fmt.Sprintf("remote :%d -> %s:%d", fw.RemotePort, fw.RemoteHost, fw.RemotePort)
+			la, port := cmp.Or(fw.LocalAddr, "127.0.0.1"), "(auto port)"
+			if fw.LocalPort != 0 {
+				port = fmt.Sprintf(":%d", fw.LocalPort)
+			}
+			if ip := net.ParseIP(la); la != "localhost" && (ip == nil || !ip.IsLoopback()) {
+				warn(fmt.Sprintf("a remote forward listens on %s of the server, so other machines may reach %s:%d through it", la, fw.RemoteHost, fw.RemotePort))
+			}
+			return fmt.Sprintf("server %s%s -> %s:%d (reached from this computer)", la, port, fw.RemoteHost, fw.RemotePort)
 		}
 	}
 	renderForwards := func(list []planForward) []McpPlanForwardPreview {
@@ -1186,13 +1288,7 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 		}
 		via := ""
 		if c.Jump != nil {
-			via = c.Jump.Host
-			if c.Jump.User != "" {
-				via = c.Jump.User + "@" + via
-			}
-			if c.Jump.AuthRef != "" {
-				via += " (cred: " + credLabel(c.Jump.AuthRef, "jump host") + ")"
-			}
+			via = jumpText(c.Jump, "jump host")
 		}
 		if c.JumpConn != "" {
 			via = a.planJumpLabel(p, c.JumpConn)
@@ -1229,6 +1325,33 @@ func (a *App) buildPlanPreview(p *mcpPlan) McpPlanPreview {
 		}
 		pv.Connections = append(pv.Connections, McpPlanConnPreview{
 			Name: label, Forwards: renderForwards(list),
+		})
+	}
+
+	// Bookmarks of a forward that exists: the whole list is replaced.
+	for _, bm := range p.bookmarks {
+		if bm.Forward.Existing == "" {
+			continue
+		}
+		fw, err := a.db.GetPortForward(bm.Forward.Existing)
+		if err != nil {
+			warn("bookmarks for a forward that no longer exists (" + bm.Forward.Existing + ")")
+			continue
+		}
+		list := func(bs []store.ProxyBookmark) string {
+			if len(bs) == 0 {
+				return "(none)"
+			}
+			out := make([]string, len(bs))
+			for i, b := range bs {
+				out[i] = b.Name + " = " + b.URL
+			}
+			return strings.Join(out, ", ")
+		}
+		pv.Edits = append(pv.Edits, McpPlanEditPreview{
+			Kind:    "connection",
+			Target:  cmp.Or(a.connectionLabel(fw.ConnectionID), fw.ConnectionID),
+			Changes: []string{fmt.Sprintf("bookmarks of forward %q: %s -> %s", cmp.Or(fw.Description, fw.Kind), list(fw.Bookmarks), list(bm.Bookmarks))},
 		})
 	}
 
@@ -1881,8 +2004,6 @@ func (a *App) validatePlanRefs(p *mcpPlan) error {
 		if fw.Conn.Existing != "" {
 			if c, err := a.db.GetConnection(fw.Conn.Existing); err != nil || c == nil {
 				return fmt.Errorf("a %s forward references unknown connection id %q", fw.Kind, fw.Conn.Existing)
-			} else if a.isSensitive(c) {
-				return errSensitiveConn
 			}
 		}
 	}
@@ -1894,7 +2015,7 @@ func (a *App) validatePlanRefs(p *mcpPlan) error {
 			return fmt.Errorf("bookmarks reference an empty forward")
 		}
 	}
-	return nil
+	return a.planOffLimits(p)
 }
 
 // writePlan resolves temp ids to real ids in dependency order and inserts
@@ -1908,21 +2029,34 @@ func (a *App) writePlan(p *mcpPlan) (string, error) {
 	// transaction: the store runs on one connection, so a read inside the
 	// transaction would wait forever for the connection the tx holds.
 	mergedFolderSettings := map[string]store.InheritableSettings{}
-	// Re-checked at commit: the user may have marked something sensitive
-	// since the change was staged.
-	for _, fs := range p.folderSettings {
-		if a.folderTouchesSensitive(fs.FolderID) {
-			return "", errSensitiveFolder
-		}
+	if err := a.planOffLimits(p); err != nil {
+		return "", err
 	}
-	for _, ef := range p.editFolders {
-		if a.folderTouchesSensitive(ef.FolderID) {
-			return "", errSensitiveFolder
-		}
-	}
+	// Read before for the same reason: the icon a one-field edit keeps, and
+	// which bookmarks of a forward stand in the tree.
+	iconNow := map[string]store.Connection{}
 	for _, e := range p.editConns {
-		if c, err := a.db.GetConnection(e.ConnID); err == nil && c != nil && a.isSensitive(c) {
-			return "", errSensitiveConn
+		if e.Icon == nil && e.IconColor == nil {
+			continue
+		}
+		c, err := a.db.GetConnection(e.ConnID)
+		if err != nil {
+			return "", fmt.Errorf("read the icon of %q: %w", e.ConnID, err)
+		}
+		iconNow[e.ConnID] = *c
+	}
+	for i, bm := range p.bookmarks {
+		if bm.Forward.Existing == "" {
+			continue
+		}
+		fw, err := a.db.GetPortForward(bm.Forward.Existing)
+		if err != nil {
+			return "", fmt.Errorf("read forward %q: %w", bm.Forward.Existing, err)
+		}
+		for j, b := range bm.Bookmarks {
+			p.bookmarks[i].Bookmarks[j].InTree = slices.ContainsFunc(fw.Bookmarks, func(o store.ProxyBookmark) bool {
+				return o.InTree && o.Name == b.Name && o.URL == b.URL
+			})
 		}
 	}
 	for _, fs := range p.folderSettings {
@@ -2207,12 +2341,9 @@ func (a *App) writePlan(p *mcpPlan) (string, error) {
 				// only one of them has to carry the other's current value
 				// through - otherwise changing just the colour would silently
 				// drop the icon it was meant to colour.
-				name, color, hasImage := "", "", false
-				if cur, err := a.db.GetConnection(e.ConnID); err == nil {
-					name = strDeref(cur.IconName, "")
-					color = strDeref(cur.IconColor, "")
-					hasImage = cur.IconImageID != nil && *cur.IconImageID != ""
-				}
+				cur := iconNow[e.ConnID] // not read here: the tx has the only connection
+				name, color := strDeref(cur.IconName, ""), strDeref(cur.IconColor, "")
+				hasImage := strDeref(cur.IconImageID, "") != ""
 				if e.Icon != nil {
 					name = *e.Icon
 				}

@@ -983,6 +983,11 @@ func (a *App) sensitiveState(connectionID string) (target, chain bool, err error
 		}
 		conn = *c
 	}
+	return a.chainSensitive(conn, folders)
+}
+
+// chainSensitive is sensitiveState for a connection already read.
+func (a *App) chainSensitive(conn store.Connection, folders []store.Folder) (target, chain bool, err error) {
 	base := resolver.DBLookup(a.db)
 	lookup := func(id string) (*store.Connection, error) {
 		c, err := base(id)
