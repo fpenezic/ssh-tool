@@ -222,6 +222,9 @@ func decrypt(key []byte, item vaultItem) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(nonce) != aead.NonceSize() { // Open panics on one
+		return nil, fmt.Errorf("%w: nonce of %d bytes", ErrCorrupt, len(nonce))
+	}
 	pt, err := aead.Open(nil, nonce, ct, nil)
 	if err != nil {
 		return nil, ErrWrongPassphrase

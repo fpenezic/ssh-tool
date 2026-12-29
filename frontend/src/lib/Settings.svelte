@@ -3363,11 +3363,13 @@
     lockNotice = null;
     try {
       const warning = await api.vaultLock(true);
-      lockNotice = warning || "Vault locked.";
+      // The notice is gone with the unlocked view.
+      if (warning) toast.err(warning);
+      lockNotice = "Vault locked.";
       vaultState.markLocked();
       // Tell the rest of the app so VaultGate re-prompts.
       window.dispatchEvent(new CustomEvent("vault-lock-now"));
-      if (!warning) setTimeout(() => { lockNotice = null; }, 2500);
+      setTimeout(() => { lockNotice = null; }, 2500);
     } catch (e: any) {
       lockNotice = `Lock failed: ${errMsg(e)}`;
     } finally {
@@ -3809,10 +3811,10 @@
         // The backup is from before the vault passphrase was changed.
         if (errMsg(e) !== "current passphrase needed") throw e;
         const now = await showPrompt(
-          "This backup has another passphrase than your vault has now. Enter the vault's current passphrase too: the safety copy of the current state is sealed with it.",
-          { password: true },
+          "This backup has another passphrase than your vault has now. Enter the vault's current passphrase too: the safety copy of the current state is sealed with it. If you do not have it, leave this empty: the safety copy then opens with the backup's passphrase, but the passwords and keys in it stay locked with the current one.",
+          { password: true, allowEmpty: true },
         );
-        if (!now) {
+        if (now === null) {
           backupError = "Restore cancelled.";
           return;
         }

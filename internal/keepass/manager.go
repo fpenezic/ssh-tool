@@ -296,24 +296,28 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	m.mu.Lock()
 	cur, have := m.open[kdb.ID]
 	gen, dgen := m.gen, m.dbGen[kdb.ID]
+	m.mu.Unlock()
+	reuse := func(fresh Freshness) (*openState, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err := m.current(kdb.ID, gen, dgen); err != nil {
+			return nil, err
+		}
+		return m.relabel(kdb.ID, cur, fresh), nil
+	}
 	if have && !force {
+		// A local file saved since is read again: an entry deleted there must
+		// not go on signing in. Out of reach (a stick pulled out), the open
+		// copy serves on, marked stale. Looked at without m.mu: a network
+		// drive can take its time.
 		if kdb.Source == store.KeepassLocal {
-			// Saved since, it is read again: an entry deleted there must not
-			// go on signing in. Out of reach (a stick pulled out), the open
-			// copy serves on, marked stale.
 			if cur.unchanged(kdb.Path) {
-				st := m.relabel(kdb.ID, cur, FreshLocal)
-				m.mu.Unlock()
-				return st, nil
+				return reuse(FreshLocal)
 			}
 		} else if time.Since(cur.openedAt) < staleAfter {
-			st := m.relabel(kdb.ID, cur, FreshCached)
-			m.mu.Unlock()
-			return st, nil
+			return reuse(FreshCached)
 		}
-		// Stale: fall through to a freshness re-check.
 	}
-	m.mu.Unlock()
 
 	still := func() error {
 		m.mu.Lock()
@@ -328,12 +332,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		// If a re-check failed but we still hold a decrypted copy, keep serving
 		// it and mark it stale rather than breaking an in-flight connect.
 		if have {
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			if err := m.current(kdb.ID, gen, dgen); err != nil {
-				return nil, err
-			}
-			return m.relabel(kdb.ID, cur, FreshStale), nil
+			return reuse(FreshStale)
 		}
 		return nil, err
 	}
@@ -343,6 +342,20 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		return nil, err
 	}
 	db, err := Open(got.raw, keyFile, master)
+	if kdb.Source == store.KeepassLocal && have && !force {
+		// Perhaps caught while it is being saved. Not for good, though: one
+		// that stays unreadable, or has another password now, is reported.
+		for try := 0; try < 3 && err != nil; try++ {
+			time.Sleep(savePause)
+			if again, lerr := m.loadBytes(kdb, false, still); lerr == nil {
+				got = again
+				db, err = Open(got.raw, keyFile, master)
+			}
+		}
+		if err != nil && time.Since(got.file.ModTime()) < 30*time.Second {
+			return reuse(FreshStale)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -366,6 +379,9 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	m.open[kdb.ID] = st
 	return st, nil
 }
+
+// savePause is how long a local file that does not open is given to be saved.
+const savePause = 300 * time.Millisecond
 
 // loaded is what loadBytes found.
 type loaded struct {

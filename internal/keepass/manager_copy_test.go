@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 )
@@ -124,4 +125,42 @@ func TestLocalFileIsReadAgainWhenSaved(t *testing.T) {
 	}
 	ref.EntryUUID = uuid2
 	look("pw2", FreshLocal)
+}
+
+// A file caught while it is being saved does not fail the login; one that stays
+// unreadable does.
+func TestLocalFileCaughtHalfSaved(t *testing.T) {
+	blob, uuid := smallKDBX(t, "m", "pw")
+	path := filepath.Join(t.TempDir(), "db.kdbx")
+	write := func(b []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(blob)
+	m, db := newManagerForTest(t, &fakeSecrets{unlocked: true, master: "m"}, &countingFetcher{})
+	kdb, err := db.CreateKeepassDatabase(store.KeepassDatabase{Name: "l", Source: store.KeepassLocal, Path: path, MasterRef: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}
+	if _, _, err := m.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	write(blob[:len(blob)/2])
+	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshStale || err != nil {
+		t.Errorf("half saved: %q %q %v", s, fresh, err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Resolve(ref); err == nil {
+		t.Error("a file that stays unreadable is not reported")
+	}
+	write(blob)
+	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {
+		t.Errorf("saved: %q %q %v", s, fresh, err)
+	}
 }

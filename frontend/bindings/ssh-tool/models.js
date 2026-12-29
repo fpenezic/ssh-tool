@@ -678,6 +678,15 @@ export class BackupRestoreInput {
              */
             this["current_passphrase"] = "";
         }
+        if (!("current_unknown" in $$source)) {
+            /**
+             * CurrentUnknown goes on without it (forgotten, or a damaged vault file): the
+             * safety copy is then sealed with Passphrase.
+             * @member
+             * @type {boolean}
+             */
+            this["current_unknown"] = false;
+        }
 
         Object.assign(this, $$source);
     }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -96,9 +97,7 @@ func TestLivePullNextToSaves(t *testing.T) {
 		for i := 0; ; i++ {
 			select {
 			case <-stop:
-				// One more, surely after the pull.
-				_, err := a.credSvc.Create(creds.CreateInput{Kind: "password", Name: "last", Password: "s"})
-				saved <- err
+				saved <- nil
 				return
 			default:
 			}
@@ -119,8 +118,11 @@ func TestLivePullNextToSaves(t *testing.T) {
 	if res.VaultRestartNeeded {
 		t.Fatal("the vault was not merged")
 	}
-	if !a.syncDirty() {
-		t.Error("what was saved meanwhile is taken for synced")
+	// The baseline is what was pulled, without what was saved since.
+	stamp := a.syncPushedFingerprint()
+	kinds := creds.SyncFingerprintKinds(stamp[strings.LastIndex(stamp, syncStampVaultPart)+len(syncStampVaultPart):])
+	if !strings.HasPrefix(kinds["cred"], "30:") {
+		t.Errorf("taken for synced: %q", kinds["cred"])
 	}
 	disk, err := creds.UnlockVault(creds.DefaultPath(), "master")
 	if err != nil {
@@ -182,6 +184,16 @@ func TestRestoreAsksForThePresentPassphrase(t *testing.T) {
 	in.CurrentPassphrase = "master"
 	if err := a.BackupsRestore(in); err == nil {
 		t.Error("the old one passed for the present one")
+	}
+	if err := a.BackupsRestore(BackupRestoreInput{SrcPath: made.Path, Passphrase: "master", CurrentUnknown: true}); err != nil {
+		t.Errorf("without knowing it: %v", err)
+	}
+	unknown, _ := filepath.Glob(filepath.Join(backup.DefaultDir(store.DataDir()), "pre-restore-*"))
+	if len(unknown) != 1 || backup.Opens(unknown[0], "master") != nil {
+		t.Errorf("its safety copy: %v", unknown)
+	}
+	for _, f := range unknown { // the name goes by the second
+		_ = os.Remove(f)
 	}
 	in.CurrentPassphrase = "next"
 	if err := a.BackupsRestore(in); err != nil {

@@ -2612,6 +2612,9 @@ type BackupRestoreInput struct {
 	// CurrentPassphrase is the vault's present one, for the safety copy; only
 	// needed when Passphrase is not that one (errCurrentPassphrase).
 	CurrentPassphrase string `json:"current_passphrase"`
+	// CurrentUnknown goes on without it (forgotten, or a damaged vault file): the
+	// safety copy is then sealed with Passphrase.
+	CurrentUnknown bool `json:"current_unknown"`
 }
 
 // errCurrentPassphrase: the frontend knows it by its text and asks.
@@ -2650,7 +2653,10 @@ func (a *App) BackupsRestore(in BackupRestoreInput) error {
 	if live == "" {
 		live = a.livePassphrase(in.Passphrase)
 	}
-	if !a.opensVault(live) {
+	// Without a vault here there is no passphrase to ask for.
+	if in.CurrentUnknown {
+		live = in.Passphrase
+	} else if creds.FileExists(creds.DefaultPath()) && !a.opensVault(live) {
 		if in.CurrentPassphrase != "" {
 			return fmt.Errorf("that is not the vault's current passphrase")
 		}
@@ -3746,6 +3752,7 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		restartNeeded = true
 	} else if err := a.vault.MergeSnapshotVault(vaultTmp, localPass, had); err != nil {
 		if !errors.Is(err, creds.ErrWrongPassphrase) {
+			pairDone() // a restore being staged holds what ClearStaleStaging waits for, and waits for this
 			// Not a different passphrase (a file the OS would not let us
 			// replace): the restart-time swap would replace this machine's
 			// vault and store wholesale, taking its own secrets and

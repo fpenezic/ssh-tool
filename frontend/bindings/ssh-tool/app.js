@@ -6624,6 +6624,7 @@ export function VaultInit(passphrase, rememberOnMachine) {
 }
 
 /**
+ * VaultLock locks the vault, and with forgetSidecar ends auto-unlock.
  * The vault is locked whatever is returned; the text is a warning, for when the
  * next start would still open it without the passphrase.
  * @param {boolean} forgetSidecar
