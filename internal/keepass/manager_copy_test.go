@@ -158,20 +158,33 @@ func TestLocalFileCaughtHalfSaved(t *testing.T) {
 	}
 	// Changed under Settings while a login is trying: it starts over.
 	write(blob[:len(blob)/3])
+	defer func(d time.Duration) { savePause = d }(savePause)
+	savePause = time.Second
+	replaced := make(chan error, 1)
 	go func() {
-		time.Sleep(savePause / 2)
+		time.Sleep(100 * time.Millisecond)
+		err := os.WriteFile(path, blob, 0o600)
 		m.DeleteCache(kdb.ID)
-		_ = os.WriteFile(path, blob, 0o600)
+		replaced <- err
 	}()
 	if s, fresh, err := m.Resolve(ref); s != "pw" || fresh != FreshLocal || err != nil {
 		t.Errorf("edited meanwhile: %q %q %v", s, fresh, err)
 	}
+	if err := <-replaced; err != nil {
+		t.Fatal(err)
+	}
+	savePause = 100 * time.Millisecond
 	write(blob[:len(blob)/2])
+	// Whatever the clock of its drive says.
 	for _, off := range []time.Duration{-time.Hour, time.Hour} {
 		at := time.Now().Add(off)
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
+		if _, fresh, err := m.Resolve(ref); fresh != FreshStale || err != nil {
+			t.Errorf("half saved %v from now: %q %v", off, fresh, err)
+		}
+		m.open[kdb.ID].halfwayAt = time.Now().Add(-saveTime)
 		if _, _, err := m.Resolve(ref); err == nil {
 			t.Errorf("a file that stays unreadable is not reported, saved %v from now", off)
 		}

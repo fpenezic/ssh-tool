@@ -68,20 +68,22 @@ type openState struct {
 	openedAt time.Time
 	fresh    Freshness
 	file     os.FileInfo // a local database's file, as it was when read
-	halfway  os.FileInfo // that file, later, when it was just saved and did not open
+	// halfway is that file, later, in a state that did not open: caught while
+	// it was saved, or for good. Its age counts from when it was seen here; a
+	// network drive has a clock of its own.
+	halfway   os.FileInfo
+	halfwayAt time.Time
 }
 
 // isFile reports that the file at path is still the one looked at as fi.
 func isFile(path string, fi os.FileInfo) bool {
-	if fi == nil {
-		return false
-	}
 	now, err := os.Stat(path)
-	return err == nil && os.SameFile(now, fi) && now.ModTime().Equal(fi.ModTime()) && now.Size() == fi.Size()
+	return err == nil && sameState(now, fi)
 }
 
-// justSaved: a file this young may still be on its way to the disk.
-func justSaved(fi os.FileInfo) bool { return time.Since(fi.ModTime()).Abs() < 30*time.Second }
+func sameState(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
+}
 
 // Manager is concurrency-safe. resolve/open take the lock only around map
 // access and the (serialized) open of a given database.
@@ -321,7 +323,7 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 				return reuse(FreshLocal)
 			}
 			// Tried a moment ago: every one of many logins would wait again.
-			if isFile(kdb.Path, cur.halfway) && justSaved(cur.halfway) {
+			if time.Since(cur.halfwayAt) < saveTime && isFile(kdb.Path, cur.halfway) {
 				return reuse(FreshStale)
 			}
 		} else if time.Since(cur.openedAt) < staleAfter {
@@ -355,7 +357,8 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	if kdb.Source == store.KeepassLocal && have && !force {
 		// Perhaps caught while it is being saved. Not for good, though: one
 		// that stays unreadable, or has another password now, is reported.
-		for try := 0; try < 3 && err != nil && justSaved(got.file); try++ {
+		known := err != nil && sameState(got.file, cur.halfway)
+		for try := 0; try < 3 && err != nil && !known; try++ {
 			time.Sleep(savePause)
 			if serr := still(); serr != nil {
 				return nil, serr
@@ -365,9 +368,9 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 				db, err = Open(got.raw, keyFile, master)
 			}
 		}
-		if err != nil && justSaved(got.file) {
+		if err != nil && !known {
 			m.mu.Lock()
-			cur.halfway = got.file
+			cur.halfway, cur.halfwayAt = got.file, time.Now()
 			m.mu.Unlock()
 			return reuse(FreshStale)
 		}
@@ -400,8 +403,11 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 	return st, nil
 }
 
-// savePause is how long a local file that does not open is given to be saved.
-const savePause = 300 * time.Millisecond
+// A local file that does not open is looked at again after savePause, and the
+// open copy used in its place for saveTime.
+var savePause = 300 * time.Millisecond // a test makes it longer
+
+const saveTime = 30 * time.Second
 
 // loaded is what loadBytes found.
 type loaded struct {
