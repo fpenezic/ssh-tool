@@ -360,6 +360,12 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		return nil, err
 	}
 
+	if have && got.fresh == FreshStale {
+		// The open one is never older than the copy on disk, and newer when
+		// that could not be stored.
+		return reuse(FreshStale)
+	}
+
 	master, keyFile, err := m.unlockMaterial(kdb)
 	if err != nil {
 		return nil, err

@@ -516,7 +516,12 @@ func (v *Vault) MergeSnapshotVault(srcVaultPath, srcPassphrase string, had []str
 		if isVaultMachineLocalAccount(acct) {
 			continue
 		}
-		if secret, ok, err := src.Get(acct); err == nil && ok {
+		secret, ok, err := src.Get(acct)
+		if err != nil {
+			// One damaged entry over there must not end syncing; what is here
+			// under that name stays.
+			log.Printf("vault: the pulled %s cannot be read, left as it is here: %v", acct, err)
+		} else if ok {
 			take[acct] = secret
 		}
 	}

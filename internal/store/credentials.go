@@ -292,6 +292,12 @@ func (d *DB) SetCredentialVaultKey(id, vaultKey string) error {
 	return err
 }
 
+// ClearCredentialVaultKey takes the reference to a secret off the row.
+func (d *DB) ClearCredentialVaultKey(id string) error {
+	_, err := d.conn.Exec("UPDATE credential_refs SET vault_key=NULL, updated_at=? WHERE id=?", now(), id)
+	return err
+}
+
 func (d *DB) TouchCredentialRotated(id string) error {
 	_, err := d.conn.Exec(
 		"UPDATE credential_refs SET last_rotated_at=?, updated_at=? WHERE id=?",

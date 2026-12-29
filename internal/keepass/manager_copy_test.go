@@ -74,6 +74,21 @@ func TestFetchedDatabaseThatCannotBeStored(t *testing.T) {
 	if _, err := m.Refresh(kdb.ID); err != nil {
 		t.Error(err)
 	}
+	// An older copy on disk does not take its place offline.
+	older, _ := smallKDBX(t, "m", "older")
+	m.cacheDir = t.TempDir()
+	if err := m.writeCache(kdb.ID, older); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(f.asked)
+	f.next = answer{err: errors.New("offline")}
+	if fresh, err := m.Refresh(kdb.ID); fresh != FreshStale || err != nil {
+		t.Errorf("offline: %q %v", fresh, err)
+	}
+	if s, _, err := m.Resolve(store.KeepassRef{DBID: kdb.ID, EntryUUID: uuid, Field: "password"}); s != "pw" || err != nil {
+		t.Errorf("offline: %q %v", s, err)
+	}
+	f.asked = f.asked[:asked]
 	if len(f.asked) != 2 || f.asked[1] != "" {
 		t.Errorf("etags sent: %q", f.asked)
 	}

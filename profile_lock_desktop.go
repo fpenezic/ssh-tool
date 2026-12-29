@@ -16,6 +16,9 @@ import (
 // errProfileInUse: another process holds the profile.
 var errProfileInUse = errors.New("another ssh-tool is running with this profile")
 
+// errNoLocks: the profile is where files cannot be locked at all.
+var errNoLocks = errors.New("no file locks here")
+
 // profileLock stays open for the life of the process; the OS lets go of the
 // lock when the process ends, however it ends.
 var profileLock *os.File
@@ -23,13 +26,15 @@ var profileLock *os.File
 func profileLockPath() string { return filepath.Join(store.DataDir(), "profile.lock") }
 
 // lockProfile takes the profile at path for this process. errProfileInUse when
-// another one has it; any other error means it cannot be locked here at all (a
-// file system without locks).
+// another one has it, errNoLocks when the file system has no locks.
 func lockProfile(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if errors.Is(err, os.ErrPermission) {
+		f, err = os.Open(path) // made read-only; that will do for a lock
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +63,12 @@ func claimProfile(path string, handOver func() bool, wait, every time.Duration) 
 			profileLock = f
 			return true, nil
 		}
-		if !errors.Is(err, errProfileInUse) {
+		if errors.Is(err, errNoLocks) {
 			log.Printf("profile lock: %v (continuing without)", err)
 			return true, nil
+		}
+		if !errors.Is(err, errProfileInUse) {
+			return false, fmt.Errorf("the profile cannot be locked: %w", err)
 		}
 		if time.Now().After(deadline) {
 			return false, err
@@ -69,10 +77,13 @@ func claimProfile(path string, handOver func() bool, wait, every time.Duration) 
 	}
 }
 
-// refuseSecondInstance ends this process: the profile stays taken and nobody
-// answers there.
-func refuseSecondInstance(err error) {
-	msg := fmt.Sprintf("%v, and it does not answer. Close it (or end its process) and start the app again.\n\nProfile: %s", err, store.DataDir())
+// refuseStart ends this process: the profile is not its own.
+func refuseStart(err error) {
+	msg := err.Error()
+	if errors.Is(err, errProfileInUse) {
+		msg += ", and it does not answer. Close it (or end its process) and start the app again."
+	}
+	msg += "\n\nProfile: " + store.DataDir()
 	fmt.Fprintln(os.Stderr, appName+": "+msg)
 	showStartError(msg)
 	os.Exit(1)

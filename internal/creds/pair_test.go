@@ -381,3 +381,22 @@ func TestUnplacedSidecarIsRemoved(t *testing.T) {
 		t.Errorf("still there: %v", err)
 	}
 }
+
+// A credential that had no secret names none after a rotation that failed.
+func TestFailedRotationLeavesNoName(t *testing.T) {
+	s, db := newServiceAt(t)
+	c, err := db.CreateCredential(store.NewCredential{Name: "t", Kind: store.CredAPIToken, StorageMode: store.StorageManaged, Config: map[string]any{"token_id": "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Conn().Exec(`CREATE TRIGGER no_row BEFORE UPDATE OF config_json ON credential_refs BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	id := "b"
+	if _, err := s.RotateAPIToken(c.ID, &id, "x"); err == nil {
+		t.Fatal("reported success")
+	}
+	if now, err := db.GetCredential(c.ID); err != nil || now.VaultKey != nil || len(s.Vault.Accounts()) != 0 {
+		t.Errorf("%+v %v, stored %v", now, err, s.Vault.Accounts())
+	}
+}
