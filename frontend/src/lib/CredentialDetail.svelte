@@ -1232,7 +1232,7 @@
               onclick={() => openUsage(u)}
             >
               {#if u.kind === "folder"}
-                <IconFolder size={13} /> <strong>{u.name}</strong> <span class="muted">(folder{u.role ? `, ${u.role}` : ""})</span>
+                <IconFolder size={13} /> <strong>{u.name}</strong> <span class="muted">(folder{u.role ? `, ${u.role}` : ""}{u.unlisted ? ", not listed now" : ""})</span>
               {:else if u.kind === "connection"}
                 <IconHost size={13} /> <strong>{u.name}</strong> <span class="muted">- {u.hostname}{u.role ? ` (${u.role})` : ""}</span>
               {:else if u.kind === "network_profile"}

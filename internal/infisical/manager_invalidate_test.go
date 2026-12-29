@@ -111,3 +111,41 @@ func TestServerChangedDuringLogin(t *testing.T) {
 		t.Errorf("the new server got %q", auth)
 	}
 }
+
+// A server whose key is not stored on this machine is no locked vault: the
+// last known value still serves, for a known server and for a search.
+func TestMissingKeyStillServesTheCache(t *testing.T) {
+	fake := &fakeInfisical{secretVal: "v"}
+	m, srv := newTestManager(t, fake)
+	for _, id := range []string{srv.ID, "of-another-machine"} {
+		ref := store.InfisicalRef{ServerID: id, ProjectID: "p", Environment: "prod", SecretPath: "/", Key: "K"}
+		lookup := m.lookup
+		if v, _, err := m.Resolve(ref); err != nil || v != "v" {
+			t.Fatalf("%s: %q, %v", id, v, err)
+		}
+		m.Forget()
+		m.lookup = func(string) (Credentials, error) { return Credentials{}, ErrVaultLocked }
+		if v, fresh, err := m.Resolve(ref); err != nil || v != "v" || fresh != FreshStale {
+			t.Errorf("%s: %q, %s, %v", id, v, fresh, err)
+		}
+		m.lookup = lookup
+	}
+}
+
+// Another network profile is another way there: a login under way does not
+// go on by the old one.
+func TestNetworkChangedDuringLogin(t *testing.T) {
+	m, srv, _, slow, done := startSlowResolve(t)
+	now, err := m.store.GetInfisicalServer(srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now.NetworkProfileID = "vpn"
+	if _, err := m.store.UpdateInfisicalServer(*now); err != nil {
+		t.Fatal(err)
+	}
+	close(slow.answer)
+	if err := <-done; err == nil || slow.seen() != "login" {
+		t.Errorf("%v, server got: %s", err, slow.seen())
+	}
+}

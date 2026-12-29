@@ -667,12 +667,7 @@ opens an override block with three independent fields:
 - *Password* - plain text; sent as the SSH password for the next
   attempt only.
 
-Any combination is accepted. **All three reset after the next
-Connect press** - there is no way to leave an override active
-without seeing it. Nothing is persisted; the connection's saved
-credential / password / username are untouched. They are for the server
-itself: a jump host without a login of its own keeps using the
-connection's saved one, and asks when there is none.
+Any combination is accepted. **All three reset after the next Connect press** - there is no way to leave an override active without seeing it. Nothing is persisted; the connection's saved credential / password / username are untouched. They are for the server itself: a jump host without a login of its own keeps using the connection's saved one, and asks when there is none.
 
 Useful for: hitting a new host before you've made a saved
 credential for it, testing a credential rotation, connecting as
@@ -798,18 +793,9 @@ When a credential is selected:
   no manual `puttygen` step. A picked `.ppk` is absorbed into the vault
   rather than left as a file link, since the key is only usable once
   converted.
-- **Used by** - every place that references this credential: folders
-  and connections (login, one-time code, jump hosts, Become password, also
-  of a row under a connection), inventory folders (API token, VNC login,
-  and the login or Become password kept for one of its hosts, which is
-  named), network profiles (password, client
-  certificate, setup key, auth key), Infisical servers and the sync
-  target, each with what it uses the credential for. Click a folder or
-  connection to reveal it in the Connections view; a network profile
-  opens on its Settings tab, the others open their Settings section.
+- **Used by** - every place that references this credential: folders and connections (login, one-time code, jump hosts, Become password, also of a row under a connection), inventory folders (API token, VNC login, and the login or Become password kept for one of its hosts, which is named), network profiles (password, client certificate, setup key, auth key), Infisical servers and the sync target, each with what it uses the credential for. Click a folder or connection to reveal it in the Connections view; a network profile opens on its Settings tab, the others open their Settings section.
 - **Check all logins** - signs in on every SSH connection that uses the credential, directly or through a folder, one after another, opens no shell and lists the result for each. A failed one says why; a click on its name checks it again step by step. The list stays until the next check or until the secret is replaced. **Check all logins...** in the menu of a folder or of several selected servers does the same for those, whatever they sign in with. A host key that is new here does not stop the check: at the end all new ones are listed with their fingerprints, and one click trusts them and signs in on those servers.
-- **Delete** - refused while anything in **Used by** still points at
-  the credential, so nothing is left referencing a deleted one.
+- **Delete** - refused while anything in **Used by** still points at the credential, so nothing is left referencing a deleted one. What is kept for a host that is not in its dynamic folder now is marked **not listed now** and does not hold up the delete.
 - **History** - list of past rotations (timestamp / note /
   rotated_by). Metadata-only audit trail.
 - **Previous secrets** (passwords, API tokens and keys) - collapsible panel listing up to the last 5 rotations, newest first. Every successful rotation seals the previous value into the vault automatically; click **Reveal** for a 30-second view, **Copy** to put it on the clipboard (auto-clears after 30s too), or **×** to forget a single snapshot. Deleting the credential purges every history entry alongside the live one. Retention is hard-coded at 5 today; a configurable slider is on the roadmap.
@@ -989,9 +975,7 @@ time and never copied into ssh-tool's own store.
 - Or from the credential editor: **From Bitwarden server**, pick the
   server, item, and field.
 
-Resolvable fields: the item **password** or **username**, a **custom
-field**, or a native **SSH-key** item's private key (which authenticates
-as a key). A custom field called like one of the item's own (Password, TOTP) is listed with "(custom field)" behind it; the item's TOTP secret itself is never offered, it only makes one-time codes. Items are referenced by id, so renaming them on the server does not break the link. An item that sits in two collections is listed under both. Items in the server's trash are not offered; a credential that already points at one keeps working until the trash is emptied. Items saved by newer Bitwarden clients, which carry their own encryption key, work like any other.
+Resolvable fields: the item **password** or **username**, a **custom field**, or a native **SSH-key** item's private key (which authenticates as a key). A custom field called like one of the item's own (Password, TOTP) is listed with "(custom field)" behind it; the item's TOTP secret itself is never offered, it only makes one-time codes. Items are referenced by id, so renaming them on the server does not break the link. An item that sits in two collections is listed under both. Items in the server's trash are not offered; a credential that already points at one keeps working until the trash is emptied. Items saved by newer Bitwarden clients, which carry their own encryption key, work like any other.
 
 **Freshness and offline** mirror KeePass: the vault syncs on unlock and
 re-checks when a cached copy is older than a few minutes; a **Sync**

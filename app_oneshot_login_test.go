@@ -170,3 +170,65 @@ func TestOneShotLoginStaysOffTheJumpHost(t *testing.T) {
 		}
 	}
 }
+
+// A password typed for a user picked for one connect is not the
+// connection's: Save does not store it.
+func TestOneShotUserSavesNoPassword(t *testing.T) {
+	prev := sshlayer.InteractiveAuthHook
+	defer func() { sshlayer.InteractiveAuthHook = prev }()
+	for _, oneUser := range []string{"", "root"} {
+		a := oneShotTestApp(t)
+		a.ctx, a.pendingAuthPrompts = context.Background(), map[string]chan authPromptReply{}
+		sshlayer.InteractiveAuthHook = a.promptInteractiveAuth
+		signsIn := "ops"
+		if oneUser != "" {
+			signsIn = oneUser
+		}
+		srv := startLoginServer(t, a, signsIn, "typed")
+		port, user := uint16(srv.port), "ops"
+		c, err := a.db.CreateConnection(store.NewConnection{Name: "web", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, Username: &user}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		answerNext(a, "typed", "save", signsIn)
+		res, err := a.sshConnectWith(context.Background(), c.ID, "", oneUser, "", true, false, launchOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sess, ok := a.pool.Get(res.SessionID); ok {
+			sess.SetOnClose(func(string) {})
+			defer sess.Disconnect()
+		}
+		if got, want := a.GetConnectionHasPassword(c.ID), oneUser == ""; got != want {
+			t.Errorf("one-time user %q: password saved %v, want %v", oneUser, got, want)
+		}
+	}
+}
+
+// What is kept for a host nobody can see now does not hold a credential back.
+func TestDeleteCredentialOfUnlistedHost(t *testing.T) {
+	a := newDbTestApp(t)
+	cred := dbTestCred(t, a, "ops", "pw")
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "Cluster"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "hetzner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: f.ID, ExternalID: "42", CredentialID: cred}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.ReplaceDynamicEntries(f.ID, []store.DynamicEntry{{ID: "e1", ExternalID: "42", Name: "web-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CredentialsDelete(cred); err == nil {
+		t.Fatal("deleted while a listed host uses it")
+	}
+	if err := a.db.ReplaceDynamicEntries(f.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CredentialsDelete(cred); err != nil {
+		t.Error(err)
+	}
+}

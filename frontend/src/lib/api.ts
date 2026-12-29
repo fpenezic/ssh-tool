@@ -1076,6 +1076,8 @@ export interface UsageRef {
   // What the credential is for when it is not the login itself
   // ("API token", "client cert", "setup key", ...).
   role?: string;
+  // Kept for an inventory host that is not in its folder now.
+  unlisted?: boolean;
 }
 
 export interface AuditEvent {

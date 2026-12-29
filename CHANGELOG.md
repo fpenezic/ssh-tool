@@ -13,7 +13,7 @@ Logins, tunnels and broadcast input stay with the server they were meant for, al
 
 ### Connections
 
-- **Use a different credential** applies to the server alone. A jump host without a login of its own keeps the connection's saved one, or asks when there is none.
+- **Use a different credential** applies to the server alone. A jump host without a login of its own keeps the connection's saved one, or asks when there is none. With only another username picked, a password typed for it is not saved as the connection's own.
 - **Network: Direct** stays direct when the connection goes through a saved bastion that has a network profile. If you relied on the bastion's VPN there, set Network to Inherit or pick the profile.
 - A connection dropped on a pane that broadcasts joins the groups of that pane.
 - A forward starts only in a session of its own connection, and the Forwards list shows nothing of the previous connection while the next one loads.
@@ -25,7 +25,7 @@ Logins, tunnels and broadcast input stay with the server they were meant for, al
 
 ### Credentials
 
-- **Used by** lists Become passwords and the logins kept for hosts of a dynamic folder, so such a credential cannot be deleted by mistake.
+- **Used by** lists Become passwords and the logins kept for hosts of a dynamic folder, so such a credential cannot be deleted by mistake. A host that is not in its folder now is marked **not listed now** and does not hold up a delete.
 - Bitwarden: a custom field called like one of the item's own, such as Password or TOTP, is that custom field.
 - KeePass: one-time codes come from the entry's fields, not from an attachment of the same name.
 - KeePass and Infisical: a lookup that is under way while you edit the registration or lock the vault starts over or stops.

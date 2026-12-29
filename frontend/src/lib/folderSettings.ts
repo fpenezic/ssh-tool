@@ -65,7 +65,7 @@ export type Login = Partial<Record<Field, unknown>>;
 interface Item { kind: "folder" | "connection"; id: string; parent: string | null; sort: number }
 // What a login is worked out for: a connection, or an inventory folder for the
 // hosts in it.
-type Row = Pick<Connection, "id" | "name" | "overrides" | "folder_id"> & { protocol?: Connection["protocol"] };
+type Row = Pick<Connection, "id" | "name" | "overrides" | "folder_id"> & { protocol?: Connection["protocol"]; catalog_id?: Connection["catalog_id"] };
 /** Connections as they would be, for a look at a change before it is made. */
 type View = Map<string, Row>;
 /** What a move takes along, and what the connections in it sign in with. */
@@ -91,7 +91,10 @@ export function dialled(jump: unknown, selfId: string): unknown[] | undefined {
 function networkOf(c: Row, view?: View, depth = 0): unknown {
   const v = c.overrides?.network_profile_id ?? folderGives(c.folder_id ?? null, "network_profile_id");
   // A web bookmark has no jump hosts, whatever its folder says.
-  if (v || depth > 16 || c.protocol === "web") return v;
+  // "" is Direct, picked; on a catalog's connection it can also be the
+  // publisher's "nothing set" (see ResolveWith), which goes on below.
+  const direct = v === "" && !(c.catalog_id && c.overrides?.network_profile_id === "");
+  if (v || direct || depth > 16 || c.protocol === "web") return v;
   const j = c.overrides?.jump_host ?? folderGives(c.folder_id ?? null, "jump_host");
   const ref = (dialled(j, c.id)?.[0] as Hop | undefined)?.connection_id;
   if (!ref) return undefined;

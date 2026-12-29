@@ -1084,7 +1084,9 @@ func TestRenamedWhileAsking(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	r.want(r.sh("ssh production 'echo b'"), "b\n", 0)
-	if fmt.Sprintf("%q", r.app.asked[:2]) != `["app1|" "production|edited"]` {
+	r.app.mu.Lock()
+	defer r.app.mu.Unlock()
+	if fmt.Sprintf("%q", r.app.asked) != `["app1|" "production|edited" "production|edited"]` {
 		t.Errorf("asked about %q", r.app.asked)
 	}
 	if fmt.Sprint(r.app.dialled) != "[1]" {

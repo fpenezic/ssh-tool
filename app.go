@@ -1432,7 +1432,7 @@ func (a *App) sshConnectDynamicLaunch(parent context.Context, folderID, entryID,
 	// for this host; they are stored only if the connect succeeds.
 	endPrompt := beginPromptTarget(syntheticConn.Hostname, &promptTarget{
 		name: entry.Name, dyn: entry,
-		offerSave: dynPassAcct != "" && !hasSavedPass && overrideCredentialID == "" && overridePassword == "",
+		offerSave: dynPassAcct != "" && !hasSavedPass && overrideCredentialID == "" && overridePassword == "" && overrideUsername == "",
 	})
 	res, err := a.connectSynthetic(parent, syntheticConn, folders, entry.Name, entry.Hostname, overrideCredentialID, overrideUsername, overridePassword, launch,
 		func(sessionID string, settings *store.ResolvedSettings) {
@@ -4065,7 +4065,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	var target *promptTarget
 	if connErr == nil {
 		target = &promptTarget{name: rawConn.Name, connID: connectionID,
-			offerSave: rawConn.PasswordVaultKey == nil && overrideCredentialID == "" && overridePassword == ""}
+			offerSave: rawConn.PasswordVaultKey == nil && overrideCredentialID == "" && overridePassword == "" && overrideUsername == ""}
 		endPrompt := beginPromptTarget(settings.Hostname, target)
 		defer func() { _, _ = endPrompt() }()
 	}
