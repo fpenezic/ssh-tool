@@ -8,7 +8,8 @@
 #
 # The tree replaces gh-pages wholesale (apt and dnf metadata describe
 # exactly the files present), so every run collects both products: a run
-# for one of them keeps the other's packages.
+# for one of them keeps the other's packages. The branch holds one commit,
+# the current state, so clones do not carry the packages of old releases.
 #
 # Triggers: after an ssh-tool release (workflow_call from release.yml), a
 # catalog release (repository_dispatch "catalog-release" from the catalog's
@@ -312,5 +313,12 @@ jobs:
             echo "repository unchanged - nothing to publish"
             exit 0
           fi
-          git commit -m "repo: ${why}"
-          git push origin gh-pages
+          # One commit without a parent, not one more on top: every release
+          # brings some 50 MB of packages, and a plain clone of the project
+          # fetched all that were ever here (1.7 GB by v1.8.1). The lease
+          # refuses to replace a publish this run has not seen; empty means
+          # the branch must not exist yet.
+          old=$(git rev-parse -q --verify HEAD || true)
+          new=$(git commit-tree "$(git write-tree)" -m "repo: ${why}")
+          git push "--force-with-lease=refs/heads/gh-pages:${old}" \
+            origin "${new}:refs/heads/gh-pages"
