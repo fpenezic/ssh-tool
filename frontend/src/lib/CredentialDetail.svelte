@@ -1221,7 +1221,7 @@
       <p class="muted">Not referenced anywhere yet.</p>
     {:else}
       <ul class="usage">
-        {#each usage as u (u.kind + u.id + (u.role ?? ""))}
+        {#each usage as u, i (u.kind + u.id + (u.role ?? "") + i)}
           <li>
             <button
               class="usage-link"
