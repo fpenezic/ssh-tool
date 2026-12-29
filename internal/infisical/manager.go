@@ -464,9 +464,25 @@ func (m *Manager) cachePath(ref store.InfisicalRef, answeredBy string) string {
 	return filepath.Join(m.cacheDir, ref.ServerID+"-"+hex.EncodeToString(h[:8])+by+".sealed")
 }
 
+// answeredFiles are the files of a ref that another server answered.
+func (m *Manager) answeredFiles(ref store.InfisicalRef) []string {
+	entries, err := os.ReadDir(m.cacheDir)
+	if err != nil {
+		return nil
+	}
+	prefix := strings.TrimSuffix(filepath.Base(m.cachePath(ref, ref.ServerID)), "sealed") // "<id>-<hash>."
+	var out []string
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, prefix) && n != prefix+"sealed" && strings.HasSuffix(n, ".sealed") {
+			out = append(out, filepath.Join(m.cacheDir, n))
+		}
+	}
+	return out
+}
+
 func (m *Manager) readCache(ref store.InfisicalRef) (string, error) {
 	path := m.cachePath(ref, ref.ServerID)
-	if from, err := filepath.Glob(m.cachePath(ref, "*")); err == nil && len(from) > 0 {
+	if from := m.answeredFiles(ref); len(from) > 0 {
 		path = from[0]
 	}
 	sealed, err := os.ReadFile(path)
@@ -490,10 +506,8 @@ func (m *Manager) writeCache(ref store.InfisicalRef, answeredBy, value string) e
 	}
 	// One value per ref, whoever answered before.
 	_ = os.Remove(m.cachePath(ref, ref.ServerID))
-	if old, err := filepath.Glob(m.cachePath(ref, "*")); err == nil {
-		for _, p := range old {
-			_ = os.Remove(p)
-		}
+	for _, p := range m.answeredFiles(ref) {
+		_ = os.Remove(p)
 	}
 	return os.WriteFile(m.cachePath(ref, answeredBy), sealed, 0o600)
 }

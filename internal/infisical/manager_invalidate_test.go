@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -121,6 +122,7 @@ func TestServerChangedDuringLogin(t *testing.T) {
 func TestMissingKeyStillServesTheCache(t *testing.T) {
 	fake := &fakeInfisical{secretVal: "v"}
 	m, srv := newTestManager(t, fake)
+	m.cacheDir = filepath.Join(t.TempDir(), "[work]") // no pattern
 	for _, id := range []string{srv.ID, "of-another-machine"} {
 		ref := store.InfisicalRef{ServerID: id, ProjectID: "p", Environment: "prod", SecretPath: "/", Key: "K"}
 		lookup := m.lookup
