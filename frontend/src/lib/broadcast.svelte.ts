@@ -188,6 +188,13 @@ class BroadcastStore {
     if (this.hasInGroup(groupId, sessionId)) await this.removeFrom(groupId, sessionId);
     else await this.addTo(groupId, sessionId);
   }
+  // joinGroupsOf puts a new session into the groups of the one it was opened
+  // next to: those of groups (its groups when the open began) it is still in.
+  async joinGroupsOf(sessionId: string, groups: string[], newSessionId: string) {
+    for (const g of groups) {
+      if (this.hasInGroup(g, sessionId)) await this.addTo(g, newSessionId);
+    }
+  }
   async clearGroup(groupId: string) {
     try { await api.broadcastClearGroup(groupId); }
     catch (e: any) { this.lastError = e?.message ?? String(e); }
