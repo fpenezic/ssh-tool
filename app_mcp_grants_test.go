@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"ssh-tool/internal/dbx"
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
@@ -227,20 +229,28 @@ func TestMcpOverrideOfAMark(t *testing.T) {
 	}
 }
 
-// A call the client gave up on asks nothing any more.
+// A call the client gave up on asks nothing any more, and nothing runs for it.
 func TestMcpQuestionEndsWithTheCall(t *testing.T) {
 	a := newResolveTestApp(t)
 	a.mcp = newMcpState()
 	a.ctx = context.Background()
 	ctx, cancel := context.WithCancel(context.Background())
-	answerMcp(a, cancel)
-	if d := a.requestApproval(ctx, "s", "s", "run", "x"); d != mcpDecisionDeny {
-		// The answer came in the same moment: the command must not start then.
-		if _, err := sshlayer.RunCapture(ctx, nil, "x"); err == nil {
-			t.Errorf("%s", d)
+	got := make(chan mcpDecision, 1)
+	go func() { got <- a.requestApproval(ctx, "s", "s", "run", "x") }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case d := <-got:
+		if d != mcpDecisionDeny {
+			t.Errorf("answered %s", d)
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the question stays open")
 	}
 	if len(a.mcp.approvals) != 0 {
-		t.Error("the question is still open")
+		t.Error("the question is still listed")
+	}
+	if _, err := sshlayer.RunCapture(ctx, new(gossh.Client), "x"); !errors.Is(err, context.Canceled) {
+		t.Errorf("run: %v", err)
 	}
 }
