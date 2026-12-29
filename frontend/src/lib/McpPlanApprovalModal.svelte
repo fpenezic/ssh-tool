@@ -6,7 +6,9 @@
   // never sets or sees secrets. Approve writes everything in one transaction;
   // reject discards the plan.
   import { IconBot } from "./iconMap";
+  import { onMount } from "svelte";
   import { modalKeys } from "./modalKeys";
+  import { StrayClick } from "./strayClick";
   import Icon from "./Icon.svelte";
 
   // Mirrors the Go McpPlanPreview payload (event: mcp_plan_approval_request).
@@ -64,6 +66,11 @@
     onRespond: (decision: "run" | "deny") => void;
   }
   let { preview, onRespond }: Props = $props();
+
+  // Only a click meant for this question approves it: the one before may just
+  // have been answered by a double-click.
+  const clicks = new StrayClick();
+  onMount(() => clicks.watch());
 
   const c = $derived(preview.counts);
   const summary = $derived(
@@ -187,7 +194,7 @@
 
     <div class="row">
       <button data-autofocus onclick={() => onRespond("deny")}>Reject</button>
-      <button class="primary" onclick={() => onRespond("run")}>{approveLabel}</button>
+      <button class="primary" onclick={(e) => { if (clicks.meant(e)) onRespond("run"); }}>{approveLabel}</button>
     </div>
   </div>
 </div>

@@ -538,6 +538,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 // server down so attached guests get a clean bye and no listener lingers.
 func (a *App) ServiceShutdown() error {
 	quitTimed("share server", a.stopShareServer)
+	quitTimed("mcp bridge", a.stopMcpListener) // its address and token files go too
 	quitTimed("ci runner", a.ciRunnerStopOnQuit)
 	quitTimed("local shell ssh", a.shellSSHClose)
 	log.Printf("quit: service shutdown done")

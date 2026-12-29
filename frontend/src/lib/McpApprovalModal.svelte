@@ -6,7 +6,10 @@
   // download_file wanting to write a remote file to the local disk.
   import { IconBot, IconInfo, IconAlertTriangle } from "./iconMap";
   import type { McpDecision } from "./api";
+  import { onMount } from "svelte";
   import { modalKeys } from "./modalKeys";
+  import { StrayClick } from "./strayClick";
+  import { showHidden } from "./hiddenText";
 
   interface Props {
     sessionName: string;
@@ -20,6 +23,12 @@
     onRespond: (decision: McpDecision) => void;
   }
   let { sessionName, kind, command, explanation, risks = [], queueLength = 0, onRespond }: Props = $props();
+
+  // Only a click meant for this question approves it: the one before may just
+  // have been answered by a double-click.
+  const clicks = new StrayClick();
+  onMount(() => clicks.watch());
+  const approve = (e: MouseEvent, d: McpDecision) => { if (clicks.meant(e)) onRespond(d); };
 
   const title = $derived(
     kind === "run" ? "run a command"
@@ -38,7 +47,7 @@
     {#if kind === "connect"}
       <p>
         An external LLM is requesting to open an SSH session for
-        <strong>{sessionName}</strong> and work on it. Approving spends the saved
+        <strong>{showHidden(sessionName)}</strong> and work on it. Approving spends the saved
         credentials for this connection.
       </p>
       <p>
@@ -51,15 +60,15 @@
         {kind === "run" ? "run this command on"
           : kind === "file" ? "copy a file from"
           : "type this into"}
-        <strong>{sessionName}</strong>. Review it before allowing.
+        <strong>{showHidden(sessionName)}</strong>. Review it before allowing.
       </p>
       {#if explanation}
         <div class="expl">
           <div class="expl-label">What the LLM says it does <span class="unverified">not verified - check it against the command</span></div>
-          <p class="expl-text">{explanation}</p>
+          <p class="expl-text">{showHidden(explanation)}</p>
         </div>
       {/if}
-      <pre class="cmd">{command}</pre>
+      <pre class="cmd">{showHidden(command)}</pre>
       {#if risks.length > 0}
         <div class="risks">
           <div class="risks-label"><IconAlertTriangle size={13} /> ssh-tool sees in the command:</div>
@@ -102,13 +111,13 @@
     <div class="row">
       <button data-autofocus onclick={() => onRespond("deny")}>Deny</button>
       {#if kind === "run"}
-        <button class="primary" onclick={() => onRespond("run")}>Run command</button>
+        <button class="primary" onclick={(e) => approve(e, "run")}>Run command</button>
       {:else if kind === "file"}
-        <button class="primary" onclick={() => onRespond("run")}>Download file</button>
+        <button class="primary" onclick={(e) => approve(e, "run")}>Download file</button>
       {:else if kind === "connect"}
-        <button class="primary" onclick={() => onRespond("run")}>Connect</button>
+        <button class="primary" onclick={(e) => approve(e, "run")}>Connect</button>
       {:else}
-        <button class="primary" onclick={() => onRespond("type")}>Type into terminal</button>
+        <button class="primary" onclick={(e) => approve(e, "type")}>Type into terminal</button>
       {/if}
     </div>
   </div>

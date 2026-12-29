@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net"
@@ -37,19 +38,27 @@ func runMcpBridge() int {
 	return 0
 }
 
-// dialMcp connects to the app. It prefers the loopback TCP leg when the app has
-// enabled it (mcp-bridge.tcp file present) - this is the path a WSL client uses
-// to reach the Windows app, since WSL2 forwards localhost to the host but can't
-// see the app's unix socket. Falls back to the local socket / pipe otherwise.
+// mcpBridgeConn is the app after the greeting: br may hold what it sent first.
+type mcpBridgeConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (c mcpBridgeConn) Read(p []byte) (int, error) { return c.br.Read(p) }
+
+// dialMcp connects to the app and checks that it is the app (mcpGreetApp). It
+// prefers the loopback TCP leg when the app has enabled it (mcp-bridge.tcp
+// file present) - this is the path a WSL client uses to reach the Windows app,
+// since WSL2 forwards localhost to the host but can't see the app's unix
+// socket. Falls back to the local socket otherwise. The tokens are in files
+// only this user can read.
 func dialMcp() (net.Conn, error) {
 	if b, err := os.ReadFile(mcpTCPPath()); err == nil {
 		parts := strings.SplitN(strings.TrimSpace(string(b)), "\n", 2)
 		if len(parts) == 2 {
-			addr, token := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-			if c, derr := net.Dial("tcp", addr); derr == nil {
-				// Authenticate: the token line must precede any MCP traffic.
-				if _, werr := c.Write([]byte(token + "\n")); werr == nil {
-					return c, nil
+			if c, derr := net.Dial("tcp", strings.TrimSpace(parts[0])); derr == nil {
+				if br, gerr := mcpGreetApp(c, strings.TrimSpace(parts[1])); gerr == nil {
+					return mcpBridgeConn{c, br}, nil
 				}
 				_ = c.Close()
 			}
@@ -59,17 +68,15 @@ func dialMcp() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Present the local token as the first line before any MCP traffic. The app
-	// writes it 0600 next to the socket; a same-user bridge can read it, an
-	// unrelated local process guessing the socket path cannot.
-	token, terr := os.ReadFile(mcpLocalTokenPath())
-	if terr != nil {
+	token, err := os.ReadFile(mcpLocalTokenPath())
+	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("read mcp token: %w", terr)
+		return nil, fmt.Errorf("read mcp token: %w", err)
 	}
-	if _, werr := conn.Write([]byte(strings.TrimSpace(string(token)) + "\n")); werr != nil {
+	br, err := mcpGreetApp(conn, strings.TrimSpace(string(token)))
+	if err != nil {
 		_ = conn.Close()
-		return nil, werr
+		return nil, err
 	}
-	return conn, nil
+	return mcpBridgeConn{conn, br}, nil
 }

@@ -2727,6 +2727,8 @@ export const api = {
   // MCP bridge: share live sessions with an external LLM.
   mcpShareSession: (sessionId: string, level: McpGrantLevel) =>
     G.McpShareSession(sessionId, level),
+  /** Its connection is marked sensitive or disabled: sharing it by hand overrides that. */
+  mcpSessionMarked: (sessionId: string) => G.McpSessionMarked(sessionId),
   mcpUnshareSession: (sessionId: string) => G.McpUnshareSession(sessionId),
   mcpListGrants: () => G.McpListGrants() as unknown as Promise<McpGrantInfo[]>,
   mcpApprovalRespond: (approvalId: string, decision: McpDecision) =>

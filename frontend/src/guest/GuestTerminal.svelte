@@ -30,9 +30,10 @@
   let curRows = $state(untrack(() => rows));
 
   // Suppress the guest xterm's own answers to queries embedded in the replayed
-  // scrollback (DA1/DSR/OSC). Cleared shortly after the snapshot is written.
-  // The backend ready-gate is the real protection; this stops local echo noise.
-  let replaying = true;
+  // scrollback (DA1/DSR/OSC): counts the snapshots being written. A new one
+  // comes whenever the host's layout changes, so this holds for each of them.
+  // The backend cannot tell such an answer from a key.
+  let replaying = 0;
   let userInput = false;
 
   const BASE_FONT = 14;
@@ -42,6 +43,11 @@
   const sink: SessionSink = {
     write(data: Uint8Array) {
       term?.write(data);
+    },
+    replay(data) {
+      if (!term) return;
+      replaying++;
+      term.write(data, () => { replaying--; });
     },
     clear() {
       term?.clear();
@@ -132,7 +138,7 @@
         // While replaying the snapshot, drop the terminal's OWN answers to
         // embedded queries - they aren't real keystrokes and must not reach
         // the host PTY.
-        if (replaying && !fromUser) return;
+        if (replaying > 0 && !fromUser) return;
         client.sendInput(slot, new TextEncoder().encode(raw));
       });
     }
@@ -141,11 +147,6 @@
     // The client sends `ready` when it applies the snapshot; registering after
     // (or before) is fine - registerSink is idempotent on the host side.
     client.ready(slot);
-
-    // Clear the replay guard after the snapshot has settled.
-    setTimeout(() => {
-      replaying = false;
-    }, 300);
 
     recomputeScale();
     const ro = new ResizeObserver(() => recomputeScale());

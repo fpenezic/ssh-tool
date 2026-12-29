@@ -277,6 +277,7 @@ func (a *App) requestFactsApproval(req McpFactsApprovalRequest) []string {
 		delete(a.mcp.approvals, id)
 		delete(a.mcp.factsPicks, id)
 		a.mcp.approvalsMu.Unlock()
+		EventsEmit("approval_closed", id)
 	}()
 	EventsEmit("mcp_facts_approval_request", req)
 	select {

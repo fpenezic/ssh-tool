@@ -5,7 +5,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/subtle"
 	"fmt"
 	"io"
 	"log"
@@ -16,7 +15,6 @@ import (
 	"sort"
 	"ssh-tool/internal/mcpprompt"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -124,8 +122,8 @@ func mcpTCPPath() string {
 	return filepath.Join(store.DataDir(), "mcp-bridge.tcp")
 }
 
-// acceptMcpTCP accepts loopback TCP connections, requiring the token as the
-// first newline-terminated line before handing off to the MCP server.
+// acceptMcpTCP accepts loopback TCP connections, greeting each
+// (mcpGreetBridge) before handing off to the MCP server.
 func (a *App) acceptMcpTCP(ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
@@ -185,27 +183,12 @@ func closeMcpConns(set map[net.Conn]bool) {
 	}
 }
 
-// checkMcpTCPToken reads the first line off br and compares it constant-time to
-// the TCP-leg token.
+// checkMcpTCPToken lets in a client that knows the TCP leg's token.
 func (a *App) checkMcpTCPToken(c net.Conn, br *bufio.Reader) bool {
 	a.mcpListenerMu.Lock()
 	want := a.mcpTCPToken
 	a.mcpListenerMu.Unlock()
-	return a.checkMcpToken(c, br, want)
-}
-
-// checkMcpToken reads the first newline-terminated line off br and compares it
-// constant-time to want. Enforces a short deadline so a silent client can't pin
-// the goroutine, then clears it for the MCP phase. An empty want always fails.
-func (a *App) checkMcpToken(c net.Conn, br *bufio.Reader, want string) bool {
-	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
-	line, err := br.ReadString('\n')
-	if err != nil {
-		return false
-	}
-	_ = c.SetReadDeadline(time.Time{}) // clear deadline for the MCP phase
-	got := strings.TrimSpace(line)
-	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	return mcpGreetBridge(c, br, want)
 }
 
 // stopMcpListener tears down both listeners (setting toggled off / shutdown).
@@ -219,6 +202,7 @@ func (a *App) stopMcpListener() {
 		closeMcpConns(a.mcpConns)
 		a.mcpConns = nil
 		_ = os.Remove(mcpLocalTokenPath())
+		_ = os.Remove(mcpSocketPath()) // on Windows a file with the address
 		log.Printf("mcp bridge: stopped")
 	}
 	a.stopMcpTCPLocked()
@@ -263,8 +247,8 @@ func (a *App) acceptMcp(ln net.Listener) {
 
 // serveMcpConn runs a fresh MCP server over one accepted connection. Each LLM
 // client (bridge subprocess) gets its own server + session; tools are scoped
-// to the user's current grants at call time. The connection must present the
-// local token as its first line before any MCP traffic.
+// to the user's current grants at call time. The other end must know the
+// local token (mcpGreetBridge).
 func (a *App) serveMcpConn(ln net.Listener, conn net.Conn) {
 	defer conn.Close()
 	if !a.mcpTrack(false, ln, conn, true) {
@@ -275,7 +259,7 @@ func (a *App) serveMcpConn(ln net.Listener, conn net.Conn) {
 	a.mcpListenerMu.Lock()
 	want := a.mcpLocalToken
 	a.mcpListenerMu.Unlock()
-	if !a.checkMcpToken(conn, br, want) {
+	if !mcpGreetBridge(conn, br, want) {
 		return
 	}
 	server := a.buildMcpServer()
