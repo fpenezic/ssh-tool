@@ -1,0 +1,178 @@
+//go:build !android && !ios
+
+package main
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"ssh-tool/internal/dbx"
+	sshlayer "ssh-tool/internal/ssh"
+	"ssh-tool/internal/store"
+)
+
+// answerMcp answers the next question with Run, after do.
+func answerMcp(a *App, do func()) {
+	go func() {
+		for i := 0; i < 1000; i++ {
+			a.mcp.approvalsMu.Lock()
+			n := len(a.mcp.approvals)
+			a.mcp.approvalsMu.Unlock()
+			if n > 0 {
+				do()
+				a.mcp.approvalsMu.Lock()
+				for _, ch := range a.mcp.approvals {
+					ch <- mcpDecisionRun
+				}
+				a.mcp.approvalsMu.Unlock()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+}
+
+// What the user takes back while a question is open stays taken back, also
+// when the question is then answered with yes.
+func TestMcpAccessTakenBackDuringQuestion(t *testing.T) {
+	a, sid := mcpKafkaApp(t, false)
+	v := "late"
+	in := mcpKafkaProduceArgs{mcpSession: mcpSession{Session: sid}, Topic: "events", Value: &v, Explanation: "x"}
+	for name, take := range map[string]func(){
+		"unshared":  func() { _ = a.McpUnshareSession(sid) },
+		"read only": func() { _ = a.McpShareSession(sid, "read") },
+	} {
+		if err := a.McpShareSession(sid, "read-run"); err != nil {
+			t.Fatal(err)
+		}
+		answerMcp(a, take)
+		if _, err := a.mcpKafkaProduce(in); !errors.Is(err, errAccessTaken) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The manage grant and a plan.
+	a.mcp.manageStore = true
+	if _, err := a.planAddFolder("late", ""); err != nil {
+		t.Fatal(err)
+	}
+	answerMcp(a, func() { _ = a.McpSetManageStore(false) })
+	if _, err := a.planCommit(); !errors.Is(err, errManageOff) {
+		t.Errorf("plan: %v", err)
+	}
+	if fs, _ := a.db.ListFolders(); len(fs) != 0 {
+		t.Errorf("the plan was written: %+v", fs)
+	}
+}
+
+// A mark set on a connection ends the grant of its open tab; a tab shared in
+// spite of the mark stays shared.
+func TestMcpMarkEndsGrant(t *testing.T) {
+	a, sid := mcpKafkaApp(t, false)
+	if err := a.McpShareSession(sid, "read"); err != nil {
+		t.Fatal(err)
+	}
+	kc, _ := a.kafkaGet(sid)
+	c, _ := a.db.GetConnection(kc.info.ConnectionID)
+	on := true
+	ov := c.Overrides
+	ov.Sensitive = &on
+	if _, err := a.updateConnection(store.UpdateConnection{ID: c.ID, Overrides: &ov}); err != nil {
+		t.Fatal(err)
+	}
+	if g := a.McpListGrants(); len(g) != 0 {
+		t.Errorf("still granted: %+v", g)
+	}
+	if _, err := a.mcpKafkaTopics(mcpKafkaTopicsArgs{mcpSession: mcpSession{Session: sid}}); err == nil {
+		t.Error("the topics are still readable")
+	}
+	if err := a.McpShareSession(sid, "read"); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.mcpListSessions(); len(s) != 1 {
+		t.Errorf("shared in spite of the mark: %+v", s)
+	}
+}
+
+func TestMcpProduceShowsTheWholeRecord(t *testing.T) {
+	v := strings.Repeat("a", 300) + "TAIL"
+	if !strings.Contains(fullText(&v), "TAIL") {
+		t.Error("the question is cut")
+	}
+	if s := optText(&v); strings.Contains(s, "TAIL") || !strings.Contains(s, "304 bytes") {
+		t.Errorf("activity: %s", s)
+	}
+}
+
+func TestMcpRedisSelectRefused(t *testing.T) {
+	dh := &dbHandle{info: DbHandleInfo{Engine: dbx.EngineRedis}}
+	for s, bad := range map[string]bool{"SELECT 5": true, `"select" 5`: true, "PING\nSELECT 1": true, "GET SELECT": false, "PING": false} {
+		if err := mcpDbNoSelect(dh, s); (err != nil) != bad {
+			t.Errorf("%q: %v", s, err)
+		}
+	}
+	dh.info.Engine = dbx.EnginePostgres
+	if err := mcpDbNoSelect(dh, "SELECT 1"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Facts name no host the user keeps from the LLM: not in an error, nor from a
+// run stored before the host went or its folder was converted.
+func TestMcpFactsKeepMarkedHostsOut(t *testing.T) {
+	a := newResolveTestApp(t)
+	a.mcp = newMcpState()
+	on := true
+	f, err := a.db.CreateFolder(store.NewFolder{Name: "prod", Settings: store.InheritableSettings{Sensitive: &on}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.db.CreateConnection(store.NewConnection{FolderID: &f.ID, Name: "hidden-01", Hostname: "h.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []factsGatherRequest{{Folder: "prod", Preset: "report"}, {ConnectionIDs: []string{c.ID}, Preset: "report"}} {
+		if _, err := a.mcpGatherFacts(in); err == nil || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%v", err)
+		}
+	}
+	if err := a.FactsSaveRun(f.ID, FactsRun{At: time.Now().UnixMilli(), Facts: []string{"kernel"}, Results: []FactsHostResult{
+		{ConnectionID: "dyn:gone", Name: "hidden-02", Hostname: "192.0.2.5", State: "ok", Facts: sshlayer.HostFacts{Kernel: "k"}},
+		{ConnectionID: c.ID, Name: "hidden-01", Hostname: "h.example.com", State: "ok"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.mcpFactsSnapshot("prod", "")
+	if err != nil || strings.Contains(s, "hidden") || strings.Contains(s, "192.0.2.5") || !strings.Contains(s, "left_out_not_in_app") {
+		t.Errorf("%s, %v", s, err)
+	}
+}
+
+// A finished download whose name is another's working file is not touched, and
+// two at once do not share a name.
+func TestMcpDownloadNamesApart(t *testing.T) {
+	useTempDataDir(t)
+	first, done, err := mcpDownloadDest("s", "/x/capture.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(first, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	second, done2, err := mcpDownloadDest("s", "/x/capture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done2()
+	third, done3, err := mcpDownloadDest("s", "/x/capture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done3()
+	if second+sshlayer.PartSuffix == first || second == third {
+		t.Errorf("%s, %s, %s", first, second, third)
+	}
+}

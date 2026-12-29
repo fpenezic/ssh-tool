@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -369,7 +370,11 @@ func (a *App) mcpGatherFacts(in factsGatherRequest) (string, error) {
 		return "", fmt.Errorf("give a folder or connection_ids")
 	}
 	if len(hosts) == 0 {
-		return "", fmt.Errorf("no SSH hosts to ask%s", skippedNote(skipped))
+		// How many, not which: a name would tell what the mark hides.
+		if n := len(skipped); n > 0 {
+			return "", fmt.Errorf("no SSH hosts to ask (%d left out: marked sensitive or disabled, no SSH connection, or not found)", n)
+		}
+		return "", errors.New("no SSH hosts to ask")
 	}
 	sort.Slice(hosts, func(i, j int) bool {
 		if hosts[i].Folder != hosts[j].Folder {
@@ -435,13 +440,6 @@ func (a *App) mcpGatherFacts(in factsGatherRequest) (string, error) {
 		Output: fmt.Sprintf("%d of %d hosts answered", answered, len(results)),
 	})
 	return factsRunJSON(scope, run, stored, len(hosts)-len(ids), folderID, a)
-}
-
-func skippedNote(s []string) string {
-	if len(s) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(s, "; ") + ")"
 }
 
 // factsRunJSON is what the LLM gets back: the run, the folder's report
@@ -536,14 +534,41 @@ func (a *App) mcpFactsSnapshot(folder, at string) (string, error) {
 		}
 	}
 	kept := run.Results[:0:0]
+	gone := 0
 	for _, r := range run.Results {
+		// A host that is not there any more has no mark to look at.
+		if !a.factsHostKnown(r.ConnectionID) {
+			gone++
+			continue
+		}
 		if a.factsSensitiveSkip(r.ConnectionID) != "" {
 			continue
 		}
 		kept = append(kept, r)
 	}
 	run.Results = kept
-	return factsRunJSON(path, run, false, 0, fid, a)
+	out, err := factsRunJSON(path, run, false, 0, fid, a)
+	if err != nil || gone == 0 {
+		return out, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		return "", err
+	}
+	m["left_out_not_in_app_any_more"] = gone
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+// factsHostKnown: the connection or inventory host a stored result names is
+// still there.
+func (a *App) factsHostKnown(id string) bool {
+	if entryID, ok := strings.CutPrefix(id, "dyn:"); ok {
+		e, err := a.db.GetDynamicEntry(entryID)
+		return err == nil && e != nil
+	}
+	c, err := a.db.GetConnection(id)
+	return err == nil && c != nil
 }
 
 // ignoredFailedUnits: per host with failed units, the ones the user

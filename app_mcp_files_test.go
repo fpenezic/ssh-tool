@@ -68,7 +68,7 @@ func TestMcpDownloadDestStaysInSandbox(t *testing.T) {
 		"..",
 		"/",
 	} {
-		dest, err := mcpDownloadDest("sess-1", remote)
+		dest, _, err := mcpDownloadDest("sess-1", remote)
 		if err != nil {
 			t.Fatalf("dest(%q): %v", remote, err)
 		}
@@ -87,14 +87,14 @@ func TestMcpDownloadDestStaysInSandbox(t *testing.T) {
 func TestMcpDownloadDestNoClobber(t *testing.T) {
 	useTempDataDir(t)
 
-	first, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
+	first, _, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(first, []byte("evidence"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
+	second, _, err := mcpDownloadDest("sess-1", "/var/log/auth.log")
 	if err != nil {
 		t.Fatal(err)
 	}

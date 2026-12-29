@@ -213,6 +213,9 @@ func (a *App) mcpOpenDb(connectionID, targetID, level string) (string, error) {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "denied"})
 		return "", fmt.Errorf("open denied by user")
 	}
+	if err := a.llmSensitiveRefusal(connectionID); err != nil {
+		return "", err
+	}
 	info, err := a.DbOpen(connectionID, targetID)
 	if err != nil {
 		a.recordActivity(McpActivity{Kind: "connect", Session: label, Command: label, Gate: "approved", Exit: "error", Output: err.Error()})
@@ -360,6 +363,9 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	if err != nil {
 		return "", err
 	}
+	if err := mcpDbNoSelect(dh, in.SQL); err != nil {
+		return "", err
+	}
 	rows := kafkaCap(in.MaxRows, mcpDbDefaultRows, mcpDbMaxRows)
 	budget := kafkaCap(in.MaxBytes, mcpDbDefaultBytes, mcpDbMaxBytes)
 	// The LLM has no Stop: its call ending (given up, or the timeout)
@@ -375,6 +381,15 @@ func (a *App) mcpDbQuery(ctx context.Context, in mcpDbQueryArgs) (string, error)
 	out := formatDbResults(res.Results, budget)
 	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, "read")
 	return out, nil
+}
+
+// mcpDbNoSelect: a Redis SELECT would stay with the session, and the next
+// statement would run on another database than its question names.
+func mcpDbNoSelect(dh *dbHandle, script string) error {
+	if dh.info.Engine == dbx.EngineRedis && dbx.RedisSelects(script) {
+		return errors.New("SELECT is not available here: name the database in the database argument")
+	}
+	return nil
 }
 
 func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, error) {
@@ -397,6 +412,9 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 			return "", fmt.Errorf("transaction control (%s) is not available: each statement commits on its own", strings.Fields(s.Text)[0])
 		}
 	}
+	if err := mcpDbNoSelect(dh, in.SQL); err != nil {
+		return "", err
+	}
 	database := dh.defaultDatabase(in.Database)
 	command := in.SQL
 	if database != "" {
@@ -411,6 +429,9 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 		if a.requestApproval(dh.info.ID, dh.info.Name+" (Database)", "run", command, note) != mcpDecisionRun {
 			a.mcpDbActivity(dh, in.SQL, "", errors.New("denied"), "denied", note)
 			return "", fmt.Errorf("statements denied by user")
+		}
+		if err := a.mcpStillAllowed(dh.info.ID); err != nil {
+			return "", err
 		}
 		gate = "approved"
 	}
