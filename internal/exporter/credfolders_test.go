@@ -736,3 +736,59 @@ func TestPathsOnOtherComputersAreCleared(t *testing.T) {
 		t.Errorf("credential: %+v", creds)
 	}
 }
+
+// Every login a connection or folder names travels, not only its own: the item
+// its codes come from, and those of Kafka and the databases.
+func TestOtherCredentialRolesRoundTrip(t *testing.T) {
+	src := openTestDB(t)
+	cred := func(name string) *string {
+		c, err := src.CreateCredential(store.NewCredential{Name: name, Kind: store.CredPassword, StorageMode: store.StorageManaged})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &c.ID
+	}
+	roles := func(p string) store.InheritableSettings {
+		return store.InheritableSettings{AuthRef: cred(p + "login"), OTPRef: cred(p + "otp"), KafkaCredentialRef: cred(p + "kafka"),
+			DbCredentialRef: cred(p + "db"), DbTargets: []store.DbTarget{{Name: "one", CredentialRef: cred(p + "target")}}}
+	}
+	cred("unused")
+	f, err := src.CreateFolder(store.NewFolder{Name: "f", Settings: roles("folder ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.CreateConnection(store.NewConnection{FolderID: &f.ID, Name: "c", Hostname: "h.example.com", Overrides: roles("conn ")}); err != nil {
+		t.Fatal(err)
+	}
+	arc, err := Build(src, nil, nil, Options{IncludeCredentials: true, Passphrase: "pw"}, noSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arc.Credentials) != 10 {
+		t.Errorf("%d credentials in the archive, want 10", len(arc.Credentials))
+	}
+	dst := openTestDB(t)
+	if _, err := Apply(dst, arc, ImportOptions{}, rejectSecrets); err != nil {
+		t.Fatal(err)
+	}
+	check := func(p string, s store.InheritableSettings) {
+		t.Helper()
+		got := map[string]*string{"login": s.AuthRef, "otp": s.OTPRef, "kafka": s.KafkaCredentialRef, "db": s.DbCredentialRef}
+		if len(s.DbTargets) == 1 {
+			got["target"] = s.DbTargets[0].CredentialRef
+		}
+		for _, role := range []string{"login", "otp", "kafka", "db", "target"} {
+			if got[role] == nil {
+				t.Errorf("%s%s: no credential", p, role)
+			} else if c, err := dst.GetCredential(*got[role]); err != nil || c.Name != p+role {
+				t.Errorf("%s%s: %+v %v", p, role, c, err)
+			}
+		}
+	}
+	folders, err := dst.ListFolders()
+	if err != nil || len(folders) != 1 {
+		t.Fatal(folders, err)
+	}
+	check("folder ", folders[0].Settings)
+	check("conn ", onlyConn(t, dst, "c").Overrides)
+}
