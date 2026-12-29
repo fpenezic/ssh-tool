@@ -447,7 +447,7 @@ func (a *App) mcpDbExecute(ctx context.Context, in mcpDbExecuteArgs) (string, er
 	}
 	out := formatDbResults(res.Results, mcpDbDefaultBytes)
 	if res.InTx { // a procedure left it open; it ends with the session
-		out += "WARNING: the script left a transaction open. It was rolled back: its changes are NOT saved.\n"
+		out += "WARNING: the script left a transaction open. What ran after it was opened is rolled back and NOT saved; statements before it are saved, so do not simply run the script again.\n"
 	}
 	a.mcpDbActivity(dh, in.SQL, clip(out, 400), nil, gate, note)
 	if a.grantLevel(dh.info.ID) == mcpGrantNone {

@@ -29,6 +29,7 @@ import (
 // folder. df may be nil (then only the entry itself is used).
 // jumpCredOverride replaces the folder's Ansible jump credential when set.
 func (a *App) dynamicConnection(entry *store.DynamicEntry, df *store.DynamicFolder, jumpCredOverride string) store.Connection {
+	a.dynSeen.Store("dyn:"+entry.ID, [2]string{entry.FolderID, entry.ExternalID})
 	folderRef := entry.FolderID
 	c := store.Connection{
 		ID:        "dyn:" + entry.ID,

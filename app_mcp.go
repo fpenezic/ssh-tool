@@ -442,7 +442,6 @@ type mcpMarks uint8
 const (
 	markSensitive mcpMarks = 1 << iota
 	markDisabled
-	markGone // an inventory host whose settings, marks included, are not here
 )
 
 func (m mcpMarks) String() string {
@@ -453,16 +452,13 @@ func (m mcpMarks) String() string {
 	if m&markDisabled != 0 {
 		out = append(out, "disabled")
 	}
-	if m&markGone != 0 {
-		out = append(out, "gone from the inventory")
-	}
 	return strings.Join(out, " and ")
 }
 
 // parseMcpMarks reads what String wrote.
 func parseMcpMarks(s string) mcpMarks {
 	var m mcpMarks
-	for _, one := range []mcpMarks{markSensitive, markDisabled, markGone} {
+	for _, one := range []mcpMarks{markSensitive, markDisabled} {
 		if strings.Contains(s, one.String()) {
 			m |= one
 		}
@@ -506,7 +502,7 @@ func (a *App) sessionMarked(sessionID string) mcpMarks {
 
 // offLimits reports whether a saved connection or inventory host is marked
 // sensitive or disabled itself, whatever its jump chain.
-func (a *App) offLimits(id string) bool { return a.marksOf(id)&^markGone != 0 }
+func (a *App) offLimits(id string) bool { return a.marksOf(id) != 0 }
 
 // marksOf is the marks of a saved connection, inventory host or quick connect,
 // its folders' included. A saved one that is not there has none; one that cannot be
@@ -526,12 +522,11 @@ func (a *App) marksOf(id string) mcpMarks {
 			return unknown
 		}
 		if e == nil {
-			if pinned, ok := a.pinnedAs.Load(id); ok {
-				if c, err := a.db.GetConnection(pinned.(string)); err == nil && c != nil {
-					return connMarks(*c, folders)
-				}
+			c, err := a.standsFor(id)
+			if err != nil {
+				return unknown
 			}
-			return markGone
+			return connMarks(c, folders)
 		}
 		return connMarks(a.dynamicConnectionFor(e, ""), folders)
 	}
@@ -543,6 +538,53 @@ func (a *App) marksOf(id string) mcpMarks {
 		return 0
 	}
 	return connMarks(*c, folders)
+}
+
+// standsFor is what an inventory host whose cached row is gone goes by now: the
+// connection it was pinned, linked or converted to, its new row when it came
+// back, or else the folder it was in.
+func (a *App) standsFor(id string) (store.Connection, error) {
+	none := store.Connection{}
+	v, ok := a.dynSeen.Load(id)
+	if !ok {
+		return none, nil // never used in this run
+	}
+	host := v.([2]string)
+	connID, err := a.db.PinnedConnectionFor(host[0], host[1])
+	if err != nil {
+		return none, err
+	}
+	if connID == "" {
+		l, err := a.db.GetDynamicEntryLink(host[0], host[1])
+		if err != nil {
+			return none, err
+		}
+		if l != nil {
+			connID = l.LocalID
+		}
+	}
+	if made, ok := a.dynMade.Load(host); connID == "" && ok {
+		connID = made.(string)
+	}
+	if connID != "" {
+		c, err := a.db.GetConnection(connID)
+		if err == nil && c != nil {
+			return *c, nil
+		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return none, err
+		}
+	}
+	rows, err := a.db.ListDynamicEntries(host[0])
+	if err != nil {
+		return none, err
+	}
+	for i := range rows {
+		if rows[i].ExternalID == host[1] {
+			return a.dynamicConnectionFor(&rows[i], ""), nil
+		}
+	}
+	return store.Connection{FolderID: &host[0]}, nil
 }
 
 func connMarks(c store.Connection, folders []store.Folder) mcpMarks {

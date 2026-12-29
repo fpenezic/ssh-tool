@@ -166,12 +166,25 @@ func TestIsTxControl(t *testing.T) {
 	}
 	for _, c := range [][2]string{
 		{EngineMySQL, "SET autocommit=0"},
+		{EngineMySQL, "SET `autocommit` = 0"},
+		{EngineMySQL, "SET @@autocommit:=0"},
+		{EngineMSSQL, "SET ANSI_NULLS, ANSI_DEFAULTS, NOCOUNT ON"},
 		{EngineMySQL, "SET sql_mode='', @@session.autocommit = 0"},
 		{EngineMSSQL, "SET IMPLICIT_TRANSACTIONS ON"},
 		{EngineMSSQL, "UPDATE t SET a = 1 SET ANSI_DEFAULTS ON"},
 	} {
 		if !IsTxControl(c[0], c[1]) {
 			t.Errorf("%s %q", c[0], c[1])
+		}
+	}
+	for _, c := range [][2]string{
+		{EngineMySQL, "SET @note = 'autocommit = 0'"},
+		{EngineMySQL, "SET @autocommit = 0"},
+		{EngineMSSQL, "INSERT INTO audit SELECT session_id, ansi_defaults FROM sys.dm_exec_sessions"},
+		{EngineMSSQL, "UPDATE t SET ansi_defaults = 1"},
+	} {
+		if IsTxControl(c[0], c[1]) {
+			t.Errorf("%s %q taken for transaction control", c[0], c[1])
 		}
 	}
 	if IsTxControl(EnginePostgres, "SELECT 'BEGIN'") || IsTxControl(EngineMySQL, "UPDATE t SET a = 1") {

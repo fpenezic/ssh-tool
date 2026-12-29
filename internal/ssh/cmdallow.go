@@ -704,6 +704,7 @@ func dangerousSegments(text string) bool {
 // ('/tmp/a&b') or of a command given to sh -c, so the callers look at both
 // readings. Braces stay, for ${HOME}. A false hit costs a question.
 func dangerText(command string) []string {
+	command = shellSigns.Replace(command)
 	return []string{dangerTextReplacer.Replace(command), dangerNamesReplacer.Replace(command)}
 }
 
