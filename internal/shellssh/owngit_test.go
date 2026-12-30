@@ -24,6 +24,11 @@ func TestOwnGit(t *testing.T) {
 		{ID: "5", Name: "twice.example.com", Folders: []string{"b"}, Address: "twice.example.com"},
 	}
 	r.app.mu.Unlock()
+	for name, want := range map[string]bool{"xn--bcher-kva.example.com": true, "[xn--bcher-kva.example.com]": true, "xn-bcher-kva.example.com": false} {
+		if (Entry{Name: name, Address: "xn--bcher-kva.example.com"}).AtAddress() != want {
+			t.Errorf("%s: at its address is %v", name, !want)
+		}
+	}
 	if n := buildNames(r.app.entries); !slices.Equal(n.ownGit, []string{own}) {
 		t.Errorf("own: %q", n.ownGit)
 	}

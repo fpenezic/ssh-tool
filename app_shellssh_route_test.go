@@ -110,6 +110,17 @@ func TestShellOwnGit(t *testing.T) {
 	for _, df := range hosts {
 		fail(a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: df.FolderID, ExternalID: "vm-pref.example.com", Username: git, CredentialID: cred.ID}))
 	}
+	gone, err := a.db.CreateCredential(store.NewCredential{Name: "gone", Kind: store.CredKey, StorageMode: store.StorageManaged})
+	fail(err)
+	folder("with a password", store.InheritableSettings{Username: &git}, "vm-pass.example.com")
+	folder("deleted since", store.InheritableSettings{Username: &git, AuthRef: &cred.ID}, "vm-gone.example.com")
+	hosts, err = a.db.ListDynamicFolders()
+	fail(err)
+	for _, df := range hosts {
+		fail(a.vault.Put(creds.DynPasswordAccount(df.FolderID, "vm-pass.example.com"), "x"))
+		fail(a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: df.FolderID, ExternalID: "vm-gone.example.com", CredentialID: gone.ID}))
+	}
+	fail(a.db.DeleteCredential(gone.ID))
 	above, err := a.db.CreateFolder(store.NewFolder{Name: "example.com"})
 	fail(err)
 	_, err = a.db.CreateConnection(store.NewConnection{Name: "infolder", FolderID: &above.ID, Hostname: "infolder.example.com"})
@@ -130,6 +141,7 @@ func TestShellOwnGit(t *testing.T) {
 	}
 	for name, want := range map[string]bool{"vm.example.com": true, "vm-on.example.com": false, "vm-git.example.com": false,
 		"vm-nokey.example.com": true, "vm-pref.example.com": false, "infolder": true,
+		"vm-pass.example.com": false, "vm-gone.example.com": false,
 		"Own.example.com": true, "forge": false, "on.example.com": false, "cred.example.com": false} {
 		if g, ok := got[name]; !ok || g != want {
 			t.Errorf("%s: %v (listed %v), want %v", name, g, ok, want)
@@ -148,6 +160,9 @@ func TestKeysAdvice(t *testing.T) {
 		if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: id, Name: "a.example.com", Address: "a.example.com"}); !strings.Contains(got.Error(), want) {
 			t.Errorf("%v", got)
 		}
+	}
+	if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: "dyn:x", Name: "web", Address: "192.0.2.1"}); !strings.Contains(got.Error(), "Off on its folder") {
+		t.Errorf("of a followed config: %v", got)
 	}
 	if err := errors.New("i/o timeout"); withKeysAdvice(err, shellssh.Entry{}) != err {
 		t.Error("advice for a server that did not answer")

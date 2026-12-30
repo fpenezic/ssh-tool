@@ -572,9 +572,11 @@ func (d *DB) GetDynamicEntryPref(folderID, externalID string) (*DynamicEntryPref
 }
 
 // DynamicLogins are the logins remembered for the hosts of a folder, by
-// external id; only the username and the credential are set.
+// external id; only the username and the credential are set, and a credential
+// deleted since counts as none.
 func (d *DB) DynamicLogins(folderID string) (map[string]DynamicEntryPref, error) {
-	rows, err := d.conn.Query(`SELECT external_id, username, credential_id FROM dynamic_entry_prefs
+	rows, err := d.conn.Query(`SELECT external_id, username,
+		CASE WHEN credential_id IN (SELECT id FROM credential_refs) THEN credential_id ELSE '' END FROM dynamic_entry_prefs
 		WHERE folder_id = ? AND (username <> '' OR credential_id <> '')`, folderID)
 	if err != nil {
 		return nil, err
