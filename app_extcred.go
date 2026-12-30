@@ -126,12 +126,12 @@ func (a *App) noteOldCopy(cred *store.CredentialRef, fresh string) {
 		a.oldCopyMu.Unlock()
 		return
 	}
-	news := !was || time.Since(told) > oldCopyAgain
+	news := !was || time.Since(told).Abs() > oldCopyAgain
 	if news {
 		if a.oldCopyTold == nil {
 			a.oldCopyTold = map[string]time.Time{}
 		}
-		a.oldCopyTold[cred.ID] = time.Now()
+		a.oldCopyTold[cred.ID] = time.Now().Round(0) // the clock on the wall: a laptop may sleep in between
 	}
 	a.oldCopyMu.Unlock()
 	if news {
