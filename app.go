@@ -624,11 +624,12 @@ func (a *App) initialise() {
 	if appliedRestore {
 		a.syncKnownAfterRestore()
 	}
-	if appliedRestore && !strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
+	if appliedRestore && a.syncPushedFingerprint() != syncKeptSessionsMark {
 		// Mark the just-applied profile as the synced baseline so the
 		// auto-sync loop doesn't push it straight back out. Not when the
 		// pull that staged it kept this machine's sessions: that marker
-		// must survive the restart so they get pushed.
+		// must survive the restart so they get pushed. The other marks are
+		// about a push of the profile that was replaced.
 		a.recordSyncPushedFingerprint()
 	}
 	if appliedVaultOnly {
@@ -3911,7 +3912,7 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 		// A stamp no fingerprint equals: auto-sync pushes even when the
 		// store happens to match the previous baseline. Not "" (that
 		// reads as never synced).
-		writeSyncStamp(syncRepushPrefix + "kept-terminal-sessions")
+		writeSyncStamp(syncKeptSessionsMark)
 	} else {
 		writeSyncStamp(baseline)
 	}

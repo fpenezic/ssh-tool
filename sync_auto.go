@@ -153,6 +153,8 @@ const syncStampVaultPart = "vault="
 // the restart a staged restore needs.
 const syncRepushPrefix = "repush:"
 
+const syncKeptSessionsMark = syncRepushPrefix + "kept-terminal-sessions"
+
 func writeSyncStamp(fp string) {
 	_ = os.WriteFile(syncStampPath(), []byte(fp), 0o600)
 }
