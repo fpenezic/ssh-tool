@@ -1,3 +1,10 @@
+<script module lang="ts">
+  // The order of the saves of "Use in the local shell", for all pages: one that
+  // is still to be written when its page closes must not undo a later pick.
+  const shellRevs: Record<string, number> = {};
+  let shellSaves = Promise.resolve();
+</script>
+
 <script lang="ts">
   import { askOpen } from "./askOpen";
   import { untrack } from "svelte";
@@ -234,8 +241,6 @@
   // Saved as it is picked, like Disable. What was picked shows until the list is
   // read again.
   let shellPicks = $state<Record<string, TriValue>>({});
-  const shellRevs: Record<string, number> = {};
-  let shellSaves = Promise.resolve();
   const shellValue = $derived(shellPicks[entryId] ?? encodeBool(entry?.shell_ssh));
   const shellInherited = $derived(shellReachInherited(undefined, tree.foldersAbove(folderId)));
   function setShell(value: TriValue) {
