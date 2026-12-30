@@ -189,6 +189,32 @@ func TestClosingATabEndsItsReconnect(t *testing.T) {
 	}
 }
 
+// Attempts that did not get in are not held against the session that did.
+func TestReconnectAfterALongOutageStartsAnew(t *testing.T) {
+	a := sessionEndApp(t)
+	if err := a.db.SetSetting("reconnect_max_attempts", "2"); err != nil {
+		t.Fatal(err)
+	}
+	var logins atomic.Int32
+	port := uint16(refusingServer(t, a, func() { logins.Add(1) }, true))
+	cred := dbTestCred(t, a, "u", "p")
+	yes := true
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "x", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, AuthRef: &cred, AutoReconnect: &yes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Gets in on the last attempt, and is dropped: one more try, as after any
+	// session that did not last.
+	ctx := withTries(context.Background(), 1)
+	if _, err := a.sshConnectWith(ctx, c.ID, "", "", "", false, false, launchOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	if n := logins.Load(); n != 2 {
+		t.Errorf("%d logins, want 2", n)
+	}
+}
+
 // A server that lets in and drops at once is not logged into without end: the
 // attempts count on until the limit.
 func TestReconnectGivesUpOnASessionThatDoesNotLast(t *testing.T) {

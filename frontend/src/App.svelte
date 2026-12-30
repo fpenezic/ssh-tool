@@ -323,6 +323,8 @@
         closedAt: Date.now(),
       });
     }
+    // First, or a reconnect that succeeds now renames what is being closed.
+    for (const sid of sessionIds) sessions.detachEvents(sid);
     for (const sid of sessionIds) {
       const s = sessions.tabs.find((x) => x.sessionId === sid);
       try {

@@ -2724,7 +2724,7 @@ class SessionStore {
             cur?.status === "reconnecting" &&
             cur.reconnectAttempt !== undefined &&
             (cur.reconnectMaxAttempts ?? 0) > 0 &&
-            cur.reconnectAttempt < (cur.reconnectMaxAttempts ?? 0);
+            cur.reconnectAttempt <= (cur.reconnectMaxAttempts ?? 0);
           if (!inFlightReconnect) {
             this.setStatus(sessionId, "disconnected", p.reason);
             // Auto-close on clean exit (Ctrl+D, `exit 0`). Backend
