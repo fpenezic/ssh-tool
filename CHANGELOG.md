@@ -7,9 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.3] - Vault and backups stay whole, git keeps your own key
 
-The vault, its backups and a pulled profile stay whole when something happens in between: a save during a sync pull, a full disk, a lock at the wrong moment, a second start of the app.
+The vault, its backups and a pulled profile stay whole when something happens in between: a save during a sync pull, a full disk, a lock at the wrong moment, a second start of the app. In the local shell, git uses the ssh keys on your computer again for `git@` addresses, and one inventory host can be left out of that shell.
 
 ### Vault
 
