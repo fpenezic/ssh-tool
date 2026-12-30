@@ -65,13 +65,16 @@ func (a *App) forwardErr(err error, selfID string) error {
 // connect, restore after reconnect): their failure would otherwise only
 // reach the log, so it goes out as a notice too.
 func (a *App) startForwardFor(sess *sshlayer.Session, spec *store.PortForward, background bool) (*sshlayer.ForwardStatus, error) {
-	stops := a.forwardStopCount(spec.ID)
+	stops := a.forwards.Stops(spec.ID)
 	st, err := startForward(a.forwards, sess, spec)
 	if background && errors.Is(err, sshlayer.ErrForwardStarting) {
 		// Nobody would try again, and the connect must not wait for it.
 		log.Printf("forward %s waits: %v", spec.ID, err)
 		a.forwardNotice("info", fmt.Sprintf("Tunnel %s is not up yet: another session is starting it and its server does not answer. It starts here when that one is through.", a.specLabel(spec)))
 		go a.startForwardLater(sess, spec.ID, stops)
+		return nil, err
+	}
+	if errors.Is(err, sshlayer.ErrForwardStopped) { // no fault to report
 		return nil, err
 	}
 	if err != nil {
@@ -107,14 +110,14 @@ func (a *App) startForwardLater(sess *sshlayer.Session, id string, stops int) {
 			time.Sleep(200 * time.Millisecond)
 		}
 		spec, err := a.db.GetPortForward(id)
-		if err != nil || spec.Disabled || sess.Ended() || a.forwardStopCount(id) != stops {
+		if err != nil || spec.Disabled || sess.Ended() || a.forwards.Stops(id) != stops {
 			return
 		}
 		st, err := startForward(a.forwards, sess, spec)
 		if errors.Is(err, sshlayer.ErrForwardStarting) {
 			continue
 		}
-		if sess.Ended() {
+		if sess.Ended() || errors.Is(err, sshlayer.ErrForwardStopped) {
 			return
 		}
 		if err != nil {
@@ -127,22 +130,6 @@ func (a *App) startForwardLater(sess *sshlayer.Session, id string, stops int) {
 		a.tunnelForwardStarted(spec.ConnectionID, id, sess.ID, err)
 		return
 	}
-}
-
-// forwardStopCount is how often the user has stopped this forward.
-func (a *App) forwardStopCount(id string) int {
-	a.forwardStopsMu.Lock()
-	defer a.forwardStopsMu.Unlock()
-	return a.forwardStops[id]
-}
-
-func (a *App) forwardStopped(id string) {
-	a.forwardStopsMu.Lock()
-	defer a.forwardStopsMu.Unlock()
-	if a.forwardStops == nil {
-		a.forwardStops = map[string]int{}
-	}
-	a.forwardStops[id]++
 }
 
 type forwardNoticePayload struct {
