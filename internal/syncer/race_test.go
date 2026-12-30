@@ -289,6 +289,10 @@ func TestCommitNamesTheEnd(t *testing.T) {
 			gone := func() { r.files[metaName] = nil }
 			return []func(){gone, gone, gone, gone, gone, gone, gone, gone, gone}
 		}, false},
+		{"rounds of crossing, one failure, then through", func(r *memRemote) []func() {
+			other := func() { r.files[metaName] = theirs }
+			return []func(){other, other, other, other, other, other, func() { r.files[metaName] = nil }, func() {}, func() {}}
+		}, true},
 		{"put back, and never seen", func(r *memRemote) []func() {
 			old := func() { r.files[metaName] = own; r.files[snapshotName] = []byte("before") }
 			return []func(){old, old, old, old, old, old, old, old, old}

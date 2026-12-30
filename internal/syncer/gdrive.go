@@ -116,7 +116,7 @@ func (g *GoogleDrive) do(build func(token string) (*http.Request, error)) (*http
 // resolveID returns the fileId of a name in the appDataFolder space, or "" if
 // it does not exist yet.
 func (g *GoogleDrive) resolveID(name string) (string, error) {
-	ids, err := g.resolveIDs(name)
+	ids, err := g.resolveIDs(name, "modifiedTime desc")
 	if err != nil || len(ids) == 0 {
 		return "", err
 	}
@@ -124,17 +124,16 @@ func (g *GoogleDrive) resolveID(name string) (string, error) {
 }
 
 // resolveIDs lists every file of a name. Drive lets two files share one: two
-// machines that write at the same moment can leave that. The first is the one
-// that counts, by an order no write changes: two machines clearing up at once
-// keep the same file.
-func (g *GoogleDrive) resolveIDs(name string) ([]string, error) {
+// machines that write at the same moment can leave that. A read takes the one
+// written last.
+func (g *GoogleDrive) resolveIDs(name, order string) ([]string, error) {
 	// q escapes single quotes per Drive query syntax.
 	q := fmt.Sprintf("name = '%s'", strings.ReplaceAll(name, "'", `\'`))
 	params := url.Values{
 		"q":        {q},
 		"spaces":   {"appDataFolder"},
 		"fields":   {"files(id,name)"},
-		"orderBy":  {"createdTime"},
+		"orderBy":  {order},
 		"pageSize": {"100"},
 	}
 	u := g.api() + "/files?" + params.Encode()
@@ -209,11 +208,17 @@ func (g *GoogleDrive) Get(name string) ([]byte, error) {
 // (keeps the id stable); otherwise multipart-POST new metadata + content with an
 // appDataFolder parent.
 func (g *GoogleDrive) Put(name string, data []byte) error {
-	ids, err := g.resolveIDs(name)
+	// Kept is the oldest, an order no write changes: two machines clearing up
+	// at once keep the same file. The others are written first, so whichever a
+	// reader takes until they are gone holds this content.
+	ids, err := g.resolveIDs(name, "createdTime")
 	if err != nil {
 		return err
 	}
 	if len(ids) > 0 {
+		for _, id := range ids[1:] {
+			_ = g.updateMedia(id, data) // may be gone by now
+		}
 		if err := g.updateMedia(ids[0], data); err != nil {
 			return err
 		}
@@ -297,7 +302,7 @@ func (g *GoogleDrive) Move(from, to string) error {
 		return fmt.Errorf("gdrive move: source %s not found", from)
 	}
 	// Drop any existing destination so the rename doesn't create a duplicate name.
-	toIDs, err := g.resolveIDs(to)
+	toIDs, err := g.resolveIDs(to, "createdTime")
 	if err != nil {
 		// Renaming anyway would leave two files of that name.
 		return fmt.Errorf("gdrive move resolve dest %s: %w", to, err)

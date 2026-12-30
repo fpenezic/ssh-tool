@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 
+	"ssh-tool/internal/backup"
+	"ssh-tool/internal/store"
 	"ssh-tool/internal/syncer"
 )
 
@@ -120,7 +122,9 @@ func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.
 		return now, over, own
 	}
 	defer a.syncPullMu.Unlock()
-	if a.syncKnownAll()[transport].Attempt != nil {
+	// Not while another profile waits for the restart: the note is about the one
+	// it replaces, and goes with it (syncKnownAfterRestore).
+	if a.syncKnownAll()[transport].Attempt != nil && !backup.StageReady(store.DefaultPath()) {
 		// meta may be from before that push ended: look again, now that none runs.
 		again, err := syncer.FetchMeta(dav)
 		if err != nil {

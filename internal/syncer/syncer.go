@@ -265,6 +265,7 @@ func commit(dav Transport, base, meta *Meta, again func() error) error {
 	if err != nil {
 		return err
 	}
+	failed := 0
 	for try := 1; ; try++ {
 		perr := dav.Put(metaName, raw)
 		state := lookAt(dav, base, meta)
@@ -274,7 +275,10 @@ func commit(dav Transport, base, meta *Meta, again func() error) error {
 		}
 		// Two machines that keep crossing get more rounds than a storage that
 		// fails: giving up between them is what leaves a mix.
-		last := try >= commitTries && (state != pushNoRecord || perr != nil) || try >= crossingTries
+		if state != pushNoRecord || perr != nil {
+			failed++
+		}
+		last := failed == commitTries || try == crossingTries
 		switch {
 		case state == pushDone:
 			return nil // also when the answer to the PUT got lost

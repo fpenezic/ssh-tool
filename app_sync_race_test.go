@@ -275,6 +275,16 @@ func TestNoPushBeforeTheRestart(t *testing.T) {
 	if _, err := a.SyncPull(); err != nil {
 		t.Fatal(err)
 	}
+	// Looking at the remote leaves the note about the profile that goes alone.
+	k := a.syncKnownAll()["webdav"]
+	k.Attempt = &syncAttempt{Base: 1, Generation: 2, Commit: "cut off"}
+	if err := a.setSyncKnown("webdav", k); err != nil {
+		t.Fatal(err)
+	}
+	writeSyncStamp("as it was")
+	if _, err := a.SyncStatus(); err != nil || a.syncPushedFingerprint() != "as it was" {
+		t.Errorf("the restored profile is marked for a push: %v", err)
+	}
 	if _, err := a.SyncPush(false); err == nil || !strings.Contains(err.Error(), "estart") {
 		t.Errorf("pushed the old profile: %v", err)
 	}
@@ -289,5 +299,9 @@ func TestNoPushBeforeTheRestart(t *testing.T) {
 	}
 	if _, err := a.SyncPush(true); err != nil {
 		t.Errorf("a failed stage blocks the forced push: %v", err)
+	}
+	addConn(t, a, "later")
+	if _, err := a.SyncPush(false); err != nil || a.syncPendingRestore() {
+		t.Errorf("after the forced push: %v", err)
 	}
 }
