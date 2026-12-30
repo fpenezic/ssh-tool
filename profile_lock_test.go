@@ -156,3 +156,29 @@ func TestOneInstancePerProfile(t *testing.T) {
 	}
 	profileLock.Close()
 }
+
+// Two starts wait for an app that quits. The one that comes second then waits
+// for the other to come up, and does not count the time before against it.
+func TestSecondStartDuringQuit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.lock")
+	f, err := lockProfile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	began := time.Now()
+	quitting := func() bool { return time.Since(began) < 200*time.Millisecond }
+	wait := func() time.Duration {
+		if quitting() {
+			return time.Minute
+		}
+		return 150 * time.Millisecond
+	}
+	up := func() bool { return time.Since(began) > 270*time.Millisecond }
+	if mine, err := claimProfile(path, up, wait, time.Millisecond); mine || err != nil {
+		t.Errorf("not handed over: %v %v", mine, err)
+	}
+	if mine, err := claimProfile(path, func() bool { return false }, after(10*time.Millisecond), time.Millisecond); mine || !errors.Is(err, errProfileInUse) {
+		t.Errorf("waits for ever: %v %v", mine, err)
+	}
+}

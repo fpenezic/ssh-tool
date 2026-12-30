@@ -107,7 +107,9 @@ func startInstanceServer(handler func(msg instanceMsg)) (cancel func(), err erro
 	}
 	if err := writeInstanceLockPort(port); err != nil {
 		_ = ln.Close()
-		_ = os.Remove(instanceLockPath()) // an empty one would read as quitting
+		if profileLock != nil { // or it may be another one's by now
+			_ = os.Remove(instanceLockPath()) // an empty one would read as quitting
+		}
 		return nil, err
 	}
 	go func() {
