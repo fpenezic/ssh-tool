@@ -3566,6 +3566,9 @@ func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string, go
 	if !force && a.SyncVaultPending() {
 		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
 	}
+	if !force && a.syncPendingRestore() {
+		return nil, errors.New("a pulled or restored profile waits for the restart, and a push would send the one it replaces. Restart the app first")
+	}
 	if a.syncKnownAll()[cfg.Transport].Attempt != nil {
 		meta, err := syncer.FetchMeta(dav)
 		if err != nil && !errors.Is(err, syncer.ErrNotFound) {
@@ -3912,6 +3915,7 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 	if err := a.setSyncKnown(cfg.Transport, syncKnown{Generation: meta.Generation, Commit: meta.Commit()}); err != nil {
 		log.Printf("sync: the pull is applied, but could not be noted: %v", err)
 	}
+	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
 	if waits {
 		a.syncNotifiedGen = meta.Generation // the window asks right away, and once
 		// Pulled again at the same version: it is not done either until then.

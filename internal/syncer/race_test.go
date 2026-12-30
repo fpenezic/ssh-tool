@@ -285,9 +285,12 @@ func TestCommitNamesTheEnd(t *testing.T) {
 				func() { r.files[metaName] = nil }, func() {}, func() {}, func() {},
 			}
 		}, false},
-		{"put back, and seen only then", func(r *memRemote) []func() {
+		{"put back, and never seen", func(r *memRemote) []func() {
 			old := func() { r.files[metaName] = own; r.files[snapshotName] = []byte("before") }
 			return []func(){old, old, old, old, old, old, old, old, old}
+		}, false},
+		{"put back, and seen", func(r *memRemote) []func() {
+			return []func(){func() { r.files[snapshotName] = []byte("theirs") }}
 		}, true},
 	} {
 		r := newMemRemote(t)

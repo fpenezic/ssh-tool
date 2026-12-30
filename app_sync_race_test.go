@@ -74,8 +74,8 @@ func TestPullOnlyIfClean(t *testing.T) {
 	if res, err = a.SyncPullLive(true, true); err != nil || res.LocalChanges {
 		t.Fatalf("a clean profile was not pulled: %+v %v", res, err)
 	}
-	if a.syncDirty() || a.syncKnownFor("webdav").Commit == "" {
-		t.Error("the pull left no clean baseline")
+	if last, _, _ := a.db.GetSetting("sync_last_at"); last == "" || a.syncDirty() || a.syncKnownFor("webdav").Commit == "" {
+		t.Error("the pull left no clean baseline, or no time")
 	}
 }
 
@@ -235,5 +235,24 @@ func TestQuitPushIsCapped(t *testing.T) {
 		if want := map[bool]string{true: "in_sync", false: "empty"}[landed]; err != nil || st.State != want || st.LocalDirty == landed {
 			t.Errorf("%s: %+v %v", stall, st, err)
 		}
+	}
+}
+
+// A staged pull is noted at once, and the profile it replaces is not pushed
+// over what was pulled.
+func TestNoPushBeforeTheRestart(t *testing.T) {
+	url := davServer(t)
+	other := profileAt(t, t.TempDir(), url)
+	addConn(t, other, "theirs")
+	if _, err := other.SyncPush(false); err != nil {
+		t.Fatal(err)
+	}
+	a := profileAt(t, t.TempDir(), url)
+	_ = a.setSyncGeneration(1)
+	if _, err := a.SyncPull(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SyncPush(false); err == nil || !strings.Contains(err.Error(), "estart") {
+		t.Errorf("pushed the old profile: %v", err)
 	}
 }
