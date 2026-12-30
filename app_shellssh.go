@@ -607,18 +607,21 @@ func withKeysAdvice(err error, e shellssh.Entry) error {
 	if t := err.Error(); !strings.Contains(t, "unable to authenticate") && !errors.Is(err, errPromptCancelled) {
 		return err
 	}
-	how := `set "Use in the local shell" to Off there.`
+	where := "there"
 	if strings.HasPrefix(e.ID, "dyn:") {
-		how = `set "Use in the local shell" to Off on its folder.`
+		where = "on its folder"
 	}
-	if !e.AtAddress() {
-		address := "type the server's address, " + e.Address + ", in place of its name in ssh-tool"
-		if strings.HasPrefix(e.ID, "dyn:") && !e.Given {
-			// Of a followed ssh config, which may be the one ssh reads.
-			how = strings.TrimSuffix(how, ".") + ", when your ~/.ssh/config has it, or " + address + "."
-		} else {
-			how = address + "."
-		}
+	off := `set "Use in the local shell" to Off ` + where
+	address := "type the server's address, " + e.Address
+	var how string
+	switch {
+	case e.AtAddress(): // though it may have been typed by a longer name
+		how = off + " and " + address + "."
+	case where != "there" && !e.Given:
+		// Of a followed ssh config, which may be the one ssh reads.
+		how = off + ", when your ~/.ssh/config has it, or " + address + ", in place of its name in ssh-tool."
+	default:
+		how = address + ", in place of its name in ssh-tool."
 	}
 	return fmt.Errorf("%w\nThis went through ssh-tool, with the login saved there. The keys in ~/.ssh on this computer were not tried. To use them for this server, %s", err, how)
 }

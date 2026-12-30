@@ -2872,7 +2872,7 @@
       {#if !recordMode && !isMobile}
         {@const inhShell = shellReachInherited(decodeBool(editingFolder.sensitive), tree.foldersAbove(folder.parent_id))}
         <TriState label="Use in the local shell" bind:value={editingFolder.shellSsh} inherited={inhShell.value} from={inhShell.from}
-          title="Whether ssh, scp, sftp and git in the app's local shell may go to the servers here by name, with the logins the app has. git@ with the server's own address uses your own ssh keys instead, unless this is On or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
+          title="Whether ssh, scp, sftp and git in the app's local shell may go to the servers here by name, with the logins the app has. git@ with the server's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
           note="Needs Connections in the local shell on in Settings > Shells." />
       {/if}
       <div class="span-2"><ColorPicker
@@ -3458,7 +3458,7 @@
         {#if !recordMode && !isMobile}
           {@const inhShell = shellReachInherited(decodeBool(editing.sensitive), tree.foldersAbove(conn.folder_id))}
           <TriState label="Use in the local shell" bind:value={editing.shellSsh} inherited={inhShell.value} from={inhShell.from}
-            title="Whether ssh, scp, sftp and git in the app's local shell may go here by name, with the login the app has. git@ with the server's own address uses your own ssh keys instead, unless this is On or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
+            title="Whether ssh, scp, sftp and git in the app's local shell may go here by name, with the login the app has. git@ with the server's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
             note={shellName ? `There it is: ssh ${shellName}` : "Needs Connections in the local shell on in Settings > Shells."} />
         {/if}
       {/if}
