@@ -99,16 +99,20 @@ func TestGivenFolderNames(t *testing.T) {
 }
 
 // Two hosts of one inventory with one name, of which one is left out: the other
-// has it. A host from elsewhere does not get it.
+// has it when the user picked it, and not by being in the list. A host from
+// elsewhere does not get it.
 func TestSameNameInOneInventory(t *testing.T) {
 	vm := func(id, source, why string) Entry {
-		return Entry{ID: id, Name: "web", Folders: []string{"vms"}, Given: true, Address: "192.0.2.7", Source: source, Why: why}
+		return Entry{ID: id, Name: "web", Folders: []string{"vms"}, Given: true, Address: "192.0.2.7", Source: source, Why: why, Picked: why == ""}
 	}
+	listed := vm("in", "a", "")
+	listed.Picked = false
 	for name, c := range map[string]struct {
 		es   []Entry
 		want string
 	}{
 		"one inventory":        {[]Entry{vm("in", "a", ""), vm("out", "a", "is Off")}, "in"},
+		"not picked":           {[]Entry{listed, vm("out", "a", "is Off")}, ""},
 		"another inventory":    {[]Entry{vm("in", "b", ""), vm("out", "a", "is Off")}, ""},
 		"left out in both":     {[]Entry{vm("in", "a", ""), vm("out", "a", "is Off"), vm("out2", "b", "is Off")}, ""},
 		"a connection's name":  {[]Entry{vm("in", "a", ""), {ID: "own", Name: "web", Why: "is Off"}}, ""},
