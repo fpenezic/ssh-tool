@@ -50,7 +50,7 @@ Sync between machines no longer loses an edit when two things happen at once, an
 
 ### Credentials
 
-- When a KeePass database, Bitwarden or Infisical cannot be reached, a login that uses the last copy read says so, one-time codes included. Until now nothing was shown.
+- When a KeePass database, Bitwarden or Infisical cannot be read, a login that uses the last copy says so, one-time codes included. Until now nothing was shown.
 
 ### App
 

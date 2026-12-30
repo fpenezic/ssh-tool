@@ -38,6 +38,14 @@ func TestConvertKeepsForwardsAndSessions(t *testing.T) {
 	if err := a.db.SetPortForwardBookmarks(pf.ID, []store.ProxyBookmark{{Name: "admin", URL: "http://127.0.0.1:{port}/admin"}}); err != nil {
 		t.Fatal(err)
 	}
+	// One saved without a target does not stop it.
+	bad, err := a.db.CreatePortForward(store.NewPortForward{ConnectionID: dyn, Kind: "local", RemoteHost: &host, RemotePort: &port, Description: "zz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.UpdatePortForward(store.UpdatePortForward{ID: bad.ID, ClearRemotePort: true}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.db.CreateTerminalSessionWith(dyn, store.TerminalSessionInput{Name: "logs"}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +57,7 @@ func TestConvertKeepsForwardsAndSessions(t *testing.T) {
 		t.Fatal(conns, err)
 	}
 	fs, err := a.db.ListPortForwards(conns[0].ID)
-	if err != nil || len(fs) != 1 || !fs[0].AutoStart || fs[0].Description != "web" || len(fs[0].Bookmarks) != 1 || fs[0].Bookmarks[0].Name != "admin" {
+	if err != nil || len(fs) != 2 || fs[0].ID != pf.ID || !fs[0].AutoStart || fs[0].Description != "web" || len(fs[0].Bookmarks) != 1 || fs[0].Bookmarks[0].Name != "admin" {
 		t.Errorf("forwards %+v %v", fs, err)
 	}
 	ss, err := a.db.ListTerminalSessions(conns[0].ID)
@@ -76,7 +84,14 @@ func TestOldCopyNotice(t *testing.T) {
 	a.noteOldCopy(c, "cached")
 	a.noteOldCopy(c, "stale")
 	a.noteOldCopy(c, "stale")
-	if len(said) != 1 || said[0] != "db admin: the KeePass database cannot be reached, the last copy read is used." {
+	defer func() {
+		a.noteOldCopy(c, "fetched")
+		a.noteOldCopy(c, "stale")
+		if len(said) != 2 {
+			t.Errorf("after it was read again: %q", said)
+		}
+	}()
+	if len(said) != 1 || said[0] != "db admin: the KeePass database could not be read now, the last copy is used." {
 		t.Errorf("%q", said)
 	}
 }

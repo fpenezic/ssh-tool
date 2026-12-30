@@ -19,7 +19,7 @@
   import { toast } from "./toast.svelte";
   import { copyText } from "./clipboard";
   import { IconGlobe, IconBookmark, IconUsers, IconAlertTriangle } from "./iconMap";
-  import { browseHost, replaceBookmark, sharedBookmarks, withPortPlaceholder } from "./forwardBookmarks";
+  import { bookmarkAt, browseHost, replaceBookmark, sharedBookmarks, withPortPlaceholder } from "./forwardBookmarks";
   import { treeBookmarks, connectOwner } from "./treeBookmarks.svelte";
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
@@ -753,16 +753,16 @@
   }
 
   async function removeBookmark(spec: PortForward, index: number) {
-    const gone = (spec.bookmarks ?? [])[index];
+    if (bmSaving) return;
+    const editing = addBookmarkFor === spec.id && editBmIndex !== null && editBmWas !== null
+      && bookmarkAt(spec.bookmarks ?? [], editBmIndex, editBmWas) === index;
     const updated = (spec.bookmarks ?? []).filter((_, i) => i !== index);
-    // The one that is open for editing goes with its form.
-    if (addBookmarkFor === spec.id && editBmIndex !== null && gone && editBmWas?.name === gone.name && editBmWas.url === gone.url) {
-      if (bmSaving) return;
-      addBookmarkFor = null;
-      editBmIndex = null;
-    }
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
+      if (editing) { // it goes with its form
+        addBookmarkFor = null;
+        editBmIndex = null;
+      }
       await reload();
     } catch (e: any) {
       err = errMsg(e);

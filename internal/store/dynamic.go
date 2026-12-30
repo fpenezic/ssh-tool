@@ -396,8 +396,24 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 				}
 			}
 		}
-		// The connections have copies of these, and without the inventory nothing
-		// shows the originals any more.
+		// The hosts' forwards and sessions go to their connections, as they stand
+		// now and under their ids: a forward may be running. A pinned host's have
+		// been copied by the pin.
+		for ext, id := range made {
+			if ids[ext] != id {
+				continue
+			}
+			if _, err := tx.Exec(`INSERT INTO port_forwards (id, connection_id, kind, local_addr, local_port, remote_host, remote_port, auto_start, description, bookmarks, browser_mode, disabled)
+				SELECT id, ?, kind, local_addr, local_port, remote_host, remote_port, auto_start, description, bookmarks, browser_mode, disabled
+				FROM dynamic_entry_forwards WHERE folder_id = ? AND external_id = ?`, id, folderID, ext); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO terminal_sessions (`+terminalSessionCols+`)
+				SELECT id, ?, name, sort_order, created_at, updated_at, persistent, become_user, become_method, become_auth_ref, start_dir, command, icon_name, icon_color, icon_image_id
+				FROM dynamic_entry_sessions WHERE folder_id = ? AND external_id = ?`, id, folderID, ext); err != nil {
+				return err
+			}
+		}
 		for ext := range ids {
 			for _, t := range []string{"dynamic_entry_forwards", "dynamic_entry_sessions"} {
 				if _, err := tx.Exec(`DELETE FROM `+t+` WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {

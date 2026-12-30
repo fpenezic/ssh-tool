@@ -930,7 +930,7 @@ entry does).
 - The file is fetched when you unlock the vault, and again on connect
   whenever the cached copy is more than a few minutes old - using a
   conditional request so an unchanged file isn't re-downloaded.
-- If the remote is unreachable, the last cached copy is used, and each login that takes its password or one-time code from it shows a notice, until the remote answers again.
+- If the remote is unreachable, the last cached copy is used, and a login that takes its password or one-time code from it shows a notice, once until the file is read again.
 - **Refresh** (in Settings > External secrets > KeePass, and in the entry picker itself)
   forces a pull - use it right after adding an entry in KeePass Desktop.
 - The cached file is stored encrypted (it is the original KeePass
@@ -3300,7 +3300,8 @@ When the source of truth stops changing - you got handed a
 one-off Ansible inventory, or you're retiring an API token but
 want to keep the snapshot - open the dynamic folder editor and
 click **Convert to static...**. Every cached host becomes a
-regular connection in the folder, the provider link is dropped,
+regular connection in the folder with its tunnels, bookmarks,
+sessions and launchers, the provider link is dropped,
 the refresh timer stops, and the folder behaves like any other
 folder you created by hand. **Irreversible** from the UI; existing
 pinned connections in the same folder are untouched.
