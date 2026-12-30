@@ -7,9 +7,9 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.4] - Sync, transfers and sessions hold when two things happen at once
 
-Sync between machines no longer loses an edit when two things happen at once, and file transfers and sessions got the same care.
+Sync between your machines no longer loses an edit made during a push or a pull. Two file transfers no longer mix in one file, closing a tab ends its reconnect for good, and a server that turns you away right after the login now shows what it said.
 
 ### Sync
 
@@ -46,7 +46,7 @@ Sync between machines no longer loses an edit when two things happen at once, an
 - Converting an inventory folder to static connections brings each host's tunnels, bookmarks, sessions and launchers along. They used to be left behind where nothing showed them.
 - Removing a bookmark while another one is being edited no longer overwrites a third.
 - Two folders can no longer end up inside each other when both are moved at the same moment.
-- In a Proxmox folder set to IPv4 addresses, a guest whose question gets lost during a refresh is asked again, and otherwise keeps the address known from before. It used to fall back to its name and could not be reached until the next refresh.
+- In a Proxmox folder set to IPv4 addresses, a host that gets no answer during a refresh is asked about again, and otherwise keeps its known address. It used to fall back to its name and could not be reached until the next refresh.
 - Switching quickly between connections no longer shows the login and jump hosts of the previous one.
 
 ### Credentials
