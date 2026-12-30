@@ -347,7 +347,7 @@ func (f *files) writeConfigs(n *names) error {
 		// wildcards after Include, and do without the known hosts.
 		known, partPath = "", func(n int) string { return strings.ReplaceAll(filepath.ToSlash(part(n)), "%", "?") }
 	}
-	conf, more := configFor(patterns, proxy, known, userConfigs(), partPath)
+	conf, more := configFor(patterns, n.ownGit, proxy, known, userConfigs(), partPath)
 	var left strings.Builder
 	for _, o := range n.outNames() {
 		left.WriteString(o + " " + n.out[o] + "\n")
@@ -376,7 +376,7 @@ func (f *files) writeConfigs(n *names) error {
 	proxy = `"$` + client.EnvDir + "/" + filepath.ToSlash(rel) + `" ` + client.ProxyFlag
 	// In one file: ssh refuses to include one that others may write, and on
 	// the Windows disk every file looks like that to Linux.
-	conf, _ = configFor(patterns, proxy, "", unixConfigs, nil)
+	conf, _ = configFor(patterns, n.ownGit, proxy, "", unixConfigs, nil)
 	return f.write(filepath.Join(f.wsl(), "config"), conf+leftOutFor(n.outNames()))
 }
 

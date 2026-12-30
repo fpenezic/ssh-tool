@@ -236,7 +236,7 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		if shellCould(c) {
 			up, given := path(c.FolderID)
 			out = append(out, shellssh.Entry{ID: c.ID, Name: c.Name, Folders: up, GivenFolders: given, Why: shellLeftOut(c, folders),
-				Given: c.CatalogID != nil, Address: c.Hostname})
+				Given: c.CatalogID != nil, Address: c.Hostname, OwnGit: a.shellOwnGit(c.Name, c.Hostname, folders, func() store.Connection { return c })})
 		}
 	}
 	dyn, err := a.db.ListDynamicFolders()
@@ -256,7 +256,8 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 				continue
 			}
 			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: up, Why: why,
-				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname} // that file is the user's own
+				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname, // that file is the user's own
+				OwnGit: a.shellOwnGit(h.Name, h.Hostname, folders, func() store.Connection { return a.dynamicConnection(&h, &df, "") })}
 			if h.Disabled {
 				e.Why = shellDisabled
 			}
@@ -264,6 +265,27 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+// shellOwnGit: git@address goes the usual way, with the keys of this computer,
+// and not through the app. Unless the host is set up here for the user git too,
+// or was switched on for the local shell on purpose (a VPN on the way, say).
+// Asked every few seconds for the whole tree: conn only when it matters.
+func (a *App) shellOwnGit(name, address string, folders []store.Folder, conn func() store.Connection) bool {
+	if !strings.EqualFold(strings.TrimSpace(name), address) {
+		return false
+	}
+	c := conn()
+	if resolver.ShellSSHPicked(c, folders) {
+		return false
+	}
+	s := resolver.ResolveWith(c, folders)
+	if s.Username == nil && s.AuthRef != nil {
+		if cred, err := a.db.GetCredential(*s.AuthRef); err == nil && cred != nil {
+			s.Username = cred.DefaultUsername
+		}
+	}
+	return s.Username == nil || *s.Username != "git"
 }
 
 // shellCould: an SSH host with an address.
@@ -524,7 +546,7 @@ func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Ro
 	if err != nil {
 		err = a.withMTUAdvice(err, settings)
 		log.Printf("local shell ssh: %s (%s): %v", e.ID, settings.Hostname, err)
-		return shellssh.Conn{}, err
+		return shellssh.Conn{}, withKeysAdvice(err)
 	}
 	c := sess.TargetClient()
 	if c == nil {
@@ -534,6 +556,15 @@ func (b *shellBackend) Dial(ctx context.Context, e shellssh.Entry, r shellssh.Ro
 	sess.SetOnClose(a.wgRelease)
 	a.wgHoldFor(sess, settings, e.Name+" (local shell)")
 	return shellssh.Conn{Client: c, Close: sess.Disconnect}, nil
+}
+
+// withKeysAdvice says what somebody with a key in ~/.ssh cannot see: that it was
+// not used when the login failed or its question was cancelled.
+func withKeysAdvice(err error) error {
+	if t := err.Error(); !strings.Contains(t, "unable to authenticate") && !errors.Is(err, errPromptCancelled) {
+		return err
+	}
+	return fmt.Errorf("%w\nThis went through ssh-tool, with the login saved there. The keys in ~/.ssh on this computer were not tried. To use them for this server, set \"Use in the local shell\" to Off there or on its folder.", err)
 }
 
 func (b *shellBackend) Ran(sh *shellssh.Shell, e shellssh.Entry, user, command string) {

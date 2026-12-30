@@ -416,7 +416,7 @@ func TestUserConfig(t *testing.T) {
 	}
 	mine := filepath.Join(r.dir, "cfg")
 	pats := buildNames(r.app.entries).patterns
-	if err := os.WriteFile(mine, []byte(first(configFor(pats, `"/x y/helper" --shell-proxy`, "/k", []string{conf}, nil))), 0o600); err != nil {
+	if err := os.WriteFile(mine, []byte(first(configFor(pats, nil, `"/x y/helper" --shell-proxy`, "/k", []string{conf}, nil))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g := func(host string) string {
@@ -481,7 +481,7 @@ func TestLeftOut(t *testing.T) {
 	if err := os.WriteFile(mine, []byte("Host secret-1\n  HostName 127.0.0.1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conf := first(configFor(n.patterns, "x", "/k", []string{mine}, nil)) + leftOutFor(n.outNames())
+	conf := first(configFor(n.patterns, nil, "x", "/k", []string{mine}, nil)) + leftOutFor(n.outNames())
 	if err := os.WriteFile(filepath.Join(r.dir, "cfg"), []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +705,7 @@ func TestManyNames(t *testing.T) {
 	dir := t.TempDir()
 	user := filepath.Join(dir, "user")
 	part := func(n int) string { return filepath.Join(dir, fmt.Sprint("p", n)) }
-	conf, more := configFor(buildNames(es).patterns, "x", "/k", []string{user}, part)
+	conf, more := configFor(buildNames(es).patterns, nil, "x", "/k", []string{user}, part)
 	files := map[string]string{filepath.Join(dir, "main"): conf, user: "Host mine\n HostName m.example.com\nHost *\n User mine\n"}
 	for i, s := range more {
 		files[part(i+1)] = s
