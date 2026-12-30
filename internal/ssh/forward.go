@@ -232,6 +232,13 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 	return nil, done, nil
 }
 
+// Starting reports a start of this forward in progress.
+func (p *ForwardPool) Starting(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.starts[id]) > 0
+}
+
 // ErrForwardStarting: another session has been starting this forward for a while.
 var ErrForwardStarting = errors.New("another session is starting this forward, and its server does not answer")
 

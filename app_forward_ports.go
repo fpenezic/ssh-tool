@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
@@ -93,14 +94,20 @@ func (a *App) forwardMoved(sess *sshlayer.Session, spec *store.PortForward, st *
 	}
 }
 
-// startForwardLater goes on with a start that waits for another session's, until
-// that one is through, this session ends, or the user stops, deletes or switches
-// off the forward.
+// startForwardLater starts a forward once another session's start of it is
+// through, unless this session ends or the user stops, deletes or switches off
+// the forward before. It only looks on until then, and starts it as any other
+// start does, from the settings as they are at that moment.
 func (a *App) startForwardLater(sess *sshlayer.Session, id string, stops int) {
-	stopped := func() bool { return a.forwardStopCount(id) != stops }
 	for {
-		spec, err := a.db.GetPortForward(id) // as it is now
-		if err != nil || spec.Disabled || sess.Ended() || stopped() {
+		for a.forwards.Starting(id) {
+			if sess.Ended() {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		spec, err := a.db.GetPortForward(id)
+		if err != nil || spec.Disabled || sess.Ended() || a.forwardStopCount(id) != stops {
 			return
 		}
 		st, err := startForward(a.forwards, sess, spec)
@@ -108,10 +115,6 @@ func (a *App) startForwardLater(sess *sshlayer.Session, id string, stops int) {
 			continue
 		}
 		if sess.Ended() {
-			return
-		}
-		if now, gerr := a.db.GetPortForward(id); gerr != nil || now.Disabled || stopped() { // while it started
-			a.stopForwardOf(sess.ID, id)
 			return
 		}
 		if err != nil {
