@@ -77,8 +77,11 @@ type Session struct {
 	outputSink func(data []byte, cum uint64)
 
 	// pumped closes once the pump has handed out everything; nil until Start.
-	pumped   chan struct{}
-	lastRead atomic.Int64 // unix nanoseconds
+	pumped chan struct{}
+	// busy: the pump is handing output on. idleSince (unix nanoseconds): when it
+	// last went back to reading.
+	busy      atomic.Bool
+	idleSince atomic.Int64
 }
 
 // SpawnRequest configures a new local session.
@@ -283,12 +286,14 @@ func (s *Session) pumpOutput() {
 	for {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
-			s.lastRead.Store(time.Now().UnixNano())
+			s.busy.Store(true)
 			// Copied: an immediate emit hands this slice to the sink,
 			// which may keep it.
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 			out.Push(chunk)
+			s.idleSince.Store(time.Now().UnixNano())
+			s.busy.Store(false)
 		}
 		if err != nil {
 			out.Close()
@@ -308,7 +313,7 @@ func (s *Session) waitAndClose() {
 
 const (
 	outputQuiet   = 50 * time.Millisecond
-	outputMaxWait = time.Second
+	outputMaxWait = 2 * time.Second
 )
 
 // awaitOutput lets the pump read what the shell wrote last: closing the PTY
@@ -328,7 +333,7 @@ func (s *Session) awaitOutput() {
 			return
 		case <-time.After(outputQuiet / 5):
 		}
-		if time.Since(began) > outputQuiet && time.Since(time.Unix(0, s.lastRead.Load())) > outputQuiet {
+		if !s.busy.Load() && time.Since(began) > outputQuiet && time.Since(time.Unix(0, s.idleSince.Load())) > outputQuiet {
 			return
 		}
 	}

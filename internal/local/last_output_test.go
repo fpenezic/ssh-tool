@@ -15,14 +15,14 @@ import (
 func TestCloseHookComesAfterTheLastOutput(t *testing.T) {
 	for _, bg := range []string{"", "sleep 5 & "} {
 		for range 2 {
-			s, err := Spawn(SpawnRequest{Kind: "sh", InitialCommand: bg + `i=0; while [ $i -lt 3000 ]; do echo 0123456789; i=$((i+1)); done; printf 'the %s' end; exit`})
+			s, err := Spawn(SpawnRequest{Kind: "sh", InitialCommand: bg + `i=0; while [ $i -lt 2000 ]; do echo 0123456789; i=$((i+1)); done; printf 'the %s' end; exit`})
 			if err != nil {
 				t.Fatal(err)
 			}
 			var mu sync.Mutex
 			var out strings.Builder
 			s.SetOutputSink(func(b []byte, _ uint64) {
-				time.Sleep(25 * time.Millisecond) // a busy window
+				time.Sleep(70 * time.Millisecond) // a busy window
 				mu.Lock()
 				out.Write(b)
 				mu.Unlock()

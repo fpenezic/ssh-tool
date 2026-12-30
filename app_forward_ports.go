@@ -73,7 +73,7 @@ func (a *App) startForwardFor(sess *sshlayer.Session, spec *store.PortForward, b
 		}
 		return nil, err
 	}
-	if st.MovedFrom != 0 {
+	if st.MovedFrom != 0 && st.SessionID == sess.ID { // else whoever started it says so
 		a.forwardNotice("info", fmt.Sprintf("Tunnel %s: port %d was taken, now on %d", a.specLabel(spec), st.MovedFrom, st.LocalPort))
 	}
 	return st, nil
