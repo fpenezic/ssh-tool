@@ -583,6 +583,13 @@ func StagePending(storeDBPath string) bool {
 	return false
 }
 
+// StageReady reports a stage the next start applies, unlike one that failed
+// half-way: a restart does nothing about that.
+func StageReady(storeDBPath string) bool {
+	_, err := os.Stat(filepath.Join(filepath.Dir(storeDBPath), PendingDir, "READY"))
+	return err == nil
+}
+
 // liveStoreBytes is a consistent copy of the live store (VACUUM INTO).
 func liveStoreBytes(storeDBPath string) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "ssh-tool-stage-live-*")

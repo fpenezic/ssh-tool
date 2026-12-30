@@ -131,7 +131,8 @@ func (w *WebDAV) EnsureDir() error {
 
 // Get downloads a file. ErrNotFound on 404.
 func (w *WebDAV) Get(name string) ([]byte, error) {
-	resp, err := w.do("GET", name, nil, nil)
+	// Past any cache on the way: a push reads back what it just wrote.
+	resp, err := w.do("GET", name, nil, map[string]string{"Cache-Control": "no-cache"})
 	if err != nil {
 		return nil, err
 	}
