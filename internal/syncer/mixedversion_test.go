@@ -79,7 +79,7 @@ func (m *mvNew) push(t *testing.T, r *mvRemote) error {
 	if r.down {
 		return fmt.Errorf("offline")
 	}
-	res, err := Push(r.dav, m.store, m.vault, mvPass, "new", m.name, m.gen, false, nil)
+	res, err := Push(r.dav, PushOptions{StoreDBPath: m.store, VaultEncPath: m.vault, Passphrase: mvPass, AppVersion: "new", Device: m.name, Known: Known{Generation: m.gen}})
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func newMVOld(t *testing.T) *mvOld {
 }
 
 func (o *mvOld) push(t *testing.T, r *mvRemote) {
-	res, err := Push(r.dav, o.store, o.vault, mvPass, "1.2.1", "old", o.gen, false, nil)
+	res, err := Push(r.dav, PushOptions{StoreDBPath: o.store, VaultEncPath: o.vault, Passphrase: mvPass, AppVersion: "1.2.1", Device: "old", Known: Known{Generation: o.gen}})
 	if err != nil {
 		t.Fatalf("old push: %v", err)
 	}

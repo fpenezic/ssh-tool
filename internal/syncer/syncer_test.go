@@ -98,7 +98,7 @@ func TestPushPullRoundTrip(t *testing.T) {
 	storePath := filepath.Join(dataDir, "store.db")
 	vaultPath := filepath.Join(dataDir, "vault.enc")
 
-	res, err := Push(dav, storePath, vaultPath, "pw", "test", "laptop", 0, false, nil)
+	res, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "laptop"})
 	if err != nil {
 		t.Fatalf("push: %v", err)
 	}
@@ -151,15 +151,15 @@ func TestPushGenerationGuard(t *testing.T) {
 	storePath := filepath.Join(dataDir, "store.db")
 	vaultPath := filepath.Join(dataDir, "vault.enc")
 
-	if _, err := Push(dav, storePath, vaultPath, "pw", "test", "laptop", 0, false, nil); err != nil {
+	if _, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "laptop"}); err != nil {
 		t.Fatalf("push 1: %v", err)
 	}
 	// Second machine that never pulled (knownGen 0) must be refused.
-	if _, err := Push(dav, storePath, vaultPath, "pw", "test", "desktop", 0, false, nil); err == nil {
+	if _, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "desktop"}); err == nil {
 		t.Fatalf("push over unseen remote changes should fail")
 	}
 	// Force overwrites and bumps past the remote generation.
-	res, err := Push(dav, storePath, vaultPath, "pw", "test", "desktop", 0, true, nil)
+	res, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "desktop", Known: Known{Generation: 0}, Force: true})
 	if err != nil {
 		t.Fatalf("force push: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestPushGenerationGuard(t *testing.T) {
 		t.Fatalf("force push should land gen 2, got %d", res.Generation)
 	}
 	// In-sync machine pushes fine.
-	if _, err := Push(dav, storePath, vaultPath, "pw", "test", "desktop", 2, false, nil); err != nil {
+	if _, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "desktop", Known: Known{Generation: 2}}); err != nil {
 		t.Fatalf("in-sync push: %v", err)
 	}
 }
@@ -175,7 +175,7 @@ func TestPushGenerationGuard(t *testing.T) {
 func TestPushMoveFallback(t *testing.T) {
 	dav, fake, dataDir := newEnv(t)
 	fake.moveBroken = true
-	res, err := Push(dav, filepath.Join(dataDir, "store.db"), filepath.Join(dataDir, "vault.enc"), "pw", "test", "laptop", 0, false, nil)
+	res, err := Push(dav, PushOptions{StoreDBPath: filepath.Join(dataDir, "store.db"), VaultEncPath: filepath.Join(dataDir, "vault.enc"), Passphrase: "pw", AppVersion: "test", Device: "laptop"})
 	if err != nil {
 		t.Fatalf("push without MOVE support: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestPullWrongPassphrase(t *testing.T) {
 	dav, _, dataDir := newEnv(t)
 	storePath := filepath.Join(dataDir, "store.db")
 	vaultPath := filepath.Join(dataDir, "vault.enc")
-	if _, err := Push(dav, storePath, vaultPath, "pw", "test", "laptop", 0, false, nil); err != nil {
+	if _, err := Push(dav, PushOptions{StoreDBPath: storePath, VaultEncPath: vaultPath, Passphrase: "pw", AppVersion: "test", Device: "laptop"}); err != nil {
 		t.Fatal(err)
 	}
 	dataDir2 := t.TempDir()

@@ -62,7 +62,7 @@ import (
 
 // App is the root service exposed to the frontend.
 type App struct {
-	// syncPullMu runs one live pull at a time (manual and automatic): its
+	// syncPullMu runs one push or pull at a time (manual and automatic): its
 	// mirror, vault merge and staging decide together what is pending.
 	syncPullMu  sync.Mutex
 	pulledVault *pulledVault // under syncPullMu
@@ -3497,29 +3497,32 @@ type SyncStatusResult struct {
 }
 
 func (a *App) SyncStatus() (*SyncStatusResult, error) {
-	dav, _, err := a.syncClient()
+	cfg := a.SyncConfigGet()
+	dav, _, err := a.syncClientFor(askedNow(context.Background()), cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer dav.Close()
-	res := &SyncStatusResult{
-		LocalGeneration: a.syncGeneration(),
-		LocalDirty:      a.syncDirty(),
-	}
 	meta, err := syncer.FetchMeta(dav)
 	if err == syncer.ErrNotFound {
-		res.State = "empty"
-		return res, nil
+		return &SyncStatusResult{State: "empty", LocalGeneration: a.syncGenerationFor(cfg.Transport), LocalDirty: a.syncDirty()}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	a.noteRemoteMeta(meta)
+	over := a.lookAtRemote(cfg.Transport, meta)
+	res := &SyncStatusResult{
+		LocalGeneration: a.syncGenerationFor(cfg.Transport),
+		LocalDirty:      a.syncDirty(),
+	}
 	res.RemoteGeneration = meta.Generation
 	res.RemoteDevice = meta.Device
 	res.RemoteUpdatedAt = meta.UpdatedAt
 	res.SnapshotSize = meta.SnapshotSize
 	switch {
+	case over:
+		res.State = "remote_ahead" // the same number, another machine's push
 	case meta.Generation == res.LocalGeneration:
 		res.State = "in_sync"
 	case meta.Generation > res.LocalGeneration:
@@ -3540,38 +3543,75 @@ func (a *App) SyncPush(force bool) (*syncer.PushResult, error) {
 
 // syncPush: ctx says whether somebody pressed the button.
 func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, error) {
+	// Not next to another push or a pull of this machine: they share the
+	// generation, the stamp and the upload's name.
+	a.syncPullMu.Lock()
+	defer a.syncPullMu.Unlock()
+	return a.syncPushLocked(ctx, force, "")
+}
+
+// syncPushLocked: call with syncPullMu held. trigger names what caused it in the
+// audit log ("" for a push as such).
+func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string) (*syncer.PushResult, error) {
 	cfg := a.SyncConfigGet() // another transport can be selected while this runs
 	dav, phrase, err := a.syncClientFor(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer dav.Close()
-	// In this order: a pull has its vault ready before it records its generation.
-	prevGen, wrote := a.syncGenerationFor(cfg.Transport), false
 	if !force && a.SyncVaultPending() {
 		return nil, errors.New("the passwords and keys of the last pull are not applied here yet, and a push would replace them for the other machines. Apply them first")
 	}
-	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
-		appVersion, syncer.DefaultDevice(), prevGen, force,
-		func(gen int64) error {
-			wrote = true
+	if a.syncKnownAll()[cfg.Transport].Attempt != nil {
+		meta, err := syncer.FetchMeta(dav)
+		if err != nil && !errors.Is(err, syncer.ErrNotFound) {
+			return nil, err
+		}
+		a.settleAttempt(cfg.Transport, meta)
+	}
+	known := a.syncKnownFor(cfg.Transport)
+	record := a.syncKnownAll()[cfg.Transport]
+	fp := ""
+	res, err := syncer.Push(dav, syncer.PushOptions{
+		StoreDBPath: store.DefaultPath(), VaultEncPath: creds.DefaultPath(), Passphrase: phrase,
+		AppVersion: appVersion, Device: syncer.DefaultDevice(), Known: known, Force: force,
+		BeforeSeal: func(gen int64) error {
+			// Before the snapshot is taken: an edit made while it is sealed and
+			// uploaded is one more push, not one that counts as pushed.
+			fp = a.syncFingerprint()
+			record.Attempt = &syncAttempt{Base: known.Generation, Generation: gen}
+			if err := a.setSyncKnown(cfg.Transport, record); err != nil {
+				return err
+			}
 			return a.setSyncGenerationFor(cfg.Transport, gen)
-		})
+		},
+		BeforeCommit: func(commit string) error {
+			record.Attempt.Commit = commit
+			return a.setSyncKnown(cfg.Transport, record)
+		},
+	})
 	if err != nil {
-		if wrote { // else it may be the one of a pull that ended meanwhile
-			_ = a.setSyncGenerationFor(cfg.Transport, prevGen)
+		if fp != "" {
+			_ = a.setSyncGenerationFor(cfg.Transport, known.Generation)
 		}
 		return nil, err
 	}
+	if err := a.setSyncKnown(cfg.Transport, syncKnown{Generation: res.Generation, Commit: res.Commit, Pushed: true}); err != nil {
+		log.Printf("sync: the push is done, but could not be noted: %v", err)
+	}
 	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
-	a.recordSyncPushedFingerprint()
+	writeSyncStamp(fp)
 	// Any push carries this machine's catalog data (shadowed), so it
 	// settles a pending catalog repush too.
 	a.setCatalogRepush(false)
-	a.recordAudit("sync.push", "", map[string]string{
+	detail := map[string]string{
 		"generation": strconv.FormatInt(res.Generation, 10),
 		"force":      strconv.FormatBool(force),
-	})
+	}
+	if trigger != "" {
+		detail["trigger"] = trigger
+	}
+	a.recordAudit("sync.push", "", detail)
 	return res, nil
 }
 
@@ -3607,6 +3647,8 @@ func (a *App) SyncAutoApplySet(enabled bool) error {
 // restored profile carries its own sync_generation, so no local
 // bookkeeping here.
 func (a *App) SyncPull() (*syncer.PullResult, error) {
+	a.syncPullMu.Lock()
+	defer a.syncPullMu.Unlock()
 	dav, phrase, err := a.syncClient()
 	if err != nil {
 		return nil, err
@@ -3641,6 +3683,9 @@ type SyncPullLiveResult struct {
 	// the passphrase now (SyncAdoptVault) this pull counts as not done, and the
 	// remote as newer.
 	VaultWaits bool `json:"vault_waits"`
+	// LocalChanges: nothing was pulled, the profile here has edits that no push
+	// has taken yet (only with onlyIfClean).
+	LocalChanges bool `json:"local_changes"`
 }
 
 // SyncPullLive applies a pulled profile WITHOUT a restart: the store is
@@ -3657,7 +3702,10 @@ type SyncPullLiveResult struct {
 // next start.
 //
 // onItsOwn: applied by itself, nobody pressed a button.
-func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
+// onlyIfClean: only while nothing here is unpushed. Whoever decided on the pull
+// looked at that some time ago - a field was being edited, the snapshot had to
+// come down - so it is looked at again right before the profile is replaced.
+func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
 	// Which transport this pull is for is settled here: another can be
@@ -3676,18 +3724,14 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		return nil, fmt.Errorf("unlock the vault first")
 	}
 
-	meta, err := syncer.FetchMeta(dav)
-	if err == syncer.ErrNotFound {
-		return nil, fmt.Errorf("nothing to pull - the sync folder is empty")
-	}
+	meta, blob, err := syncer.FetchSnapshot(dav)
 	if err != nil {
+		if errors.Is(err, syncer.ErrSnapshotMoving) {
+			a.syncNotifiedGen = 0 // the next check tells of it, and applies it, again
+		}
 		return nil, err
 	}
 	a.noteRemoteMeta(meta)
-	blob, err := dav.Get("snapshot.stb")
-	if err != nil {
-		return nil, err
-	}
 	tmpEnv, err := os.CreateTemp("", "ssh-tool-pull-*.stb")
 	if err != nil {
 		return nil, err
@@ -3717,6 +3761,10 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 	// credential saved meanwhile waits, and is an edit to push.
 	pairDone := creds.HoldPair()
 	defer pairDone()
+	if onlyIfClean && a.syncDirty() {
+		a.catRT().apply.Unlock()
+		return &SyncPullLiveResult{Generation: meta.Generation, Device: meta.Device, UpdatedAt: meta.UpdatedAt, LocalChanges: true}, nil
+	}
 	had := a.vault.Accounts()
 	mirrorInfo, err := a.db.MirrorFromWith(storeTmp, trust)
 	a.catRT().apply.Unlock()
@@ -3843,6 +3891,9 @@ func (a *App) SyncPullLive(onItsOwn bool) (*SyncPullLiveResult, error) {
 		if !a.refreshStagedOwnLocked() {
 			return nil, fmt.Errorf("the connections are up to date, but the pulled passwords and keys could not be kept ready: pull again")
 		}
+	}
+	if err := a.setSyncKnown(cfg.Transport, syncKnown{Generation: meta.Generation, Commit: meta.Commit()}); err != nil {
+		log.Printf("sync: the pull is applied, but could not be noted: %v", err)
 	}
 	if waits {
 		a.syncNotifiedGen = meta.Generation // the window asks right away, and once

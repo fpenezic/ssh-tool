@@ -400,8 +400,7 @@ forward-compatible. The rules that keep this safe:
    Only add. A rename looks like "drop + add" to the other side and
    loses data.
 
-The generation counter (optimistic concurrency) guards concurrent
-writes; the above guards schema skew. They're independent.
+The generation counter (optimistic concurrency) guards concurrent writes; the above guards schema skew. They're independent. The counter alone cannot tell two pushes of the same number apart, so `meta.json` also carries the hash of its snapshot (`snapshot_sha256`) and each machine remembers which push it last saw (`syncer.Meta.Commit`, `sync_known_v1` in `local-state.json`).
 
 ### `audit_events` (v13)
 

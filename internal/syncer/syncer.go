@@ -1,6 +1,8 @@
 package syncer
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +17,21 @@ import (
 const (
 	metaName     = "meta.json"
 	snapshotName = "snapshot.stb"
-	snapshotTmp  = "snapshot.stb.uploading"
+	// Each device uploads under a name of its own: with one name for all, two
+	// machines pushing at once would move each other's upload into place.
+	snapshotTmp = "snapshot.stb.uploading"
+)
+
+// Waits between the tries of a step that another machine's push, or a short
+// network failure, can disturb. Tests shorten them.
+var (
+	commitRetryWait   = 2 * time.Second
+	snapshotRetryWait = 2 * time.Second
+)
+
+const (
+	commitTries   = 3
+	snapshotTries = 4
 )
 
 // Transport is the small storage surface sync needs from a backend. The
@@ -51,6 +67,29 @@ type Meta struct {
 	// meta.json without it, which is how a pull tells a current shadow
 	// from a stale one an older app carried along.
 	CatalogShadow string `json:"catalog_shadow,omitempty"`
+	// SnapshotSHA256 names the snapshot this record belongs to. The two are
+	// separate files: a push that stops between them, or two at once, leaves
+	// a snapshot under another push's record. Empty from an older app.
+	SnapshotSHA256 string `json:"snapshot_sha256,omitempty"`
+}
+
+// Commit identifies one push. The generation alone does not: two machines that
+// push at the same moment both make the same next number.
+func (m *Meta) Commit() string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s\x00%d\x00%s\x00%s",
+		m.Generation, m.UpdatedAt, m.Device, m.SnapshotSize, m.CatalogShadow, m.SnapshotSHA256)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// Known is the push this machine last saw on the remote: its own, or the one
+// it pulled.
+type Known struct {
+	Generation int64  // 0: never synced
+	Commit     string // Meta.Commit; "" when only the number is known
+}
+
+func (k Known) is(m *Meta) bool {
+	return m.Generation == k.Generation && (k.Commit == "" || m.Commit() == k.Commit)
 }
 
 // FetchMeta reads the remote commit record. ErrNotFound when the
@@ -69,49 +108,65 @@ func FetchMeta(dav Transport) (*Meta, error) {
 
 // PushResult reports what landed.
 type PushResult struct {
-	Generation   int64 `json:"generation"`
-	SnapshotSize int64 `json:"snapshot_size"`
+	Generation   int64  `json:"generation"`
+	SnapshotSize int64  `json:"snapshot_size"`
+	Commit       string `json:"-"`
+}
+
+// PushOptions is one push.
+type PushOptions struct {
+	StoreDBPath, VaultEncPath string
+	Passphrase                string
+	AppVersion, Device        string
+	// Known: unless Force is set, any other push on the remote aborts this one
+	// with a pull-first error, so a second machine's changes can't be silently
+	// overwritten.
+	Known Known
+	Force bool
+	// BeforeSeal (optional) runs with the NEW generation after the guard passes
+	// but before the snapshot is sealed. The caller persists the generation
+	// into the store there, so the uploaded snapshot already carries it - a
+	// machine that later pulls this snapshot comes up in-sync instead of
+	// perpetually one generation behind its own data. On any later push error
+	// the caller must roll the value back.
+	BeforeSeal func(gen int64) error
+	// BeforeCommit (optional) runs right before the record that makes the push
+	// count is written. From here on the push can have landed although it
+	// reports an error (the answer got lost, the app was closed): what is noted
+	// here lets the caller know its own push when it meets it again.
+	BeforeCommit func(commit string) error
 }
 
 // Push seals the live profile into a backup envelope and uploads it.
-// knownGen is the remote generation this machine last observed (0 =
-// never synced); unless force is set, a differing remote generation
-// aborts with a pull-first error so a second machine's changes can't
-// be silently overwritten.
-//
-// onGeneration (optional) runs with the NEW generation after the
-// guard passes but BEFORE the snapshot is sealed. The caller persists
-// the generation into the store there, so the uploaded snapshot
-// already carries it - a machine that later pulls this snapshot comes
-// up in-sync instead of perpetually one generation behind its own
-// data. On any later push error the caller must roll the value back.
-func Push(dav Transport, storeDBPath, vaultEncPath, passphrase, appVersion, device string, knownGen int64, force bool, onGeneration func(int64) error) (*PushResult, error) {
-	if passphrase == "" {
+func Push(dav Transport, o PushOptions) (*PushResult, error) {
+	if o.Passphrase == "" {
 		return nil, fmt.Errorf("sync passphrase is not set")
 	}
 	if err := dav.EnsureDir(); err != nil {
 		return nil, fmt.Errorf("sync dir: %w", err)
 	}
 
-	remote, err := FetchMeta(dav)
-	switch {
-	case err == ErrNotFound:
-		remote = nil // first push into an empty dir
-	case err != nil:
+	remote, err := fetchMetaOrNil(dav)
+	if err != nil {
 		return nil, err
 	}
-	if remote != nil && remote.Generation != knownGen && !force {
+	if remote != nil && !o.Known.is(remote) && !o.Force {
+		if remote.Generation == o.Known.Generation {
+			return nil, fmt.Errorf(
+				"another machine (%s) pushed generation %d at the same time as this one - pull first, or force-push to overwrite: %w",
+				remote.Device, remote.Generation, ErrGenerationConflict)
+		}
 		return nil, fmt.Errorf(
 			"remote has generation %d (last seen here: %d) - pull first, or force-push to overwrite: %w",
-			remote.Generation, knownGen, ErrGenerationConflict)
+			remote.Generation, o.Known.Generation, ErrGenerationConflict)
 	}
 
-	gen := knownGen + 1
+	gen := o.Known.Generation + 1
 	if remote != nil && remote.Generation >= gen {
 		gen = remote.Generation + 1 // force-push over a diverged remote
 	}
-	if onGeneration != nil {
-		if err := onGeneration(gen); err != nil {
+	if o.BeforeSeal != nil {
+		if err := o.BeforeSeal(gen); err != nil {
 			return nil, fmt.Errorf("persist generation: %w", err)
 		}
 	}
@@ -127,7 +182,7 @@ func Push(dav Transport, storeDBPath, vaultEncPath, passphrase, appVersion, devi
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
 	nonce := store.NewShadowNonce()
-	if err := backup.CreateWithNonce(tmpPath, storeDBPath, vaultEncPath, passphrase, appVersion, nonce); err != nil {
+	if err := backup.CreateWithNonce(tmpPath, o.StoreDBPath, o.VaultEncPath, o.Passphrase, o.AppVersion, nonce); err != nil {
 		return nil, fmt.Errorf("seal snapshot: %w", err)
 	}
 	blob, err := os.ReadFile(tmpPath)
@@ -139,30 +194,130 @@ func Push(dav Transport, storeDBPath, vaultEncPath, passphrase, appVersion, devi
 	// (atomic on real WebDAV servers), then commit by writing meta
 	// LAST - a reader that sees the new meta is guaranteed the new
 	// snapshot is fully in place.
-	if err := dav.Put(snapshotTmp, blob); err != nil {
+	upload := uploadName(o.Device)
+	if err := dav.Put(upload, blob); err != nil {
 		return nil, err
 	}
-	if err := dav.Move(snapshotTmp, snapshotName); err != nil {
+	// The upload is what takes long: another machine may have pushed
+	// meanwhile. The storage offers no lock all backends share, so two pushes
+	// within the few requests below can still cross; the hash in the record and
+	// the look afterwards find that.
+	now, err := fetchMetaOrNil(dav)
+	if err != nil {
+		return nil, err
+	}
+	if !sameCommit(remote, now) {
+		return nil, fmt.Errorf("another machine pushed while this push was uploading - pull first, or push again: %w", ErrGenerationConflict)
+	}
+	if err := dav.Move(upload, snapshotName); err != nil {
 		// Some minimal servers lack MOVE - fall back to a direct PUT.
 		if err2 := dav.Put(snapshotName, blob); err2 != nil {
 			return nil, fmt.Errorf("snapshot upload: %v (MOVE: %v)", err2, err)
 		}
 	}
 
-	meta := Meta{
-		Format:        1,
-		Generation:    gen,
-		UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
-		Device:        device,
-		AppVersion:    appVersion,
-		SnapshotSize:  int64(len(blob)),
-		CatalogShadow: nonce,
+	sum := sha256.Sum256(blob)
+	meta := &Meta{
+		Format:         1,
+		Generation:     gen,
+		UpdatedAt:      time.Now().UTC().Format(time.RFC3339),
+		Device:         o.Device,
+		AppVersion:     o.AppVersion,
+		SnapshotSize:   int64(len(blob)),
+		CatalogShadow:  nonce,
+		SnapshotSHA256: hex.EncodeToString(sum[:]),
 	}
-	mraw, _ := json.Marshal(meta)
-	if err := dav.Put(metaName, mraw); err != nil {
-		return nil, fmt.Errorf("commit meta: %w", err)
+	if o.BeforeCommit != nil {
+		if err := o.BeforeCommit(meta.Commit()); err != nil {
+			return nil, fmt.Errorf("note the push: %w", err)
+		}
 	}
-	return &PushResult{Generation: gen, SnapshotSize: int64(len(blob))}, nil
+	if err := commitMeta(dav, remote, meta); err != nil {
+		return nil, err
+	}
+	return &PushResult{Generation: gen, SnapshotSize: int64(len(blob)), Commit: meta.Commit()}, nil
+}
+
+// commitMeta writes the record that makes a push count and looks whether it is
+// the one that stayed. base is the record the push started from.
+func commitMeta(dav Transport, base, meta *Meta) error {
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	for try := 1; ; try++ {
+		perr := dav.Put(metaName, raw)
+		now, gerr := fetchMetaOrNil(dav)
+		switch {
+		case gerr == nil && now != nil && now.Commit() == meta.Commit():
+			return nil // also when the answer to the PUT got lost
+		case gerr == nil && now != nil && !sameCommit(base, now) && now.Generation >= meta.Generation:
+			return fmt.Errorf("another machine (%s) pushed at the same time - pull first, or force-push to overwrite: %w", now.Device, ErrGenerationConflict)
+		case perr == nil:
+			return nil // written; the look back failed, or shows what was there before
+		case try == commitTries:
+			return fmt.Errorf("commit meta: %w", perr)
+		}
+		time.Sleep(commitRetryWait)
+	}
+}
+
+func fetchMetaOrNil(dav Transport) (*Meta, error) {
+	m, err := FetchMeta(dav)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil // nothing pushed yet
+	}
+	return m, err
+}
+
+func sameCommit(a, b *Meta) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Commit() == b.Commit()
+}
+
+// uploadName is the device's own temporary name: always the same, so an upload
+// that was cut short is overwritten by the next one.
+func uploadName(device string) string {
+	sum := sha256.Sum256([]byte(device))
+	return snapshotTmp + "-" + hex.EncodeToString(sum[:4])
+}
+
+// ErrSnapshotMoving: the snapshot on the remote is not the one its record
+// names, so it is not taken: another machine is pushing, or its push was cut
+// short.
+var ErrSnapshotMoving = errors.New("the synced snapshot does not match its record")
+
+// FetchSnapshot downloads the remote's record and the snapshot it belongs to.
+func FetchSnapshot(dav Transport) (*Meta, []byte, error) {
+	for try := 1; ; try++ {
+		meta, err := FetchMeta(dav)
+		if errors.Is(err, ErrNotFound) {
+			return nil, nil, fmt.Errorf("nothing to pull - the sync folder is empty")
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		blob, err := dav.Get(snapshotName)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, nil, err
+		}
+		if err == nil {
+			sum := sha256.Sum256(blob)
+			if meta.SnapshotSHA256 == "" || meta.SnapshotSHA256 == hex.EncodeToString(sum[:]) {
+				return meta, blob, nil
+			}
+		}
+		if try < snapshotTries {
+			time.Sleep(snapshotRetryWait)
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("remote meta exists but the snapshot is missing - re-push from the other machine")
+		}
+		return nil, nil, fmt.Errorf("%w: another machine is pushing right now, or its push was cut short. Try again in a moment; if it stays, push again from %s", ErrSnapshotMoving, meta.Device)
+	}
 }
 
 // ErrGenerationConflict: the remote moved on since this machine last saw
@@ -199,6 +354,7 @@ type PullResult struct {
 	Generation int64  `json:"generation"`
 	Device     string `json:"device"`
 	UpdatedAt  string `json:"updated_at"`
+	Commit     string `json:"-"`
 }
 
 // Pull downloads the remote snapshot and stages it through the
@@ -214,17 +370,7 @@ func Pull(dav Transport, passphrase, livePassphrase, storeDBPath, vaultEncPath s
 	if passphrase == "" {
 		return nil, fmt.Errorf("sync passphrase is not set")
 	}
-	meta, err := FetchMeta(dav)
-	if err == ErrNotFound {
-		return nil, fmt.Errorf("nothing to pull - the sync folder is empty")
-	}
-	if err != nil {
-		return nil, err
-	}
-	blob, err := dav.Get(snapshotName)
-	if err == ErrNotFound {
-		return nil, fmt.Errorf("remote meta exists but the snapshot is missing - re-push from the other machine")
-	}
+	meta, blob, err := FetchSnapshot(dav)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +405,7 @@ func Pull(dav Transport, passphrase, livePassphrase, storeDBPath, vaultEncPath s
 	if err := backup.RestoreWith(tmpPath, passphrase, livePassphrase, storeDBPath, vaultEncPath, ps); err != nil {
 		return nil, err
 	}
-	return &PullResult{Generation: meta.Generation, Device: meta.Device, UpdatedAt: meta.UpdatedAt}, nil
+	return &PullResult{Generation: meta.Generation, Device: meta.Device, UpdatedAt: meta.UpdatedAt, Commit: meta.Commit()}, nil
 }
 
 // DefaultDevice is the label written into meta.json - hostname with a

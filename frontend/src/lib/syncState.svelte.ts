@@ -46,10 +46,12 @@ class SyncStateStore {
   private autoApplyPending = false;
 
   private wired = false;
+  private announce: ((info: RemoteAheadInfo) => void) | undefined;
 
   init(onRemoteAhead?: (info: RemoteAheadInfo) => void) {
     if (this.wired) return;
     this.wired = true;
+    this.announce = onRemoteAhead;
     EventsOn("sync_remote_ahead", (info: any) => {
       const ra: RemoteAheadInfo = {
         generation: Number(info?.generation ?? 0),
@@ -103,16 +105,23 @@ class SyncStateStore {
     }
     // Clean local -> lossless. Apply live, no confirm, no restart:
     // the goal is zero friction for "another machine has newer data".
-    await this.applyLive();
+    await this.applyLive(true);
   }
 
   // applyLive runs the no-restart pull: store mirrored into the running
   // app, vault merged in place. Frontend stores reload off the
   // profile_reloaded event. Only the rare different-vault-passphrase
   // case asks for that passphrase.
-  async applyLive() {
+  // onlyIfClean: the pull was offered as lossless; an edit made meanwhile
+  // turns it into the decision Settings asks for.
+  async applyLive(onlyIfClean = false) {
     try {
-      const res = await api.syncPullLive();
+      const res = await api.syncPullLive(false, onlyIfClean);
+      if (res.local_changes) {
+        toast.info("Something changed here meanwhile, so nothing was pulled.", 6000);
+        view.setTabSettingsSection("sync");
+        return;
+      }
       this.clear();
       if (res.vault_restart_needed) {
         await this.askVaultPassphrase(res.device, res.vault_waits ? res : null);
@@ -164,12 +173,17 @@ class SyncStateStore {
   // before firing in case the user started editing in the gap.
   private async applyLiveSilent() {
     if (!uiIsIdle()) {
-      this.autoApplyPending = true;
       this.tryAutoApply();
       return;
     }
     try {
-      const res = await api.syncPullLive(true);
+      const res = await api.syncPullLive(true, true);
+      if (res.local_changes) {
+        // Edited while it waited for an idle moment: from here on it is the
+        // user's call, as for any remote change that does not apply itself.
+        if (this.remoteAhead) this.announce?.(this.remoteAhead);
+        return;
+      }
       this.clear();
       if (res.vault_restart_needed) {
         // Secrets need a restart - surface it, don't silently swallow.

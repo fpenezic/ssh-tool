@@ -6215,11 +6215,15 @@ export function SyncPull() {
  * next start.
  * 
  * onItsOwn: applied by itself, nobody pressed a button.
+ * onlyIfClean: only while nothing here is unpushed. Whoever decided on the pull
+ * looked at that some time ago - a field was being edited, the snapshot had to
+ * come down - so it is looked at again right before the profile is replaced.
  * @param {boolean} onItsOwn
+ * @param {boolean} onlyIfClean
  * @returns {$CancellablePromise<$models.SyncPullLiveResult | null>}
  */
-export function SyncPullLive(onItsOwn) {
-    return $Call.ByID(3365936299, onItsOwn).then(/** @type {($result: any) => any} */(($result) => {
+export function SyncPullLive(onItsOwn, onlyIfClean) {
+    return $Call.ByID(3365936299, onItsOwn, onlyIfClean).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType329($result);
     }));
 }
