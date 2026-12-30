@@ -80,12 +80,11 @@ func claimProfile(path string, handOver func() bool, wait func() time.Duration, 
 	}
 }
 
-// startWait is how long a start waits for the one that has the profile. An app
-// that quits takes its hand-over port back first and may then push for up to
-// quitPushWait + quitCommitWait; one that shows a port and does not answer on it
-// hangs.
+// startWait is how long a start waits for the one that has the profile. One that
+// quits says so (markInstanceQuitting) and may then push for up to quitPushWait +
+// quitCommitWait; any other one that does not answer hangs.
 func startWait(relaunched bool) time.Duration {
-	if relaunched || readInstanceLockPort() == 0 {
+	if relaunched || instanceQuitting() {
 		return quitPushWait + quitCommitWait + 30*time.Second // its sessions and tunnels close too
 	}
 	return 20 * time.Second
