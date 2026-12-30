@@ -179,6 +179,10 @@ type ForwardPool struct {
 	bySess map[string]map[string]struct{} // sessionID -> set of forwardIDs
 	starts map[string]chan struct{}       // by forward id, full while one starts; see begin
 
+	// stops counts the stops by forward id, and begun has the count at which the
+	// start in progress began: one that was stopped since does not come up.
+	stops, begun map[string]int
+
 	// stickyDyn remembers the OS-assigned port an auto-port forward (SOCKS or
 	// local) last bound, keyed by forward id, so a restart lands on the same
 	// port. An
@@ -193,6 +197,8 @@ func NewForwardPool() *ForwardPool {
 		byID:      map[string]*activeForward{},
 		bySess:    map[string]map[string]struct{}{},
 		starts:    map[string]chan struct{}{},
+		stops:     map[string]int{},
+		begun:     map[string]int{},
 		stickyDyn: map[string]uint16{},
 	}
 }
@@ -218,9 +224,15 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 	case <-time.After(startWait):
 		return nil, nil, ErrForwardStarting
 	}
-	done = func() { <-m }
+	done = func() {
+		p.mu.Lock()
+		delete(p.begun, id)
+		p.mu.Unlock()
+		<-m
+	}
 	p.mu.Lock()
 	af := p.byID[id]
+	p.begun[id] = p.stops[id]
 	p.mu.Unlock()
 	if af != nil {
 		if s := af.snapshot(); s.State == StateListening && !af.session.Ended() {
@@ -230,6 +242,16 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 		p.stopIf(id, af)
 	}
 	return nil, done, nil
+}
+
+// ErrForwardStopped: the user stopped the forward while it started.
+var ErrForwardStopped = errors.New("stopped while it was starting")
+
+// Stops is how often this forward has been stopped by its id.
+func (p *ForwardPool) Stops(id string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stops[id]
 }
 
 // Starting reports a start of this forward in progress.
@@ -681,8 +703,12 @@ func (p *ForwardPool) acceptReverseProxy(af *activeForward) {
 	}
 }
 
-// Stop terminates a forward by id. No-op if it doesn't exist.
+// Stop terminates a forward by id, also one that is just starting. No-op if it
+// doesn't exist.
 func (p *ForwardPool) Stop(id string) error {
+	p.mu.Lock()
+	p.stops[id]++
+	p.mu.Unlock()
 	p.stopIf(id, nil)
 	return nil
 }
@@ -741,16 +767,23 @@ func (p *ForwardPool) List(sessionID string) []ForwardStatus {
 	return out
 }
 
-// register books a started forward. One whose session ended meanwhile is closed
-// instead: StopAllForSession has been and did not see it.
+// register books a started forward. One whose session ended meanwhile, or that
+// was stopped, is closed instead: StopAllForSession or Stop has been and did not
+// see it.
 func (p *ForwardPool) register(af *activeForward) error {
 	p.mu.Lock()
-	if af.session.Ended() {
+	var err error
+	if n, ok := p.begun[af.id]; ok && n != p.stops[af.id] {
+		err = ErrForwardStopped
+	} else if af.session.Ended() {
+		err = errors.New("the session has ended")
+	}
+	if err != nil {
 		p.mu.Unlock() // closing a remote listener asks the server
 		if af.listener != nil {
 			_ = af.listener.Close()
 		}
-		return errors.New("the session has ended")
+		return err
 	}
 	defer p.mu.Unlock()
 	p.byID[af.id] = af

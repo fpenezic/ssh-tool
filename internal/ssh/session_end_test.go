@@ -263,3 +263,31 @@ func TestForwardStartDoesNotWaitForASilentServer(t *testing.T) {
 	}
 	p.StopAllForSession(a.ID)
 }
+
+// A stop that comes while the server is asked for the listener counts.
+func TestForwardStoppedWhileItStarts(t *testing.T) {
+	srv := startTunnelTestServer(t)
+	a := connectTunnelOnly(t, srv.addr)
+	defer a.Disconnect()
+	p := NewForwardPool()
+	_, done, err := p.begin(a, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Stop("f")
+	if err := p.register(&activeForward{id: "f", session: a, listener: ln, state: StateListening, done: make(chan struct{})}); !errors.Is(err, ErrForwardStopped) {
+		t.Errorf("registered: %v", err)
+	}
+	done()
+	if _, err := ln.Accept(); err == nil {
+		t.Error("still listening")
+	}
+	if _, err := p.StartDynamic(a, "f", "", 0); err != nil {
+		t.Errorf("a new start: %v", err)
+	}
+	p.StopAllForSession(a.ID)
+}

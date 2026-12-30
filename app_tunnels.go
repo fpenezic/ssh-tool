@@ -816,7 +816,9 @@ func (a *App) tunnelForwardStarting(connectionID, forwardID, sessionID string) f
 				a.tunnelForwardStarted(connectionID, forwardID, sessionID, nil)
 				return err
 			}
-			a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
+			if !errors.Is(err, sshlayer.ErrForwardStopped) { // that stays "stopped by you"
+				a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
+			}
 			return err
 		}
 		a.tunnelsMu.Lock()
