@@ -33,6 +33,11 @@ type Entry struct {
 	Why string
 }
 
+// AtAddress: the entry's address is one of the names it can be typed by.
+func (e Entry) AtAddress() bool {
+	return e.Address != "" && slices.ContainsFunc(aliases(e), func(a string) bool { return strings.EqualFold(a, e.Address) })
+}
+
 // usable splits off the entries that are left out.
 func usable(all []Entry) (in, out []Entry) {
 	for _, e := range all {

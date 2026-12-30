@@ -38,7 +38,7 @@ The vault, its backups and a pulled profile stay whole when something happens in
 
 ### Local shell
 
-- `git fetch` and the like from `git@<server>` use your own `ssh` with the keys on your computer, also when the tree or an inventory has that server. It goes through the app when the server signs in as `git` there, or when **Use in the local shell** is set to On for it. If you reach your git server only through a VPN or a jump host of the app, set that switch to On once.
+- `git fetch` and the like from `git@<server>` use your own `ssh` with the keys on your computer, also when the tree or an inventory has that server. It goes through the app when the server signs in as `git` there with a credential of its own, or when **Use in the local shell** is set to On for it. If you reach your git server only through a VPN or a jump host of the app, set that switch to On once.
 - When a login through the app fails or is cancelled, the shell says that the keys in `~/.ssh` were not tried and how to use them.
 
 ### Export
