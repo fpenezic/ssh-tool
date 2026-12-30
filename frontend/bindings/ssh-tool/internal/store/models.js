@@ -1314,6 +1314,15 @@ export class DynamicEntry {
              */
             this["disabled"] = false;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * ShellSSH: "Use in the local shell" of this host itself, nil when it is
+             * the folder's (host_shell.go). Read-only here too.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["shell_ssh"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

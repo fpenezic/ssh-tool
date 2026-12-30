@@ -38,6 +38,7 @@ The vault, its backups and a pulled profile stay whole when something happens in
 
 ### Local shell
 
+- An inventory host has **Use in the local shell** of its own (Inherit, On, Off), so one host can be kept out of the shell, or let in, without its whole folder. It stays with the host when the inventory is refreshed.
 - `git fetch` and the like from `git@` a server's own address (`git@gitlab.example.com:...`) use your own `ssh` with the keys on your computer, also when the tree or an inventory has that server. It goes through the app when the server signs in as `git` there with a credential of its own, or when **Use in the local shell** is set to On on it or on a folder above it. A name only the tree knows still goes through the app, and for a connection that is not named by its address it is the way to. If you reach your git server only through a VPN or a jump host of the app, set that switch to On once.
 - When a login through the app fails or is cancelled, the shell says that the keys in `~/.ssh` were not tried and how to use them.
 

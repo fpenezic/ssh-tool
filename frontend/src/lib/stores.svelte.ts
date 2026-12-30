@@ -85,6 +85,7 @@ class TreeStore {
     tags: string[];
     raw?: any;
     disabled?: boolean;
+    shell_ssh?: boolean;
   }>>>({});
   // Entry id -> its own disabled flag, rebuilt when dynamicEntries changes,
   // so a tree row's disabled check is a lookup rather than a scan of its

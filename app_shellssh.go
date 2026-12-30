@@ -252,15 +252,11 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		var logins map[string]store.DynamicEntryPref
-		var passwords []string // the accounts of saved ones, by name only
-		ownGit := why == "" && !resolver.ShellSSHPicked(store.Connection{FolderID: &folder}, folders)
-		if ownGit {
-			if logins, err = a.db.DynamicLogins(folder); err != nil {
-				return nil, err
-			}
-			passwords = a.savedInventoryPasswords(folder)
-		}
+		picked := resolver.ShellSSHPicked(store.Connection{FolderID: &folder}, folders)
+		var logins map[string]store.DynamicEntryPref // read when a host needs them
+		// The accounts of saved ones, by name only. Read for every folder, also
+		// where it does not matter now: a locked vault goes by the last ones.
+		passwords := a.savedInventoryPasswords(folder)
 		up, _ := path(&folder)
 		for _, h := range hosts {
 			if h.Hostname == "" {
@@ -268,10 +264,20 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 			}
 			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: up, Why: why,
 				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname} // that file is the user's own
+			on := picked
+			if h.ShellSSH != nil {
+				on = *h.ShellSSH
+				e.Why = shellLeftOut(store.Connection{FolderID: &folder, Overrides: store.InheritableSettings{ShellSSH: h.ShellSSH}}, folders)
+			}
 			if h.Disabled {
 				e.Why = shellDisabled
 			}
-			if ownGit && e.Why == "" && e.AtAddress() {
+			if !on && e.Why == "" && e.AtAddress() {
+				if logins == nil {
+					if logins, err = a.db.DynamicLogins(folder); err != nil {
+						return nil, err
+					}
+				}
 				// Not dynamicConnection: the way there does not matter, and
 				// it reads the folder anew for each host.
 				c := store.Connection{FolderID: &folder}
@@ -607,17 +613,13 @@ func withKeysAdvice(err error, e shellssh.Entry) error {
 	if t := err.Error(); !strings.Contains(t, "unable to authenticate") && !errors.Is(err, errPromptCancelled) {
 		return err
 	}
-	where := "there"
-	if strings.HasPrefix(e.ID, "dyn:") {
-		where = "on its folder"
-	}
-	off := `set "Use in the local shell" to Off ` + where
+	const off = `set "Use in the local shell" to Off there`
 	address := "type the server's address, " + e.Address
 	var how string
 	switch {
 	case e.AtAddress(): // though it may have been typed by a longer name
 		how = off + " and " + address + "."
-	case where != "there" && !e.Given:
+	case strings.HasPrefix(e.ID, "dyn:") && !e.Given:
 		// Of a followed ssh config, which may be the one ssh reads.
 		how = off + ", when your ~/.ssh/config has it, or " + address + ", in place of its name in ssh-tool."
 	default:
