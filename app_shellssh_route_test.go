@@ -102,7 +102,18 @@ func TestShellOwnGit(t *testing.T) {
 	}
 	folder("vms", store.InheritableSettings{Username: &ops}, "vm.example.com")
 	folder("on", store.InheritableSettings{ShellSSH: &yes}, "vm-on.example.com")
-	folder("as git", store.InheritableSettings{Username: &git}, "vm-git.example.com")
+	folder("as git", store.InheritableSettings{Username: &git, AuthRef: &cred.ID}, "vm-git.example.com")
+	folder("git without a key", store.InheritableSettings{Username: &git}, "vm-nokey.example.com")
+	folder("remembered", store.InheritableSettings{}, "vm-pref.example.com")
+	hosts, err := a.db.ListDynamicFolders()
+	fail(err)
+	for _, df := range hosts {
+		fail(a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: df.FolderID, ExternalID: "vm-pref.example.com", Username: git, CredentialID: cred.ID}))
+	}
+	above, err := a.db.CreateFolder(store.NewFolder{Name: "example.com"})
+	fail(err)
+	_, err = a.db.CreateConnection(store.NewConnection{Name: "infolder", FolderID: &above.ID, Hostname: "infolder.example.com"})
+	fail(err)
 	conn := func(name, address string, s store.InheritableSettings) {
 		_, err := a.db.CreateConnection(store.NewConnection{Name: name, Hostname: address, Overrides: s})
 		fail(err)
@@ -118,6 +129,7 @@ func TestShellOwnGit(t *testing.T) {
 		got[e.Name] = e.OwnGit
 	}
 	for name, want := range map[string]bool{"vm.example.com": true, "vm-on.example.com": false, "vm-git.example.com": false,
+		"vm-nokey.example.com": true, "vm-pref.example.com": false, "infolder": true,
 		"Own.example.com": true, "forge": false, "on.example.com": false, "cred.example.com": false} {
 		if g, ok := got[name]; !ok || g != want {
 			t.Errorf("%s: %v (listed %v), want %v", name, g, ok, want)
@@ -128,11 +140,16 @@ func TestShellOwnGit(t *testing.T) {
 func TestKeysAdvice(t *testing.T) {
 	const advice = "keys in ~/.ssh"
 	for _, err := range []error{fmt.Errorf("ssh handshake: %w", errPromptCancelled), errors.New("ssh: unable to authenticate, attempted methods [none publickey]")} {
-		if got := withKeysAdvice(err); !strings.Contains(got.Error(), advice) || !errors.Is(got, err) {
+		if got := withKeysAdvice(err, shellssh.Entry{Name: "app1", Address: "192.0.2.1"}); !strings.Contains(got.Error(), advice) || !strings.Contains(got.Error(), "192.0.2.1") || strings.Contains(got.Error(), "Off") || !errors.Is(got, err) {
 			t.Errorf("%v", got)
 		}
 	}
-	if err := errors.New("i/o timeout"); withKeysAdvice(err) != err {
+	for id, want := range map[string]string{"x": "to Off there.", "dyn:x": "Off on its folder"} {
+		if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: id, Name: "a.example.com", Address: "a.example.com"}); !strings.Contains(got.Error(), want) {
+			t.Errorf("%v", got)
+		}
+	}
+	if err := errors.New("i/o timeout"); withKeysAdvice(err, shellssh.Entry{}) != err {
 		t.Error("advice for a server that did not answer")
 	}
 }
