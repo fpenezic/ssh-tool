@@ -32,7 +32,7 @@ The vault, its backups and a pulled profile stay whole when something happens in
 
 ### KeePass and Bitwarden
 
-- A local KeePass file is read again once it was saved, so an entry deleted there no longer signs in. When the file is out of reach, the copy already open serves on until the vault locks.
+- A local KeePass file is read again once it was saved, so what was changed or deleted there counts at the next login. When the file is out of reach, the copy already open serves on until the vault locks.
 - An answer from the server that is no KeePass database, such as a sign-in page, leaves the offline copy in place.
 - Locking the vault or syncing waits for a Bitwarden item list or login that is being read.
 
