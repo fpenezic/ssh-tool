@@ -124,7 +124,7 @@ func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.
 	defer a.syncPullMu.Unlock()
 	// Not while another profile waits for the restart: the note is about the one
 	// it replaces, and goes with it (syncKnownAfterRestore).
-	if a.syncKnownAll()[transport].Attempt != nil && !backup.StageReady(store.DefaultPath()) {
+	if a.syncKnownAll()[transport].Attempt != nil && (!backup.StageReady(store.DefaultPath()) || a.SyncVaultPending()) {
 		// meta may be from before that push ended: look again, now that none runs.
 		again, err := syncer.FetchMeta(dav)
 		if err != nil {
