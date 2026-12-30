@@ -20,3 +20,10 @@ export function shellReachInherited(own: boolean | undefined, folders: Pick<Fold
   }
   return { value: true };
 }
+
+/** The name as it is typed after ssh, for telling whether two are one there
+ *  (slug in internal/shellssh/names.go): letters, digits, dots and
+ *  underscores stay, the rest is one dash. */
+export function shellNameOf(name: string): string {
+  return name.replace(/[^\p{L}\p{Nd}._]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "").toLowerCase();
+}

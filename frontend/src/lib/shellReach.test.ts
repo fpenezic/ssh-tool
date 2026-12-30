@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shellReachInherited } from "./shellReach";
+import { shellNameOf, shellReachInherited } from "./shellReach";
 
 const f = (name: string, settings: object) => ({ name, settings }) as never;
 
@@ -16,5 +16,13 @@ describe("shellReachInherited", () => {
   it("an opt-out of Sensitive counts for the folders above", () => {
     expect(shellReachInherited(false, [f("prod", { sensitive: true })]).value).toBe(true);
     expect(shellReachInherited(undefined, [f("test", { sensitive: false }), f("prod", { sensitive: true })]).value).toBe(true);
+  });
+});
+
+describe("shellNameOf", () => {
+  it("is what the shell calls a host", () => {
+    for (const [name, want] of [["Web 1", "web-1"], ["web-1", "web-1"], ["db (prod)", "db-prod"], ["a.example.com", "a.example.com"], ["\u010dvor_1", "\u010dvor_1"], ["()", ""]]) {
+      expect(shellNameOf(name)).toBe(want);
+    }
   });
 });
