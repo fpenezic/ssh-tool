@@ -7172,6 +7172,9 @@
         {:else if syncStatusRes.state === "in_sync"}
           <strong>In sync.</strong> Version {syncStatusRes.remote_generation},
           last from {syncStatusRes.remote_device}.
+        {:else if syncStatusRes.state === "remote_ahead" && syncStatusRes.remote_generation === syncStatusRes.local_generation}
+          <strong>Two machines pushed at the same time.</strong> The server has version {syncStatusRes.remote_generation}
+          from {syncStatusRes.remote_device}, not the one from here. Pull to take theirs, or force-push to keep yours.
         {:else if syncStatusRes.state === "remote_ahead"}
           <strong>Server is ahead.</strong> Version {syncStatusRes.remote_generation}
           from {syncStatusRes.remote_device} (you're on {syncStatusRes.local_generation}) - pull to catch up.

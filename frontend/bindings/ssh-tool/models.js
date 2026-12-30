@@ -10703,6 +10703,15 @@ export class SyncPullLiveResult {
              */
             this["vault_waits"] = false;
         }
+        if (!("local_changes" in $$source)) {
+            /**
+             * LocalChanges: nothing was pulled, the profile here has edits that no push
+             * has taken yet (only with onlyIfClean).
+             * @member
+             * @type {boolean}
+             */
+            this["local_changes"] = false;
+        }
 
         Object.assign(this, $$source);
     }

@@ -2278,9 +2278,10 @@ export const api = {
   syncAdoptVault: (passphrase: string) => G.SyncAdoptVault(passphrase) as unknown as Promise<string>,
   /** A pulled vault comes in with the next start. */
   syncVaultPending: () => G.SyncVaultPending() as unknown as Promise<boolean>,
-  /** vault_waits: the pull is done only with syncAdoptVault, nothing is kept for a restart. */
-  syncPullLive: (onItsOwn = false) =>
-    nn(G.SyncPullLive(onItsOwn)) as Promise<{ generation: number; device: string; updated_at: string; vault_restart_needed: boolean; vault_waits: boolean }>,
+  /** vault_waits: the pull is done only with syncAdoptVault, nothing is kept for a restart.
+   *  local_changes: with onlyIfClean, nothing was pulled as there are unpushed edits here. */
+  syncPullLive: (onItsOwn = false, onlyIfClean = false) =>
+    nn(G.SyncPullLive(onItsOwn, onlyIfClean)) as Promise<{ generation: number; device: string; updated_at: string; vault_restart_needed: boolean; vault_waits: boolean; local_changes: boolean }>,
   syncAutoApplySet: (enabled: boolean) => G.SyncAutoApplySet(enabled),
   syncAutoSet: (enabled: boolean, checkMinutes: number) =>
     G.SyncAutoSet(enabled, checkMinutes),

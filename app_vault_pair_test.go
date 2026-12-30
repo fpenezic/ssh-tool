@@ -25,6 +25,9 @@ func profileAt(t *testing.T, dir, url string) *App {
 	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
 		t.Setenv(k, dir)
 	}
+	saved := localStateStore
+	localStateStore = &localState{}
+	t.Cleanup(func() { localStateStore = saved })
 	db, err := store.Open(store.DefaultPath())
 	if err != nil {
 		t.Fatal(err)
@@ -46,13 +49,18 @@ func profileAt(t *testing.T, dir, url string) *App {
 }
 
 // davServer keeps what is put there in memory.
-func davServer(t *testing.T) string {
+func davServer(t *testing.T) string { return davServerWith(t, nil) }
+
+// davServerWith calls onPut (when set) before a file is stored; false drops the
+// connection after it was.
+func davServerWith(t *testing.T, onPut func(name string) bool) string {
 	var mu sync.Mutex
 	files := map[string][]byte{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := path.Base(r.URL.Path)
+		answer := r.Method != "PUT" || onPut == nil || onPut(name)
 		mu.Lock()
 		defer mu.Unlock()
-		name := path.Base(r.URL.Path)
 		switch r.Method {
 		case "GET":
 			b, ok := files[name]
@@ -63,6 +71,9 @@ func davServer(t *testing.T) string {
 			_, _ = w.Write(b)
 		case "PUT":
 			files[name], _ = io.ReadAll(r.Body)
+			if !answer {
+				panic(http.ErrAbortHandler)
+			}
 		case "MOVE":
 			files[path.Base(r.Header.Get("Destination"))] = files[name]
 			delete(files, name)
@@ -107,7 +118,7 @@ func TestLivePullNextToSaves(t *testing.T) {
 			}
 		}
 	}()
-	res, err := a.SyncPullLive(false)
+	res, err := a.SyncPullLive(false, false)
 	close(stop)
 	if serr := <-saved; serr != nil {
 		t.Errorf("a save next to the pull: %v", serr)

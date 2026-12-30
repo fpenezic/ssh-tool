@@ -82,7 +82,10 @@ func (a *App) syncAutoApplyEnabled() bool {
 //
 // fp6: dynamic_entries counts only the hosts of inventory folders without a
 // timer; in the others the provider moves the count without any edit.
-const syncFingerprintFormat = "fp6"
+//
+// fp7: the rows of a table are signed by content, no longer by the newest
+// updated_at.
+const syncFingerprintFormat = "fp7"
 
 func (a *App) syncFingerprint() string {
 	return syncFingerprintFormat + "|" + a.syncFingerprintBodyNow()
@@ -92,6 +95,11 @@ func (a *App) syncFingerprintBodyNow() string {
 	return a.db.ContentFingerprint() + syncStampVaultPart + creds.SyncFingerprint(creds.DefaultPath())
 }
 
+// fp6BodyNow is the body an fp6 build stamped.
+func (a *App) fp6BodyNow() string {
+	return a.db.ContentFingerprintFP6() + syncStampVaultPart + creds.SyncFingerprint(creds.DefaultPath())
+}
+
 // fp4BodyNow is the body an fp4 build stamped (vault mtime), so an
 // upgrade can tell an untouched profile from a changed one.
 func (a *App) fp4BodyNow() string {
@@ -99,7 +107,7 @@ func (a *App) fp4BodyNow() string {
 	if st, err := os.Stat(creds.DefaultPath()); err == nil {
 		vaultM = st.ModTime().UnixNano()
 	}
-	return a.db.ContentFingerprint() + "vault=" + strconv.FormatInt(vaultM, 10)
+	return a.db.ContentFingerprintFP6() + "vault=" + strconv.FormatInt(vaultM, 10)
 }
 
 // syncFingerprintBody returns the content portion of a fingerprint
@@ -128,10 +136,9 @@ func (a *App) syncPushedFingerprint() string {
 	return ""
 }
 
-// recordSyncPushedFingerprint stamps the current fingerprint after a
-// successful push. app_settings is excluded from the fingerprint,
-// so push's own sync_generation / sync_last_at writes don't re-dirty
-// the profile; the stamp simply records the post-push content state.
+// recordSyncPushedFingerprint takes the profile as it is now for synced: after a
+// restart that put a pulled one in place. A push stamps what it took instead
+// (syncPushLocked).
 func (a *App) recordSyncPushedFingerprint() {
 	writeSyncStamp(a.syncFingerprint())
 }
@@ -197,6 +204,15 @@ func (a *App) reconcileSyncStampOnStart() {
 	if fpFormat(stamped) == syncFingerprintFormat {
 		return
 	}
+	// fp6 differs from now only in how the same rows are signed: an exact
+	// match under its rules is the same content.
+	if fpFormat(stamped) == "fp6" {
+		if syncFingerprintBody(stamped) == a.fp6BodyNow() {
+			writeSyncStamp(cur)
+			log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
+		}
+		return
+	}
 	// Compare content bodies with the format tag stripped. If only the
 	// tag changed, re-baseline silently; if the body changed too, it's
 	// a real edit - leave the stamp so the dirty path pushes it.
@@ -219,7 +235,7 @@ func (a *App) reconcileSyncStampOnStart() {
 		log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
 		return
 	}
-	if canonSyncBody(syncFingerprintBody(cur)) == canonSyncBody(syncFingerprintBody(stamped)) {
+	if canonSyncBody(a.fp6BodyNow()) == canonSyncBody(syncFingerprintBody(stamped)) {
 		writeSyncStamp(cur)
 		log.Printf("auto-sync: re-baselined stamp (fingerprint format change, no content push)")
 	}
@@ -355,7 +371,8 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.syncLastRemoteCheck = time.Now()
-	dav, _, err := a.syncClientOnItsOwn()
+	cfg := a.SyncConfigGet()
+	dav, _, err := a.syncClientFor(withBackgroundStart(context.Background()), cfg)
 	if err != nil {
 		return
 	}
@@ -368,7 +385,8 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.noteRemoteMeta(meta)
-	if meta.Generation <= a.syncGeneration() {
+	over := a.lookAtRemote(cfg.Transport, meta)
+	if meta.Generation <= a.syncGenerationFor(cfg.Transport) && !over {
 		return
 	}
 	if meta.Generation == a.syncNotifiedGen {
@@ -405,32 +423,18 @@ func (a *App) syncFlushOnQuit() {
 	if !a.syncDirty() {
 		return // clean - nothing to flush
 	}
-	dav, phrase, err := a.syncClientOnItsOwn()
-	if err != nil {
+	// A push or a pull that runs now may wait for a slow server: quitting does
+	// not wait for it.
+	if !a.syncPullMu.TryLock() {
+		log.Printf("sync flush on quit: skipped, a sync is running")
 		return
 	}
-	defer dav.Close()
-	// syncClient now returns a transport-agnostic syncer.Transport; the
-	// WebDAV impl carries its own default timeout and SFTP its own, so there
-	// is no per-call http client to tune here (the old quit-path 10s
-	// override only applied to WebDAV).
-	prevGen := a.syncGeneration()
-	res, err := syncer.Push(dav, store.DefaultPath(), creds.DefaultPath(), phrase,
-		appVersion, syncer.DefaultDevice(), prevGen, false,
-		func(gen int64) error {
-			return a.db.SetSetting("sync_generation", strconv.FormatInt(gen, 10))
-		})
+	defer a.syncPullMu.Unlock()
+	res, err := a.syncPushLocked(withBackgroundStart(context.Background()), false, "quit")
 	if err != nil {
-		_ = a.db.SetSetting("sync_generation", strconv.FormatInt(prevGen, 10))
 		log.Printf("sync flush on quit: %v", err)
 		return
 	}
-	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
-	a.recordSyncPushedFingerprint()
-	a.recordAudit("sync.push", "", map[string]string{
-		"generation": strconv.FormatInt(res.Generation, 10),
-		"trigger":    "quit",
-	})
 	log.Printf("sync flush on quit: pushed generation %d", res.Generation)
 }
 

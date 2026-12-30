@@ -99,7 +99,7 @@ func TestReconcileUpgradeFromFP5(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgrade := func(age time.Duration) bool {
-		body := syncFingerprintBody(a.syncFingerprint())
+		body := a.fp6BodyNow()
 		at := strings.Index(body, "dynamic_entries=")
 		end := at + strings.Index(body[at:], ";")
 		writeSyncStamp("fp5|" + body[:at] + "dynamic_entries=7" + body[end:])
@@ -127,5 +127,36 @@ func TestReconcileUpgradeFromFP5(t *testing.T) {
 	}
 	if upgrade(time.Hour) {
 		t.Error("a list emptied by hand is taken for pushed")
+	}
+}
+
+// The first start on fp7: an untouched profile is clean, one that was edited
+// after the last push is not.
+func TestReconcileUpgradeFromFP6(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
+		t.Setenv(k, dir)
+	}
+	db, err := store.Open(store.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &App{db: db}
+	if _, err := db.CreateConnection(store.NewConnection{Name: "a", Hostname: "a.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	writeSyncStamp("fp6|" + a.fp6BodyNow())
+	a.reconcileSyncStampOnStart()
+	if a.syncDirty() || fpFormat(a.syncPushedFingerprint()) != syncFingerprintFormat {
+		t.Error("the upgrade alone pushes the profile")
+	}
+	writeSyncStamp("fp6|" + a.fp6BodyNow())
+	if _, err := db.CreateConnection(store.NewConnection{Name: "b", Hostname: "b.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcileSyncStampOnStart()
+	if !a.syncDirty() {
+		t.Error("an edit after the last push is taken for pushed")
 	}
 }

@@ -124,3 +124,66 @@ func TestContentFingerprintIgnoresInventoryHosts(t *testing.T) {
 		t.Error("a list refreshed by hand does not reach other machines")
 	}
 }
+
+// Every edit shows: also next to a row saved by a clock that runs ahead, and
+// two in one second.
+func TestContentFingerprintSeesEveryEdit(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ahead, err := db.CreateConnection(NewConnection{Name: "a", Hostname: "a.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := db.CreateConnection(NewConnection{Name: "b", Hostname: "b.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := db.CreateFolder(NewFolder{Name: "inv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(DynamicFolder{FolderID: f.ID, Provider: "proxmox", Config: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) func() {
+		return func() {
+			t.Helper()
+			if _, err := db.conn.Exec(q, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	host := func(id, hostname, status string) func() {
+		return func() {
+			t.Helper()
+			if err := db.ReplaceDynamicEntries(f.ID, []DynamicEntry{{ID: id, ExternalID: "vm", Name: "vm", Kind: "guest_vm", Hostname: hostname, Status: status}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	name := "changed"
+	for _, s := range []struct {
+		what  string
+		do    func()
+		moves bool
+	}{
+		{"a clock an hour ahead", exec(`UPDATE connections SET updated_at = updated_at + 3600 WHERE id = ?`, ahead.ID), false},
+		{"a rename", func() { _, _ = db.UpdateConnection(UpdateConnection{ID: c.ID, Name: &name}) }, true},
+		{"opened", func() { _ = db.TouchLastUsed(c.ID) }, false},
+		{"an inventory host", host("1", "old.example.com", "running"), true},
+		{"its address", host("2", "new.example.com", "running"), true},
+		{"the same host refreshed", host("3", "new.example.com", "stopped"), false},
+		{"a cached catalog icon", exec(`UPDATE connections SET icon_image_id = NULL`), false},
+		{"a column a migration adds", exec(`ALTER TABLE connections ADD COLUMN later INTEGER NOT NULL DEFAULT 0`), false},
+		{"set in one row", exec(`UPDATE connections SET later = 1 WHERE id = ?`, c.ID), true},
+	} {
+		before := db.ContentFingerprint()
+		s.do()
+		if moved := db.ContentFingerprint() != before; moved != s.moves {
+			t.Errorf("%s: moved %v, want %v", s.what, moved, s.moves)
+		}
+	}
+}

@@ -2292,6 +2292,10 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 243. **One process per profile, by `profile.lock`.** (`profile_lock_desktop.go`) Each instance writes back the whole vault as it knows it. The hand-over port is no proof that nobody runs: a starting instance has none yet, a quitting one none any more. The file itself means nothing, only the OS lock on it does.
 
+244. **A push is stamped with what it took, and known by its commit.** (`app.go` `syncPushLocked`, `sync_known.go`, `internal/syncer/syncer.go`) The fingerprint is read BEFORE the snapshot is sealed: read after the upload, an edit made meanwhile counts as pushed. The generation is only a number that two machines can both reach, so compare `Meta.Commit()` too. No storage lock is shared by all backends: two pushes can still cross within the few requests of the commit, and then `snapshot_sha256` keeps a pull from taking the mix, while the machine whose push is gone finds another commit under its generation and turns dirty. A push may have landed although it returned an error; `Attempt` in `sync_known_v1` settles that at the next look at the remote. Pushes and pulls of one machine run under `syncPullMu`; quit only tries it.
+
+245. **The fingerprint signs rows by content, and leaves out empty values.** (`internal/store/db.go` `rowsSignature`) A new column on a signed table must default to NULL, 0 or "": any other default moves the fingerprint of every machine at the upgrade, and they all push at once. A column that moves without an edit goes into `notSigned`. A change of the signature itself needs a new format tag and the old body kept for one comparison (`ContentFingerprintFP6`, `reconcileSyncStampOnStart`). `app_settings` are not signed (except `host_shell:`): a changed setting travels with the next push of something else.
+
 ---
 
 # Archive

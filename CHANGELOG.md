@@ -7,6 +7,20 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+Sync between machines no longer loses an edit when two things happen at once.
+
+### Sync
+
+- An edit made while a push is uploading goes out with the next push. It used to count as pushed.
+- A change from another machine that applies by itself, or with a click on the notice, is applied only if nothing was edited here in the meantime. Otherwise the notice stays and the choice is yours.
+- When two machines push at the same moment, the one whose push was replaced says so and keeps its changes, instead of both reporting success.
+- A pull takes only a snapshot that is complete. When another machine is pushing, it waits for that push. When that push was cut short, it says which machine to push from again.
+- After a push that lost its connection, or an app closed in the middle of one, the machine recognises its own push and continues. No force push is needed.
+- Every edit is noticed, also when the clocks of your machines differ, and also a changed address in an inventory folder you refresh by hand. Saving without a change no longer causes a push.
+- The push on quit counts for the storage in use. With SFTP, Dropbox, OneDrive or Google Drive the next start used to report a newer version, the machine's own.
+
 ## [1.8.3] - Vault and backups stay whole, git keeps your own key
 
 The vault, its backups and a pulled profile stay whole when something happens in between: a save during a sync pull, a full disk, a lock at the wrong moment, a second start of the app. In the local shell, git uses the ssh keys on your computer again for `git@` addresses, and one inventory host can be left out of that shell.

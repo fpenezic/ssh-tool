@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -254,14 +255,20 @@ func (d *DB) Conn() *sql.DB { return d.conn }
 //     each launch, so the stamp from the previous session never
 //     matched and every startup pushed.
 //
-// This is content: per-table row count joined with MAX(updated_at)
-// (or last_pulled_at for dynamic folders). A row added, removed or
-// touched moves it; a checkpoint, a snapshot, a read, or a fresh
-// process does not.
-func (d *DB) ContentFingerprint() string {
+// This is content: per-table row count joined with a hash of the rows
+// (rowsSignature). A row added, removed or changed moves it; a
+// checkpoint, a snapshot, a read, or a fresh process does not.
+func (d *DB) ContentFingerprint() string { return d.contentFingerprint(false) }
+
+// ContentFingerprintFP6 is the fingerprint as the app made it up to 1.8.3: the
+// newest updated_at of a table in place of the hash of its rows. Only for
+// telling at the first start whether the profile changed since such a stamp.
+func (d *DB) ContentFingerprintFP6() string { return d.contentFingerprint(true) }
+
+func (d *DB) contentFingerprint(fp6 bool) string {
 	tables := []struct {
 		name       string
-		updatedCol string
+		updatedCol string // set: the rows are signed by content too
 		// where narrows the signed rows. Catalog-owned folders and
 		// connections are left out: a catalog sync writes them on every
 		// machine that syncs that catalog, and signing them made each
@@ -335,9 +342,17 @@ func (d *DB) ContentFingerprint() string {
 		fmt.Fprintf(&b, "%s=%d", t.name, rows)
 		if t.updatedCol != "" {
 			var mx sql.NullInt64
-			if err := d.conn.QueryRow("SELECT MAX(" + t.updatedCol + ") FROM " + t.name + where).Scan(&mx); err == nil && mx.Valid {
+			if !fp6 {
+				b.WriteString(d.rowsSignature("SELECT * FROM " + t.name + where + " ORDER BY id"))
+			} else if err := d.conn.QueryRow("SELECT MAX(" + t.updatedCol + ") FROM " + t.name + where).Scan(&mx); err == nil && mx.Valid {
 				fmt.Fprintf(&b, "/%d", mx.Int64)
 			}
+		}
+		if t.name == "dynamic_entries" && !fp6 {
+			// What the host is, not how it is right now: its status and tags
+			// move by themselves, and a refresh that finds the same hosts is
+			// not an edit.
+			b.WriteString(d.rowsSignature("SELECT folder_id, external_id, name, hostname FROM dynamic_entries" + where + " ORDER BY folder_id, external_id"))
 		}
 		b.WriteByte(';')
 	}
@@ -430,6 +445,65 @@ func (d *DB) ContentFingerprint() string {
 		fmt.Fprintf(&b, "catalog=%s;", sig)
 	}
 	return b.String()
+}
+
+// notSigned are the columns that move without an edit: times, and how often or
+// when something was used.
+var notSigned = map[string]bool{
+	"created_at": true, "updated_at": true, "last_used_at": true, "last_opened_at": true, "use_count": true,
+}
+
+// rowsSignature hashes the rows of a query by content ("" without rows).
+// Not by updated_at: it has second resolution, and it is each machine's own
+// clock, so a row saved where the clock runs ahead hid the edits of all others.
+//
+// Empty and zero values are left out, so a migration that adds a column does
+// not look like an edit of every row. A column with another default would.
+func (d *DB) rowsSignature(query string) string {
+	rows, err := d.conn.Query(query)
+	if err != nil {
+		log.Printf("sync fingerprint: %v", err)
+		return "/error"
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return "/error"
+	}
+	vals, ptrs := make([]any, len(cols)), make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	h, n := sha256.New(), 0
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			log.Printf("sync fingerprint: %v", err)
+			return "/error"
+		}
+		n++
+		for i, c := range cols {
+			v := vals[i]
+			if raw, ok := v.([]byte); ok {
+				v = string(raw)
+			}
+			s := fmt.Sprint(v)
+			// A cached catalog image is this machine's copy: snapshots travel
+			// without it.
+			if v == nil || s == "" || s == "0" || notSigned[c] || (c == "icon_image_id" && strings.HasPrefix(s, "catimg-")) {
+				continue
+			}
+			fmt.Fprintf(h, "%s=%d:%s\x00", c, len(s), s)
+		}
+		h.Write([]byte{'\n'})
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("sync fingerprint: %v", err)
+		return "/error"
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("/%x", h.Sum(nil)[:8])
 }
 
 // catalogLocalSignature signs what the user owns in the catalog client:
@@ -535,7 +609,7 @@ func DataDir() string {
 
 // FingerprintKeys are the segment names of ContentFingerprint in their
 // order (plus "vault", which the sync layer appends). The table segments
-// carry only counts and timestamps; the others are content hashes, except
+// carry only counts and short hashes; the others are content hashes, except
 // dynfcfg, which holds inventory folder config and must never be logged.
 // Keep in step with ContentFingerprint (TestFingerprintKeys).
 var FingerprintKeys = []string{
@@ -546,7 +620,7 @@ var FingerprintKeys = []string{
 }
 
 // FingerprintCountKeys are the FingerprintKeys whose value is a row count
-// (and timestamp): safe to show.
+// (and a short hash of the rows): safe to show.
 var FingerprintCountKeys = map[string]bool{
 	"folders": true, "connections": true, "credential_refs": true, "credential_folders": true,
 	"port_forwards": true, "snippets": true, "workspaces": true, "dynamic_folders": true,
