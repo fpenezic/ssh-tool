@@ -281,14 +281,12 @@ func commit(dav Transport, base, meta *Meta, again func() error) error {
 			return errPushGone
 		case state == pushUnknown && perr == nil && inPlace && !repaired:
 			return nil // written, and nothing says otherwise
-		case state == pushNoSnapshot && inPlace && try == commitTries:
-			return nil // put back each time; the storage still shows the one before
-		case state == pushNoRecord && try == commitTries:
+		case state == pushNoRecord && perr == nil && try == commitTries:
 			// Whoever wrote that record a moment ago brings its snapshot back.
 			return errPushGone
 		case try == commitTries:
 			if perr == nil {
-				perr = errors.New("the snapshot could not be put in place")
+				perr = errors.New("the storage does not show the snapshot that was uploaded")
 			}
 			return fmt.Errorf("commit meta: %w", perr)
 		}

@@ -417,10 +417,11 @@ func (a *App) autoSyncRemoteCheck() {
 // quitPushWait caps the push at quit: a server that stalls must not hold the
 // app open. It ends the upload; once the remote changes, the push may take
 // quitCommitWait more, as one cut off there leaves nothing the other machines
-// can pull until the next start here.
+// can pull until the next start here. Together they stay well under the minute a
+// restarted app waits for this one to let go of the profile (claimProfile).
 var (
 	quitPushWait   = 30 * time.Second
-	quitCommitWait = 60 * time.Second
+	quitCommitWait = 20 * time.Second
 )
 
 // syncFlushOnQuit pushes a dirty profile on the way out, best-effort
