@@ -254,7 +254,7 @@ func (a *App) BitwardenSync(id string) (string, error) {
 		return "", err
 	}
 	if fresh != bitwarden.FreshStale {
-		a.storeWasRead(id)
+		a.storesRefreshed()
 	}
 	a.recordAudit("bitwarden.sync", id, map[string]string{"freshness": string(fresh)})
 	go a.catalogBitwardenChanged()

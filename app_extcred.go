@@ -111,51 +111,40 @@ func (a *App) CredentialStoreIssues() ([]CredentialStoreIssue, error) {
 	return out, nil
 }
 
+// oldCopyAgain is when a store that still cannot be read is mentioned again.
+const oldCopyAgain = time.Hour
+
 // noteOldCopy tells the user that a login takes its secret from the last copy
 // read, because the store could not be read now: a password changed there since
-// is not in it. Once until the store is read again, as logins also come from
-// tunnels that go on trying.
+// is not in it. Not each time, as logins also come from tunnels that go on
+// trying: once an hour, or after the secret was read again.
 func (a *App) noteOldCopy(cred *store.CredentialRef, fresh string) {
-	from := externalStoreID(cred)
+	a.oldCopyMu.Lock()
+	told, was := a.oldCopyTold[cred.ID]
 	if fresh != "stale" { // FreshStale of all three
-		a.storeWasRead(from)
+		delete(a.oldCopyTold, cred.ID)
+		a.oldCopyMu.Unlock()
 		return
 	}
-	a.oldCopyMu.Lock()
-	_, told := a.oldCopyTold[cred.ID]
-	if a.oldCopyTold == nil {
-		a.oldCopyTold = map[string]string{}
+	news := !was || time.Since(told) > oldCopyAgain
+	if news {
+		if a.oldCopyTold == nil {
+			a.oldCopyTold = map[string]time.Time{}
+		}
+		a.oldCopyTold[cred.ID] = time.Now()
 	}
-	a.oldCopyTold[cred.ID] = from
 	a.oldCopyMu.Unlock()
-	if !told {
+	if news {
 		oldCopyNotice(a, fmt.Sprintf("%s: the %s could not be read now, the last copy is used.", cred.Name, storeLabels[externalStoreOf(cred)]))
 	}
 }
 
-// storeWasRead: the next time this store cannot be read is news again.
-func (a *App) storeWasRead(id string) {
+// storesRefreshed: the user has read a store again by hand, so the next old copy
+// is news.
+func (a *App) storesRefreshed() {
 	a.oldCopyMu.Lock()
 	defer a.oldCopyMu.Unlock()
-	for cred, from := range a.oldCopyTold {
-		if from == id {
-			delete(a.oldCopyTold, cred)
-		}
-	}
-}
-
-// externalStoreID is the registration a credential names.
-func externalStoreID(c *store.CredentialRef) string {
-	if r := store.ParseKeepassRef(c.Config); r != nil {
-		return r.DBID
-	}
-	if r := store.ParseBitwardenRef(c.Config); r != nil {
-		return r.ServerID
-	}
-	if r := store.ParseInfisicalRef(c.Config); r != nil {
-		return r.ServerID
-	}
-	return ""
+	clear(a.oldCopyTold)
 }
 
 // oldCopyNotice is a var for the tests.

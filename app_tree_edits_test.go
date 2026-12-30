@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/store"
@@ -138,15 +139,20 @@ func TestOldCopyNotice(t *testing.T) {
 			t.Fatalf("after %s: %q", step.fresh, said)
 		}
 	}
-	// Read again by hand, or for another credential of the same store.
-	a.storeWasRead("d")
-	a.noteOldCopy(c, "stale")
+	// Another one that can be read (Infisical: another secret) changes nothing.
 	other := *c
 	other.ID = "o"
 	a.noteOldCopy(&other, "cached")
 	a.noteOldCopy(c, "stale")
+	if len(said) != 2 {
+		t.Errorf("after another credential was read: %q", said)
+	}
+	a.storesRefreshed()
+	a.noteOldCopy(c, "stale")
+	a.oldCopyTold[c.ID] = time.Now().Add(-2 * oldCopyAgain)
+	a.noteOldCopy(c, "stale")
 	if len(said) != 4 {
-		t.Errorf("after the store was read: %q", said)
+		t.Errorf("after a refresh by hand, and two hours later: %q", said)
 	}
 	if said[0] != "db admin: the KeePass database could not be read now, the last copy is used." {
 		t.Errorf("%q", said[0])
