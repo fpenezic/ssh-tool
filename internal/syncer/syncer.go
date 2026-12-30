@@ -378,7 +378,7 @@ func FetchSnapshot(dav Transport) (*Meta, []byte, error) {
 			return nil, nil, err
 		}
 		blob, err := dav.Get(snapshotName)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, errListedGone) {
 			return nil, nil, err
 		}
 		if err == nil {
@@ -391,7 +391,7 @@ func FetchSnapshot(dav Transport) (*Meta, []byte, error) {
 			time.Sleep(snapshotRetryWait)
 			continue
 		}
-		if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			return nil, nil, fmt.Errorf("remote meta exists but the snapshot is missing - re-push from the other machine")
 		}
 		return nil, nil, fmt.Errorf("%w: another machine is pushing right now, or its push was cut short. Try again in a moment; if it stays, push again from %s", ErrSnapshotMoving, meta.Device)

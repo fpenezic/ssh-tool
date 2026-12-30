@@ -309,3 +309,29 @@ func TestCommitNamesTheEnd(t *testing.T) {
 		}
 	}
 }
+
+// On Google Drive the snapshot may be gone between the list and the download
+// while another machine puts a new one in its place.
+func TestFetchWaitsForAReplacedSnapshot(t *testing.T) {
+	for gone, ok := range map[int]bool{2: true, 99: false} {
+		r := newMemRemote(t)
+		mustPush(t, r, pushOf(t, "a"))
+		_, _, err := FetchSnapshot(&goneGet{r, gone})
+		if (err == nil) != ok || !ok && !errors.Is(err, ErrSnapshotMoving) {
+			t.Errorf("gone %d times: %v", gone, err)
+		}
+	}
+}
+
+type goneGet struct {
+	*memRemote
+	times int
+}
+
+func (g *goneGet) Get(n string) ([]byte, error) {
+	if n == snapshotName && g.times > 0 {
+		g.times--
+		return nil, errListedGone
+	}
+	return g.memRemote.Get(n)
+}

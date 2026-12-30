@@ -226,7 +226,8 @@ func (g *GoogleDrive) get(name string) ([]byte, error) {
 // appDataFolder parent.
 func (g *GoogleDrive) Put(name string, data []byte) error {
 	// Kept is the oldest, an order no write changes: two machines clearing up
-	// at once keep the same file. Written now, it is also the one a read takes.
+	// at once keep the same file. It is written first: when that fails, nothing
+	// changed. The others follow for apps up to 1.8.3, which read any of them.
 	ids, err := g.resolveIDs(name, "createdTime")
 	if err != nil {
 		return err
@@ -234,6 +235,9 @@ func (g *GoogleDrive) Put(name string, data []byte) error {
 	if len(ids) > 0 {
 		if err := g.updateMedia(ids[0], data); err != nil {
 			return err
+		}
+		for _, id := range ids[1:] {
+			_ = g.updateMedia(id, data) // may be gone by now
 		}
 		return g.deleteIDs(ids[1:])
 	}
