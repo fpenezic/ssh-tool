@@ -74,7 +74,7 @@ After the vault, the tree is empty and offers three ways to start: **New connect
 
 Optional: **Remember on this machine** sets up the auto-unlock sidecar: a machine-bound file next to the vault (sealed with DPAPI on Windows, keyed to the machine id elsewhere; no OS keychain is used). The next launch skips the prompt.
 
-Only one ssh-tool runs on a profile at a time. Starting it again brings the window of the running one to the front. When the running one does not answer (it hangs, or takes very long to quit), the second start waits up to 20 seconds, says so and exits.
+Only one ssh-tool runs on a profile at a time. Starting it again brings the window of the running one to the front. While the running one is quitting (its last profile sync can take a while), the second start waits for it and then opens, for up to two minutes. When the running one does not answer (it hangs), the second start waits up to 20 seconds, says so and exits.
 
 The vault file lives outside the SQLite DB so the encrypted secrets
 don't share blast radius with the connection tree.
