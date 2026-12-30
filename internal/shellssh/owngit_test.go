@@ -66,7 +66,8 @@ func TestOwnGitConfig(t *testing.T) {
 		a := fmt.Sprintf("git%d.example.com", i)
 		es = append(es, Entry{ID: a, Name: a, Address: a, OwnGit: true})
 	}
-	es = append(es, Entry{ID: "app1", Name: "app1", Address: "192.0.2.1"})
+	const puny = "xn--bcher-kva.example.com"
+	es = append(es, Entry{ID: puny, Name: puny, Address: puny, OwnGit: true}, Entry{ID: "app1", Name: "app1", Address: "192.0.2.1"})
 	n := buildNames(es)
 	part := func(i int) string { return filepath.Join(dir, fmt.Sprint("part-", i)) }
 	conf, more := configFor(n.patterns, n.ownGit, "helper", "/k", []string{user}, part)
@@ -93,13 +94,13 @@ func TestOwnGitConfig(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, host := range []string{"git@git9.example.com", "git@git0.example.com", "git@git399.example.com"} {
+	for _, host := range []string{"git@git9.example.com", "git@git0.example.com", "git@git399.example.com", "git@" + puny} {
 		o := g(host)
 		if strings.Contains(o, "helper") || !strings.Contains(o, "compression yes") || !strings.Contains(o, "loglevel VERBOSE") || strings.Contains(o, "/keys/nine") != strings.Contains(host, "git9.") {
 			t.Errorf("%s: %s", host, o)
 		}
 	}
-	for _, host := range []string{"git9.example.com", "root@git9.example.com", "app1", "git@app1"} {
+	for _, host := range []string{puny, "git9.example.com", "root@git9.example.com", "app1", "git@app1"} {
 		if o := g(host); !strings.Contains(o, "proxycommand helper") || strings.Contains(o, "/keys/nine") || strings.Contains(o, "compression yes") {
 			t.Errorf("%s: %s", host, o)
 		}
