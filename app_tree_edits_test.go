@@ -81,17 +81,16 @@ func TestOldCopyNotice(t *testing.T) {
 	oldCopyNotice = func(_ *App, m string) { said = append(said, m) }
 	a := &App{}
 	c := &store.CredentialRef{ID: "c", Name: "db admin", Config: map[string]any{"keepass_ref": map[string]any{"db_id": "d", "entry_uuid": "e", "field": "password"}}}
-	a.noteOldCopy(c, "cached")
-	a.noteOldCopy(c, "stale")
-	a.noteOldCopy(c, "stale")
-	defer func() {
-		a.noteOldCopy(c, "fetched")
-		a.noteOldCopy(c, "stale")
-		if len(said) != 2 {
-			t.Errorf("after it was read again: %q", said)
+	for _, step := range []struct {
+		fresh string
+		want  int
+	}{{"cached", 0}, {"stale", 1}, {"stale", 1}, {"fetched", 1}, {"stale", 2}} {
+		a.noteOldCopy(c, step.fresh)
+		if len(said) != step.want {
+			t.Fatalf("after %s: %q", step.fresh, said)
 		}
-	}()
-	if len(said) != 1 || said[0] != "db admin: the KeePass database could not be read now, the last copy is used." {
-		t.Errorf("%q", said)
+	}
+	if said[0] != "db admin: the KeePass database could not be read now, the last copy is used." {
+		t.Errorf("%q", said[0])
 	}
 }

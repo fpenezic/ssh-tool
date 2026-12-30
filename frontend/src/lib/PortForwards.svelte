@@ -754,15 +754,15 @@
 
   async function removeBookmark(spec: PortForward, index: number) {
     if (bmSaving) return;
-    const editing = addBookmarkFor === spec.id && editBmIndex !== null && editBmWas !== null
-      && bookmarkAt(spec.bookmarks ?? [], editBmIndex, editBmWas) === index;
+    const editedAt = addBookmarkFor === spec.id && editBmIndex !== null && editBmWas !== null
+      ? bookmarkAt(spec.bookmarks ?? [], editBmIndex, editBmWas) : -1;
     const updated = (spec.bookmarks ?? []).filter((_, i) => i !== index);
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
-      if (editing) { // it goes with its form
+      if (editedAt === index) { // it goes with its form
         addBookmarkFor = null;
         editBmIndex = null;
-      }
+      } else if (editedAt > index) editBmIndex = editedAt - 1; // two can be the same but for their place
       await reload();
     } catch (e: any) {
       err = errMsg(e);

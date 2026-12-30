@@ -397,8 +397,9 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 			}
 		}
 		// The hosts' forwards and sessions go to their connections, as they stand
-		// now and under their ids: a forward may be running. A pinned host's have
-		// been copied by the pin.
+		// now and under their ids: a forward may be running. A pinned host's were
+		// copied by the pin; its own stay, one that runs since before the pin reads
+		// its settings there.
 		for ext, id := range made {
 			if ids[ext] != id {
 				continue
@@ -413,8 +414,6 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 				FROM dynamic_entry_sessions WHERE folder_id = ? AND external_id = ?`, id, folderID, ext); err != nil {
 				return err
 			}
-		}
-		for ext := range ids {
 			for _, t := range []string{"dynamic_entry_forwards", "dynamic_entry_sessions"} {
 				if _, err := tx.Exec(`DELETE FROM `+t+` WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {
 					return err
