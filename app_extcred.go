@@ -116,17 +116,46 @@ func (a *App) CredentialStoreIssues() ([]CredentialStoreIssue, error) {
 // is not in it. Once until the store is read again, as logins also come from
 // tunnels that go on trying.
 func (a *App) noteOldCopy(cred *store.CredentialRef, fresh string) {
-	stale := fresh == "stale" // FreshStale of all three
-	a.oldCopyMu.Lock()
-	told := a.oldCopyTold[cred.ID]
-	if a.oldCopyTold == nil {
-		a.oldCopyTold = map[string]bool{}
+	from := externalStoreID(cred)
+	if fresh != "stale" { // FreshStale of all three
+		a.storeWasRead(from)
+		return
 	}
-	a.oldCopyTold[cred.ID] = stale
+	a.oldCopyMu.Lock()
+	_, told := a.oldCopyTold[cred.ID]
+	if a.oldCopyTold == nil {
+		a.oldCopyTold = map[string]string{}
+	}
+	a.oldCopyTold[cred.ID] = from
 	a.oldCopyMu.Unlock()
-	if stale && !told {
+	if !told {
 		oldCopyNotice(a, fmt.Sprintf("%s: the %s could not be read now, the last copy is used.", cred.Name, storeLabels[externalStoreOf(cred)]))
 	}
+}
+
+// storeWasRead: the next time this store cannot be read is news again.
+func (a *App) storeWasRead(id string) {
+	a.oldCopyMu.Lock()
+	defer a.oldCopyMu.Unlock()
+	for cred, from := range a.oldCopyTold {
+		if from == id {
+			delete(a.oldCopyTold, cred)
+		}
+	}
+}
+
+// externalStoreID is the registration a credential names.
+func externalStoreID(c *store.CredentialRef) string {
+	if r := store.ParseKeepassRef(c.Config); r != nil {
+		return r.DBID
+	}
+	if r := store.ParseBitwardenRef(c.Config); r != nil {
+		return r.ServerID
+	}
+	if r := store.ParseInfisicalRef(c.Config); r != nil {
+		return r.ServerID
+	}
+	return ""
 }
 
 // oldCopyNotice is a var for the tests.

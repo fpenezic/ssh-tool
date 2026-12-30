@@ -3296,15 +3296,7 @@ When a connection you already have is the same machine as an inventory host - a 
 
 ### Converting a whole dynamic folder to static
 
-When the source of truth stops changing - you got handed a
-one-off Ansible inventory, or you're retiring an API token but
-want to keep the snapshot - open the dynamic folder editor and
-click **Convert to static...**. Every cached host becomes a
-regular connection in the folder with its tunnels, bookmarks,
-sessions and launchers, the provider link is dropped,
-the refresh timer stops, and the folder behaves like any other
-folder you created by hand. **Irreversible** from the UI; existing
-pinned connections in the same folder are untouched.
+When the source of truth stops changing - you got handed a one-off Ansible inventory, or you're retiring an API token but want to keep the snapshot - open the dynamic folder editor and click **Convert to static...**. Every cached host becomes a regular connection in the folder with its tunnels, bookmarks, sessions and launchers, the provider link is dropped, the refresh timer stops, and the folder behaves like any other folder you created by hand. **Irreversible** from the UI; existing pinned connections in the same folder are untouched.
 
 ---
 

@@ -216,8 +216,8 @@ func (d *DB) UpdateTerminalSessionOwned(id string, in TerminalSessionInput, conn
 	if err != nil {
 		return nil, err
 	}
-	if n == 0 {
-		return nil, fmt.Errorf("terminal session %s not found", id)
+	if n == 0 { // a conversion may have moved it to the host's connection
+		return d.UpdateTerminalSession(id, in)
 	}
 	return d.getDynSessionAs(id, connectionID)
 }

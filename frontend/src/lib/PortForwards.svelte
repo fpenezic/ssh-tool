@@ -760,6 +760,8 @@
     bmSaving = true; // no other form in the meantime
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
+      // With the index, also when the reload fails.
+      loaded = { ...loaded, list: loaded.list.map((s) => (s.id === spec.id ? { ...s, bookmarks: updated } : s)) };
       if (editedAt === index) { // it goes with its form
         addBookmarkFor = null;
         editBmIndex = null;

@@ -46,7 +46,8 @@ func TestConvertKeepsForwardsAndSessions(t *testing.T) {
 	if _, err := a.db.UpdatePortForward(store.UpdatePortForward{ID: bad.ID, ClearRemotePort: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.CreateTerminalSessionWith(dyn, store.TerminalSessionInput{Name: "logs"}); err != nil {
+	ts, err := a.db.CreateTerminalSessionWith(dyn, store.TerminalSessionInput{Name: "renamed"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if n, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil || n != 1 {
@@ -55,6 +56,11 @@ func TestConvertKeepsForwardsAndSessions(t *testing.T) {
 	conns, err := a.db.ListConnections(&f.ID)
 	if err != nil || len(conns) != 1 {
 		t.Fatal(conns, err)
+	}
+	// A rename that the server refuses goes back, also when the row has moved.
+	back, err := a.db.UpdateTerminalSessionOwned(ts.ID, store.TerminalSessionInput{Name: "logs"}, dyn)
+	if err != nil || back.ConnectionID != conns[0].ID {
+		t.Errorf("rollback: %+v %v", back, err)
 	}
 	fs, err := a.db.ListPortForwards(conns[0].ID)
 	if err != nil || len(fs) != 2 || fs[0].ID != pf.ID || !fs[0].AutoStart || fs[0].Description != "web" || len(fs[0].Bookmarks) != 1 || fs[0].Bookmarks[0].Name != "admin" {
@@ -131,6 +137,16 @@ func TestOldCopyNotice(t *testing.T) {
 		if len(said) != step.want {
 			t.Fatalf("after %s: %q", step.fresh, said)
 		}
+	}
+	// Read again by hand, or for another credential of the same store.
+	a.storeWasRead("d")
+	a.noteOldCopy(c, "stale")
+	other := *c
+	other.ID = "o"
+	a.noteOldCopy(&other, "cached")
+	a.noteOldCopy(c, "stale")
+	if len(said) != 4 {
+		t.Errorf("after the store was read: %q", said)
 	}
 	if said[0] != "db admin: the KeePass database could not be read now, the last copy is used." {
 		t.Errorf("%q", said[0])
