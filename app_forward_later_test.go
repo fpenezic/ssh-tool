@@ -21,7 +21,13 @@ import (
 // session's start of the same forward does not hold its connect, and the forward
 // comes up there once the first session is gone.
 func TestForwardStartsAfterASilentSession(t *testing.T) {
-	a := sessionEndApp(t)
+	for _, stop := range []string{"", "stopped", "deleted"} {
+		a := sessionEndApp(t) // here, it sets things for the whole package
+		t.Run("the user "+stop, func(t *testing.T) { t.Parallel(); forwardAfterSilence(t, a, stop) })
+	}
+}
+
+func forwardAfterSilence(t *testing.T, a *App, stop string) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := gossh.NewSignerFromKey(priv)
 	cfg := &gossh.ServerConfig{PasswordCallback: func(gossh.ConnMetadata, []byte) (*gossh.Permissions, error) { return nil, nil }}
@@ -86,11 +92,28 @@ func TestForwardStartsAfterASilentSession(t *testing.T) {
 	first, second := open(), open()
 	defer second.Disconnect()
 	go func() { _, _ = a.startForwardFor(first, spec, true) }()
-	for asked.Load() == 0 {
-		time.Sleep(time.Millisecond)
+	for end := time.Now().Add(5 * time.Second); asked.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the first session did not ask for it")
+		}
 	}
 	if _, err := a.startForwardFor(second, spec, true); !errors.Is(err, sshlayer.ErrForwardStarting) {
 		t.Fatalf("the second start: %v", err)
+	}
+	if stop != "" { // while it waits: it must not come up
+		if stop == "stopped" {
+			err = a.ForwardsStop(spec.ID)
+		} else {
+			err = a.db.DeletePortForward(spec.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(4 * time.Second)
+		if n := len(a.forwards.List("")); n != 0 {
+			t.Errorf("%d forwards run", n)
+		}
+		return
 	}
 	for end := time.Now().Add(8 * time.Second); len(a.forwards.List(second.ID)) == 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

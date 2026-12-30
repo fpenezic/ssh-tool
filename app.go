@@ -215,6 +215,9 @@ type App struct {
 	endedMu sync.Mutex
 	ended   map[string]ScrollbackSnapshot // by session id, see keepEnded
 
+	forwardStopsMu sync.Mutex
+	forwardStops   map[string]int // by forward id, see startForwardLater
+
 	reconnectMu sync.Mutex
 	// reconnects: maps the OLD sessionID of a dropped session to its
 	// cancel channel. Closing the channel aborts the retry loop.
@@ -6357,6 +6360,7 @@ func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*ssh
 
 // ForwardsStop tears down a running forward by spec id.
 func (a *App) ForwardsStop(forwardID string) error {
+	a.forwardStopped(forwardID)
 	if spec, err := a.db.GetPortForward(forwardID); err == nil {
 		// A forward the user stops in a running tunnel is not a fault: the
 		// tunnel must not read as degraded for it (TunnelsList).
