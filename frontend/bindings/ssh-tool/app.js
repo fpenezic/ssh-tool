@@ -2346,6 +2346,17 @@ export function DynamicEntrySetDisabled(entryID, disabled) {
 }
 
 /**
+ * DynamicEntrySetShell sets "Use in the local shell" of one inventory host: "on",
+ * "off", or "" for what its folder says. Kept across refreshes like Disabled.
+ * @param {string} entryID
+ * @param {string} value
+ * @returns {$CancellablePromise<void>}
+ */
+export function DynamicEntrySetShell(entryID, value) {
+    return $Call.ByID(550582296, entryID, value);
+}
+
+/**
  * DynamicEntryUnlink drops the link that names this connection; the host is
  * listed again after its folder refreshes (started here). Returns the
  * folder id.

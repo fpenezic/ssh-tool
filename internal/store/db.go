@@ -352,7 +352,7 @@ func (d *DB) ContentFingerprint() string {
 	// And the links of inventory hosts to connections (dyn_links.go).
 	b.WriteString(dynLinksSignature(d.conn))
 	// And the servers saved with a snippet (snippet_targets.go).
-	b.WriteString(d.snippetTargetsSignature())
+	b.WriteString(d.snippetTargetsSignature() + d.hostShellSignature())
 	// dynamic_folders config signature: the stable, user-set columns only
 	// (provider, config_json, refresh_seconds), ordered by folder_id - NOT
 	// last_pulled_at / last_error, which are refresh bookkeeping. The row

@@ -16,13 +16,14 @@ import (
 // They sit between a one-off override from "Use different credential..."
 // (wins) and the folder's inherited settings, Ansible host vars included.
 
-// applyDynamicEntryPref puts a host's remembered username / credential and
-// whether it is disabled on its synthetic connection. A remembered
+// applyDynamicEntryPref puts a host's remembered username / credential, whether
+// it is disabled and its "Use in the local shell" on its synthetic connection. A remembered
 // credential that was deleted since is skipped.
 func (a *App) applyDynamicEntryPref(c *store.Connection, entry *store.DynamicEntry) {
 	if entry == nil || entry.ExternalID == "" {
 		return
 	}
+	c.Overrides.ShellSSH = entry.ShellSSH
 	p, err := a.db.GetDynamicEntryPref(entry.FolderID, entry.ExternalID)
 	if err != nil || p == nil {
 		return
@@ -77,6 +78,28 @@ func (a *App) DynamicEntryPrefSet(entryID, username, credentialID string) error 
 		FolderID: e.FolderID, ExternalID: e.ExternalID,
 		Username: strings.TrimSpace(username), CredentialID: credentialID,
 	})
+}
+
+// DynamicEntrySetShell sets "Use in the local shell" of one inventory host: "on",
+// "off", or "" for what its folder says. Kept across refreshes like Disabled.
+func (a *App) DynamicEntrySetShell(entryID, value string) error {
+	var on *bool
+	switch value {
+	case "":
+	case "on", "off":
+		v := value == "on"
+		on = &v
+	default:
+		return fmt.Errorf("unknown value %q", value)
+	}
+	e, err := a.db.GetDynamicEntry(entryID)
+	if err != nil {
+		return err
+	}
+	if e == nil || e.ExternalID == "" {
+		return fmt.Errorf("dynamic entry not found")
+	}
+	return a.db.SetHostShell(e.FolderID, e.ExternalID, on)
 }
 
 // DynamicEntryHasPassword reports whether a password is saved for a

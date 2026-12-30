@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -80,6 +81,12 @@ func TestShellRouteFollowsLogins(t *testing.T) {
 // git@ on a server's own address keeps to the user's ssh, unless the server is
 // set up here for git too or was switched on for the local shell.
 func TestShellOwnGit(t *testing.T) {
+	saved := localStateStore
+	localStateStore = &localState{path: filepath.Join(t.TempDir(), "local-state.json")}
+	t.Cleanup(func() { localStateStore = saved })
+	if err := localStateStore.set(shellSSHKey, "true"); err != nil {
+		t.Fatal(err)
+	}
 	a := promptTestApp(t)
 	fail := func(err error) {
 		t.Helper()
@@ -121,6 +128,12 @@ func TestShellOwnGit(t *testing.T) {
 		fail(a.db.SetDynamicEntryPref(store.DynamicEntryPref{FolderID: df.FolderID, ExternalID: "vm-gone.example.com", CredentialID: gone.ID}))
 	}
 	fail(a.db.DeleteCredential(gone.ID))
+	no := false
+	folder("one off", store.InheritableSettings{}, "vm-off.example.com", "vm-one.example.com")
+	folder("one on", store.InheritableSettings{ShellSSH: &no}, "vm-only.example.com", "vm-rest.example.com")
+	for id, on := range map[string]string{"vm-off.example.com": "off", "vm-one.example.com": "on", "vm-only.example.com": "on"} {
+		fail(a.DynamicEntrySetShell("id-"+id, on))
+	}
 	above, err := a.db.CreateFolder(store.NewFolder{Name: "example.com"})
 	fail(err)
 	_, err = a.db.CreateConnection(store.NewConnection{Name: "infolder", FolderID: &above.ID, Hostname: "infolder.example.com"})
@@ -135,12 +148,21 @@ func TestShellOwnGit(t *testing.T) {
 	conn("cred.example.com", "cred.example.com", store.InheritableSettings{AuthRef: &cred.ID})
 	es, err := (*shellBackend)(a).entries()
 	fail(err)
-	got := map[string]bool{}
+	got, out := map[string]bool{}, map[string]bool{}
 	for _, e := range es {
-		got[e.Name] = e.OwnGit
+		got[e.Name], out[e.Name] = e.OwnGit, e.Why != ""
+	}
+	for name, want := range map[string]bool{"vm-off.example.com": true, "vm-one.example.com": false, "vm-only.example.com": false, "vm-rest.example.com": true, "vm.example.com": false} {
+		if out[name] != want {
+			t.Errorf("%s: left out %v, want %v", name, out[name], want)
+		}
+		if err := (*shellBackend)(a).Check(shellssh.Entry{ID: "dyn:id-" + name, Name: name}); (err != nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	for name, want := range map[string]bool{"vm.example.com": true, "vm-on.example.com": false, "vm-git.example.com": false,
 		"vm-nokey.example.com": true, "vm-pref.example.com": false, "infolder": true,
+		"vm-one.example.com": false, "vm-only.example.com": false,
 		"vm-pass.example.com": false, "vm-gone.example.com": false,
 		"Own.example.com": true, "forge": false, "on.example.com": false, "cred.example.com": false} {
 		if g, ok := got[name]; !ok || g != want {
@@ -165,12 +187,12 @@ func TestKeysAdvice(t *testing.T) {
 			t.Errorf("%v", got)
 		}
 	}
-	for id, want := range map[string]string{"x": "to Off there and type the server's address, a.example.com.", "dyn:x": "Off on its folder"} {
+	for id, want := range map[string]string{"x": "to Off there and type the server's address, a.example.com.", "dyn:x": "Off there"} {
 		if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: id, Name: "a.example.com", Address: "a.example.com"}); !strings.Contains(got.Error(), want) {
 			t.Errorf("%v", got)
 		}
 	}
-	if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: "dyn:x", Name: "web", Address: "192.0.2.1"}); !strings.Contains(got.Error(), "Off on its folder, when") || !strings.Contains(got.Error(), "192.0.2.1") {
+	if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: "dyn:x", Name: "web", Address: "192.0.2.1"}); !strings.Contains(got.Error(), "Off there, when") || !strings.Contains(got.Error(), "192.0.2.1") {
 		t.Errorf("of a followed config: %v", got)
 	}
 	if err := errors.New("i/o timeout"); withKeysAdvice(err, shellssh.Entry{}) != err {

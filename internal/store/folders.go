@@ -165,6 +165,9 @@ func (d *DB) DeleteFolder(id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	if err := dropOrphanHostShell(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

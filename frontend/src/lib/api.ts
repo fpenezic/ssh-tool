@@ -2540,6 +2540,9 @@ export const api = {
   // Disable or enable one inventory host (kept across refreshes).
   dynamicEntrySetDisabled: (entryId: string, disabled: boolean) =>
     G.DynamicEntrySetDisabled(entryId, disabled) as unknown as Promise<void>,
+  // "Use in the local shell" of one inventory host, "" = the folder's.
+  dynamicEntrySetShell: (entryId: string, value: "" | "on" | "off") =>
+    G.DynamicEntrySetShell(entryId, value) as unknown as Promise<void>,
   // A password saved at the host's connect prompt (kept in the vault).
   dynamicEntryHasPassword: (entryId: string) =>
     G.DynamicEntryHasPassword(entryId) as unknown as Promise<"yes" | "no" | "unknown">,
@@ -2593,6 +2596,8 @@ export const api = {
       raw?: any;
       // The host itself is disabled (a folder above may be too).
       disabled?: boolean;
+      // Its own "Use in the local shell"; unset = the folder's.
+      shell_ssh?: boolean;
     }>>,
   sshQuickConnect: (input: { target: string; credential_id?: string; folder_id?: string }) =>
     (G.SshQuickConnect({ target: input.target, credential_id: input.credential_id ?? "", folder_id: input.folder_id ?? "" } as any) as unknown as Promise<{

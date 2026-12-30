@@ -41,6 +41,9 @@ type DynamicEntry struct {
 	// Disabled: the user disabled this host itself (dynamic_entry_prefs).
 	// Read-only here; a folder above it being disabled is not reflected.
 	Disabled bool `json:"disabled"`
+	// ShellSSH: "Use in the local shell" of this host itself, nil when it is
+	// the folder's (host_shell.go). Read-only here too.
+	ShellSSH *bool `json:"shell_ssh,omitempty"`
 }
 
 // CreateDynamicFolder inserts a `dynamic_folders` row alongside the
@@ -256,7 +259,7 @@ func (d *DB) SetDynamicFolderError(folderID, errMsg string) error {
 func (d *DB) ListDynamicEntries(folderID string) ([]DynamicEntry, error) {
 	rows, err := d.conn.Query(`
 		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order,
-		       `+entryDisabledSQL+`
+		       `+entryDisabledSQL+`, `+hostShellSQL+`
 		FROM dynamic_entries WHERE folder_id = ? ORDER BY sort_order`, folderID)
 	if err != nil {
 		return nil, err
@@ -267,7 +270,7 @@ func (d *DB) ListDynamicEntries(folderID string) ([]DynamicEntry, error) {
 		var e DynamicEntry
 		var tags, raw string
 		if err := rows.Scan(&e.ID, &e.FolderID, &e.ExternalID, &e.Name, &e.Hostname,
-			&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled); err != nil {
+			&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled, &e.ShellSSH); err != nil {
 			return nil, err
 		}
 		if tags != "" {
@@ -290,12 +293,12 @@ const entryDisabledSQL = `IFNULL((SELECT p.disabled FROM dynamic_entry_prefs p
 func (d *DB) GetDynamicEntry(entryID string) (*DynamicEntry, error) {
 	row := d.conn.QueryRow(`
 		SELECT id, folder_id, external_id, name, hostname, kind, status, tags_json, raw_json, sort_order,
-		       `+entryDisabledSQL+`
+		       `+entryDisabledSQL+`, `+hostShellSQL+`
 		FROM dynamic_entries WHERE id = ?`, entryID)
 	var e DynamicEntry
 	var tags, raw string
 	if err := row.Scan(&e.ID, &e.FolderID, &e.ExternalID, &e.Name, &e.Hostname,
-		&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled); err != nil {
+		&e.Kind, &e.Status, &tags, &raw, &e.SortOrder, &e.Disabled, &e.ShellSSH); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -718,6 +721,9 @@ func pruneDynamicEntryData(q queryExecer, folderID string, keep []string) error 
 		return err
 	}
 	if err := pruneDynForwards(q, folderID, keepSet); err != nil {
+		return err
+	}
+	if err := pruneHostShell(q, folderID, keepSet); err != nil {
 		return err
 	}
 	return pruneDynLinks(q, folderID, keepSet)

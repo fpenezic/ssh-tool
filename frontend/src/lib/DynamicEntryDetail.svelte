@@ -18,6 +18,10 @@
   import { showPrompt } from "./promptModal.svelte.ts";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import PasswordInput from "./PasswordInput.svelte";
+  import TriState from "./TriState.svelte";
+  import { decodeBool, encodeBool, type TriValue } from "./triState";
+  import { shellReachInherited } from "./shellReach";
+  import { shellSshSetting } from "./shellReach.svelte";
   import PortForwards from "./PortForwards.svelte";
 
   interface Props {
@@ -226,6 +230,47 @@
   // Disabled on its own (toggled here) or through a folder above it.
   const ownOff = $derived(!!entry?.disabled);
   const folderOff = $derived(tree.isFolderDisabled(folderId));
+
+  // Saved as it is picked, like Disable. What was picked shows until the list is
+  // read again.
+  let shellPicks = $state<Record<string, TriValue>>({});
+  const shellRevs: Record<string, number> = {};
+  let shellSaves = Promise.resolve();
+  const shellValue = $derived(shellPicks[entryId] ?? encodeBool(entry?.shell_ssh));
+  const shellInherited = $derived(shellReachInherited(undefined, tree.foldersAbove(folderId)));
+  function setShell(value: TriValue) {
+    const id = entryId, fid = folderId;
+    const rev = (shellRevs[id] = (shellRevs[id] ?? 0) + 1);
+    shellPicks[id] = value;
+    // In order, and only what is still picked a moment later: the arrow keys
+    // pass On on the way from Inherit to Off.
+    const settled = new Promise((r) => setTimeout(r, 300));
+    shellSaves = shellSaves.then(async () => {
+      await settled;
+      if (shellRevs[id] !== rev) return;
+      try {
+        await api.dynamicEntrySetShell(id, value);
+        await tree.loadDynamicEntries(fid);
+      } catch (e) {
+        toast.err(`Not saved: ${errMsg(e)}`);
+      }
+      if (shellRevs[id] === rev) delete shellPicks[id];
+    });
+  }
+  // What the local shell calls this host.
+  let shellName = $state("");
+  $effect(() => {
+    const id = entryId;
+    void entry?.shell_ssh;
+    void entry?.disabled;
+    void tree.folders;
+    void shellSshSetting.changes;
+    shellName = "";
+    if (isMobile) return;
+    let stale = false;
+    api.shellSshName("dyn:" + id).then((n) => { if (!stale) shellName = n; }).catch(console.warn);
+    return () => { stale = true; };
+  });
 
   // ----- provider-specific decoders -----
   // Proxmox raw is the cluster/resources row (type, node, vmid, tags,
@@ -838,6 +883,15 @@
     {#if actionHint}<div class="ok-hint">{actionHint}</div>{/if}
   </section>
 
+  {#if !isMobile && entry.hostname}
+    <div class="shell-reach">
+      <TriState label="Use in the local shell" bind:value={() => shellValue, (v) => setShell(v as TriValue)}
+        inherited={shellInherited.value} from={shellInherited.from}
+        title="Whether ssh, scp, sftp and git in the app's local shell may go to this host by name, with the login the app has. Works only when it is switched on in Settings > Shells. git@ with the host's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the host signs in as git with a credential of its own."
+        note={shellName ? `There it is: ssh ${shellName}` : shellValue === "off" ? "Left out of the local shell." : "Needs Connections in the local shell on in Settings > Shells."} />
+    </div>
+  {/if}
+
   <!-- Tunnels and SOCKS bookmarks of this host, kept across refreshes by
        the provider's id. They start on an open session or connect first. -->
   <section class="forwards">
@@ -1129,6 +1183,7 @@
     background: none; border: 1px solid var(--surface1); border-radius: var(--r-sm);
     color: var(--subtext1); font: inherit; font-size: var(--fs-xs); padding: 0.05rem 0.45rem; cursor: pointer;
   }
+  .shell-reach { margin: 1rem 0; }
   .remembered .forget:hover { color: var(--text); border-color: var(--overlay0); }
 
   /* Connect-error styles mirror DetailPane.svelte's so the failure
