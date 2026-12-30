@@ -305,6 +305,13 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		}
 	}
 
+	taken := map[string]bool{} // addresses the source gave, also to hosts left out below
+	for _, e := range entries {
+		if !e.AddressUnknown {
+			taken[e.Hostname] = true
+		}
+	}
+
 	// Apply per-folder filter (read from the same config blob).
 	filter := filterFromConfig(f.Config)
 	entries = filter.Apply(entries)
@@ -352,6 +359,9 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 			if e.ExternalID != "" {
 				prevByExternal[e.ExternalID] = e.ID
 			}
+		}
+		if f.LastPulledAt != nil { // else the list is from other settings
+			keepAddresses(entries, prev, taken)
 		}
 	}
 	rows := make([]store.DynamicEntry, 0, len(entries))
@@ -415,6 +425,25 @@ func (m *Manager) Refresh(ctx context.Context, folderID string, force bool) erro
 		m.onRefresh(folderID)
 	}
 	return nil
+}
+
+// keepAddresses gives entries whose address the source could not say this time
+// the one they had: a question that got no answer must not make a host
+// unreachable until the next refresh. Only the same host under the same name (an
+// id can be given to another one), and never an address that the source gave to
+// another one now (taken, the address each entry goes by): a login would go to
+// the wrong machine.
+func keepAddresses(entries []Entry, prev []store.DynamicEntry, taken map[string]bool) {
+	had := make(map[string]store.DynamicEntry, len(prev))
+	for _, e := range prev {
+		had[e.ExternalID] = e
+	}
+	for i := range entries {
+		e := &entries[i]
+		if old, ok := had[e.ExternalID]; ok && e.AddressUnknown && old.Name == e.Name && old.Hostname != "" && !taken[old.Hostname] {
+			e.Hostname = old.Hostname
+		}
+	}
 }
 
 // sameDynamicEntries reports whether the freshly fetched rows carry

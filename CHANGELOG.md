@@ -46,6 +46,7 @@ Sync between machines no longer loses an edit when two things happen at once, an
 - Converting an inventory folder to static connections brings each host's tunnels, bookmarks, sessions and launchers along. They used to be left behind where nothing showed them.
 - Removing a bookmark while another one is being edited no longer overwrites a third.
 - Two folders can no longer end up inside each other when both are moved at the same moment.
+- In a Proxmox folder set to IPv4 addresses, a guest whose question gets lost during a refresh is asked again, and otherwise keeps the address known from before. It used to fall back to its name and could not be reached until the next refresh.
 - Switching quickly between connections no longer shows the login and jump hosts of the previous one.
 
 ### Credentials

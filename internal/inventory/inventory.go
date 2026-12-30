@@ -107,6 +107,9 @@ type Entry struct {
 	Status     string    `json:"status"` // "running" | "stopped" | ""
 	Tags       []string  `json:"tags"`
 	Raw        []byte    `json:"raw"`
+	// AddressUnknown: Hostname only stands in, the source did not say the
+	// address this time. The one known from before is kept (keepAddresses).
+	AddressUnknown bool `json:"-"`
 }
 
 // Provider is what every dynamic source implements.

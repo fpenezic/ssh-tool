@@ -18,8 +18,10 @@ package inventory
 // internal bridge, say. Nothing there keeps the name.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -62,7 +64,8 @@ type proxmoxGuestRef struct {
 
 // resolveProxmoxGuestIPs replaces Hostname on the referenced entries with an
 // address the guest reports, in parallel with a small worker pool. A failed
-// guest lookup leaves that entry as it is; a cancelled refresh returns the
+// guest lookup leaves that entry as it is, and one that got no answer twice
+// marks the address unknown; a cancelled refresh returns the
 // context's error, so a half-resolved list (names where addresses were) is
 // never stored as a successful refresh.
 func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth string, subnet *net.IPNet, out []Entry, refs []proxmoxGuestRef) error {
@@ -79,6 +82,8 @@ func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth
 			for ref := range jobs {
 				ifaces, err := fetchProxmoxIfaces(ctx, client, base, auth, ref)
 				if err != nil {
+					// A refusal, or an agent that does not run, is an answer.
+					out[ref.idx].AddressUnknown = errors.Is(err, errProxmoxNoAnswer)
 					continue
 				}
 				if ip := pickProxmoxGuestIP(ifaces, subnet); ip != "" {
@@ -98,25 +103,13 @@ func resolveProxmoxGuestIPs(ctx context.Context, client *http.Client, base, auth
 	return ctx.Err()
 }
 
-// fetchProxmoxNodeIPs returns node name -> address from /cluster/status.
-// Any failure returns an empty map: nodes keep their names.
-func fetchProxmoxNodeIPs(ctx context.Context, client *http.Client, base, auth string) map[string]string {
+// fetchProxmoxNodeIPs returns node name -> address from /cluster/status. The
+// nodes keep their names when it fails; errProxmoxNoAnswer as above.
+func fetchProxmoxNodeIPs(ctx context.Context, client *http.Client, base, auth string) (map[string]string, error) {
 	out := map[string]string{}
-	cctx, cancel := context.WithTimeout(ctx, proxmoxIPTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, "GET", base+"/api2/json/cluster/status", nil)
+	b, err := proxmoxGet(ctx, client, base+"/api2/json/cluster/status", auth)
 	if err != nil {
-		return out
-	}
-	req.Header.Set("Authorization", auth)
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return out
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return out
+		return out, err
 	}
 	var p struct {
 		Data []struct {
@@ -125,15 +118,15 @@ func fetchProxmoxNodeIPs(ctx context.Context, client *http.Client, base, auth st
 			IP   string `json:"ip"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&p) != nil {
-		return out
+	if err := json.Unmarshal(b, &p); err != nil {
+		return out, err
 	}
 	for _, d := range p.Data {
 		if d.Type == "node" && d.Name != "" && d.IP != "" {
 			out[d.Name] = d.IP
 		}
 	}
-	return out
+	return out, nil
 }
 
 // fetchProxmoxNodeSubnetIP returns the first active IPv4 address in the
@@ -141,22 +134,10 @@ func fetchProxmoxNodeIPs(ctx context.Context, client *http.Client, base, auth st
 // missing Sys.Audit (plus SDN.Audit on PVE 8.4), nothing inside). One
 // request per node, only for nodes whose /cluster/status address missed
 // the subnet.
-func fetchProxmoxNodeSubnetIP(ctx context.Context, client *http.Client, base, auth, node string, subnet *net.IPNet) string {
-	cctx, cancel := context.WithTimeout(ctx, proxmoxIPTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, "GET", base+"/api2/json/nodes/"+url.PathEscape(node)+"/network", nil)
+func fetchProxmoxNodeSubnetIP(ctx context.Context, client *http.Client, base, auth, node string, subnet *net.IPNet) (string, error) {
+	b, err := proxmoxGet(ctx, client, base+"/api2/json/nodes/"+url.PathEscape(node)+"/network", auth)
 	if err != nil {
-		return ""
-	}
-	req.Header.Set("Authorization", auth)
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return ""
+		return "", err
 	}
 	var p struct {
 		Data []struct {
@@ -166,8 +147,8 @@ func fetchProxmoxNodeSubnetIP(ctx context.Context, client *http.Client, base, au
 			Active  int    `json:"active"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&p) != nil {
-		return ""
+	if err := json.Unmarshal(b, &p); err != nil {
+		return "", err
 	}
 	for _, d := range p.Data {
 		if d.Active != 1 {
@@ -178,10 +159,10 @@ func fetchProxmoxNodeSubnetIP(ctx context.Context, client *http.Client, base, au
 			addr, _, _ = strings.Cut(d.CIDR, "/")
 		}
 		if ip := usableProxmoxNodeIP(addr, subnet); ip != "" {
-			return ip
+			return ip, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // usableProxmoxNodeIP applies the guest rules to a node address: IPv4,
@@ -198,14 +179,21 @@ func usableProxmoxNodeIP(s string, subnet *net.IPNet) string {
 	return ip.String()
 }
 
-func fetchProxmoxIfaces(ctx context.Context, client *http.Client, base, auth string, ref proxmoxGuestRef) ([]proxmoxIface, error) {
-	node := url.PathEscape(ref.node)
-	var u string
-	if ref.typ == "lxc" {
-		u = fmt.Sprintf("%s/api2/json/nodes/%s/lxc/%d/interfaces", base, node, ref.vmid)
-	} else {
-		u = fmt.Sprintf("%s/api2/json/nodes/%s/qemu/%d/agent/network-get-interfaces", base, node, ref.vmid)
+// errProxmoxNoAnswer: a question got no answer, as opposed to one that says
+// there is no address (no agent, a privilege that is missing).
+var errProxmoxNoAnswer = errors.New("no answer")
+
+// proxmoxGet asks for one thing, and once more when nothing comes back. Not after
+// a timeout: many guests on a node that hangs would take twice as long.
+func proxmoxGet(ctx context.Context, client *http.Client, u, auth string) ([]byte, error) {
+	b, err := proxmoxGetOnce(ctx, client, u, auth)
+	if errors.Is(err, errProxmoxNoAnswer) && !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		b, err = proxmoxGetOnce(ctx, client, u, auth)
 	}
+	return b, err
+}
+
+func proxmoxGetOnce(ctx context.Context, client *http.Client, u, auth string) ([]byte, error) {
 	cctx, cancel := context.WithTimeout(ctx, proxmoxIPTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, "GET", u, nil)
@@ -216,13 +204,44 @@ func fetchProxmoxIfaces(ctx context.Context, client *http.Client, base, auth str
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errProxmoxNoAnswer, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("status %d", resp.StatusCode)
+	// 595 to 599: the node that was asked could not reach the other one.
+	if c := resp.StatusCode; c >= 502 && c <= 504 || c >= 595 && c <= 599 {
+		return nil, fmt.Errorf("%w: status %d", errProxmoxNoAnswer, c)
+	} else if c != 200 {
+		// The guest agent is busy: said in the status line, which HTTP/2 does
+		// not have, or in the body.
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		if c == 500 && strings.Contains(resp.Status+string(b), "timeout") {
+			return nil, fmt.Errorf("%w: %w", errProxmoxNoAnswer, context.DeadlineExceeded)
+		}
+		return nil, fmt.Errorf("status %d", c)
 	}
-	return parseProxmoxIfaces(ref.typ, resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil { // cut off on the way
+		return nil, fmt.Errorf("%w: %w", errProxmoxNoAnswer, err)
+	}
+	if !json.Valid(b) { // empty, or only a part of it
+		return nil, fmt.Errorf("%w: the answer is incomplete", errProxmoxNoAnswer)
+	}
+	return b, nil
+}
+
+func fetchProxmoxIfaces(ctx context.Context, client *http.Client, base, auth string, ref proxmoxGuestRef) ([]proxmoxIface, error) {
+	node := url.PathEscape(ref.node)
+	var u string
+	if ref.typ == "lxc" {
+		u = fmt.Sprintf("%s/api2/json/nodes/%s/lxc/%d/interfaces", base, node, ref.vmid)
+	} else {
+		u = fmt.Sprintf("%s/api2/json/nodes/%s/qemu/%d/agent/network-get-interfaces", base, node, ref.vmid)
+	}
+	b, err := proxmoxGet(ctx, client, u, auth)
+	if err != nil {
+		return nil, err
+	}
+	return parseProxmoxIfaces(ref.typ, bytes.NewReader(b))
 }
 
 func parseProxmoxIfaces(typ string, body io.Reader) ([]proxmoxIface, error) {

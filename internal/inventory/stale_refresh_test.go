@@ -83,3 +83,63 @@ func TestRefreshDropsAStaleResult(t *testing.T) {
 		t.Fatalf("a current refresh keeps the link of an unlisted host: %q", id)
 	}
 }
+
+// An address that the source could not say this time stays the one known, for
+// the same host and under the same settings.
+func TestRefreshKeepsAKnownAddress(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	f, err := db.CreateFolder(store.NewFolder{Name: "pve"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "fake", Config: map[string]any{"n": "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(db, nil, nil)
+	refresh := func(es ...Entry) string {
+		t.Helper()
+		m.providers = map[string]Provider{"fake": fetchHook{entries: es}}
+		if err := m.Refresh(context.Background(), f.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.ListDynamicEntries(f.ID)
+		if err != nil || len(got) != len(es) {
+			t.Fatal(got, err)
+		}
+		return got[0].Hostname
+	}
+	known := Entry{ExternalID: "qemu:100", Name: "web", Hostname: "10.0.0.10"}
+	silent := Entry{ExternalID: "qemu:100", Name: "web", Hostname: "web", AddressUnknown: true}
+	for i, c := range []struct {
+		e    Entry
+		want string
+	}{
+		{silent, "web"}, // none known yet
+		{known, "10.0.0.10"},
+		{silent, "10.0.0.10"},
+		{silent, "10.0.0.10"},
+		{Entry{ExternalID: "qemu:100", Name: "web", Hostname: "web"}, "web"}, // it says it has none
+		{known, "10.0.0.10"},
+		{Entry{ExternalID: "qemu:100", Name: "db", Hostname: "db", AddressUnknown: true}, "db"}, // the id went to another one
+		{known, "10.0.0.10"},
+	} {
+		if got := refresh(c.e); got != c.want {
+			t.Errorf("step %d: %q, want %q", i, got, c.want)
+		}
+	}
+	// The address went to another machine: a login must not follow it there.
+	if got := refresh(silent, Entry{ExternalID: "qemu:101", Name: "other", Hostname: "10.0.0.10"}); got != "web" {
+		t.Errorf("the address of another one: %q", got)
+	}
+	refresh(known)
+	if err := db.UpdateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "fake", Config: map[string]any{"n": "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := refresh(silent); got != "web" {
+		t.Errorf("after the settings changed: %q", got)
+	}
+}

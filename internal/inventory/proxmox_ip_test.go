@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -123,6 +124,16 @@ func TestProxmoxFetchGuestIP(t *testing.T) {
 		}
 	}
 
+	es, err := Proxmox{}.Fetch(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range es {
+		if e.AddressUnknown { // no agent, or off: that is an answer
+			t.Errorf("%s: address unknown", e.Name)
+		}
+	}
+
 	cfg["ip_subnet"] = "10.9.0.0/16" // nothing inside: every entry keeps its name
 	got = hosts(cfg)
 	if got["pve1"] != "pve1" || got["web"] != "web" {
@@ -202,5 +213,80 @@ func TestProxmoxNodeIPFromInterfaces(t *testing.T) {
 	}
 	if got["pve2"] != "pve2" {
 		t.Fatalf("pve2: got %q, want its name", got["pve2"])
+	}
+}
+
+// A question that gets no answer is asked again, and an address that stays unknown
+// is marked so; a refusal is an answer.
+func TestProxmoxAddressUnknown(t *testing.T) {
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path]++
+		n := asked[r.URL.Path]
+		mu.Unlock()
+		cut := func() {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+		}
+		switch r.URL.Path {
+		case "/api2/json/cluster/status":
+			cut()
+		case "/api2/json/cluster/resources":
+			w.Write([]byte(`{"data":[
+				{"type":"node","node":"pve1","status":"online"},
+				{"type":"qemu","node":"pve1","vmid":1,"name":"once","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":2,"name":"cut","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":3,"name":"gone","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":4,"name":"refused","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":5,"name":"busy","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":6,"name":"partial","status":"running"},
+				{"type":"qemu","node":"pve1","vmid":7,"name":"busy2","status":"running"}]}`))
+		case "/api2/json/nodes/pve1/qemu/7/agent/network-get-interfaces":
+			w.WriteHeader(500)
+			w.Write([]byte(`{"data":null,"message":"VM 7 qmp command failed - got timeout"}`))
+		case "/api2/json/nodes/pve1/qemu/6/agent/network-get-interfaces":
+			w.Write([]byte(`{"data":{"result":[`))
+		case "/api2/json/nodes/pve1/network":
+			w.Write([]byte(`{"data":[{"iface":"vmbr1","address":"10.0.0.99","active":1}]}`))
+		case "/api2/json/nodes/pve1/qemu/5/agent/network-get-interfaces":
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Write([]byte("HTTP/1.1 500 VM 5 qmp command 'guest-network-get-interfaces' failed - got timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+			c.Close()
+		case "/api2/json/nodes/pve1/qemu/1/agent/network-get-interfaces":
+			if n == 1 {
+				cut()
+				return
+			}
+			w.Write([]byte(`{"data":{"result":[{"name":"ens18","ip-addresses":[{"ip-address":"10.0.0.10","ip-address-type":"ipv4"}]}]}}`))
+		case "/api2/json/nodes/pve1/qemu/2/agent/network-get-interfaces":
+			cut()
+		case "/api2/json/nodes/pve1/qemu/3/agent/network-get-interfaces":
+			w.WriteHeader(595)
+		default:
+			w.WriteHeader(403)
+		}
+	}))
+	defer srv.Close()
+	es, err := Proxmox{}.Fetch(context.Background(), map[string]any{"base_url": srv.URL, "api_token_id": "u@pve!t", "api_token_secret": "s",
+		"include_hosts": true, "include_guests": true, "hostname_source": ProxmoxHostnameGuestIP, "ip_subnet": "10.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := map[string]bool{"pve1": false, "once": false, "cut": true, "gone": true, "refused": false, "busy": true, "partial": true, "busy2": true}
+	for _, e := range es {
+		if e.AddressUnknown != unknown[e.Name] {
+			t.Errorf("%s: unknown %v", e.Name, e.AddressUnknown)
+		}
+		if e.Name == "pve1" && e.Hostname != "10.0.0.99" {
+			t.Errorf("the node's own answer is not taken: %q", e.Hostname)
+		}
+		if e.Name == "once" && e.Hostname != "10.0.0.10" {
+			t.Errorf("asked once only: %q", e.Hostname)
+		}
+	}
+	if len(es) != len(unknown) {
+		t.Errorf("%d entries", len(es))
 	}
 }

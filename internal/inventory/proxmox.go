@@ -26,6 +26,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -113,8 +114,9 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 	out := make([]Entry, 0, len(payload.Data))
 	var ipRefs []proxmoxGuestRef
 	var nodeIPs map[string]string
+	var nodeErr error
 	if hostSource == ProxmoxHostnameGuestIP && includeHosts {
-		nodeIPs = fetchProxmoxNodeIPs(ctx, client, info.Normalized, auth)
+		nodeIPs, nodeErr = fetchProxmoxNodeIPs(ctx, client, info.Normalized, auth)
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("proxmox: node addresses: %w", err)
 		}
@@ -127,11 +129,15 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 			}
 			raw, _ := json.Marshal(r)
 			hostname := r.Node // FQDN per user's DNS setup
+			unknown := errors.Is(nodeErr, errProxmoxNoAnswer)
 			if ip := usableProxmoxNodeIP(nodeIPs[r.Node], subnet); ip != "" {
 				hostname = ip
 			} else if subnet != nil && hostSource == ProxmoxHostnameGuestIP {
-				if ip := fetchProxmoxNodeSubnetIP(ctx, client, info.Normalized, auth, r.Node, subnet); ip != "" {
-					hostname = ip
+				ip, err := fetchProxmoxNodeSubnetIP(ctx, client, info.Normalized, auth, r.Node, subnet)
+				if ip != "" {
+					hostname, unknown = ip, false
+				} else if errors.Is(err, errProxmoxNoAnswer) {
+					unknown = true
 				}
 			}
 			out = append(out, Entry{
@@ -142,6 +148,8 @@ func (Proxmox) Fetch(ctx context.Context, cfg map[string]any) ([]Entry, error) {
 				Status:     r.Status,
 				Tags:       splitProxmoxTags(r.Tags),
 				Raw:        raw,
+
+				AddressUnknown: unknown,
 			})
 		case "qemu", "lxc":
 			if !includeGuests {
