@@ -269,7 +269,9 @@
     if (shellName) return `There it is: ssh ${shellName}`;
     if (ownOff || folderOff) return "Not while it is disabled.";
     if (!(decodeBool(shellValue) ?? shellInherited.value)) return "Left out of the local shell.";
-    return shellSshSetting.on ? "" : "Needs Connections in the local shell on in Settings > Shells.";
+    if (!shellSshSetting.on) return "Needs Connections in the local shell on in Settings > Shells.";
+    const namesake = tree.dynamicEntries[folderId]?.some((e) => e.id !== entryId && e.name.toLowerCase() === entry?.name.toLowerCase() && (e.disabled || e.shell_ssh === false));
+    return namesake && shellValue !== "on" ? "Another host with this name is left out. Pick On to give the name to this one." : "";
   });
   // What the local shell calls this host.
   let shellName = $state("");
@@ -281,6 +283,9 @@
     void shellSshSetting.changes;
     shellName = "";
     if (isMobile) return;
+    if (untrack(() => shellSshSetting.on) === null) { // Settings has not been open yet
+      api.settingsGet("shell_ssh").then((v) => { shellSshSetting.on ??= v === "true"; }).catch(console.warn);
+    }
     let stale = false;
     api.shellSshName("dyn:" + id).then((n) => { if (!stale) shellName = n; }).catch(console.warn);
     return () => { stale = true; };
