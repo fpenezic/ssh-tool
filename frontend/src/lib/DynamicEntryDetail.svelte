@@ -27,7 +27,7 @@
   import PasswordInput from "./PasswordInput.svelte";
   import TriState from "./TriState.svelte";
   import { decodeBool, encodeBool, type TriValue } from "./triState";
-  import { shellReachInherited } from "./shellReach";
+  import { shellNameOf, shellReachInherited } from "./shellReach";
   import { shellSshSetting } from "./shellReach.svelte";
   import PortForwards from "./PortForwards.svelte";
 
@@ -270,7 +270,7 @@
     if (ownOff || folderOff) return "Not while it is disabled.";
     if (!(decodeBool(shellValue) ?? shellInherited.value)) return "Left out of the local shell.";
     if (!shellSshSetting.on) return "Needs Connections in the local shell on in Settings > Shells.";
-    const namesake = tree.dynamicEntries[folderId]?.some((e) => e.id !== entryId && e.name.toLowerCase() === entry?.name.toLowerCase() && (e.disabled || e.shell_ssh === false));
+    const namesake = tree.dynamicEntries[folderId]?.some((e) => e.id !== entryId && shellNameOf(e.name) === shellNameOf(entry?.name ?? "") && (e.disabled || e.shell_ssh === false));
     return namesake && shellValue !== "on" ? "Another host with this name is left out. Pick On to give the name to this one." : "";
   });
   // What the local shell calls this host.
