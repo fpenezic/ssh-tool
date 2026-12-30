@@ -238,6 +238,7 @@ type App struct {
 	connectCancelsMu sync.Mutex
 	connectCancels   map[string]*connectCancel
 
+	shellPasswords sync.Map // folder id -> []string, see savedInventoryPasswords
 	// shellSSH: the local shell's ssh through the app (app_shellssh.go).
 	shellSSH shellSSHState
 	// checksCancelled: runs of "Check connection" whose cancel came, maybe
