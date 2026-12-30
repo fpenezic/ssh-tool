@@ -1780,6 +1780,9 @@ func (a *App) wgTrackSession(sess *sshlayer.Session, settings *store.ResolvedSet
 	}
 	pid := *settings.NetworkProfileID
 	a.wgAcquire(pid, sess.ID)
+	if sess.Ended() { // its close hook ran before there was a hold to release
+		a.wgRelease(sess.ID)
+	}
 	if row, err := a.db.GetNetworkProfile(pid); err == nil {
 		return row.Name
 	}

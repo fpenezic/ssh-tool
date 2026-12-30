@@ -1917,7 +1917,9 @@ export const api = {
   sshWrite: (sessionId: string, dataB64: string) => G.SshWrite(sessionId, dataB64),
   sshWriteCommand: (sessionId: string, dataB64: string) => G.SshWriteCommand(sessionId, dataB64),
   sshGetScrollback: (sessionId: string) =>
-    G.SshGetScrollback(sessionId) as unknown as Promise<{ b64: string; cum: number; lines?: number; marks?: CommandMark[] | null }>,
+    G.SshGetScrollback(sessionId) as unknown as Promise<{ b64: string; cum: number; lines?: number; marks?: CommandMark[] | null; ended?: { reason?: string } }>,
+  sshEndedState: (sessionId: string) =>
+    G.SshEndedState(sessionId) as unknown as Promise<{ state: string; reason?: string; clean?: boolean } | null>,
   sshResize: (sessionId: string, cols: number, rows: number) =>
     G.SshResize(sessionId, cols, rows),
   sshDisconnect: (sessionId: string) => G.SshDisconnect(sessionId),
@@ -2376,7 +2378,7 @@ export const api = {
     G.LocalShellResize(sessionId, cols, rows),
   localShellDisconnect: (sessionId: string) => G.LocalShellDisconnect(sessionId),
   localShellGetScrollback: (sessionId: string) =>
-    G.LocalShellGetScrollback(sessionId) as unknown as Promise<{ b64?: string; cum: number; lines?: number; marks?: CommandMark[] | null }>,
+    G.LocalShellGetScrollback(sessionId) as unknown as Promise<{ b64?: string; cum: number; lines?: number; marks?: CommandMark[] | null; ended?: { reason?: string } }>,
   localShellList: () =>
     G.LocalShellList() as unknown as Promise<
       // connection_id / name: set when a saved local connection opened

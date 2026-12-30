@@ -9844,6 +9844,14 @@ export class ScrollbackSnapshot {
              */
             this["marks"] = [];
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Ended is set for a session that ended right after it was opened (keepEnded).
+             * @member
+             * @type {ssh$0.SessionState | null | undefined}
+             */
+            this["ended"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -9855,9 +9863,13 @@ export class ScrollbackSnapshot {
      */
     static createFrom($$source = {}) {
         const $$createField3_0 = $$createType79;
+        const $$createField4_0 = $$createType81;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("marks" in $$parsedSource) {
             $$parsedSource["marks"] = $$createField3_0($$parsedSource["marks"]);
+        }
+        if ("ended" in $$parsedSource) {
+            $$parsedSource["ended"] = $$createField4_0($$parsedSource["ended"]);
         }
         return new ScrollbackSnapshot(/** @type {Partial<ScrollbackSnapshot>} */($$parsedSource));
     }
@@ -9952,7 +9964,7 @@ export class SftpListResult {
      * @returns {SftpListResult}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType81;
+        const $$createField1_0 = $$createType83;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
@@ -10136,7 +10148,7 @@ export class ShareStartInput {
      * @returns {ShareStartInput}
      */
     static createFrom($$source = {}) {
-        const $$createField6_0 = $$createType83;
+        const $$createField6_0 = $$createType85;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sessions" in $$parsedSource) {
             $$parsedSource["sessions"] = $$createField6_0($$parsedSource["sessions"]);
@@ -10303,8 +10315,8 @@ export class SharedProxyDetails {
      */
     static createFrom($$source = {}) {
         const $$createField1_0 = $$createType4;
-        const $$createField2_0 = $$createType84;
-        const $$createField3_0 = $$createType84;
+        const $$createField2_0 = $$createType86;
+        const $$createField3_0 = $$createType86;
         const $$createField4_0 = $$createType4;
         const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -11056,7 +11068,7 @@ export class TLSInput {
      */
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType4;
-        const $$createField1_0 = $$createType85;
+        const $$createField1_0 = $$createType87;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection_ids" in $$parsedSource) {
             $$parsedSource["connection_ids"] = $$createField0_0($$parsedSource["connection_ids"]);
@@ -11421,7 +11433,7 @@ export class TcpdumpSnapshotResult {
      * @returns {TcpdumpSnapshotResult}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType87;
+        const $$createField0_0 = $$createType89;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("packets" in $$parsedSource) {
             $$parsedSource["packets"] = $$createField0_0($$parsedSource["packets"]);
@@ -11639,7 +11651,7 @@ export class TerminalSessionsStatusResult {
      * @returns {TerminalSessionsStatusResult}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType89;
+        const $$createField0_0 = $$createType91;
         const $$createField1_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("states" in $$parsedSource) {
@@ -11964,7 +11976,7 @@ export class TunnelInfo {
      * @returns {TunnelInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField11_0 = $$createType91;
+        const $$createField11_0 = $$createType93;
         const $$createField17_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("forwards" in $$parsedSource) {
@@ -12309,15 +12321,17 @@ const $$createType76 = OpenConnectGateway.createFrom;
 const $$createType77 = $Create.Array($$createType76);
 const $$createType78 = cmdmarks$0.Mark.createFrom;
 const $$createType79 = $Create.Array($$createType78);
-const $$createType80 = ssh$0.SftpEntry.createFrom;
-const $$createType81 = $Create.Array($$createType80);
-const $$createType82 = ShareSessionInput.createFrom;
+const $$createType80 = ssh$0.SessionState.createFrom;
+const $$createType81 = $Create.Nullable($$createType80);
+const $$createType82 = ssh$0.SftpEntry.createFrom;
 const $$createType83 = $Create.Array($$createType82);
-const $$createType84 = $Create.Map($Create.Any, $Create.Any);
-const $$createType85 = $Create.Array($Create.Any);
-const $$createType86 = ssh$0.ParsedPacket.createFrom;
-const $$createType87 = $Create.Array($$createType86);
-const $$createType88 = TerminalSessionState.createFrom;
+const $$createType84 = ShareSessionInput.createFrom;
+const $$createType85 = $Create.Array($$createType84);
+const $$createType86 = $Create.Map($Create.Any, $Create.Any);
+const $$createType87 = $Create.Array($Create.Any);
+const $$createType88 = ssh$0.ParsedPacket.createFrom;
 const $$createType89 = $Create.Array($$createType88);
-const $$createType90 = TunnelForwardInfo.createFrom;
+const $$createType90 = TerminalSessionState.createFrom;
 const $$createType91 = $Create.Array($$createType90);
+const $$createType92 = TunnelForwardInfo.createFrom;
+const $$createType93 = $Create.Array($$createType92);

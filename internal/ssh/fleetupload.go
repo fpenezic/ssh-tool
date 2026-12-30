@@ -249,7 +249,7 @@ func uploadOneHost(
 	}
 
 	if local.IsDir() {
-		skipped, err := uploadDir(cli, opts.LocalPath, r.Target, func(p DirProgress) {
+		skipped, err := uploadDir(cli, h.Server, opts.LocalPath, r.Target, func(p DirProgress) {
 			r.FilesDone, r.FilesTotal = p.FilesDone, p.FilesTotal
 			r.Bytes, r.Total, r.Current = p.BytesDone, p.BytesTotal, p.CurrentPath
 			onUpdate(r)
@@ -263,7 +263,7 @@ func uploadOneHost(
 		if pol.skip(local, r.Target) {
 			r.FilesSkipped = 1
 		} else {
-			n, err := uploadFile(cli, opts.LocalPath, r.Target, func(w, total int64) {
+			n, err := uploadFile(cli, h.Server, opts.LocalPath, r.Target, func(w, total int64) {
 				r.Bytes, r.Total = w, total
 				onUpdate(r)
 			}, cancel)

@@ -25,9 +25,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 	if len(paths) == 0 {
 		return "", fmt.Errorf("nothing to copy")
 	}
-	a.metaMu.Lock()
-	fromMeta, toMeta := a.sessionMeta[fromSessionID], a.sessionMeta[toSessionID]
-	a.metaMu.Unlock()
+	fromServer, toServer := a.serverOf(fromSessionID), a.serverOf(toSessionID)
 	transferID := uuid.NewString()
 	cancel := make(chan struct{})
 	a.transfersMu.Lock()
@@ -45,7 +43,7 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 				CurrentPath: last.CurrentPath,
 			}
 		}
-		res, err := sshlayer.SftpCopy(from, paths, to, toDir, replace, copyServer(fromMeta, fromSessionID), copyServer(toMeta, toSessionID), func(p sshlayer.DirProgress) {
+		res, err := sshlayer.SftpCopy(from, paths, to, toDir, replace, fromServer, toServer, func(p sshlayer.DirProgress) {
 			last = p
 			EventsEmit(eventName, payload())
 			a.transferProgress(transferID, p.BytesDone, p.BytesTotal)
@@ -71,6 +69,13 @@ func (a *App) SftpStartCopy(fromSessionID string, paths []string, toSessionID, t
 		EventsEmit("sftp_changed", map[string]string{"session_id": toSessionID, "dir": toDir})
 	}()
 	return transferID, nil
+}
+
+// serverOf is copyServer for an open session.
+func (a *App) serverOf(sessionID string) string {
+	a.metaMu.Lock()
+	defer a.metaMu.Unlock()
+	return copyServer(a.sessionMeta[sessionID], sessionID)
 }
 
 // copyServer names a session's server for a copy: address, way to it and

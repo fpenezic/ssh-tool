@@ -295,6 +295,11 @@ type Session struct {
 	// dropped). Used to tear down forward listeners + remove the pool
 	// entry. Set by the IPC layer.
 	onClose func(sessionID string)
+	// hookDue: the session ended before there was a hook (SetOnClose runs it).
+	hookDue bool
+	began   time.Time // Age
+	// endState is the last state, set before the close hook runs.
+	endState *SessionState
 
 	// sftp holds a lazily-created SFTP client. nil until first SFTP use.
 	// Closed by CloseSFTP from the session-close path.
@@ -357,6 +362,22 @@ func (s *Session) Ended() bool {
 	}
 }
 
+// EndState is how the session ended by itself, nil when it did not.
+func (s *Session) EndState() *SessionState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.endState
+}
+
+func (s *Session) setEndState(st SessionState) {
+	s.mu.Lock()
+	s.endState = &st
+	s.mu.Unlock()
+}
+
+// Age is the time since the session was opened.
+func (s *Session) Age() time.Duration { return time.Since(s.began) }
+
 func (s *Session) lostReason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -395,17 +416,10 @@ func waitTunnel(s *Session, target *ssh.Client, sink EventSink) {
 	} else if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
 		reason = fmt.Sprintf("session ended: %v", err)
 	}
-	s.closedOnce.Do(func() {
-		close(s.closed)
-		s.CloseSFTP()
-		s.mu.Lock()
-		onClose := s.onClose
-		s.mu.Unlock()
-		if onClose != nil {
-			onClose(s.ID)
-		}
-	})
-	sink.EmitState(s.ID, SessionState{State: "disconnected", Reason: reason})
+	end := SessionState{State: "disconnected", Reason: reason}
+	s.setEndState(end)
+	s.finish()
+	sink.EmitState(s.ID, end)
 	s.mu.Lock()
 	stack := s.stack
 	s.mu.Unlock()
@@ -433,11 +447,34 @@ func (s *Session) WasUserInitiated() bool {
 }
 
 // SetOnClose registers a callback invoked exactly once when this session
-// ends. Safe to set before the wait goroutine runs.
+// ends: at once when it has ended already, a server can close it as soon as it
+// is open.
 func (s *Session) SetOnClose(fn func(string)) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.onClose = fn
+	late := s.hookDue && fn != nil
+	if late {
+		s.hookDue = false
+	}
+	s.mu.Unlock()
+	if late {
+		fn(s.ID)
+	}
+}
+
+// finish marks the session ended and runs the close hook, once.
+func (s *Session) finish() {
+	s.closedOnce.Do(func() {
+		close(s.closed)
+		s.CloseSFTP()
+		s.mu.Lock()
+		onClose := s.onClose
+		s.hookDue = onClose == nil
+		s.mu.Unlock()
+		if onClose != nil {
+			onClose(s.ID)
+		}
+	})
 }
 
 // TargetClient returns the *ssh.Client at the end of the jump chain,
@@ -1156,6 +1193,7 @@ func connect(
 			conn:          rawConn,
 			stack:         clients,
 			closed:        make(chan struct{}),
+			began:         time.Now(),
 			NetworkVia:    networkVia,
 			Credentials:   letIn,
 			releasePrefix: releasePrefix,
@@ -1234,6 +1272,7 @@ func connect(
 		stack:         clients,
 		stdin:         stdin,
 		closed:        make(chan struct{}),
+		began:         time.Now(),
 		NetworkVia:    networkVia,
 		Credentials:   letIn,
 		releasePrefix: releasePrefix,
@@ -1245,7 +1284,7 @@ func connect(
 	// they'd type. Empty = nothing sent.
 	sendInitial := func() {}
 	if cmd := strings.TrimSpace(settings.InitialCommand); cmd != "" {
-		sendInitial = func() { sendInitialCommand(s, stdin, cmd, settings.InitialCommandLineDelayMs) }
+		sendInitial = func() { sendInitialCommand(s, cmd, settings.InitialCommandLineDelayMs) }
 	}
 
 	if shellCmd != "" {
@@ -1259,8 +1298,7 @@ func connect(
 			// named session only when the session was created now: attaching
 			// must not type into whatever runs there.
 			w = newShellWatcher(true, settings.BecomeMethod, settings.BecomePassword,
-				func(b []byte) error { _, err := stdin.Write(b); return err },
-				nil, s.setEndReason)
+				s.Write, nil, s.setEndReason)
 			// Both marks, in either order: the switch worked, and (named)
 			// the session starts now. Checked when either arrives, sent once.
 			var once sync.Once
@@ -1315,7 +1353,11 @@ func connect(
 	if s.watcher != nil {
 		out = io.TeeReader(stdout, s.watcher)
 	}
-	go pumpOutput(s, out, sink)
+	pumped := make(chan struct{})
+	go func() {
+		defer close(pumped)
+		pumpOutput(s, out, sink)
+	}()
 	go drainUnexpectedStderr(s.ID, stderr)
 
 	// Wait + emit final state
@@ -1360,20 +1402,17 @@ func connect(
 			}
 			s.mu.Unlock()
 		}
-		s.closedOnce.Do(func() {
-			close(s.closed)
-			s.CloseSFTP()
-			// Tear down listeners owned by this session so we don't leak
-			// local ports when the remote dies on its own. Read under mu:
-			// SetOnClose may run after this goroutine starts.
-			s.mu.Lock()
-			onClose := s.onClose
-			s.mu.Unlock()
-			if onClose != nil {
-				onClose(sessionID)
-			}
-		})
-		sink.EmitState(sessionID, SessionState{State: "disconnected", Reason: reason, Clean: clean})
+		// The hook ends a recording: what the server sent last goes first.
+		select {
+		case <-pumped:
+		case <-time.After(outputDrainWait):
+		}
+		// Tears down the listeners owned by this session too, so we don't leak
+		// local ports when the remote dies on its own.
+		end := SessionState{State: "disconnected", Reason: reason, Clean: clean}
+		s.setEndState(end)
+		s.finish()
+		sink.EmitState(sessionID, end)
 		cleanup(clients)
 		s.releaseSharedPrefix()
 	}()
@@ -1420,22 +1459,20 @@ func drainUnexpectedStderr(sessionID string, r io.Reader) {
 }
 
 // sendInitialCommand types the connection's initial command into the shell.
-func sendInitialCommand(s *Session, stdin io.Writer, cmd string, delayMs uint32) {
+// Through Write, as keystrokes: the user can type while the lines go out, and
+// the channel does not take two writers at once.
+func sendInitialCommand(s *Session, cmd string, delayMs uint32) {
 	// One line at a time: the field is a textarea, so a multi-line snippet
 	// arrives with newlines in it and each line has to be submitted
 	// separately. LF is kept here (a remote Unix PTY maps CR to NL anyway,
 	// and this path has always used it). initcmd.Send owns the splitting
 	// and the optional pause; the local PTY path uses the same helper.
-	write := func(b []byte) error {
-		_, err := stdin.Write(b)
-		return err
-	}
 	delay := time.Duration(delayMs) * time.Millisecond
 	if delay <= 0 {
 		// No pause: stay on the connect goroutine exactly as before, so
 		// the lines are already in the shell's stdin buffer by the time
 		// this function returns.
-		initcmd.Send(context.Background(), cmd, 0, "\n", write)
+		initcmd.Send(context.Background(), cmd, 0, "\n", s.Write)
 	} else {
 		// With a pause we must not block the connect: the terminal would
 		// sit unusable for delay*(lines-1) before the user sees anything.
@@ -1450,10 +1487,13 @@ func sendInitialCommand(s *Session, stdin io.Writer, cmd string, delayMs uint32)
 				case <-ctx.Done():
 				}
 			}()
-			initcmd.Send(ctx, cmd, delay, "\n", write)
+			initcmd.Send(ctx, cmd, delay, "\n", s.Write)
 		}()
 	}
 }
+
+// outputDrainWait is how long the end of a session waits for its last output.
+const outputDrainWait = 2 * time.Second
 
 func pumpOutput(s *Session, r io.Reader, sink EventSink) {
 	buf := make([]byte, 8192)
@@ -1768,8 +1808,6 @@ func (s *Session) Disconnect() {
 	stdin := s.stdin
 	stack := s.stack
 	ch, _ := s.channel.(sessionAsChannel)
-	onClose := s.onClose
-	id := s.ID
 	s.mu.Unlock()
 
 	if stdin != nil {
@@ -1780,13 +1818,7 @@ func (s *Session) Disconnect() {
 	}
 	cleanup(stack)
 	s.releaseSharedPrefix()
-	s.closedOnce.Do(func() {
-		close(s.closed)
-		s.CloseSFTP()
-		if onClose != nil {
-			onClose(id)
-		}
-	})
+	s.finish()
 }
 
 // releaseSharedPrefix drops this session's claim on a pooled jump-prefix

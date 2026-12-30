@@ -90,6 +90,8 @@ type BatchHostInput struct {
 	// fleet transfers on selected tabs reuse its SFTP client (no new
 	// login, so hosts behind an interactive prompt or 2FA work too).
 	Session *Session
+	// Server names the host's server for transfers (see SftpCopy).
+	Server string
 	// Began is when the user started the run the host belongs to (AskedSince).
 	Began time.Time
 	// Refused, when set, reports the host with this error without

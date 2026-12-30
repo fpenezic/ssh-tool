@@ -9,7 +9,7 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-Sync between machines no longer loses an edit when two things happen at once.
+Sync between machines no longer loses an edit when two things happen at once, and file transfers and sessions got the same care.
 
 ### Sync
 
@@ -24,6 +24,21 @@ Sync between machines no longer loses an edit when two things happen at once.
 - An SFTP server that stops answering ends the sync with an error after a minute instead of holding it for good.
 - The time of the last sync shown on the start page and in Settings counts pulls too.
 - The push on quit counts for the storage in use. With SFTP, Dropbox, OneDrive or Google Drive the next start used to report a newer version, the machine's own.
+
+### Sessions
+
+- When a server closes the session as soon as it is open ("This account is currently not available"), the tab shows what the server said and how it ended. It used to look connected and stay empty.
+- Closing a tab while it reconnects ends the reconnect too. The new session no longer stays open with no tab to show it.
+- Deleting a connection while it is still connecting ends the attempt with a message. It could end the app.
+- You can type while the lines of an initial command with a pause are still being sent, nothing gets mixed up.
+- A recording has everything up to the end, also what a shell writes just before it exits.
+- Output that comes while a terminal is moved to a split or another window is drawn in the right order.
+- A tunnel started from two places at the same moment listens once. The second listener used to stay open until the app was closed.
+
+### Files
+
+- Two transfers into the same file no longer mix: the second one is refused with a message until the first is done. This goes for uploads, downloads, folders, copies between servers and transfers to many hosts.
+- A file that gets shorter while it is transferred ends the transfer with an error. The incomplete copy no longer replaces the file at the destination.
 
 ### App
 

@@ -215,10 +215,15 @@ func (a *App) transferHosts(ids []string, labels map[string]string) []sshlayer.B
 	for _, id := range ids {
 		sid, isTab := strings.CutPrefix(id, "session:")
 		if !isTab {
-			out = append(out, byID[id])
+			h := byID[id]
+			h.Server = id
+			if h.Settings != nil {
+				h.Server = endpointLogin(sessionEndpoint(h.Settings))
+			}
+			out = append(out, h)
 			continue
 		}
-		h := sshlayer.BatchHostInput{ConnectionID: id, Name: firstNonEmptyStr(labels[id], "session")}
+		h := sshlayer.BatchHostInput{ConnectionID: id, Name: firstNonEmptyStr(labels[id], "session"), Server: a.serverOf(sid)}
 		if sess, ok := a.pool.Get(sid); ok {
 			h.Session = sess
 		}

@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ssh-tool/internal/cmdmarks"
@@ -74,6 +75,10 @@ type Session struct {
 	// the SSH layer uses). Set immediately after Spawn before the
 	// pump goroutine starts.
 	outputSink func(data []byte, cum uint64)
+
+	// pumped closes once the pump has handed out everything; nil until Start.
+	pumped   chan struct{}
+	lastRead atomic.Int64 // unix nanoseconds
 }
 
 // SpawnRequest configures a new local session.
@@ -194,7 +199,14 @@ func (s *Session) Pid() int { return s.cmd.Process.Pid }
 // Start kicks off the output pump goroutine. Call after SetOutputSink
 // + SetOnClose so the first byte isn't dropped on the floor.
 func (s *Session) Start() {
-	go s.pumpOutput()
+	pumped := make(chan struct{})
+	s.mu.Lock()
+	s.pumped = pumped
+	s.mu.Unlock()
+	go func() {
+		defer close(pumped)
+		s.pumpOutput()
+	}()
 	go s.waitAndClose()
 	// Auto-run the connection's initial command (telnet ..., claude,
 	// screen /dev/ttyUSB0, ...). The shell buffers stdin, so writing right
@@ -271,6 +283,7 @@ func (s *Session) pumpOutput() {
 	for {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
+			s.lastRead.Store(time.Now().UnixNano())
 			// Copied: an immediate emit hands this slice to the sink,
 			// which may keep it.
 			chunk := make([]byte, n)
@@ -289,14 +302,56 @@ func (s *Session) pumpOutput() {
 
 func (s *Session) waitAndClose() {
 	_ = s.cmd.Wait()
+	s.awaitOutput()
 	s.closeOnce()
+}
+
+const (
+	outputQuiet   = 50 * time.Millisecond
+	outputMaxWait = time.Second
+)
+
+// awaitOutput lets the pump read what the shell wrote last: closing the PTY
+// throws away what is still in it. The read does not always end with the shell
+// (ConPTY, a program left in the background), so a short silence is enough.
+func (s *Session) awaitOutput() {
+	s.mu.Lock()
+	pumped := s.pumped
+	s.mu.Unlock()
+	if pumped == nil {
+		return
+	}
+	began := time.Now()
+	for time.Since(began) < outputMaxWait {
+		select {
+		case <-pumped:
+			return
+		case <-time.After(outputQuiet / 5):
+		}
+		if time.Since(began) > outputQuiet && time.Since(time.Unix(0, s.lastRead.Load())) > outputQuiet {
+			return
+		}
+	}
 }
 
 func (s *Session) closeOnce() {
 	s.closedOnce.Do(func() {
 		_ = s.pty.Close()
+		// The close hook ends a recording, so what was read goes out first.
+		s.mu.Lock()
+		pumped := s.pumped
+		s.mu.Unlock()
+		if pumped != nil {
+			select {
+			case <-pumped:
+			case <-time.After(outputMaxWait):
+			}
+		}
 		close(s.done)
-		if fn := s.onClose; fn != nil {
+		s.mu.Lock()
+		fn := s.onClose
+		s.mu.Unlock()
+		if fn != nil {
 			fn(s.ID)
 		}
 	})

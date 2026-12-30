@@ -1915,6 +1915,71 @@ export class ServerStats {
 }
 
 /**
+ * SessionState is the lifecycle event we emit to the frontend.
+ */
+export class SessionState {
+    /**
+     * Creates a new SessionState instance.
+     * @param {Partial<SessionState>} [$$source = {}] - The source object to create the SessionState.
+     */
+    constructor($$source = {}) {
+        if (!("state" in $$source)) {
+            /**
+             * connecting | auth_in_progress | connected | disconnected | error
+             * @member
+             * @type {string}
+             */
+            this["state"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["hint"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["message"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["reason"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Clean is true when the session closed because the remote shell
+             * exited normally (clean EOF, exit 0). False for non-zero exits,
+             * network drops, ssh-side errors. Lets the UI decide whether to
+             * auto-close the tab on a clean Ctrl+D / `exit` rather than parse
+             * Reason strings.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["clean"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SessionState instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SessionState}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SessionState(/** @type {Partial<SessionState>} */($$parsedSource));
+    }
+}
+
+/**
  * SftpEntry is the wire format we hand back to the frontend. Mirrors
  * sftp.FileInfo just enough to render a row.
  */

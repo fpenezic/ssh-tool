@@ -212,6 +212,9 @@ type App struct {
 	// OS draws on the app's taskbar button. See app_taskbar.go.
 	taskbar *taskbarTracker
 
+	endedMu sync.Mutex
+	ended   map[string]ScrollbackSnapshot // by session id, see keepEnded
+
 	reconnectMu sync.Mutex
 	// reconnects: maps the OLD sessionID of a dropped session to its
 	// cancel channel. Closing the channel aborts the retry loop.
@@ -1588,6 +1591,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 			// The shell exited on its own (exit, detach, refused password):
 			// no reconnect, see Session.NoReconnect.
 			exited = s.NoReconnect()
+			a.keepEnded(s)
 		}
 		if dynAutoReconnect && !userInit && !exited {
 			running := a.forwards.List(sessionID)
@@ -4336,7 +4340,11 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	// Stash meta for SshActiveSessions recovery. Before pool.Add: a window
 	// recovering tabs in between would otherwise see a tunnel session
 	// without its tunnel flag and build a tab with no shell behind it.
-	conn, _ := a.db.GetConnection(connectionID)
+	conn, err := a.db.GetConnection(connectionID)
+	if err != nil {
+		sess.Disconnect()
+		return nil, fmt.Errorf("the connection was deleted while it connected: %w", err)
+	}
 	a.metaMu.Lock()
 	a.sessionMeta[sess.ID] = sessionMetaEntry{
 		connectionID: connectionID,
@@ -4379,6 +4387,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 			// a tmux session back from the machine that took it over, or type
 			// a refused password again. See Session.NoReconnect.
 			exited = s.NoReconnect()
+			a.keepEnded(s)
 		}
 		// Before tearing the forwards down, remember which ones were
 		// running so a reconnect can restore ALL of them (not just the
@@ -5120,6 +5129,8 @@ type ScrollbackSnapshot struct {
 	// Marks are the commands run within the snapshot, so a replay can put
 	// their timestamps back on the right lines.
 	Marks []cmdmarks.Mark `json:"marks"`
+	// Ended is set for a session that ended right after it was opened (keepEnded).
+	Ended *sshlayer.SessionState `json:"ended,omitempty"`
 }
 
 // SshGetScrollback returns the buffered PTY output for a session plus the
@@ -5129,18 +5140,22 @@ type ScrollbackSnapshot struct {
 func (a *App) SshGetScrollback(sessionID string) (ScrollbackSnapshot, error) {
 	sess, ok := a.pool.Get(sessionID)
 	if !ok {
-		return ScrollbackSnapshot{}, nil // session gone - empty
+		return a.endedOutput(sessionID), nil // empty, but for one that ended right away
 	}
+	return sessionScrollback(sess), nil
+}
+
+func sessionScrollback(sess *sshlayer.Session) ScrollbackSnapshot {
 	data, cum := sess.Scrollback()
 	if len(data) == 0 {
-		return ScrollbackSnapshot{Cum: cum}, nil
+		return ScrollbackSnapshot{Cum: cum}
 	}
 	return ScrollbackSnapshot{
 		B64:   sshlayer.EncodeBase64(data),
 		Cum:   cum,
 		Lines: bytes.Count(data, []byte{'\n'}),
 		Marks: sess.CommandMarks(cum-uint64(len(data)), cum),
-	}, nil
+	}
 }
 
 func (a *App) SshResize(sessionID string, cols, rows uint16) error {
@@ -5699,6 +5714,8 @@ func (a *App) recordSessionClosed(sessionID, reason string) {
 }
 
 func (a *App) SshDisconnect(sessionID string) error {
+	// The session may be gone and a new one for its tab on the way.
+	a.SshCancelReconnect(sessionID)
 	sess, ok := a.pool.Get(sessionID)
 	if !ok {
 		return nil
@@ -7539,7 +7556,7 @@ func (a *App) SftpStartUpload(sessionID, localPath, remotePath string) (string, 
 			})
 			a.transferProgress(transferID, written, total)
 		}
-		_, err := sess.SftpUpload(localPath, remotePath, onProgress, cancel)
+		_, err := sess.SftpUpload(a.serverOf(sessionID), localPath, remotePath, onProgress, cancel)
 		a.releaseTransfer(transferID)
 		a.transferFinished(transferID, err != nil)
 		p := sshlayer.TransferProgress{TransferID: transferID, Done: true}
@@ -7620,7 +7637,7 @@ func (a *App) SftpStartUploadDir(sessionID, localRoot, remoteRoot string) (strin
 			})
 			a.transferProgress(transferID, p.BytesDone, p.BytesTotal)
 		}
-		err := sess.SftpUploadDir(localRoot, remoteRoot, onProgress, cancel)
+		err := sess.SftpUploadDir(a.serverOf(sessionID), localRoot, remoteRoot, onProgress, cancel)
 		a.releaseTransfer(transferID)
 		a.transferFinished(transferID, err != nil)
 		p := sshlayer.TransferProgress{TransferID: transferID, Done: true}
@@ -7927,6 +7944,17 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			done()
 		}
 		if err == nil {
+			// Taken off the list first: a cancel from here on has nothing to
+			// stop, one that came before it counts.
+			a.reconnectMu.Lock()
+			_, wanted := a.reconnects[oldID]
+			delete(a.reconnects, oldID)
+			a.reconnectMu.Unlock()
+			if !wanted {
+				_ = a.SshDisconnect(res.SessionID)
+				EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})
+				return
+			}
 			a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
 			EventsEmit(successEvent, ReconnectSuccess{NewSessionID: res.SessionID, NetworkVia: res.NetworkVia})
 			return

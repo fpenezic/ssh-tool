@@ -10,7 +10,8 @@
   import { blockRange, fmtStamp, isCommandInput, splitAtMarks } from "./cmdStamps";
   import { FitAddon } from "@xterm/addon-fit";
   import { VS16Addon } from "./unicodeVS16";
-  import { DecrqmStripper, stripSnapshot } from "./decrqm";
+  import { LiveOrder } from "./liveOrder";
+import { DecrqmStripper, stripSnapshot } from "./decrqm";
   import { WebglAddon } from "@xterm/addon-webgl";
   import { CanvasAddon } from "@xterm/addon-canvas";
   import { writeClipboard, readClipboard } from "./clipboard";
@@ -1733,49 +1734,14 @@
       });
     }
 
-    let watermark: number | null = null;
-    let snapshotWritten = false;
-    const buffered: Array<{ data: Uint8Array; cum: number }> = [];
     // One stripper for the whole live stream: DECRQM queries straddle the
     // pump's 8 KiB chunk boundaries, and a stateless strip leaks the
-    // sequence through whenever that happens (see decrqm.ts). writeChunk
-    // and queueLive are alternative branches of the SAME stream (pre- and
-    // post-watermark), so they must share one instance - two would each
-    // hold half of a split sequence.
+    // sequence through whenever that happens (see decrqm.ts). It drops DECRQM
+    // (CSI ? ... $ p) before the write: xterm 6.x has an open bug in its
+    // requestMode handler that throws for some param values, inside an async
+    // parser callback that no try/catch here reaches. The sequence is only a
+    // query; without it the remote falls back to defaults.
     const liveStripper = new DecrqmStripper();
-
-    function writeChunk(data: Uint8Array, cum: number) {
-      // Strip DECRQM (CSI ? ... $ p) before write. xterm 6.x has an
-      // open bug in its requestMode handler that throws a stale `s`
-      // reference for some param values; the throw lands in an
-      // async callback so try/catch around term.write doesn't catch
-      // it. The sequence is purely a *query* from the remote (vim,
-      // less, tmux use it to detect feature support) - discarding
-      // it just means the remote falls back to defaults. The PTY
-      // response would normally be queued anyway, so dropping it
-      // is safe.
-      const clean = liveStripper.push(data);
-      try {
-        if (cum === 0 || watermark === null) {
-          t.write(clean);
-          return;
-        }
-        if (cum <= watermark) return;
-        const start = clean.length - (cum - watermark);
-        t.write(start > 0 ? clean.subarray(start) : clean);
-      } catch (err) {
-        console.warn("[term] write threw, dropping chunk", err);
-      }
-    }
-
-    function flushIfReady() {
-      if (watermark === null) return;
-      // Subsequent flushes (live events arriving after snapshot) just
-      // write the buffered chunks; the snapshot is only prepended once.
-      if (!snapshotWritten) snapshotWritten = true;
-      for (const c of buffered) writeChunk(c.data, c.cum);
-      buffered.length = 0;
-    }
 
     // Live-output reassembly. Two problems to solve at once:
     //
@@ -1783,8 +1749,7 @@
     //    webview out of the order the backend emitted them - even though the
     //    backend emits from a single pump under a lock. On a big `ll` burst
     //    that landed content on the wrong rows (prompt rendered mid-listing).
-    //    The only total order we have is `cum`, the backend's cumulative byte
-    //    count through the end of each chunk, so we reassemble on that.
+    //    LiveOrder puts them back by their byte positions.
     //    Wails beta.8 added a per-window eval queue with a single drainer
     //    (webview_window.go: enqueueEventJS), which should make delivery
     //    ordered upstream. This stays anyway: coalescing below is worth it on
@@ -1793,16 +1758,18 @@
     //    xterm's async parser against resize/refresh; one contiguous write
     //    per frame keeps the screen consistent.
     //
-    // So: hold incoming chunks keyed by their byte range [start,end) (start
-    // = cum - rawLen, end = cum), and per animation frame write the maximal
-    // CONTIGUOUS run starting at writeCum. A chunk whose start is past
-    // writeCum (a gap: a reordered predecessor hasn't arrived yet) stays
-    // pending until the gap fills, then flushes in a later frame. This is
-    // robust across frames, not just within one. writeCum starts at the
-    // snapshot watermark.
-    type Pending = { start: number; end: number; clean: Uint8Array };
-    let pending: Pending[] = [];
-    let writeCum = -1; // -1 until first live chunk seeds it from watermark
+    // What comes while the snapshot is on its way is held the same way, so it
+    // is in order too. A chunk behind a gap stays held over frames until the gap
+    // fills.
+    const order = new LiveOrder();
+    let snapshotDone = false;
+    // The line that says how the session ended, once.
+    let saidClosed = false;
+    const sayClosed = (reason?: string) => {
+      if (saidClosed) return;
+      saidClosed = true;
+      term?.writeln(`\r\n\x1b[33m[session closed: ${reason}]\x1b[0m`);
+    };
     let rafPending = 0;
     // How many consecutive frames we've been stalled behind the same gap.
     // A reorder is resolved within a frame or two; if a gap persists past
@@ -1812,97 +1779,31 @@
     // old behaviour instead of freezing the terminal.
     let gapFrames = 0;
     const GAP_FRAME_BUDGET = 4;
-    function queueLive(data: Uint8Array, cum: number) {
-      const clean = liveStripper.push(data);
-      if (cum === 0) {
-        // Banner sentinel (pre-session) - no ordering info; write as-is at
-        // the front of the stream.
-        pending.push({ start: -1, end: -1, clean });
-      } else {
-        // Offsets are RAW stream positions - that is the only coordinate
-        // comparable between chunks, and ordering is what they are for.
-        //
-        // They are NOT byte counts of `clean`: the stripper holds a
-        // partial escape sequence back for the next chunk, so a chunk can
-        // emit fewer bytes than it spans (and the next one more). Only
-        // ordering may be derived from these; see flushLive, which counts
-        // written bytes separately.
-        pending.push({ start: cum - data.length, end: cum, clean });
-      }
-      // Write at once unless a frame is already scheduled (a gap being
-      // waited out, or a flush already queued). Deferring every chunk to the
-      // next frame cost a keystroke echo up to a full frame on top of xterm's
-      // own render frame - the typing lag that made the terminal feel
-      // sluggish next to a native one. Bursts are already coalesced by the
-      // backend (internal/outbatch), so this is not one write per read.
-      if (!rafPending) flushLive();
-    }
     function flushLive() {
       rafPending = 0;
-      if (pending.length === 0) return;
-      if (writeCum < 0) writeCum = watermark ?? 0;
-      // cum order; sentinel (start<0) sorts first.
-      pending.sort((a, b) => a.start - b.start);
-
       // Force-flush mode: we've waited long enough for a missing chunk that
       // we now write the held run in order regardless of gaps.
       const force = gapFrames >= GAP_FRAME_BUDGET;
-      if (force) {
+      if (force && order.waiting) {
         // Writing past a gap means a partial ANSI sequence reaches xterm:
         // a half-written escape corrupts the screen (text landing mid-row,
         // box-drawing breaking up) rather than merely losing a character.
         // It is supposed to be unreachable with Wails delivery, so say so
         // loudly instead of degrading in silence - a corrupted TUI with no
         // trace is very hard to diagnose from a screenshot.
-        const missing = pending.length > 0 ? pending[0].start - writeCum : 0;
         console.warn(
-          `[terminal] force-flushing past a ${missing}-byte gap after ` +
+          `[terminal] force-flushing past a ${order.gap}-byte gap after ` +
           `${gapFrames} frames (session ${sessionId}). Screen corruption ` +
           `in a full-screen TUI is expected after this.`,
         );
       }
-
-      const ready: Uint8Array[] = [];
-      const leftover: Pending[] = [];
-      for (const p of pending) {
-        if (p.start < 0) {
-          // Banner sentinel: always writable, doesn't move writeCum.
-          ready.push(p.clean);
-          continue;
-        }
-        if (p.end <= writeCum) {
-          // Fully covered by what we've already written (snapshot overlap or
-          // a duplicate redelivery) - drop.
-          continue;
-        }
-        if (p.start <= writeCum || force) {
-          // Contiguous/overlapping (or forced past a stuck gap).
-          //
-          // The overlap trim is a RAW byte count applied to a CLEANED
-          // buffer, which is only valid when the two coincide. At the
-          // snapshot boundary they do: the strip does not touch the
-          // overlapped bytes. When the stripper has withheld part of a
-          // sequence, p.clean can be shorter than the span, and trimming
-          // by the raw count would eat real output - so clamp, and never
-          // trim more than the buffer holds.
-          const overlap = Math.min(Math.max(writeCum - p.start, 0), p.clean.length);
-          ready.push(overlap > 0 ? p.clean.subarray(overlap) : p.clean);
-          writeCum = Math.max(writeCum, p.end);
-        } else {
-          // Gap: a lower-offset chunk hasn't arrived yet. Hold this and
-          // everything after it (sorted) for a later frame.
-          leftover.push(p);
-        }
-      }
-      pending = leftover;
+      const ready = order.take(force).map((d) => liveStripper.push(d));
       // Track how long we've been stalled behind a gap so a never-arriving
       // chunk can't freeze output (see GAP_FRAME_BUDGET). Reset once drained.
-      gapFrames = pending.length > 0 ? gapFrames + 1 : 0;
-      // If we're still holding chunks behind a gap, keep a frame scheduled so
-      // the moment the missing chunk lands (or the budget expires) we drain.
-      if (pending.length > 0 && !rafPending) {
-        rafPending = requestAnimationFrame(flushLive);
-      }
+      // While holding, keep a frame scheduled so the moment the missing chunk
+      // lands (or the budget expires) we drain.
+      gapFrames = order.waiting ? gapFrames + 1 : 0;
+      if (order.waiting && !rafPending) rafPending = requestAnimationFrame(flushLive);
       if (ready.length === 0) return;
 
       let total = 0;
@@ -1933,16 +1834,19 @@
       if (term && isCommandInput("\r", termState())) addStamp(p.at);
     });
     const unO = EventsOn(`pty_output:${sid}`, (payload: { b64: string; cum: number }) => {
-      const data = fromB64(payload.b64);
-      const cum = payload.cum ?? 0;
-      if (watermark === null) {
-        buffered.push({ data, cum });
-      } else {
-        queueLive(data, cum);
-      }
+      order.push(fromB64(payload.b64), payload.cum ?? 0);
+      // Write at once unless a frame is already scheduled (a gap being
+      // waited out, or a flush already queued). Deferring every chunk to the
+      // next frame cost a keystroke echo up to a full frame on top of xterm's
+      // own render frame - the typing lag that made the terminal feel
+      // sluggish next to a native one. Bursts are already coalesced by the
+      // backend (internal/outbatch), so this is not one write per read.
+      if (snapshotDone && !rafPending) flushLive();
     });
 
     (async () => {
+      let upTo: number | null = null;
+      let ended: string | undefined;
       try {
         const snap = await scrollbackIPC(sid);
         // This wiring was superseded while the snapshot was on its way (the
@@ -1987,12 +1891,16 @@
           }
           catch (err) { console.warn("[term] snapshot write threw", err); replaying = false; }
         }
-        watermark = snap.cum ?? 0;
+        upTo = snap.cum ?? 0;
+        if (snap.ended) ended = snap.ended.reason ?? "";
       } catch {
         if (gen !== wireGen) return;
-        watermark = 0;
       }
-      flushIfReady();
+      order.start(upTo);
+      snapshotDone = true;
+      flushLive();
+      // It ended before this terminal was there to be told.
+      if (ended !== undefined) sayClosed(ended);
       // Force a repaint after the initial dump - WebGL renderer can
       // otherwise sit on a stale backbuffer until the user clicks.
       requestAnimationFrame(() => {
@@ -2013,7 +1921,7 @@
       }
       else if (p.state === "disconnected") {
         sessions.setStatus(sid, "disconnected", p.reason);
-        term?.writeln(`\r\n\x1b[33m[session closed: ${p.reason}]\x1b[0m`);
+        sayClosed(p.reason);
       } else if (p.state === "error") {
         sessions.setStatus(sid, "error", p.message);
         term?.writeln(`\r\n\x1b[31m[error: ${p.message}]\x1b[0m`);
@@ -2028,7 +1936,7 @@
     // a torn-down terminal after a sessionId swap / unmount.
     const cancelRaf = () => {
       if (rafPending) { cancelAnimationFrame(rafPending); rafPending = 0; }
-      pending = [];
+      order.clear();
       gapFrames = 0;
     };
     wiredUnsubs = [unO, unC, unD, unS, cancelRaf];
