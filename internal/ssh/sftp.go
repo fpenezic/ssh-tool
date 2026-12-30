@@ -484,7 +484,7 @@ func downloadFile(cli *sftp.Client, remotePath, localPath string, onProgress fun
 	}
 	defer src.Close()
 
-	done, err := reserve(localFile(localPath))
+	done, err := reserve(localFile(localPath), localFile(localPath+PartSuffix))
 	if err != nil {
 		return 0, err
 	}
@@ -577,7 +577,11 @@ func uploadFile(cli *sftp.Client, server, localPath, remotePath string, onProgre
 		return 0, err
 	}
 
-	done, err := reserve(remoteFile(server, remotePath))
+	place := remotePath
+	if dir, err := cli.RealPath(path.Dir(remotePath)); err == nil { // the folder may be a link
+		place = path.Join(dir, path.Base(remotePath))
+	}
+	done, err := reserve(remoteFile(server, place), remoteFile(server, place+PartSuffix))
 	if err != nil {
 		return 0, err
 	}

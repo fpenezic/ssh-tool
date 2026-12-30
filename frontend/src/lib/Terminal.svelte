@@ -1765,8 +1765,14 @@ import { DecrqmStripper, stripSnapshot } from "./decrqm";
     let snapshotDone = false;
     // The line that says how the session ended, once.
     let saidClosed = false;
+    // Held until the snapshot is on the screen: replayed output can clear it.
+    let closedWith: string | undefined;
     const sayClosed = (reason?: string) => {
       if (saidClosed) return;
+      if (!snapshotDone) {
+        closedWith = reason ?? "";
+        return;
+      }
       saidClosed = true;
       term?.writeln(`\r\n\x1b[33m[session closed: ${reason}]\x1b[0m`);
     };
@@ -1900,7 +1906,8 @@ import { DecrqmStripper, stripSnapshot } from "./decrqm";
       snapshotDone = true;
       flushLive();
       // It ended before this terminal was there to be told.
-      if (ended !== undefined) sayClosed(ended);
+      const how = ended ?? closedWith;
+      if (how !== undefined) sayClosed(how);
       // Force a repaint after the initial dump - WebGL renderer can
       // otherwise sit on a stale backbuffer until the user clicks.
       requestAnimationFrame(() => {

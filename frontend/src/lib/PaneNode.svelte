@@ -580,7 +580,7 @@
       // session survives in a sibling pane (SFTP split), the capture
       // stays - closing one side of a split must not kill it.
       tcpdump.close(sessionId);
-      sessions.detachEvents(sessionId); // a reconnect that succeeds now would rename it
+      sessions.startClosing(sessionId); // a reconnect that succeeds now would rename it
       try {
         await endSession(sessionId, sess?.kind);
       } catch {}

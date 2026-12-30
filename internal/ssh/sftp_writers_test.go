@@ -3,12 +3,15 @@ package ssh
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 // Two transfers into one file, whatever they are: the second is refused, the
@@ -41,6 +44,8 @@ func TestTransfersRefuseASecondWriter(t *testing.T) {
 	}{
 		{"two uploads", up, up, dst, dir + "//dst"},
 		{"two downloads", down, down, dst, filepath.Join(link, "dst")},
+		{"a download into the other's partial file", down, down, dst, dst + PartSuffix},
+		{"an upload into the other's partial file", up, up, dst, dst + PartSuffix},
 		{"upload and copy", up, copyTo, filepath.Join(into, "two"), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -121,5 +126,45 @@ func TestTransfersTakeFilesShorterThanTheySay(t *testing.T) {
 		if got, _ := os.ReadFile(filepath.Join(dir, n)); !bytes.Equal(got, want) {
 			t.Errorf("%s: %q", n, got)
 		}
+	}
+}
+
+// Through a linked folder it is the same file. With OpenSSH's own server: the one
+// the other tests use does not resolve links.
+func TestUploadThroughALinkedFolder(t *testing.T) {
+	bin := "/usr/lib/openssh/sftp-server"
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip(err)
+	}
+	open := func() *sftp.Client {
+		cmd := exec.Command(bin)
+		in, _ := cmd.StdinPipe()
+		out, _ := cmd.StdoutPipe()
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		cli, err := sftp.NewClientPipe(out, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cli.Close(); _ = cmd.Wait() })
+		return cli
+	}
+	a, b := open(), open()
+	dir := t.TempDir()
+	src, link := filepath.Join(dir, "src"), filepath.Join(t.TempDir(), "link")
+	writeRandom(t, src, 4<<20)
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	var once sync.Once
+	var second error
+	if _, err := uploadFile(a, "srv", src, filepath.Join(dir, "dst"), func(int64, int64) {
+		once.Do(func() { _, second = uploadFile(b, "srv", src, filepath.Join(link, "dst"), func(int64, int64) {}, nil) })
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if second == nil || !strings.Contains(second.Error(), "another transfer") {
+		t.Errorf("through the link: %v", second)
 	}
 }

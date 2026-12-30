@@ -5814,7 +5814,8 @@ export function SshDiskTopDirs(sessionID, mount) {
 
 /**
  * SshEndedState is how a session ended that did so before its tab was there to
- * hear it; nil for one that runs, or ended long ago.
+ * hear it; nil for one that runs, or ended long ago. Next is the session that a
+ * reconnect has put in its place already.
  * @param {string} sessionID
  * @returns {$CancellablePromise<ssh$0.SessionState | null>}
  */

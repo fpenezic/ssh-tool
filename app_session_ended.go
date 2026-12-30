@@ -43,7 +43,16 @@ func (a *App) endedOutput(id string) ScrollbackSnapshot {
 }
 
 // SshEndedState is how a session ended that did so before its tab was there to
-// hear it; nil for one that runs, or ended long ago.
+// hear it; nil for one that runs, or ended long ago. Next is the session that a
+// reconnect has put in its place already.
 func (a *App) SshEndedState(sessionID string) *sshlayer.SessionState {
-	return a.endedOutput(sessionID).Ended
+	end := a.endedOutput(sessionID).Ended
+	if end == nil {
+		return nil
+	}
+	st := *end
+	a.reconnectMu.Lock()
+	st.Next = a.successors[sessionID]
+	a.reconnectMu.Unlock()
+	return &st
 }
