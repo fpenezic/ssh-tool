@@ -254,14 +254,12 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		}
 		var logins map[string]store.DynamicEntryPref
 		var passwords []string // the accounts of saved ones, by name only
-		locked := false        // then nobody knows, and the app is who says so
 		ownGit := why == "" && !resolver.ShellSSHPicked(store.Connection{FolderID: &folder}, folders)
 		if ownGit {
 			if logins, err = a.db.DynamicLogins(folder); err != nil {
 				return nil, err
 			}
-			passwords = a.vault.AccountsWithPrefix(creds.DynPasswordPrefix(folder))
-			locked = a.vault.Status().Kind == creds.StatusLocked
+			passwords = a.savedInventoryPasswords(folder)
 		}
 		up, _ := path(&folder)
 		for _, h := range hosts {
@@ -287,7 +285,7 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 						c.Overrides.AuthRef = &p.CredentialID
 					}
 				}
-				if acct := creds.DynPasswordAccount(folder, h.ExternalID); locked || slices.Contains(passwords, acct) {
+				if acct := creds.DynPasswordAccount(folder, h.ExternalID); slices.Contains(passwords, acct) {
 					c.PasswordVaultKey = &acct
 				}
 				e.OwnGit = !a.shellGitLogin(c, folders)
@@ -296,6 +294,23 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+// savedInventoryPasswords names the accounts of a folder's saved passwords. The
+// vault cannot tell while it is locked: then they are those of before, so that a
+// lock does not turn a host over to the user's keys, nor away from them.
+func (a *App) savedInventoryPasswords(folder string) []string {
+	open := func() bool { return a.vault.Status().Kind == creds.StatusUnlocked }
+	if open() {
+		now := a.vault.AccountsWithPrefix(creds.DynPasswordPrefix(folder))
+		if open() { // and not locked in between, when there are none to see
+			a.shellPasswords.Store(folder, now)
+			return now
+		}
+	}
+	last, _ := a.shellPasswords.Load(folder)
+	names, _ := last.([]string)
+	return names
 }
 
 // shellGitLogin: the host is set up here to be signed in to as git, with

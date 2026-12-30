@@ -147,12 +147,12 @@ func TestShellOwnGit(t *testing.T) {
 			t.Errorf("%s: %v (listed %v), want %v", name, g, ok, want)
 		}
 	}
-	// Locked, nobody can tell whether there is a password: the app says so.
+	// A lock changes none of it.
 	fail(a.vault.Lock(false))
 	es, err = (*shellBackend)(a).entries()
 	fail(err)
 	for _, e := range es {
-		if e.Name == "vm-pass.example.com" && e.OwnGit || e.Name == "vm.example.com" && !e.OwnGit {
+		if e.OwnGit != got[e.Name] {
 			t.Errorf("%s with the vault locked: own %v", e.Name, e.OwnGit)
 		}
 	}
