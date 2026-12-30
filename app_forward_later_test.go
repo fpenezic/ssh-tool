@@ -21,7 +21,7 @@ import (
 // session's start of the same forward does not hold its connect, and the forward
 // comes up there once the first session is gone.
 func TestForwardStartsAfterASilentSession(t *testing.T) {
-	for _, stop := range []string{"", "stopped", "deleted"} {
+	for _, stop := range []string{"", "stopped", "deleted", "edited"} {
 		a := sessionEndApp(t) // here, it sets things for the whole package
 		t.Run("the user "+stop, func(t *testing.T) { t.Parallel(); forwardAfterSilence(t, a, stop) })
 	}
@@ -100,7 +100,13 @@ func forwardAfterSilence(t *testing.T, a *App, stop string) {
 	if _, err := a.startForwardFor(second, spec, true); !errors.Is(err, sshlayer.ErrForwardStarting) {
 		t.Fatalf("the second start: %v", err)
 	}
-	if stop != "" { // while it waits: it must not come up
+	want := rport
+	if stop == "edited" {
+		want = 9090
+		if _, err := a.db.UpdatePortForward(store.UpdatePortForward{ID: spec.ID, LocalPort: &want}); err != nil {
+			t.Fatal(err)
+		}
+	} else if stop != "" { // while it waits: it must not come up
 		if stop == "stopped" {
 			err = a.ForwardsStop(spec.ID)
 		} else {
@@ -119,6 +125,9 @@ func forwardAfterSilence(t *testing.T, a *App, stop string) {
 		if time.Now().After(end) {
 			t.Fatal("it runs nowhere")
 		}
+	}
+	if st := a.forwards.List(second.ID)[0]; st.LocalPort != want {
+		t.Errorf("port %d, want %d", st.LocalPort, want)
 	}
 	a.forwards.StopAllForSession(second.ID)
 }
