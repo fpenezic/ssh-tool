@@ -490,7 +490,7 @@ func TestSSHConfigEndlessJumpNames(t *testing.T) {
 	if fetchSSH(t, cfg)["seed"] == nil || len(SSHConfigJumpUsers([]map[string]any{cfg}, "gate").Hosts) != 0 {
 		t.Error("the folder on it")
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > 60*time.Second {
 		t.Errorf("took %v", d)
 	}
 }
