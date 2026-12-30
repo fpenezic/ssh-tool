@@ -1,10 +1,13 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"ssh-tool/internal/backup"
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/syncer"
 )
@@ -254,5 +257,14 @@ func TestNoPushBeforeTheRestart(t *testing.T) {
 	}
 	if _, err := a.SyncPush(false); err == nil || !strings.Contains(err.Error(), "estart") {
 		t.Errorf("pushed the old profile: %v", err)
+	}
+	// One that failed half-way is not waiting for a restart, which would not
+	// clear it.
+	dir := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir)
+	if err := os.Rename(filepath.Join(dir, "READY"), filepath.Join(dir, "STAGING")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SyncPush(false); err != nil {
+		t.Errorf("a failed stage blocks the push: %v", err)
 	}
 }

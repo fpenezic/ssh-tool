@@ -123,7 +123,7 @@ func platformPreflight() bool {
 	// exists to avoid, so it waits for the profile instead.
 	wait := 20 * time.Second
 	if relaunched {
-		wait = time.Minute // the parent closes its sessions first
+		wait = 2 * time.Minute // the parent pushes (quitPushWait, quitCommitWait) and closes its sessions first
 	}
 	mine, err := claimProfile(profileLockPath(), func() bool {
 		// The one that started us may still be on its way out, port and all.
