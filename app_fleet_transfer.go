@@ -218,7 +218,13 @@ func (a *App) transferHosts(ids []string, labels map[string]string) []sshlayer.B
 			h := byID[id]
 			h.Server = id
 			if h.Settings != nil {
-				h.Server = endpointLogin(sessionEndpoint(h.Settings))
+				s := *h.Settings
+				if s.Username != nil && *s.Username == "" && s.AuthRef != nil { // as the login does
+					if cred, err := a.db.GetCredential(*s.AuthRef); err == nil && cred.DefaultUsername != nil {
+						s.Username = cred.DefaultUsername
+					}
+				}
+				h.Server = endpointLogin(sessionEndpoint(&s))
 			}
 			out = append(out, h)
 			continue

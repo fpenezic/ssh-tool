@@ -219,7 +219,7 @@ func (p *ForwardPool) begin(id string) (st *ForwardStatus, done func()) {
 			m.Unlock()
 			return &s, nil
 		}
-		_ = p.Stop(id)
+		p.stopIf(id, af)
 	}
 	return nil, m.Unlock
 }
@@ -662,11 +662,18 @@ func (p *ForwardPool) acceptReverseProxy(af *activeForward) {
 
 // Stop terminates a forward by id. No-op if it doesn't exist.
 func (p *ForwardPool) Stop(id string) error {
+	p.stopIf(id, nil)
+	return nil
+}
+
+// stopIf stops the forward with this id; with only not nil just that one, and
+// not another that has taken its id meanwhile.
+func (p *ForwardPool) stopIf(id string, only *activeForward) {
 	p.mu.Lock()
 	af, ok := p.byID[id]
-	if !ok {
+	if !ok || only != nil && af != only {
 		p.mu.Unlock()
-		return nil
+		return
 	}
 	delete(p.byID, id)
 	if set, ok := p.bySess[af.session.ID]; ok {
@@ -680,22 +687,22 @@ func (p *ForwardPool) Stop(id string) error {
 	}
 	close(af.done)
 	af.closeConns()
-	return nil
 }
 
 // StopAllForSession is called when a session terminates so we don't leak
 // listeners pointing at a dead SSH client.
 func (p *ForwardPool) StopAllForSession(sessionID string) {
 	p.mu.Lock()
-	set := p.bySess[sessionID]
-	delete(p.bySess, sessionID)
-	ids := make([]string, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
+	var mine []*activeForward
+	for id := range p.bySess[sessionID] {
+		if af := p.byID[id]; af != nil && af.session.ID == sessionID {
+			mine = append(mine, af)
+		}
 	}
+	delete(p.bySess, sessionID)
 	p.mu.Unlock()
-	for _, id := range ids {
-		_ = p.Stop(id)
+	for _, af := range mine {
+		p.stopIf(af.id, af)
 	}
 }
 

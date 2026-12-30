@@ -1444,6 +1444,8 @@ running transfers combined, turns red for a few seconds if one fails,
 and clears when the last one is done. Downloads an LLM starts (see
 Share with an LLM below) fill the same bar.
 
+One file takes one transfer at a time: a second one into the same file, from any tab, is refused with a message. Start it again when the first is done. A file that gets shorter while it is transferred ends the transfer with an error, and the file at the destination stays as it was.
+
 ---
 
 <a id="vnc-console"></a>
