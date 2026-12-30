@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -86,12 +87,14 @@ func (s *SFTP) connect() (*sftp.Client, error) {
 			return err
 		}
 	}
-	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	idle := &idleConn{Conn: conn, limit: sftpIdle}
+	sshConn, chans, reqs, err := ssh.NewClientConn(idle, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("sftp sync: ssh handshake: %w", err)
 	}
-	_ = conn.SetDeadline(time.Time{})
+	_ = conn.SetDeadline(time.Now().Add(sftpIdle))
+	idle.on.Store(true)
 	cli := ssh.NewClient(sshConn, chans, reqs)
 	sc, err := sftp.NewClient(cli)
 	if err != nil {
@@ -103,19 +106,51 @@ func (s *SFTP) connect() (*sftp.Client, error) {
 	return sc, nil
 }
 
+// sftpIdle ends a connection on which nothing moves: SFTP requests have no
+// timeout of their own, and the app runs one sync at a time.
+var sftpIdle = 60 * time.Second
+
+// idleConn pushes the deadline ahead with every read and write once on is set
+// (the handshake has its own).
+type idleConn struct {
+	net.Conn
+	limit time.Duration
+	on    atomic.Bool
+}
+
+func (c *idleConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.moved(n)
+	return n, err
+}
+
+func (c *idleConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.moved(n)
+	return n, err
+}
+
+func (c *idleConn) moved(n int) {
+	if n > 0 && c.on.Load() {
+		_ = c.Conn.SetDeadline(time.Now().Add(c.limit))
+	}
+}
+
 // Close releases the SSH + SFTP connection. Safe to call more than once.
 func (s *SFTP) Close() {
 	if s.Release != nil {
 		s.Release()
 		s.Release = nil
 	}
-	if s.client != nil {
-		_ = s.client.Close()
-		s.client = nil
-	}
+	// The connection first: closing the client waits for the server to end the
+	// channel, and one that does not would hold the sync for good.
 	if s.ssh != nil {
 		_ = s.ssh.Close()
 		s.ssh = nil
+	}
+	if s.client != nil {
+		_ = s.client.Close()
+		s.client = nil
 	}
 }
 

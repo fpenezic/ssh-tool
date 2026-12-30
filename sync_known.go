@@ -105,35 +105,39 @@ func (a *App) syncOverwritten(transport string, meta *syncer.Meta) (over, own bo
 }
 
 // lookAtRemote settles what an earlier push left open and tells whether another
-// machine's push took the place of the one this machine knows. The profile then
-// counts as edited when that was this machine's own push: a pull has to ask.
-func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.Meta) bool {
+// machine's push took the place of the one this machine knows. When that was this
+// machine's own (own), the profile counts as edited: a pull has to ask.
+func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.Meta) (over, own bool) {
 	if !a.syncPullMu.TryLock() {
 		// A push or a pull is running, which settles and stamps itself.
-		over, _ := a.syncOverwritten(transport, meta)
-		return over
+		return a.syncOverwritten(transport, meta)
 	}
 	defer a.syncPullMu.Unlock()
 	if a.syncKnownAll()[transport].Attempt != nil {
 		// meta may be from before that push ended: look again, now that none runs.
 		now, err := syncer.FetchMeta(dav)
 		if err != nil {
-			return false
+			return false, false
 		}
 		meta = now
 		a.settleAttempt(transport, meta)
 	}
-	over, own := a.syncOverwritten(transport, meta)
+	over, own = a.syncOverwritten(transport, meta)
 	if own {
 		writeSyncStamp(syncRepushPrefix + "overwritten")
 	}
-	return over
+	return over, own
 }
 
-// forgetSyncKnown is for a profile put in place of the one these notes are
-// about: a restored backup may stand at the same generation with other content.
-func (a *App) forgetSyncKnown() {
-	if err := a.localSettingDelete(syncKnownKey); err != nil {
-		log.Printf("sync: %v", err)
+// syncKnownAfterRestore: what is noted about this machine's own pushes is not
+// about the profile a restored backup puts in place, which may stand at the same
+// generation with other content. Which push the remote held at that generation
+// stays true.
+func (a *App) syncKnownAfterRestore() {
+	for transport, k := range a.syncKnownAll() {
+		k.Attempt, k.Pushed = nil, false
+		if err := a.setSyncKnown(transport, k); err != nil {
+			log.Printf("sync: %v", err)
+		}
 	}
 }

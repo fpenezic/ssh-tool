@@ -1,6 +1,9 @@
 package syncer
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -243,5 +246,55 @@ func TestFetchOlderAppsPush(t *testing.T) {
 	r.files[snapshotName] = []byte("x")
 	if meta, blob, err := FetchSnapshot(r); err != nil || meta.Generation != 4 || string(blob) != "x" {
 		t.Fatalf("%+v %q %v", meta, blob, err)
+	}
+}
+
+// scripted runs one of looks before each read of the record; a record that is
+// nil does not answer.
+type scripted struct {
+	*memRemote
+	looks []func()
+}
+
+func (s *scripted) Get(n string) ([]byte, error) {
+	if n == metaName && len(s.looks) > 0 {
+		s.looks[0]()
+		s.looks = s.looks[1:]
+	}
+	if s.files[n] == nil && n == metaName {
+		return nil, errors.New("timeout")
+	}
+	return s.memRemote.Get(n)
+}
+
+func TestCommitNamesTheEnd(t *testing.T) {
+	blob := []byte("mine")
+	sum := sha256.Sum256(blob)
+	mine := &Meta{Generation: 2, Device: "a", SnapshotSHA256: hex.EncodeToString(sum[:])}
+	theirs := []byte(`{"generation":2,"device":"b"}`)
+	own, _ := json.Marshal(mine)
+	base := &Meta{Generation: 1}
+	for _, c := range []struct {
+		name  string
+		looks func(r *memRemote) []func()
+		ok    bool
+	}{
+		{"another record, then no answer, and the record cannot be written again", func(r *memRemote) []func() {
+			return []func(){
+				func() { r.files[metaName] = theirs; r.failPut[metaName] = 9 },
+				func() { r.files[metaName] = nil }, func() {}, func() {}, func() {},
+			}
+		}, false},
+		{"put back, and seen only then", func(r *memRemote) []func() {
+			old := func() { r.files[metaName] = own; r.files[snapshotName] = []byte("before") }
+			return []func(){old, old, old, old, old, old, old, old, old}
+		}, true},
+	} {
+		r := newMemRemote(t)
+		r.files[snapshotName] = blob
+		err := commit(&scripted{r, c.looks(r)}, base, mine, func() error { r.files[snapshotName] = blob; return nil })
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }

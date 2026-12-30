@@ -1,7 +1,9 @@
 package main
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"ssh-tool/internal/store"
 	"ssh-tool/internal/syncer"
@@ -172,7 +174,7 @@ func TestRestoredBackupForgetsPushes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = a.setSyncGeneration(0)
-	a.forgetSyncKnown()
+	a.syncKnownAfterRestore()
 	if st, err := a.SyncStatus(); err != nil || st.State != "remote_ahead" {
 		t.Fatalf("%+v %v", st, err)
 	}
@@ -187,9 +189,51 @@ func TestOverwrittenIsToldWhileBusy(t *testing.T) {
 	if err := a.setSyncKnown("webdav", syncKnown{Generation: 1, Commit: "mine", Pushed: true}); err != nil {
 		t.Fatal(err)
 	}
+	writeSyncStamp(a.syncFingerprint())
 	a.syncPullMu.Lock()
-	defer a.syncPullMu.Unlock()
-	if st, err := a.SyncStatus(); err != nil || st.State != "remote_ahead" {
+	st, err := a.SyncStatus()
+	a.syncPullMu.Unlock()
+	if err != nil || st.State != "remote_ahead" || !st.LocalDirty {
 		t.Fatalf("%+v %v", st, err)
+	}
+	// Decided on before the notice: still not replaced without asking.
+	if res, err := a.SyncPullLive(true, true); err != nil || !res.LocalChanges {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+// Quitting does not wait for a server that stalls. An upload is given up with
+// the remote as it was; a push that is past it gets the time to end.
+func TestQuitPushIsCapped(t *testing.T) {
+	w, c := quitPushWait, quitCommitWait
+	quitPushWait, quitCommitWait = time.Second, 20*time.Second
+	defer func() { quitPushWait, quitCommitWait = w, c }()
+	for stall, landed := range map[string]bool{"snapshot.stb.up": false, "meta.json": true} {
+		release := make(chan struct{})
+		a := profileAt(t, t.TempDir(), davServerWith(t, func(name string) bool {
+			if strings.HasPrefix(name, stall) {
+				select {
+				case <-release:
+				case <-time.After(3 * time.Second):
+				}
+			}
+			return true
+		}))
+		if err := a.db.SetSetting("sync_auto", "1"); err != nil {
+			t.Fatal(err)
+		}
+		addConn(t, a, "one")
+		start := time.Now()
+		a.syncFlushOnQuit()
+		if took := time.Since(start); landed != (took > 2500*time.Millisecond) {
+			t.Errorf("%s: waited %s", stall, took)
+		}
+		close(release)
+		a.syncPullMu.Lock() // the push that was left behind has ended
+		a.syncPullMu.Unlock()
+		st, err := a.SyncStatus()
+		if want := map[bool]string{true: "in_sync", false: "empty"}[landed]; err != nil || st.State != want || st.LocalDirty == landed {
+			t.Errorf("%s: %+v %v", stall, st, err)
+		}
 	}
 }

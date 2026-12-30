@@ -622,7 +622,7 @@ func (a *App) initialise() {
 	a.db = db
 	a.vault = vault
 	if appliedRestore {
-		a.forgetSyncKnown()
+		a.syncKnownAfterRestore()
 	}
 	if appliedRestore && !strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
 		// Mark the just-applied profile as the synced baseline so the
@@ -3514,10 +3514,10 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 		return nil, err
 	}
 	a.noteRemoteMeta(meta)
-	over := a.lookAtRemote(dav, cfg.Transport, meta)
+	over, own := a.lookAtRemote(dav, cfg.Transport, meta)
 	res := &SyncStatusResult{
 		LocalGeneration: a.syncGenerationFor(cfg.Transport),
-		LocalDirty:      a.syncDirty(),
+		LocalDirty:      own || a.syncDirty(),
 	}
 	res.RemoteGeneration = meta.Generation
 	res.RemoteDevice = meta.Device
@@ -3550,12 +3550,13 @@ func (a *App) syncPush(ctx context.Context, force bool) (*syncer.PushResult, err
 	// generation, the stamp and the upload's name.
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
-	return a.syncPushLocked(ctx, force, "")
+	return a.syncPushLocked(ctx, force, "", nil)
 }
 
 // syncPushLocked: call with syncPullMu held. trigger names what caused it in the
-// audit log ("" for a push as such).
-func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string) (*syncer.PushResult, error) {
+// audit log ("" for a push as such). goLive (optional) is asked right before the
+// remote changes; an error ends the push there, with the remote as it was.
+func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string, goLive func() error) (*syncer.PushResult, error) {
 	cfg := a.SyncConfigGet() // another transport can be selected while this runs
 	dav, phrase, err := a.syncClientFor(ctx, cfg)
 	if err != nil {
@@ -3589,6 +3590,11 @@ func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string) (*
 			return a.setSyncGenerationFor(cfg.Transport, gen)
 		},
 		BeforeCommit: func(commit string) error {
+			if goLive != nil {
+				if err := goLive(); err != nil {
+					return err
+				}
+			}
 			record.Attempt.Commit = commit
 			return a.setSyncKnown(cfg.Transport, record)
 		},
@@ -3652,7 +3658,8 @@ func (a *App) SyncAutoApplySet(enabled bool) error {
 func (a *App) SyncPull() (*syncer.PullResult, error) {
 	a.syncPullMu.Lock()
 	defer a.syncPullMu.Unlock()
-	dav, phrase, err := a.syncClient()
+	cfg := a.SyncConfigGet()
+	dav, phrase, err := a.syncClientFor(askedNow(context.Background()), cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -3662,6 +3669,9 @@ func (a *App) SyncPull() (*syncer.PullResult, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if err := a.setSyncKnown(cfg.Transport, syncKnown{Generation: res.Generation, Commit: res.Commit}); err != nil {
+		log.Printf("sync: the pull is staged, but could not be noted: %v", err)
 	}
 	a.recordAudit("sync.pull", "", map[string]string{
 		"generation": strconv.FormatInt(res.Generation, 10),
@@ -3764,6 +3774,10 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 	// credential saved meanwhile waits, and is an edit to push.
 	pairDone := creds.HoldPair()
 	defer pairDone()
+	_, own := a.syncOverwritten(cfg.Transport, meta)
+	if own {
+		writeSyncStamp(syncRepushPrefix + "overwritten")
+	}
 	if onlyIfClean && a.syncDirty() {
 		a.catRT().apply.Unlock()
 		return &SyncPullLiveResult{Generation: meta.Generation, Device: meta.Device, UpdatedAt: meta.UpdatedAt, LocalChanges: true}, nil
