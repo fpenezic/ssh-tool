@@ -124,6 +124,8 @@ func (a *App) unregisterPrompt(id string) {
 	a.pendingAuthPromptsMu.Unlock()
 }
 
+var errPromptCancelled = errors.New("cancelled by user")
+
 // waitPrompt blocks for the frontend reply, the app shutting down, the
 // connect attempt being cancelled (ctx), or the timeout. All but the first
 // abort the connect; a prompt given up on is taken off the screen.
@@ -134,7 +136,7 @@ func (a *App) waitPrompt(ctx context.Context, id string, ch chan authPromptReply
 	select {
 	case r := <-ch:
 		if r.cancelled {
-			return r, fmt.Errorf("cancelled by user")
+			return r, errPromptCancelled
 		}
 		return r, nil
 	case <-a.ctx.Done():

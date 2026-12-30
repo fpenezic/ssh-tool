@@ -3,6 +3,9 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"ssh-tool/internal/creds"
@@ -71,5 +74,65 @@ func TestShellRouteFollowsLogins(t *testing.T) {
 		if got := key(s.id) != before; got != s.changes {
 			t.Errorf("%s: signs in anew %v, want %v", s.what, got, s.changes)
 		}
+	}
+}
+
+// git@ on a server's own address keeps to the user's ssh, unless the server is
+// set up here for git too or was switched on for the local shell.
+func TestShellOwnGit(t *testing.T) {
+	a := promptTestApp(t)
+	fail := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes, git, ops := true, "git", "ops"
+	cred, err := a.db.CreateCredential(store.NewCredential{Name: "deploy", Kind: store.CredKey, StorageMode: store.StorageManaged, DefaultUsername: &git})
+	fail(err)
+	folder := func(name string, s store.InheritableSettings, hosts ...string) {
+		f, err := a.db.CreateFolder(store.NewFolder{Name: name, Settings: s})
+		fail(err)
+		fail(a.db.CreateDynamicFolder(store.DynamicFolder{FolderID: f.ID, Provider: "proxmox"}))
+		var es []store.DynamicEntry
+		for _, h := range hosts {
+			es = append(es, store.DynamicEntry{ID: "id-" + h, ExternalID: h, Name: h, Hostname: h})
+		}
+		fail(a.db.ReplaceDynamicEntries(f.ID, es))
+	}
+	folder("vms", store.InheritableSettings{Username: &ops}, "vm.example.com")
+	folder("on", store.InheritableSettings{ShellSSH: &yes}, "vm-on.example.com")
+	folder("as git", store.InheritableSettings{Username: &git}, "vm-git.example.com")
+	conn := func(name, address string, s store.InheritableSettings) {
+		_, err := a.db.CreateConnection(store.NewConnection{Name: name, Hostname: address, Overrides: s})
+		fail(err)
+	}
+	conn("Own.example.com", "own.example.com", store.InheritableSettings{})
+	conn("forge", "forge.example.com", store.InheritableSettings{})
+	conn("on.example.com", "on.example.com", store.InheritableSettings{ShellSSH: &yes})
+	conn("cred.example.com", "cred.example.com", store.InheritableSettings{AuthRef: &cred.ID})
+	es, err := (*shellBackend)(a).entries()
+	fail(err)
+	got := map[string]bool{}
+	for _, e := range es {
+		got[e.Name] = e.OwnGit
+	}
+	for name, want := range map[string]bool{"vm.example.com": true, "vm-on.example.com": false, "vm-git.example.com": false,
+		"Own.example.com": true, "forge": false, "on.example.com": false, "cred.example.com": false} {
+		if g, ok := got[name]; !ok || g != want {
+			t.Errorf("%s: %v (listed %v), want %v", name, g, ok, want)
+		}
+	}
+}
+
+func TestKeysAdvice(t *testing.T) {
+	const advice = "keys in ~/.ssh"
+	for _, err := range []error{fmt.Errorf("ssh handshake: %w", errPromptCancelled), errors.New("ssh: unable to authenticate, attempted methods [none publickey]")} {
+		if got := withKeysAdvice(err); !strings.Contains(got.Error(), advice) || !errors.Is(got, err) {
+			t.Errorf("%v", got)
+		}
+	}
+	if err := errors.New("i/o timeout"); withKeysAdvice(err) != err {
+		t.Error("advice for a server that did not answer")
 	}
 }

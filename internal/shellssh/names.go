@@ -24,6 +24,10 @@ type Entry struct {
 	Given        bool
 	GivenFolders int
 	Address      string
+	// OwnGit: git@<Address> is not for the app. A git server knows the user by
+	// a key on this computer, while the login here is that of the machine.
+	// Only for the address itself: any other name is known to nobody else.
+	OwnGit bool
 	// Why it is left out of the local shell; "" for one that may be used.
 	// Goes after its name: "app1 <Why>".
 	Why string
@@ -47,6 +51,7 @@ type names struct {
 	entries  map[string]Entry
 	patterns []string          // the same for the config, sorted
 	out      map[string]string // names that are left out, with the reason
+	ownGit   []string          // patterns that git@ does not go to the app with, sorted
 	kept     map[string]bool   // the names of left out entries: no given one gets them
 }
 
@@ -228,6 +233,14 @@ func buildNames(all []Entry) *names {
 		}
 	}
 	sort.Strings(n.patterns)
+	for _, p := range n.patterns {
+		if !slices.ContainsFunc(n.ids[p], func(id string) bool {
+			e := n.entries[id]
+			return !e.OwnGit || !strings.EqualFold(p, e.Address)
+		}) {
+			n.ownGit = append(n.ownGit, p)
+		}
+	}
 	return n
 }
 
@@ -289,6 +302,9 @@ func (n *names) unique(e Entry) string {
 	return full + "   (another one has the same name in the same folder: rename one)"
 }
 
+// gitUser is who git servers have everybody sign in as.
+const gitUser = "git"
+
 // lineMax keeps a line of the config within what OpenSSH up to 7.7 reads (4096
 // bytes), which Windows Server 2019 has.
 const lineMax = 3500
@@ -343,16 +359,18 @@ func NameFor(entries []Entry, id string) string {
 // "None of these names" is one line in ssh. With part it is spread over files
 // that include each other: part(n) is the path of the n-th, and more holds
 // their content. nil leaves it on one line.
-func configFor(patterns []string, proxy, knownHosts string, includes []string, part func(int) string) (conf string, more []string) {
+//
+// ownGit are those of the patterns that are left to the user's config when the
+// user typed is git.
+func configFor(patterns, ownGit []string, proxy, knownHosts string, includes []string, part func(int) string) (conf string, more []string) {
 	const deepest = 14 // ssh follows 16
 	var b strings.Builder
 	b.WriteString("# Written by ssh-tool for its local shell. Changes here are lost.\n")
-	parts := lines(patterns)
-	for _, names := range parts {
+	ours := func(names []string, user string) {
 		if len(names) == 0 {
-			break
+			return
 		}
-		b.WriteString("Match originalhost " + strings.Join(names, ",") + "\n")
+		b.WriteString("Match originalhost " + strings.Join(names, ",") + user + "\n")
 		b.WriteString("  ProxyCommand " + proxy + " %h %p\n")
 		b.WriteString("  Port " + strconv.Itoa(defaultPort) + "\n")
 		b.WriteString("  User " + defaultUser + "\n")
@@ -366,6 +384,21 @@ func configFor(patterns []string, proxy, knownHosts string, includes []string, p
 		}
 		b.WriteString("  PubkeyAuthentication no\n  PasswordAuthentication no\n")
 	}
+	for _, names := range lines(slices.DeleteFunc(slices.Clone(patterns), func(p string) bool { return slices.Contains(ownGit, p) })) {
+		ours(names, "")
+	}
+	for _, names := range lines(ownGit) {
+		ours(names, " user *,!"+gitUser)
+	}
+	for _, names := range lines(ownGit) {
+		if len(names) > 0 {
+			b.WriteString("Match originalhost " + strings.Join(names, ",") + " user " + gitUser + "\n")
+			for _, i := range includes {
+				b.WriteString("  Include " + quote(i) + "\n")
+			}
+		}
+	}
+	parts := lines(patterns)
 	if part == nil || len(parts) > deepest {
 		parts = [][]string{patterns}
 	}
