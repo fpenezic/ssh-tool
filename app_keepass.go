@@ -161,10 +161,11 @@ func (a *App) initKeepass() {
 		if ref == nil {
 			return "", false, nil
 		}
-		secret, _, err := a.keepass.Resolve(*ref)
+		secret, fresh, err := a.keepass.Resolve(*ref)
 		if err != nil {
 			return "", true, err
 		}
+		a.noteOldCopy(cred, string(fresh))
 		return secret, true, nil
 	}
 }

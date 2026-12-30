@@ -14,6 +14,10 @@ type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 // WithTx runs fn inside a single transaction, committing on nil error and
 // rolling back on any error (or panic). Used by the LLM plan-commit path so a
 // batch of folder/connection/forward inserts is all-or-nothing: any failure

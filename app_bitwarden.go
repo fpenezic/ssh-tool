@@ -68,10 +68,11 @@ func (a *App) initBitwarden() {
 		if ref == nil {
 			return "", false, nil
 		}
-		secret, _, err := a.bitwarden.ResolveCtx(ctx, *ref)
+		secret, fresh, err := a.bitwarden.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", true, err
 		}
+		a.noteOldCopy(cred, string(fresh))
 		return secret, true, nil
 	}
 }

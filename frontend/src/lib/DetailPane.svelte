@@ -1075,6 +1075,20 @@
   // ----- Connection editing -----
 
   let resolved = $state<ResolvedSettings | null>(null);
+  // Answers can come in another order than they were asked for: only the last
+  // one asked for counts, or the header shows another connection's login.
+  let resolveSeq = 0;
+  async function resolveNow(id: string) {
+    const seq = ++resolveSeq;
+    try {
+      const r = await api.connectionsResolve(id);
+      if (seq !== resolveSeq) return;
+      resolved = r;
+      resolveErr = null;
+    } catch (e) {
+      if (seq === resolveSeq) resolveErr = String(e);
+    }
+  }
 
   // This connection's tunnel, when it is a tunnel-only connection; the
   // header then offers Start / Stop tunnel ahead of Open terminal.
@@ -1790,7 +1804,7 @@
       if (draftConnSent && conn.id === draftConnId && draftEpoch === draftConnEpoch) return;
       resolved = null;
       resolveErr = null;
-      api.connectionsResolve(conn.id).then((r) => (resolved = r)).catch((e) => (resolveErr = String(e)));
+      void resolveNow(conn.id);
       // A tree reload (sync, a refresh) hands in a new object for the same
       // connection: edits in progress stay. Discard bumps draftEpoch.
       const base = draftConnMergeBase ?? draftConnOrig;
@@ -1850,6 +1864,7 @@
       // (a sync brought a new revision), so a save is measured against it.
       if (recordMode && !keep) untrack(retakeRecordBaseIfClean);
     } else {
+      resolveSeq++;
       resolved = null;
       editing = null;
     }
@@ -2048,7 +2063,7 @@
       saveError = null;
       await tree.load();
       if (conn) {
-        resolved = await api.connectionsResolve(conn.id);
+        await resolveNow(conn.id);
       }
       await loadCatRec();
       if (!passwordsFollow) showSaved();

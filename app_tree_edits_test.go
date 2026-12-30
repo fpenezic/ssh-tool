@@ -1,0 +1,82 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"ssh-tool/internal/inventory"
+	"ssh-tool/internal/store"
+)
+
+// A converted host keeps its forwards, with bookmarks, and its launchers, and
+// nothing of them stays behind where no list shows it.
+func TestConvertKeepsForwardsAndSessions(t *testing.T) {
+	a := newDbTestApp(t)
+	a.inventory = inventory.NewManager(a.db, nil, nil)
+	path := filepath.Join(t.TempDir(), "team")
+	if err := os.WriteFile(path, []byte("Host web\n  HostName web.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh", Provider: "ssh_config", Config: map[string]any{"path": path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DynamicFolderRefreshNow(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.db.ListDynamicEntries(f.ID)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	host, port := "localhost", uint16(8080)
+	dyn := "dyn:" + entries[0].ID
+	pf, err := a.db.CreatePortForward(store.NewPortForward{ConnectionID: dyn, Kind: "local", RemoteHost: &host, RemotePort: &port, AutoStart: true, Description: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.SetPortForwardBookmarks(pf.ID, []store.ProxyBookmark{{Name: "admin", URL: "http://127.0.0.1:{port}/admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.CreateTerminalSessionWith(dyn, store.TerminalSessionInput{Name: "logs"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	conns, err := a.db.ListConnections(&f.ID)
+	if err != nil || len(conns) != 1 {
+		t.Fatal(conns, err)
+	}
+	fs, err := a.db.ListPortForwards(conns[0].ID)
+	if err != nil || len(fs) != 1 || !fs[0].AutoStart || fs[0].Description != "web" || len(fs[0].Bookmarks) != 1 || fs[0].Bookmarks[0].Name != "admin" {
+		t.Errorf("forwards %+v %v", fs, err)
+	}
+	ss, err := a.db.ListTerminalSessions(conns[0].ID)
+	if err != nil || len(ss) != 1 || ss[0].Name != "logs" {
+		t.Errorf("sessions %+v %v", ss, err)
+	}
+	for _, tab := range []string{"dynamic_entry_forwards", "dynamic_entry_sessions"} {
+		var n int
+		if err := a.db.Conn().QueryRow(`SELECT COUNT(*) FROM ` + tab).Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s: %d left, %v", tab, n, err)
+		}
+	}
+}
+
+// One notice for a login that reads more than one thing from an old copy, none
+// for a fresh one.
+func TestOldCopyNotice(t *testing.T) {
+	was := oldCopyNotice
+	defer func() { oldCopyNotice = was }()
+	var said []string
+	oldCopyNotice = func(_ *App, m string) { said = append(said, m) }
+	a := &App{}
+	c := &store.CredentialRef{ID: "c", Name: "db admin", Config: map[string]any{"keepass_ref": map[string]any{"db_id": "d", "entry_uuid": "e", "field": "password"}}}
+	a.noteOldCopy(c, "cached")
+	a.noteOldCopy(c, "stale")
+	a.noteOldCopy(c, "stale")
+	if len(said) != 1 || said[0] != "db admin: the KeePass database cannot be reached, the last copy read is used." {
+		t.Errorf("%q", said)
+	}
+}

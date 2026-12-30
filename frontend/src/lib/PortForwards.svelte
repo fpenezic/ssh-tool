@@ -19,7 +19,7 @@
   import { toast } from "./toast.svelte";
   import { copyText } from "./clipboard";
   import { IconGlobe, IconBookmark, IconUsers, IconAlertTriangle } from "./iconMap";
-  import { browseHost, sharedBookmarks, withPortPlaceholder } from "./forwardBookmarks";
+  import { browseHost, replaceBookmark, sharedBookmarks, withPortPlaceholder } from "./forwardBookmarks";
   import { treeBookmarks, connectOwner } from "./treeBookmarks.svelte";
   import { errMsg } from "./connectErrors";
   import { connectionActions } from "./connectionActions.svelte";
@@ -650,6 +650,8 @@
   // at that index; the same form markup + state is reused for both.
   let addBookmarkFor = $state<string | null>(null);
   let editBmIndex = $state<number | null>(null);
+  // The bookmark as it was when its form was opened.
+  let editBmWas: ProxyBookmark | null = null;
   let newBmName = $state("");
   let newBmUrl = $state("");
   let newBmInTree = $state(false);
@@ -694,6 +696,7 @@
     if (bmDirty && !(await confirmLeave(["tab"]))) return;
     addBookmarkFor = spec.id;
     editBmIndex = index;
+    editBmWas = bm;
     newBmName = bm.name;
     newBmUrl = bm.url;
     newBmInTree = !!bm.in_tree;
@@ -716,10 +719,13 @@
     const entry: ProxyBookmark = { name: newBmName.trim(), url: newBmUrl.trim() };
     if (newBmInTree) entry.in_tree = true;
     // Edit replaces in place; add appends.
-    const updated: ProxyBookmark[] =
-      editBmIndex !== null
-        ? existing.map((bm, i) => (i === editBmIndex ? entry : bm))
-        : [...existing, entry];
+    const updated = editBmIndex !== null && editBmWas
+      ? replaceBookmark(existing, editBmIndex, editBmWas, entry)
+      : [...existing, entry];
+    if (!updated) {
+      err = "This bookmark was changed or removed meanwhile, nothing was saved.";
+      return false;
+    }
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
       addBookmarkFor = null;
@@ -747,7 +753,14 @@
   }
 
   async function removeBookmark(spec: PortForward, index: number) {
+    const gone = (spec.bookmarks ?? [])[index];
     const updated = (spec.bookmarks ?? []).filter((_, i) => i !== index);
+    // The one that is open for editing goes with its form.
+    if (addBookmarkFor === spec.id && editBmIndex !== null && gone && editBmWas?.name === gone.name && editBmWas.url === gone.url) {
+      if (bmSaving) return;
+      addBookmarkFor = null;
+      editBmIndex = null;
+    }
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
       await reload();
