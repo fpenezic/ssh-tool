@@ -74,7 +74,8 @@ func TestTransfersRefuseASecondWriter(t *testing.T) {
 
 // Another server's file of the same name is another file.
 func TestTransfersToTwoServersDoNotBlockEachOther(t *testing.T) {
-	if remoteFile("a", "/f") == remoteFile("b", "/f") || localFile("/f") == remoteFile("a", "/f") {
+	cli := sftpOverLatency(t, 0).sftp.client
+	if remoteFile(cli, "a", "/f") == remoteFile(cli, "b", "/f") || localFile("/f") == remoteFile(cli, "a", "/f") {
 		t.Error("two files under one name")
 	}
 }
@@ -166,5 +167,8 @@ func TestUploadThroughALinkedFolder(t *testing.T) {
 	}
 	if second == nil || !strings.Contains(second.Error(), "another transfer") {
 		t.Errorf("through the link: %v", second)
+	}
+	if x, y := remoteFile(a, "srv", filepath.Join(dir, "x")), remoteFile(b, "srv", filepath.Join(link, "x")); x != y {
+		t.Errorf("one file under two names: %q %q", x, y)
 	}
 }

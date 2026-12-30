@@ -65,6 +65,11 @@ func (a *App) forwardErr(err error, selfID string) error {
 // reach the log, so it goes out as a notice too.
 func (a *App) startForwardFor(sess *sshlayer.Session, spec *store.PortForward, background bool) (*sshlayer.ForwardStatus, error) {
 	st, err := startForward(a.forwards, sess, spec)
+	if background && errors.Is(err, sshlayer.ErrForwardStarting) {
+		// Nobody would try again, and the connect must not wait for it.
+		go a.startForwardLater(sess, *spec)
+		return nil, err
+	}
 	if err != nil {
 		err = a.forwardErr(err, spec.ID)
 		if background {
@@ -77,6 +82,27 @@ func (a *App) startForwardFor(sess *sshlayer.Session, spec *store.PortForward, b
 		a.forwardNotice("info", fmt.Sprintf("Tunnel %s: port %d was taken, now on %d", a.specLabel(spec), st.MovedFrom, st.LocalPort))
 	}
 	return st, nil
+}
+
+// startForwardLater goes on with a start that waits for another session's, until
+// that one is through or this session ends.
+func (a *App) startForwardLater(sess *sshlayer.Session, spec store.PortForward) {
+	err := sshlayer.ErrForwardStarting
+	for errors.Is(err, sshlayer.ErrForwardStarting) {
+		if sess.Ended() {
+			return
+		}
+		_, err = startForward(a.forwards, sess, &spec)
+	}
+	if sess.Ended() {
+		return
+	}
+	if err != nil {
+		err = a.forwardErr(err, spec.ID)
+		log.Printf("forward %s did not start: %v", spec.ID, err)
+		a.forwardNotice("err", fmt.Sprintf("Tunnel %s did not start: %v", a.specLabel(&spec), err))
+	}
+	a.tunnelForwardStarted(spec.ConnectionID, spec.ID, sess.ID, err)
 }
 
 type forwardNoticePayload struct {

@@ -216,7 +216,7 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 	case <-sess.closed:
 		return nil, nil, errors.New("the session has ended")
 	case <-time.After(startWait):
-		return nil, nil, errors.New("another session is starting this forward, and its server does not answer")
+		return nil, nil, ErrForwardStarting
 	}
 	done = func() { <-m }
 	p.mu.Lock()
@@ -231,6 +231,9 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 	}
 	return nil, done, nil
 }
+
+// ErrForwardStarting: another session has been starting this forward for a while.
+var ErrForwardStarting = errors.New("another session is starting this forward, and its server does not answer")
 
 // startWait is how long a start waits for another one of the same forward.
 var startWait = 5 * time.Second
