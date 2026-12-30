@@ -15,6 +15,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"ssh-tool/internal/updater"
@@ -121,17 +122,13 @@ func platformPreflight() bool {
 	// The relaunch child is the one exception: handing off to the dying
 	// listener of the instance it replaces is exactly the race that env var
 	// exists to avoid, so it waits for the profile instead.
-	wait := 20 * time.Second
-	if relaunched {
-		wait = 2 * time.Minute // the parent pushes (quitPushWait, quitCommitWait) and closes its sessions first
-	}
 	mine, err := claimProfile(profileLockPath(), func() bool {
 		// The one that started us may still be on its way out, port and all.
 		if relaunched && readInstanceLockPort() == parentPort {
 			return false
 		}
 		return trySendToRunning(os.Args[1:])
-	}, wait, 200*time.Millisecond)
+	}, func() time.Duration { return startWait(relaunched) }, 200*time.Millisecond)
 	if err != nil {
 		refuseStart(err)
 	}
@@ -549,9 +546,10 @@ func configurePlatform(app *application.App, appInst *App) func() {
 		log.Printf("single-instance: %v (continuing without)", err)
 		return stopTheme
 	}
+	appInst.stopInstance = sync.OnceFunc(stopInstance)
 	return func() {
 		stopTheme()
-		stopInstance()
+		appInst.stopInstance()
 	}
 }
 

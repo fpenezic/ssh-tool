@@ -1814,6 +1814,11 @@ func (a *App) quitSteps() {
 	if !a.quitDone.CompareAndSwap(false, true) {
 		return
 	}
+	// An app started from here on waits for this one to end, rather than hand
+	// over to a window that is about to go.
+	if a.stopInstance != nil {
+		a.stopInstance()
+	}
 	start := time.Now()
 	quitTimed("sync flush", a.syncFlushOnQuit)
 	quitTimed("tunnels", a.stopTunnelsOnQuit)
