@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"ssh-tool/internal/backup"
@@ -385,7 +387,7 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.noteRemoteMeta(meta)
-	over := a.lookAtRemote(dav, cfg.Transport, meta)
+	over, own := a.lookAtRemote(dav, cfg.Transport, meta)
 	if meta.Generation <= a.syncGenerationFor(cfg.Transport) && !over {
 		return
 	}
@@ -403,7 +405,7 @@ func (a *App) autoSyncRemoteCheck() {
 	// the profile out from under an open editor. Falls through to the
 	// normal notification - if the UI isn't idle, the pill/toast still
 	// lets the user pull manually.
-	autoApply := a.syncAutoApplyEnabled() && !a.syncDirty()
+	autoApply := a.syncAutoApplyEnabled() && !own && !a.syncDirty()
 	EventsEmit("sync_remote_ahead", map[string]any{
 		"generation": meta.Generation,
 		"device":     meta.Device,
@@ -413,8 +415,13 @@ func (a *App) autoSyncRemoteCheck() {
 }
 
 // quitPushWait caps the push at quit: a server that stalls must not hold the
-// app open. One that is cut off here is settled at the next start.
-const quitPushWait = 30 * time.Second
+// app open. It ends the upload; once the remote changes, the push may take
+// quitCommitWait more, as one cut off there leaves nothing the other machines
+// can pull until the next start here.
+var (
+	quitPushWait   = 30 * time.Second
+	quitCommitWait = 60 * time.Second
+)
 
 // syncFlushOnQuit pushes a dirty profile on the way out, best-effort
 // with a hard cap so a dead network can't hold the quit hostage.
@@ -434,10 +441,17 @@ func (a *App) syncFlushOnQuit() {
 		return
 	}
 	done := make(chan struct{})
+	var began atomic.Bool // set by whichever comes first, the last step or the cap
+	goLive := func() error {
+		if !began.CompareAndSwap(false, true) {
+			return errors.New("the app is closing")
+		}
+		return nil
+	}
 	go func() {
 		defer close(done)
 		defer a.syncPullMu.Unlock()
-		res, err := a.syncPushLocked(withBackgroundStart(context.Background()), false, "quit")
+		res, err := a.syncPushLocked(withBackgroundStart(context.Background()), false, "quit", goLive)
 		if err != nil {
 			log.Printf("sync flush on quit: %v", err)
 			return
@@ -446,9 +460,17 @@ func (a *App) syncFlushOnQuit() {
 	}()
 	select {
 	case <-done:
+		return
 	case <-time.After(quitPushWait):
-		log.Printf("sync flush on quit: no answer in %s, left for the next start", quitPushWait)
 	}
+	if !began.CompareAndSwap(false, true) {
+		select {
+		case <-done:
+			return
+		case <-time.After(quitCommitWait):
+		}
+	}
+	log.Printf("sync flush on quit: took too long, left for the next start")
 }
 
 // fingerprintChanges names the fingerprint segments that differ between

@@ -263,36 +263,42 @@ func commit(dav Transport, base, meta *Meta, again func() error) error {
 	if err != nil {
 		return err
 	}
-	var perr error
-	written := false
+	inPlace := true // the snapshot, as far as this push knows
 	for try := 1; ; try++ {
-		if perr = dav.Put(metaName, raw); perr == nil {
-			written = true
+		perr := dav.Put(metaName, raw)
+		state := lookAt(dav, base, meta)
+		repaired := state == pushNoSnapshot
+		if repaired {
+			aerr := again()
+			inPlace = aerr == nil
+			perr = errors.Join(perr, aerr)
+			state = lookAt(dav, base, meta)
 		}
-		for looked := false; ; looked = true {
-			switch lookAt(dav, base, meta) {
-			case pushDone:
-				return nil // also when the answer to the PUT got lost
-			case pushGone:
-				return fmt.Errorf("another machine pushed at the same time - pull first, or force-push to overwrite: %w", ErrGenerationConflict)
-			case pushNoSnapshot:
-				perr = again()
-			case pushUnknown:
-				if written && perr == nil {
-					return nil // in place as far as this machine can tell
-				}
-			}
-			if looked {
-				break
-			}
-			// What another machine did during the wait counts too.
-			time.Sleep(commitRetryWait)
-		}
-		if try == commitTries {
+		switch {
+		case state == pushDone:
+			return nil // also when the answer to the PUT got lost
+		case state == pushGone:
+			return errPushGone
+		case state == pushUnknown && perr == nil && inPlace && !repaired:
+			return nil // written, and nothing says otherwise
+		case state == pushNoSnapshot && inPlace && try == commitTries:
+			return nil // put back each time; the storage still shows the one before
+		case state == pushNoRecord && try == commitTries:
+			// Whoever wrote that record a moment ago brings its snapshot back.
+			return errPushGone
+		case try == commitTries:
 			if perr == nil {
-				perr = errors.New("other machines keep pushing at the same time")
+				perr = errors.New("the snapshot could not be put in place")
 			}
 			return fmt.Errorf("commit meta: %w", perr)
+		}
+		time.Sleep(commitRetryWait)
+		// Not over a push that another machine finished during the wait.
+		switch lookAt(dav, base, meta) {
+		case pushDone:
+			return nil
+		case pushGone:
+			return errPushGone
 		}
 	}
 }
@@ -394,6 +400,8 @@ func FetchSnapshot(dav Transport) (*Meta, []byte, error) {
 // ErrGenerationConflict: the remote moved on since this machine last saw
 // it; a plain push is refused.
 var ErrGenerationConflict = errors.New("generation conflict")
+
+var errPushGone = fmt.Errorf("another machine pushed at the same time - pull first, or force-push to overwrite: %w", ErrGenerationConflict)
 
 // IsGenerationConflict reports whether a push failed only because the
 // remote moved on.

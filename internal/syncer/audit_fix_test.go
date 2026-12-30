@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -59,7 +60,6 @@ func TestAuthorizeStateBeforeError(t *testing.T) {
 		t.Fatalf("want the real denial, got %v", err)
 	}
 }
-
 
 // A server that accepts TCP and never speaks SSH fails the connect within
 // the timeout instead of hanging it.
@@ -133,6 +133,67 @@ func TestSFTPHostKeyPromptOutlastsTimeout(t *testing.T) {
 	// the handshake got past the slow host-key check.
 	if err != nil && strings.Contains(err.Error(), "handshake") {
 		t.Fatalf("handshake cut off by the timeout: %v", err)
+	}
+}
+
+// A server that goes silent after the login, and one that never ends the
+// channel, hold neither a request nor Close for good.
+func TestSFTPSilentServer(t *testing.T) {
+	prev := sftpIdle
+	sftpIdle = 300 * time.Millisecond
+	defer func() { sftpIdle = prev }()
+	for _, answers := range []bool{false, true} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		key, err := ssh.ParsePrivateKey(testHostKeyPEM(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := &ssh.ServerConfig{NoClientAuth: true}
+		cfg.AddHostKey(key)
+		dir := t.TempDir()
+		go func() {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, chans, reqs, err := ssh.NewServerConn(c, cfg)
+			if err != nil {
+				return
+			}
+			go ssh.DiscardRequests(reqs)
+			for nc := range chans {
+				ch, in, _ := nc.Accept()
+				go func() {
+					for r := range in {
+						_ = r.Reply(true, nil)
+					}
+				}()
+				if answers {
+					srv, _ := sftp.NewServer(ch)
+					go func() { _ = srv.Serve() }()
+				}
+			}
+		}()
+		s := &SFTP{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, User: "u", Dir: dir,
+			HostKey: ssh.InsecureIgnoreHostKey()}
+		done := make(chan error, 1)
+		go func() {
+			err := s.Put("x", []byte("y"))
+			s.Close()
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if (err == nil) != answers {
+				t.Errorf("answers %v: %v", answers, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("answers %v: still waiting", answers)
+		}
 	}
 }
 
