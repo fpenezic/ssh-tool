@@ -250,6 +250,7 @@ func TestGDriveClearsDuplicates(t *testing.T) {
 	for _, move := range []bool{false, true} {
 		type file struct{ id, name, data string } // by time of creation; the second is the last written
 		files := []file{{"old", "snapshot.stb", "a"}, {"new", "snapshot.stb", "b"}, {"up", "up", "c"}}
+		clear := false
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := strings.TrimPrefix(r.URL.Path, "/files/")
 			at := -1
@@ -279,6 +280,10 @@ func TestGDriveClearsDuplicates(t *testing.T) {
 				} else {
 					files[at].name = "snapshot.stb"
 				}
+			case r.Method == http.MethodGet && clear:
+				clear = false // cleared up by another machine meanwhile
+				files = append(files[:at:at], files[at+1:]...)
+				w.WriteHeader(404)
 			case r.Method == http.MethodGet:
 				io.WriteString(w, files[at].data)
 			}
@@ -304,6 +309,10 @@ func TestGDriveClearsDuplicates(t *testing.T) {
 		}
 		if got, err := g.Get("snapshot.stb"); left != 1 || string(got) != "c" || err != nil {
 			t.Errorf("move %v: %d files left, %q %v", move, left, got, err)
+		}
+		files, clear = append(files, file{"more", "snapshot.stb", "d"}), true
+		if got, err := g.Get("snapshot.stb"); string(got) != "c" || err != nil {
+			t.Errorf("next to a clean-up: %q %v", got, err)
 		}
 		srv.Close()
 	}

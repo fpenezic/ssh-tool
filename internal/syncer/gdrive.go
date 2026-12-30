@@ -17,6 +17,7 @@ package syncer
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -174,6 +175,22 @@ func (g *GoogleDrive) EnsureDir() error { return nil }
 // Get downloads a file by resolving its id then fetching alt=media. A missing
 // name maps to ErrNotFound (parity with the other transports).
 func (g *GoogleDrive) Get(name string) ([]byte, error) {
+	b, err := g.get(name)
+	if errors.Is(err, errListedGone) {
+		// Another machine cleared up a second file of that name just now.
+		b, err = g.get(name)
+	}
+	if errors.Is(err, errListedGone) {
+		return nil, fmt.Errorf("gdrive download %s: %w", name, err)
+	}
+	return b, err
+}
+
+// errListedGone: a file that was just listed is not there any more. Not
+// ErrNotFound, which says that nothing was ever synced.
+var errListedGone = errors.New("the file was replaced while it was read")
+
+func (g *GoogleDrive) get(name string) ([]byte, error) {
 	id, err := g.resolveID(name)
 	if err != nil {
 		return nil, err
@@ -195,7 +212,7 @@ func (g *GoogleDrive) Get(name string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
+		return nil, errListedGone
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return io.ReadAll(resp.Body)
@@ -209,16 +226,12 @@ func (g *GoogleDrive) Get(name string) ([]byte, error) {
 // appDataFolder parent.
 func (g *GoogleDrive) Put(name string, data []byte) error {
 	// Kept is the oldest, an order no write changes: two machines clearing up
-	// at once keep the same file. The others are written first, so whichever a
-	// reader takes until they are gone holds this content.
+	// at once keep the same file. Written now, it is also the one a read takes.
 	ids, err := g.resolveIDs(name, "createdTime")
 	if err != nil {
 		return err
 	}
 	if len(ids) > 0 {
-		for _, id := range ids[1:] {
-			_ = g.updateMedia(id, data) // may be gone by now
-		}
 		if err := g.updateMedia(ids[0], data); err != nil {
 			return err
 		}
