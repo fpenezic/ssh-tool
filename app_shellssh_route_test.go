@@ -165,7 +165,7 @@ func TestKeysAdvice(t *testing.T) {
 			t.Errorf("%v", got)
 		}
 	}
-	for id, want := range map[string]string{"x": "to Off there.", "dyn:x": "Off on its folder"} {
+	for id, want := range map[string]string{"x": "to Off there and type the server's address, a.example.com.", "dyn:x": "Off on its folder"} {
 		if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: id, Name: "a.example.com", Address: "a.example.com"}); !strings.Contains(got.Error(), want) {
 			t.Errorf("%v", got)
 		}
