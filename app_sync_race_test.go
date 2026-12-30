@@ -258,13 +258,16 @@ func TestNoPushBeforeTheRestart(t *testing.T) {
 	if _, err := a.SyncPush(false); err == nil || !strings.Contains(err.Error(), "estart") {
 		t.Errorf("pushed the old profile: %v", err)
 	}
-	// One that failed half-way is not waiting for a restart, which would not
-	// clear it.
+	// One that failed half-way does not wait for a restart, which would not clear
+	// it: the way out is another one.
 	dir := filepath.Join(filepath.Dir(store.DefaultPath()), backup.PendingDir)
 	if err := os.Rename(filepath.Join(dir, "READY"), filepath.Join(dir, "STAGING")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.SyncPush(false); err != nil {
-		t.Errorf("a failed stage blocks the push: %v", err)
+	if _, err := a.SyncPush(false); err == nil || !strings.Contains(err.Error(), "force-push") {
+		t.Errorf("after a stage that failed: %v", err)
+	}
+	if _, err := a.SyncPush(true); err != nil {
+		t.Errorf("a failed stage blocks the forced push: %v", err)
 	}
 }
