@@ -930,9 +930,7 @@ entry does).
 - The file is fetched when you unlock the vault, and again on connect
   whenever the cached copy is more than a few minutes old - using a
   conditional request so an unchanged file isn't re-downloaded.
-- If the remote is unreachable, the last cached copy is used and you
-  are told it is **stale** rather than silently authenticating with
-  old data.
+- If the remote is unreachable, the last cached copy is used, and each login that takes its password or one-time code from it shows a notice, until the remote answers again.
 - **Refresh** (in Settings > External secrets > KeePass, and in the entry picker itself)
   forces a pull - use it right after adding an entry in KeePass Desktop.
 - The cached file is stored encrypted (it is the original KeePass

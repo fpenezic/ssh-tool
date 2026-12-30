@@ -368,7 +368,9 @@ func (m *Manager) ensureOpen(ctx context.Context, srv store.BitwardenServer, for
 	cur, have := m.open[srv.ID]
 	gen, sgen := m.gen, m.srvGen[srv.ID]
 	if have && !force && time.Since(cur.openedAt) < staleAfter {
-		cur.fresh = FreshCached
+		if cur.fresh != FreshStale { // that it stays until the server answers
+			cur.fresh = FreshCached
+		}
 		st := *cur
 		m.mu.Unlock()
 		return &st, nil

@@ -111,6 +111,30 @@ func (a *App) CredentialStoreIssues() ([]CredentialStoreIssue, error) {
 	return out, nil
 }
 
+// noteOldCopy tells the user that a login takes its secret from the last copy
+// read, because the store did not answer: a password changed there since is not
+// in it. Once for a login that asks for more than one thing.
+func (a *App) noteOldCopy(cred *store.CredentialRef, fresh string) {
+	if fresh != "stale" { // FreshStale of all three
+		return
+	}
+	a.oldCopyMu.Lock()
+	recent := time.Since(a.oldCopyTold[cred.ID]) < 10*time.Second
+	if a.oldCopyTold == nil {
+		a.oldCopyTold = map[string]time.Time{}
+	}
+	if !recent {
+		a.oldCopyTold[cred.ID] = time.Now()
+	}
+	a.oldCopyMu.Unlock()
+	if !recent {
+		oldCopyNotice(a, fmt.Sprintf("%s: the %s cannot be reached, the last copy read is used.", cred.Name, storeLabels[externalStoreOf(cred)]))
+	}
+}
+
+// oldCopyNotice is a var for the tests.
+var oldCopyNotice = func(a *App, msg string) { a.forwardNotice("info", msg) }
+
 // credentialReadNote is the line a login prompt shows when a stored
 // credential could not fill a field: which credential, and why, so a
 // password prompt that appears because a store is out of reach says so.

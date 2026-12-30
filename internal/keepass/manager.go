@@ -319,7 +319,9 @@ func (m *Manager) openNow(kdb store.KeepassDatabase, force bool) (*openState, er
 		if err := m.current(kdb.ID, gen, dgen); err != nil {
 			return nil, err
 		}
-		if fresh == FreshStale {
+		if fresh == FreshCached && cur.fresh == FreshStale {
+			fresh = FreshStale // still that copy, until the server answers
+		} else if fresh == FreshStale {
 			// The next look waits as after any open, or every login would
 			// wait for a server that is out of reach.
 			cur.openedAt = time.Now()

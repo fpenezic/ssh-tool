@@ -40,6 +40,18 @@ Sync between machines no longer loses an edit when two things happen at once, an
 - Two transfers into the same file no longer mix: the second one is refused with a message until the first is done. This goes for uploads, downloads, folders, copies between servers and transfers to many hosts.
 - A file that gets shorter while it is transferred ends the transfer with an error. The incomplete copy no longer replaces the file at the destination.
 
+### Connections and tunnels
+
+- A click on the star while an edit is being saved no longer brings the old settings back.
+- Converting an inventory folder to static connections brings each host's tunnels, bookmarks, sessions and launchers along. They used to be left behind where nothing showed them.
+- Removing a bookmark while another one is being edited no longer overwrites a third.
+- Two folders can no longer end up inside each other when both are moved at the same moment.
+- Switching quickly between connections no longer shows the login and jump hosts of the previous one.
+
+### Credentials
+
+- When a KeePass database, Bitwarden or Infisical cannot be reached, a login that uses the last copy read says so, one-time codes included. Until now nothing was shown.
+
 ### App
 
 - Started again while it is still closing, the app waits and then opens. Before, nothing was left running.

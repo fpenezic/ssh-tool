@@ -188,6 +188,20 @@ func TestStaleFallbackOnOffline(t *testing.T) {
 	if fresh != FreshStale {
 		t.Fatalf("got freshness %q, want stale", fresh)
 	}
+	// The next login does not wait for the remote again, but is told as much.
+	n := fetcher.calls
+	if _, fresh, err := m.Resolve(ref); err != nil || fresh != FreshStale || fetcher.calls != n {
+		t.Errorf("right after: %q %v, %d fetches", fresh, err, fetcher.calls-n)
+	}
+	fetcher.fail = false
+	m.mu.Lock()
+	m.open[kdb.ID].openedAt = m.open[kdb.ID].openedAt.Add(-staleAfter * 2)
+	m.mu.Unlock()
+	for range 2 {
+		if _, fresh, err := m.Resolve(ref); err != nil || fresh == FreshStale {
+			t.Errorf("the remote answers again: %q %v", fresh, err)
+		}
+	}
 }
 
 func TestForgetOnLock(t *testing.T) {

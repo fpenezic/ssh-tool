@@ -390,7 +390,7 @@ func proxyPath(p string) string {
 }
 
 func (f *files) write(path, s string) error {
-	if f.last[path] == s {
+	if last, known := f.last[path]; known && last == s { // unknown: a file of an earlier run may be there
 		return nil
 	}
 	if err := replace(path, []byte(s), 0o600); err != nil {

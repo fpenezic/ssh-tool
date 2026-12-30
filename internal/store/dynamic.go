@@ -396,6 +396,15 @@ func (d *DB) RetireDynamicFolder(folderID string, made map[string]string) error 
 				}
 			}
 		}
+		// The connections have copies of these, and without the inventory nothing
+		// shows the originals any more.
+		for ext := range ids {
+			for _, t := range []string{"dynamic_entry_forwards", "dynamic_entry_sessions"} {
+				if _, err := tx.Exec(`DELETE FROM `+t+` WHERE folder_id = ? AND external_id = ?`, folderID, ext); err != nil {
+					return err
+				}
+			}
+		}
 		for _, t := range []string{"pinned_dynamic_entries", "dynamic_entries", "dynamic_folders"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE folder_id = ?`, folderID); err != nil {
 				return err

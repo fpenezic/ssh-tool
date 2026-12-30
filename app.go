@@ -215,6 +215,9 @@ type App struct {
 	endedMu sync.Mutex
 	ended   map[string]ScrollbackSnapshot // by session id, see keepEnded
 
+	oldCopyMu   sync.Mutex
+	oldCopyTold map[string]time.Time // by credential, see noteOldCopy
+
 	reconnectMu sync.Mutex
 	// reconnects: maps the OLD sessionID of a dropped session to its
 	// cancel channel. Closing the channel aborts the retry loop.
@@ -1234,6 +1237,13 @@ func (a *App) ConvertDynamicFolderToStatic(folderID string) (int, error) {
 			return 0, errors.Join(err, undo())
 		}
 		made[e.ExternalID] = conn.ID
+		// Its sessions, launchers and forwards come along, as with a pin.
+		if _, err := a.db.CopyDynSessionsToConnection(folderID, e.ExternalID, conn.ID); err != nil {
+			return 0, errors.Join(fmt.Errorf("copy the sessions of %s: %w", e.Name, err), undo())
+		}
+		if _, err := a.db.CopyDynForwardsToConnection(folderID, e.ExternalID, conn.ID); err != nil {
+			return 0, errors.Join(fmt.Errorf("copy the forwards of %s: %w", e.Name, err), undo())
+		}
 		created++
 	}
 	// The inventory goes, pins included: with it gone "the dynamic source" is

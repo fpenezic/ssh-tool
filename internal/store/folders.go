@@ -44,8 +44,10 @@ func (d *DB) CreateFolder(in NewFolder) (*Folder, error) {
 	return d.GetFolder(id)
 }
 
-func (d *DB) GetFolder(id string) (*Folder, error) {
-	row := d.conn.QueryRow(
+func (d *DB) GetFolder(id string) (*Folder, error) { return getFolder(d.conn, id) }
+
+func getFolder(q rowQuerier, id string) (*Folder, error) {
+	row := q.QueryRow(
 		`SELECT id, parent_id, name, sort_order, settings_json, icon_image_id, icon_name, icon_color, created_at, updated_at,
 		        catalog_id, remote_uuid, remote_rev, catalog_state,
 		        CASE WHEN json_valid(catalog_json) THEN IFNULL(json_extract(catalog_json, '$.access') = 'skeleton', 0) ELSE 0 END,
@@ -89,8 +91,18 @@ type UpdateFolder struct {
 	Settings    *InheritableSettings
 }
 
-func (d *DB) UpdateFolder(in UpdateFolder) (*Folder, error) {
-	existing, err := d.GetFolder(in.ID)
+// It reads, checks for a loop and writes in one transaction: two moves at a
+// time, each fine on its own, could otherwise put two folders into each other.
+func (d *DB) UpdateFolder(in UpdateFolder) (out *Folder, err error) {
+	err = d.WithTx(func(tx *sql.Tx) error {
+		out, err = updateFolder(tx, in)
+		return err
+	})
+	return out, err
+}
+
+func updateFolder(tx *sql.Tx, in UpdateFolder) (*Folder, error) {
+	existing, err := getFolder(tx, in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +117,7 @@ func (d *DB) UpdateFolder(in UpdateFolder) (*Folder, error) {
 		if *newParent == in.ID {
 			return nil, ErrCycle
 		}
-		if err := d.checkNoCycle(in.ID, *newParent); err != nil {
+		if err := checkNoCycle(tx, in.ID, *newParent); err != nil {
 			return nil, err
 		}
 	}
@@ -130,7 +142,7 @@ func (d *DB) UpdateFolder(in UpdateFolder) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = d.conn.Exec(
+	_, err = tx.Exec(
 		`UPDATE folders SET parent_id=?, name=?, sort_order=?, settings_json=?, updated_at=?
 		 WHERE id=?`,
 		newParent, newName, newSort, string(settingsJSON), now(), in.ID,
@@ -138,7 +150,7 @@ func (d *DB) UpdateFolder(in UpdateFolder) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.GetFolder(in.ID)
+	return getFolder(tx, in.ID)
 }
 
 func (d *DB) DeleteFolder(id string) error {
@@ -178,14 +190,14 @@ func (d *DB) IsCatalogRoot(id string) bool {
 }
 
 // checkNoCycle walks ancestors of proposedParent; cycle if movingID appears.
-func (d *DB) checkNoCycle(movingID, proposedParent string) error {
+func checkNoCycle(q rowQuerier, movingID, proposedParent string) error {
 	current := proposedParent
 	for i := 0; i < 10_000; i++ {
 		if current == movingID {
 			return ErrCycle
 		}
 		var parent sql.NullString
-		err := d.conn.QueryRow(
+		err := q.QueryRow(
 			"SELECT parent_id FROM folders WHERE id = ?", current,
 		).Scan(&parent)
 		if err != nil || !parent.Valid {

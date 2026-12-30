@@ -69,10 +69,11 @@ func (a *App) initInfisical() {
 		if ref == nil {
 			return "", false, nil
 		}
-		secret, _, err := a.infisical.ResolveCtx(ctx, *ref)
+		secret, fresh, err := a.infisical.ResolveCtx(ctx, *ref)
 		if err != nil {
 			return "", true, err
 		}
+		a.noteOldCopy(cred, string(fresh))
 		return secret, true, nil
 	}
 }

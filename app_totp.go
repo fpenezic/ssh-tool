@@ -35,9 +35,12 @@ func (a *App) externalTOTPSecretErr(ctx context.Context, cred *store.CredentialR
 	if ref := store.ParseBitwardenRef(cred.Config); ref != nil && a.bitwarden != nil {
 		r := *ref
 		r.Field = bitwarden.FieldTotp
-		s, _, err := a.bitwarden.ResolveCtx(ctx, r)
+		s, fresh, err := a.bitwarden.ResolveCtx(ctx, r)
 		if errors.Is(err, bitwarden.ErrFieldEmpty) {
 			return "", nil
+		}
+		if err == nil {
+			a.noteOldCopy(cred, string(fresh))
 		}
 		return s, err
 	}
@@ -46,7 +49,7 @@ func (a *App) externalTOTPSecretErr(ctx context.Context, cred *store.CredentialR
 		get := func(field string) string {
 			r := *ref
 			r.Field = field
-			s, _, err := a.keepass.ResolveText(r) // not an attachment called otp
+			s, fresh, err := a.keepass.ResolveText(r) // not an attachment called otp
 			if err != nil {
 				// A blank or absent optional field is "no TOTP here", not a
 				// read failure; the database or entry being unreadable is.
@@ -56,6 +59,7 @@ func (a *App) externalTOTPSecretErr(ctx context.Context, cred *store.CredentialR
 				}
 				return ""
 			}
+			a.noteOldCopy(cred, string(fresh))
 			return s
 		}
 		// KeePassXC keeps an otpauth URI in "otp"; KeePass 2 has its own fields.

@@ -60,8 +60,10 @@ func (d *DB) CreateConnection(in NewConnection) (*Connection, error) {
 	return d.GetConnection(id)
 }
 
-func (d *DB) GetConnection(id string) (*Connection, error) {
-	row := d.conn.QueryRow(
+func (d *DB) GetConnection(id string) (*Connection, error) { return getConnection(d.conn, id) }
+
+func getConnection(q rowQuerier, id string) (*Connection, error) {
+	row := q.QueryRow(
 		`SELECT id, folder_id, name, hostname, sort_order, overrides_json, tags_json,
 		        notes, favorite, sensitive, open_hidden, icon_image_id, icon_name, icon_color, last_used_at, created_at, updated_at,
 		        password_vault_key, vnc_password_vault_key, protocol, local_shell_kind, local_shell_dir,
@@ -132,8 +134,18 @@ type UpdateConnection struct {
 	ClearLocalShellDir  bool
 }
 
-func (d *DB) UpdateConnection(in UpdateConnection) (*Connection, error) {
-	existing, err := d.GetConnection(in.ID)
+// UpdateConnection reads and writes in one transaction: of two updates at a time
+// each keeps what the other one set.
+func (d *DB) UpdateConnection(in UpdateConnection) (out *Connection, err error) {
+	err = d.WithTx(func(tx *sql.Tx) error {
+		out, err = updateConnection(tx, in)
+		return err
+	})
+	return out, err
+}
+
+func updateConnection(tx *sql.Tx, in UpdateConnection) (*Connection, error) {
+	existing, err := getConnection(tx, in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +221,7 @@ func (d *DB) UpdateConnection(in UpdateConnection) (*Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = d.conn.Exec(
+	_, err = tx.Exec(
 		`UPDATE connections SET
 		   folder_id=?, name=?, hostname=?, sort_order=?, overrides_json=?, tags_json=?,
 		   notes=?, favorite=?, sensitive=?, open_hidden=?, protocol=?, local_shell_kind=?, local_shell_dir=?, updated_at=?
@@ -220,7 +232,7 @@ func (d *DB) UpdateConnection(in UpdateConnection) (*Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.GetConnection(in.ID)
+	return getConnection(tx, in.ID)
 }
 
 // noLoginSQL: neither a credential nor a password of its own, and not a
