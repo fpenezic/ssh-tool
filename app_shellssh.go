@@ -253,11 +253,13 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 			return nil, err
 		}
 		var logins map[string]store.DynamicEntryPref
+		var passwords []string // the accounts of saved ones, by name only
 		ownGit := why == "" && !resolver.ShellSSHPicked(store.Connection{FolderID: &folder}, folders)
 		if ownGit {
 			if logins, err = a.db.DynamicLogins(folder); err != nil {
 				return nil, err
 			}
+			passwords = a.vault.AccountsWithPrefix(creds.DynPasswordPrefix(folder))
 		}
 		up, _ := path(&folder)
 		for _, h := range hosts {
@@ -282,6 +284,9 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 					if p.CredentialID != "" {
 						c.Overrides.AuthRef = &p.CredentialID
 					}
+				}
+				if acct := creds.DynPasswordAccount(folder, h.ExternalID); slices.Contains(passwords, acct) {
+					c.PasswordVaultKey = &acct
 				}
 				e.OwnGit = !a.shellGitLogin(c, folders)
 			}
@@ -589,7 +594,8 @@ func withKeysAdvice(err error, e shellssh.Entry) error {
 	if strings.HasPrefix(e.ID, "dyn:") {
 		how = `set "Use in the local shell" to Off on its folder.`
 	}
-	if !e.AtAddress() {
+	// The hosts of a followed ~/.ssh/config are known to ssh by that name.
+	if ofConfig := strings.HasPrefix(e.ID, "dyn:") && !e.Given; !ofConfig && !e.AtAddress() {
 		how = "type the server's address, " + e.Address + ", in place of its name in ssh-tool."
 	}
 	return fmt.Errorf("%w\nThis went through ssh-tool, with the login saved there. The keys in ~/.ssh on this computer were not tried. To use them for this server, %s", err, how)
