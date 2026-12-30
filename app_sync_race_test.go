@@ -158,3 +158,38 @@ func TestOverwrittenPushIsTold(t *testing.T) {
 		t.Fatalf("after the pull: %+v %v", st, err)
 	}
 }
+
+// A backup restored at the generation of a push whose end was not seen is not
+// that push.
+func TestRestoredBackupForgetsPushes(t *testing.T) {
+	a := profileAt(t, t.TempDir(), davServer(t))
+	addConn(t, a, "one")
+	if _, err := a.SyncPush(false); err != nil {
+		t.Fatal(err)
+	}
+	landed := a.syncKnownAll()["webdav"].Commit
+	if err := a.setSyncKnown("webdav", syncKnown{Attempt: &syncAttempt{Base: 0, Generation: 1, Commit: landed}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.setSyncGeneration(0)
+	a.forgetSyncKnown()
+	if st, err := a.SyncStatus(); err != nil || st.State != "remote_ahead" {
+		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+// While a push or a pull runs, a remote that holds another push is still told.
+func TestOverwrittenIsToldWhileBusy(t *testing.T) {
+	a := profileAt(t, t.TempDir(), davServer(t))
+	if _, err := a.SyncPush(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.setSyncKnown("webdav", syncKnown{Generation: 1, Commit: "mine", Pushed: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.syncPullMu.Lock()
+	defer a.syncPullMu.Unlock()
+	if st, err := a.SyncStatus(); err != nil || st.State != "remote_ahead" {
+		t.Fatalf("%+v %v", st, err)
+	}
+}

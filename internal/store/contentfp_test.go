@@ -171,8 +171,13 @@ func TestContentFingerprintSeesEveryEdit(t *testing.T) {
 		moves bool
 	}{
 		{"a clock an hour ahead", exec(`UPDATE connections SET updated_at = updated_at + 3600 WHERE id = ?`, ahead.ID), false},
-		{"a rename", func() { _, _ = db.UpdateConnection(UpdateConnection{ID: c.ID, Name: &name}) }, true},
-		{"opened", func() { _ = db.TouchLastUsed(c.ID) }, false},
+		{"a rename", func() {
+			if _, err := db.UpdateConnection(UpdateConnection{ID: c.ID, Name: &name}); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"a note that is only a zero", exec(`UPDATE connections SET notes = '0' WHERE id = ?`, c.ID), true},
+		{"opened", exec(`UPDATE connections SET last_used_at = 5 WHERE id = ?`, c.ID), false},
 		{"an inventory host", host("1", "old.example.com", "running"), true},
 		{"its address", host("2", "new.example.com", "running"), true},
 		{"the same host refreshed", host("3", "new.example.com", "stopped"), false},

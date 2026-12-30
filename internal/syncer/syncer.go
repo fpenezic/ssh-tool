@@ -198,24 +198,6 @@ func Push(dav Transport, o PushOptions) (*PushResult, error) {
 	if err := dav.Put(upload, blob); err != nil {
 		return nil, err
 	}
-	// The upload is what takes long: another machine may have pushed
-	// meanwhile. The storage offers no lock all backends share, so two pushes
-	// within the few requests below can still cross; the hash in the record and
-	// the look afterwards find that.
-	now, err := fetchMetaOrNil(dav)
-	if err != nil {
-		return nil, err
-	}
-	if !sameCommit(remote, now) {
-		return nil, fmt.Errorf("another machine pushed while this push was uploading - pull first, or push again: %w", ErrGenerationConflict)
-	}
-	if err := dav.Move(upload, snapshotName); err != nil {
-		// Some minimal servers lack MOVE - fall back to a direct PUT.
-		if err2 := dav.Put(snapshotName, blob); err2 != nil {
-			return nil, fmt.Errorf("snapshot upload: %v (MOVE: %v)", err2, err)
-		}
-	}
-
 	sum := sha256.Sum256(blob)
 	meta := &Meta{
 		Format:         1,
@@ -227,39 +209,128 @@ func Push(dav Transport, o PushOptions) (*PushResult, error) {
 		CatalogShadow:  nonce,
 		SnapshotSHA256: hex.EncodeToString(sum[:]),
 	}
+	// Noted while the remote is still untouched: failing here costs nothing.
 	if o.BeforeCommit != nil {
 		if err := o.BeforeCommit(meta.Commit()); err != nil {
 			return nil, fmt.Errorf("note the push: %w", err)
 		}
 	}
-	if err := commitMeta(dav, remote, meta); err != nil {
+	// The upload is what takes long: another machine may have pushed
+	// meanwhile. The storage offers no lock all backends share, so two pushes
+	// can still cross within the few requests below; commit sorts that out.
+	now, err := fetchMetaOrNil(dav)
+	if err != nil {
+		return nil, err
+	}
+	if !sameCommit(remote, now) {
+		return nil, fmt.Errorf("another machine pushed while this push was uploading - pull first, or push again: %w", ErrGenerationConflict)
+	}
+	if err := putInPlace(dav, upload, blob); err != nil {
+		return nil, err
+	}
+	if err := commit(dav, remote, meta, func() error {
+		if err := dav.Put(upload, blob); err != nil {
+			return err
+		}
+		return putInPlace(dav, upload, blob)
+	}); err != nil {
 		return nil, err
 	}
 	return &PushResult{Generation: gen, SnapshotSize: int64(len(blob)), Commit: meta.Commit()}, nil
 }
 
-// commitMeta writes the record that makes a push count and looks whether it is
-// the one that stayed. base is the record the push started from.
-func commitMeta(dav Transport, base, meta *Meta) error {
+// putInPlace makes the uploaded snapshot the live one.
+func putInPlace(dav Transport, upload string, blob []byte) error {
+	if err := dav.Move(upload, snapshotName); err != nil {
+		// Some minimal servers lack MOVE - fall back to a direct PUT.
+		if err2 := dav.Put(snapshotName, blob); err2 != nil {
+			return fmt.Errorf("snapshot upload: %v (MOVE: %v)", err2, err)
+		}
+	}
+	return nil
+}
+
+// commit writes the record that makes a push count, and makes sure that record
+// and snapshot are of one push when it ends. base is the record the push started
+// from, again brings this push's snapshot into place once more.
+//
+// The snapshot of this push is in place already. When another push crosses it,
+// whoever holds the record puts its own snapshot back, and whoever holds the
+// snapshot under another's record writes its own: both roads end in one whole
+// push, and the other machine sees that it is not its own.
+func commit(dav Transport, base, meta *Meta, again func() error) error {
 	raw, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
+	var perr error
+	written := false
 	for try := 1; ; try++ {
-		perr := dav.Put(metaName, raw)
-		now, gerr := fetchMetaOrNil(dav)
-		switch {
-		case gerr == nil && now != nil && now.Commit() == meta.Commit():
-			return nil // also when the answer to the PUT got lost
-		case gerr == nil && now != nil && !sameCommit(base, now) && now.Generation >= meta.Generation:
-			return fmt.Errorf("another machine (%s) pushed at the same time - pull first, or force-push to overwrite: %w", now.Device, ErrGenerationConflict)
-		case perr == nil:
-			return nil // written; the look back failed, or shows what was there before
-		case try == commitTries:
+		if perr = dav.Put(metaName, raw); perr == nil {
+			written = true
+		}
+		for looked := false; ; looked = true {
+			switch lookAt(dav, base, meta) {
+			case pushDone:
+				return nil // also when the answer to the PUT got lost
+			case pushGone:
+				return fmt.Errorf("another machine pushed at the same time - pull first, or force-push to overwrite: %w", ErrGenerationConflict)
+			case pushNoSnapshot:
+				perr = again()
+			case pushUnknown:
+				if written && perr == nil {
+					return nil // in place as far as this machine can tell
+				}
+			}
+			if looked {
+				break
+			}
+			// What another machine did during the wait counts too.
+			time.Sleep(commitRetryWait)
+		}
+		if try == commitTries {
+			if perr == nil {
+				perr = errors.New("other machines keep pushing at the same time")
+			}
 			return fmt.Errorf("commit meta: %w", perr)
 		}
-		time.Sleep(commitRetryWait)
 	}
+}
+
+type pushState int
+
+const (
+	pushUnknown    pushState = iota // the remote did not answer, or shows what was there before
+	pushDone                        // record and snapshot are this push's
+	pushGone                        // both are another push's
+	pushNoSnapshot                  // the record is this push's, the snapshot is not
+	pushNoRecord                    // the snapshot is this push's, the record is another's
+)
+
+func lookAt(dav Transport, base, meta *Meta) pushState {
+	now, err := fetchMetaOrNil(dav)
+	if err != nil || now == nil {
+		return pushUnknown
+	}
+	own := sameCommit(now, meta)
+	if !own && sameCommit(now, base) {
+		return pushUnknown
+	}
+	blob, err := dav.Get(snapshotName)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return pushUnknown
+	}
+	sum := sha256.Sum256(blob)
+	in := err == nil && hex.EncodeToString(sum[:]) == meta.SnapshotSHA256
+	switch {
+	case own && in:
+		return pushDone
+	case own:
+		return pushNoSnapshot
+	case in:
+		return pushNoRecord
+	}
+	return pushGone
 }
 
 func fetchMetaOrNil(dav Transport) (*Meta, error) {

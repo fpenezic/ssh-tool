@@ -489,7 +489,7 @@ func (d *DB) rowsSignature(query string) string {
 			s := fmt.Sprint(v)
 			// A cached catalog image is this machine's copy: snapshots travel
 			// without it.
-			if v == nil || s == "" || s == "0" || notSigned[c] || (c == "icon_image_id" && strings.HasPrefix(s, "catimg-")) {
+			if v == nil || v == int64(0) || v == float64(0) || s == "" || notSigned[c] || (c == "icon_image_id" && strings.HasPrefix(s, "catimg-")) {
 				continue
 			}
 			fmt.Fprintf(h, "%s=%d:%s\x00", c, len(s), s)
