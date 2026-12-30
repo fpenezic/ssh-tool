@@ -355,6 +355,8 @@ type App struct {
 	quitConfirmed atomic.Bool
 	// quitDone makes the quit teardown (quitSteps) run once.
 	quitDone atomic.Bool
+	// stopInstance ends the listener other starts hand over to (desktop).
+	stopInstance func()
 	// appClosing is set once the app is on its way out (the main window
 	// closes or a quit is let through): a detached window closing after
 	// that keeps its share of the last session (detached_session.go).

@@ -25,6 +25,11 @@ Sync between machines no longer loses an edit when two things happen at once.
 - The time of the last sync shown on the start page and in Settings counts pulls too.
 - The push on quit counts for the storage in use. With SFTP, Dropbox, OneDrive or Google Drive the next start used to report a newer version, the machine's own.
 
+### App
+
+- Started again while it is still closing, the app waits and then opens. Before, nothing was left running.
+- **Wails v3.2.0.** Large updates to a window that is busy for more than half a minute are no longer dropped, a failing call from the window no longer ends the app, links with a semicolon open in full, and on Windows the tray icon keeps its tooltip.
+
 ## [1.8.3] - Vault and backups stay whole, git keeps your own key
 
 The vault, its backups and a pulled profile stay whole when something happens in between: a save during a sync pull, a full disk, a lock at the wrong moment, a second start of the app. In the local shell, git uses the ssh keys on your computer again for `git@` addresses, and one inventory host can be left out of that shell.

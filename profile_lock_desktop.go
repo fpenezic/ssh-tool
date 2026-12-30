@@ -52,8 +52,10 @@ func lockProfile(path string) (*os.File, error) {
 // The hand-over alone does not settle it: an instance that is still starting
 // has no port to be found at yet, and one that is quitting no longer has one.
 // So while the lock is taken, both are tried until either works.
-func claimProfile(path string, handOver func() bool, wait, every time.Duration) (mine bool, err error) {
-	deadline := time.Now().Add(wait)
+// wait is asked again each time: how long is right depends on what the other one
+// does (startWait).
+func claimProfile(path string, handOver func() bool, wait func() time.Duration, every time.Duration) (mine bool, err error) {
+	start := time.Now()
 	for {
 		if handOver() {
 			return false, nil
@@ -68,7 +70,7 @@ func claimProfile(path string, handOver func() bool, wait, every time.Duration) 
 			return true, nil
 		}
 		// Any other error may pass too: a virus scanner has the file open.
-		if time.Now().After(deadline) {
+		if time.Since(start) > wait() {
 			if !errors.Is(err, errProfileInUse) {
 				err = fmt.Errorf("the profile cannot be locked: %w", err)
 			}
@@ -76,6 +78,17 @@ func claimProfile(path string, handOver func() bool, wait, every time.Duration) 
 		}
 		time.Sleep(every)
 	}
+}
+
+// startWait is how long a start waits for the one that has the profile. An app
+// that quits takes its hand-over port back first and may then push for up to
+// quitPushWait + quitCommitWait; one that shows a port and does not answer on it
+// hangs.
+func startWait(relaunched bool) time.Duration {
+	if relaunched || readInstanceLockPort() == 0 {
+		return quitPushWait + quitCommitWait + 30*time.Second // its sessions and tunnels close too
+	}
+	return 20 * time.Second
 }
 
 // refuseStart ends this process: the profile is not its own.
