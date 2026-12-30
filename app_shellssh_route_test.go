@@ -147,6 +147,15 @@ func TestShellOwnGit(t *testing.T) {
 			t.Errorf("%s: %v (listed %v), want %v", name, g, ok, want)
 		}
 	}
+	// Locked, nobody can tell whether there is a password: the app says so.
+	fail(a.vault.Lock(false))
+	es, err = (*shellBackend)(a).entries()
+	fail(err)
+	for _, e := range es {
+		if e.Name == "vm-pass.example.com" && e.OwnGit || e.Name == "vm.example.com" && !e.OwnGit {
+			t.Errorf("%s with the vault locked: own %v", e.Name, e.OwnGit)
+		}
+	}
 }
 
 func TestKeysAdvice(t *testing.T) {
@@ -161,7 +170,7 @@ func TestKeysAdvice(t *testing.T) {
 			t.Errorf("%v", got)
 		}
 	}
-	if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: "dyn:x", Name: "web", Address: "192.0.2.1"}); !strings.Contains(got.Error(), "Off on its folder") {
+	if got := withKeysAdvice(errPromptCancelled, shellssh.Entry{ID: "dyn:x", Name: "web", Address: "192.0.2.1"}); !strings.Contains(got.Error(), "Off on its folder, when") || !strings.Contains(got.Error(), "192.0.2.1") {
 		t.Errorf("of a followed config: %v", got)
 	}
 	if err := errors.New("i/o timeout"); withKeysAdvice(err, shellssh.Entry{}) != err {
