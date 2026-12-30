@@ -55,7 +55,7 @@ func lockProfile(path string) (*os.File, error) {
 // wait is asked again each time: how long is right depends on what the other one
 // does (startWait).
 func claimProfile(path string, handOver func() bool, wait func() time.Duration, every time.Duration) (mine bool, err error) {
-	start := time.Now()
+	start, last := time.Now(), time.Duration(0)
 	for {
 		if handOver() {
 			return false, nil
@@ -73,7 +73,11 @@ func claimProfile(path string, handOver func() bool, wait func() time.Duration, 
 			return true, nil
 		}
 		// Any other error may pass too: a virus scanner has the file open.
-		if time.Since(start) > wait() {
+		w := wait()
+		if w < last { // the one that was quitting is gone, another start came first
+			start = time.Now()
+		}
+		if last = w; time.Since(start) > w {
 			if !errors.Is(err, errProfileInUse) {
 				err = fmt.Errorf("the profile cannot be locked: %w", err)
 			}
