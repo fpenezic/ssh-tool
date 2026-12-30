@@ -97,3 +97,26 @@ func TestGivenFolderNames(t *testing.T) {
 		}
 	}
 }
+
+// Two hosts of one inventory with one name, of which one is left out: the other
+// has it. A host from elsewhere does not get it.
+func TestSameNameInOneInventory(t *testing.T) {
+	vm := func(id, source, why string) Entry {
+		return Entry{ID: id, Name: "web", Folders: []string{"vms"}, Given: true, Address: "192.0.2.7", Source: source, Why: why}
+	}
+	for name, c := range map[string]struct {
+		es   []Entry
+		want string
+	}{
+		"one inventory":        {[]Entry{vm("in", "a", ""), vm("out", "a", "is Off")}, "in"},
+		"another inventory":    {[]Entry{vm("in", "b", ""), vm("out", "a", "is Off")}, ""},
+		"left out in both":     {[]Entry{vm("in", "a", ""), vm("out", "a", "is Off"), vm("out2", "b", "is Off")}, ""},
+		"a connection's name":  {[]Entry{vm("in", "a", ""), {ID: "own", Name: "web", Why: "is Off"}}, ""},
+		"a catalog and no one": {[]Entry{vm("in", "", ""), vm("out", "", "is Off")}, ""},
+	} {
+		e, err := buildNames(c.es).find("web")
+		if (err == nil) != (c.want != "") || e.ID != c.want {
+			t.Errorf("%s: %q %v", name, e.ID, err)
+		}
+	}
+}

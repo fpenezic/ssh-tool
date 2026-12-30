@@ -250,6 +250,9 @@
       if (shellRevs[id] !== rev) return;
       try {
         await api.dynamicEntrySetShell(id, value);
+        // Also when the list below cannot be read just now.
+        const saved = tree.dynamicEntries[fid]?.find((e) => e.id === id);
+        if (saved) saved.shell_ssh = decodeBool(value);
         await tree.loadDynamicEntries(fid);
       } catch (e) {
         toast.err(`Not saved: ${errMsg(e)}`);
@@ -257,6 +260,12 @@
       if (shellRevs[id] === rev) delete shellPicks[id];
     });
   }
+  const shellNote = $derived.by(() => {
+    if (shellName) return `There it is: ssh ${shellName}`;
+    if (ownOff || folderOff) return "Not while it is disabled.";
+    if (!(decodeBool(shellValue) ?? shellInherited.value)) return "Left out of the local shell.";
+    return shellSshSetting.on ? "" : "Needs Connections in the local shell on in Settings > Shells.";
+  });
   // What the local shell calls this host.
   let shellName = $state("");
   $effect(() => {
@@ -888,7 +897,7 @@
       <TriState label="Use in the local shell" bind:value={() => shellValue, (v) => setShell(v as TriValue)}
         inherited={shellInherited.value} from={shellInherited.from}
         title="Whether ssh, scp, sftp and git in the app's local shell may go to this host by name, with the login the app has. Works only when it is switched on in Settings > Shells. git@ with the host's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the host signs in as git with a credential of its own."
-        note={shellName ? `There it is: ssh ${shellName}` : shellValue === "off" ? "Left out of the local shell." : "Needs Connections in the local shell on in Settings > Shells."} />
+        note={shellNote} />
     </div>
   {/if}
 

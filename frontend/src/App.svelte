@@ -883,6 +883,10 @@
     // from another machine stayed hidden until a restart.
     lastChecks.clear(); // a secret may be another one now
     await Promise.all([tree.load(), credentials.load(), networkProfiles.load(true), workspaces.load()]);
+    // The inventory hosts in view too: their own settings (disabled, the local
+    // shell) come with the profile, and only a refresh reads them otherwise.
+    const inventories = new Set(tree.folders.map((f) => f.id));
+    await Promise.all(Object.keys(tree.dynamicEntries).filter((id) => inventories.has(id)).map((id) => tree.loadDynamicEntries(id)));
   });
 
   // Listen for host key challenges emitted by the Go backend during SSH connect.
