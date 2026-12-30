@@ -394,7 +394,7 @@ func (a *App) KeepassRefresh(id string) (string, error) {
 		return "", err
 	}
 	if fresh != keepass.FreshStale {
-		a.storeWasRead(id)
+		a.storesRefreshed()
 	}
 	a.recordAudit("keepass.refresh", id, map[string]string{"freshness": string(fresh)})
 	return string(fresh), nil

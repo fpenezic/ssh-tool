@@ -216,7 +216,7 @@ type App struct {
 	ended   map[string]ScrollbackSnapshot // by session id, see keepEnded
 
 	oldCopyMu   sync.Mutex
-	oldCopyTold map[string]string // credential -> its store, see noteOldCopy
+	oldCopyTold map[string]time.Time // by credential, see noteOldCopy
 
 	reconnectMu sync.Mutex
 	// reconnects: maps the OLD sessionID of a dropped session to its
