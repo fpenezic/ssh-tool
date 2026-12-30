@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -244,10 +245,11 @@ func itoa(n int) string {
 
 // Two machines writing at once can leave two files of one name. The next write
 // leaves one, whichever way it goes in.
+// Until then a read takes the one written last, as older apps wrote to either.
 func TestGDriveClearsDuplicates(t *testing.T) {
 	for _, move := range []bool{false, true} {
-		type file struct{ id, name, data string }
-		files := []file{{"new", "snapshot.stb", "b"}, {"old", "snapshot.stb", "a"}, {"up", "up", "c"}}
+		type file struct{ id, name, data string } // by time of creation; the second is the last written
+		files := []file{{"old", "snapshot.stb", "a"}, {"new", "snapshot.stb", "b"}, {"up", "up", "c"}}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := strings.TrimPrefix(r.URL.Path, "/files/")
 			at := -1
@@ -264,6 +266,9 @@ func TestGDriveClearsDuplicates(t *testing.T) {
 						out = append(out, map[string]string{"id": f.id})
 					}
 				}
+				if r.URL.Query().Get("orderBy") == "modifiedTime desc" {
+					slices.Reverse(out)
+				}
 				json.NewEncoder(w).Encode(map[string]any{"files": out})
 			case r.Method == http.MethodDelete:
 				files = append(files[:at:at], files[at+1:]...)
@@ -279,6 +284,9 @@ func TestGDriveClearsDuplicates(t *testing.T) {
 			}
 		}))
 		g := newTestGDrive(srv.URL, srv.URL, nil)
+		if got, _ := g.Get("snapshot.stb"); string(got) != "b" {
+			t.Errorf("read %q of the two", got)
+		}
 		var err error
 		if move {
 			err = g.Move("up", "snapshot.stb")

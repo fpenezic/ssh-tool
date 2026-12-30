@@ -3617,6 +3617,12 @@ func (a *App) syncPushLocked(ctx context.Context, force bool, trigger string, go
 	}
 	_ = a.db.SetSetting("sync_last_at", strconv.FormatInt(time.Now().Unix(), 10))
 	writeSyncStamp(fp)
+	if force && a.syncPendingRestore() && !backup.StageReady(store.DefaultPath()) {
+		// The user settled what a failed pull left open: this profile it is.
+		if err := backup.ClearStaleStaging(store.DefaultPath()); err != nil {
+			log.Printf("sync: %v", err)
+		}
+	}
 	// Any push carries this machine's catalog data (shadowed), so it
 	// settles a pending catalog repush too.
 	a.setCatalogRepush(false)
