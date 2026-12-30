@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 // refusingServer lets anybody in, then answers the shell with a line and closes.
 // login runs before it lets somebody in.
-func refusingServer(t *testing.T, a *App, login func()) int {
+func refusingServer(t *testing.T, a *App, login func(), drop ...bool) int {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := gossh.NewSignerFromKey(priv)
@@ -50,6 +51,10 @@ func refusingServer(t *testing.T, a *App, login func()) int {
 						for r := range rq {
 							_ = r.Reply(true, nil)
 							if r.Type == "shell" {
+								if len(drop) > 0 {
+									_ = c.Close()
+									return
+								}
 								_, _ = ch.Write([]byte("This account is not available.\r\n"))
 								_, _ = ch.SendRequest("exit-status", false, gossh.Marshal(struct{ C uint32 }{1}))
 								_ = ch.Close()
@@ -149,7 +154,7 @@ func TestClosingATabEndsItsReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// While it waits.
-	a.spawnReconnect("old", c.ID, "", "")
+	a.spawnReconnect("old", c.ID, "", "", 0)
 	if err := a.SshDisconnect("old"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,18 +165,50 @@ func TestClosingATabEndsItsReconnect(t *testing.T) {
 		t.Error("the retries go on")
 	}
 	// Cancelled too late to stop the login: runReconnect was not told.
-	a.runReconnect("gone", c.ID, "", "", make(chan struct{}))
+	a.runReconnect("gone", c.ID, "", "", 0, make(chan struct{}))
 	if n := len(a.pool.IDs()); n != 0 {
 		t.Errorf("%d sessions nobody has a tab for", n)
 	}
 	// Not cancelled: it stays.
 	cancel := make(chan struct{})
 	a.reconnects["kept"] = cancel
-	a.runReconnect("kept", c.ID, "", "", cancel)
+	a.runReconnect("kept", c.ID, "", "", 0, cancel)
 	if n := len(a.pool.IDs()); n != 1 {
 		t.Errorf("%d sessions after a reconnect", n)
 	}
-	for _, id := range a.pool.IDs() {
-		_ = a.SshDisconnect(id)
+	// Closed before the tab heard of the new session: it knows the old id only.
+	_ = a.SshDisconnect("kept")
+	if n := len(a.pool.IDs()); n != 0 {
+		t.Errorf("%d sessions after the tab was closed", n)
+	}
+	// Closed while the close hook runs, which starts the retries last.
+	_ = a.SshDisconnect("hook")
+	a.spawnReconnect("hook", c.ID, "", "", 0)
+	if len(a.reconnects) != 0 {
+		t.Error("retries for a closed tab")
+	}
+}
+
+// A server that lets in and drops at once is not logged into without end: the
+// attempts count on until the limit.
+func TestReconnectGivesUpOnASessionThatDoesNotLast(t *testing.T) {
+	a := sessionEndApp(t)
+	if err := a.db.SetSetting("reconnect_max_attempts", "2"); err != nil {
+		t.Fatal(err)
+	}
+	var logins atomic.Int32
+	port := uint16(refusingServer(t, a, func() { logins.Add(1) }, true))
+	cred := dbTestCred(t, a, "u", "p")
+	yes := true
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "x", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, AuthRef: &cred, AutoReconnect: &yes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.sshConnectWith(context.Background(), c.ID, "", "", "", false, false, launchOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(6 * time.Second) // attempts after 1 s and 2 s more
+	if n := logins.Load(); n != 3 {
+		t.Errorf("%d logins, want 3", n)
 	}
 }

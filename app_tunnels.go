@@ -791,6 +791,9 @@ func (a *App) tunnelHold(connectionID string, e *tunnelEntry) func() {
 
 var errStoppedWhileStarting = errors.New("stopped while starting")
 
+// errForwardElsewhere: another session of the connection started it first.
+var errForwardElsewhere = errors.New("the forward runs in another session")
+
 // tunnelForwardStarting announces a forward started by hand on a session of
 // the connection; the caller tells the returned func how it went and passes
 // its answer on. Until then a session that holds forwards one by one is not
@@ -809,6 +812,9 @@ func (a *App) tunnelForwardStarting(connectionID, forwardID, sessionID string) f
 	a.tunnelsMu.Unlock()
 	return func(err error) error {
 		if !held {
+			if errors.Is(err, errForwardElsewhere) {
+				return err
+			}
 			a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
 			return err
 		}

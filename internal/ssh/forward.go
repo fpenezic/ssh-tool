@@ -717,13 +717,14 @@ func (p *ForwardPool) List(sessionID string) []ForwardStatus {
 // instead: StopAllForSession has been and did not see it.
 func (p *ForwardPool) register(af *activeForward) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if af.session.Ended() {
+		p.mu.Unlock() // closing a remote listener asks the server
 		if af.listener != nil {
 			_ = af.listener.Close()
 		}
 		return errors.New("the session has ended")
 	}
+	defer p.mu.Unlock()
 	p.byID[af.id] = af
 	set, ok := p.bySess[af.session.ID]
 	if !ok {

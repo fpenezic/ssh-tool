@@ -219,6 +219,12 @@ type App struct {
 	// reconnects: maps the OLD sessionID of a dropped session to its
 	// cancel channel. Closing the channel aborts the retry loop.
 	reconnects map[string]chan struct{}
+	// closedTabs: sessions whose tab was closed, so that a close hook that is
+	// still running starts no reconnect. successors: the new session's id by the
+	// old one's, for a tab closed before it heard of the new one. Both for
+	// reconnectNotes, guarded by reconnectMu.
+	closedTabs map[string]bool
+	successors map[string]string
 	// reconnectForwards: maps the OLD sessionID to the port-forward spec
 	// ids that were running when the session dropped, so the reconnect
 	// success path can restore ALL of them (not only auto_start=1) onto
@@ -1577,7 +1583,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 	dynAutoReconnect := settings.AutoReconnect
 	initialTmux := settings.TmuxSession
 	sess.SetOnClose(func(sessionID string) {
-		userInit, exited := false, false
+		userInit, exited, tries := false, false, 0
 		// The row's tmux session as it is now (a rename while the tab was
 		// open moved it), so a reconnect attaches it again.
 		curTmux, launcherID := initialTmux, ""
@@ -1591,6 +1597,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 			// The shell exited on its own (exit, detach, refused password):
 			// no reconnect, see Session.NoReconnect.
 			exited = s.NoReconnect()
+			tries = triesSoFar(parent, s)
 			a.keepEnded(s)
 		}
 		if dynAutoReconnect && !userInit && !exited {
@@ -1634,7 +1641,7 @@ func (a *App) connectSynthetic(parent context.Context, syntheticConn store.Conne
 		// its reason right after this hook. A second one without a reason
 		// printed "[session closed: undefined]" first.
 		if dynAutoReconnect && !userInit && !exited {
-			a.spawnReconnect(sessionID, connectionID, curTmux, launcherID)
+			a.spawnReconnect(sessionID, connectionID, curTmux, launcherID, tries)
 		}
 	})
 	// An inventory host's auto-start forwards, as SshConnect starts a saved
@@ -4371,7 +4378,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 	tmux := settings.TmuxSession
 	autoReconnect := settings.AutoReconnect
 	sess.SetOnClose(func(id string) {
-		userInit, exited := false, false
+		userInit, exited, tries := false, false, 0
 		// The tmux name as it is now: a Rename while the tab was open moved
 		// it (TerminalSessionRename updates the meta).
 		curTmux, launcherID := tmux, ""
@@ -4387,6 +4394,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 			// a tmux session back from the machine that took it over, or type
 			// a refused password again. See Session.NoReconnect.
 			exited = s.NoReconnect()
+			tries = triesSoFar(parent, s)
 			a.keepEnded(s)
 		}
 		// Before tearing the forwards down, remember which ones were
@@ -4432,7 +4440,7 @@ func (a *App) sshConnectWith(parent context.Context, connectionID, overrideCrede
 		if tunnel {
 			a.tunnelSessionClosed(connID, id, userInit)
 		} else if autoReconnect && !userInit && !exited {
-			a.spawnReconnect(id, connID, curTmux, launcherID)
+			a.spawnReconnect(id, connID, curTmux, launcherID, tries)
 		}
 	})
 
@@ -5714,8 +5722,9 @@ func (a *App) recordSessionClosed(sessionID, reason string) {
 }
 
 func (a *App) SshDisconnect(sessionID string) error {
-	// The session may be gone and a new one for its tab on the way.
-	a.SshCancelReconnect(sessionID)
+	if next := a.endReconnect(sessionID); next != "" {
+		return a.SshDisconnect(next)
+	}
 	sess, ok := a.pool.Get(sessionID)
 	if !ok {
 		return nil
@@ -6336,6 +6345,10 @@ func (a *App) startByHand(sess *sshlayer.Session, spec *store.PortForward) (*ssh
 	}
 	booked := a.tunnelForwardStarting(spec.ConnectionID, spec.ID, sess.ID)
 	st, err := a.startForwardFor(sess, spec, false)
+	if err == nil && st.SessionID != sess.ID { // it runs, but not here
+		_ = booked(errForwardElsewhere)
+		return st, nil
+	}
 	if err = booked(err); err != nil {
 		return nil, err
 	}
@@ -7716,13 +7729,19 @@ type ReconnectFailed struct {
 // rowID, when set, is the named session row the tab is attached to: each
 // attempt resolves its current name (a Rename during the backoff), and a
 // removed row ends the retries instead of starting a new session.
-func (a *App) spawnReconnect(oldSessionID, connectionID, tmux, rowID string) {
+// tries is how many attempts it took so far (triesSoFar).
+func (a *App) spawnReconnect(oldSessionID, connectionID, tmux, rowID string, tries int) {
 	cancel := make(chan struct{})
 	a.reconnectMu.Lock()
+	if a.closedTabs[oldSessionID] {
+		delete(a.reconnectForwards, oldSessionID)
+		a.reconnectMu.Unlock()
+		return
+	}
 	a.reconnects[oldSessionID] = cancel
 	a.reconnectMu.Unlock()
 
-	go a.runReconnect(oldSessionID, connectionID, tmux, rowID, cancel)
+	go a.runReconnect(oldSessionID, connectionID, tmux, rowID, tries, cancel)
 }
 
 // resolveAnyConnection resolves either a saved-connection id or the synthetic
@@ -7872,7 +7891,7 @@ func reconnectAttemptCtx(cancel <-chan struct{}, timeout time.Duration) (context
 	}
 }
 
-func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan struct{}) {
+func (a *App) runReconnect(oldID, connID, tmux, rowID string, tries int, cancel <-chan struct{}) {
 	maxAttempts := a.intSetting("reconnect_max_attempts", reconnectAttemptsDefault, 1, 50)
 	maxDelay := a.intSetting("reconnect_max_delay_seconds", reconnectMaxDelayDefault, 1, 300)
 	defer func() {
@@ -7887,7 +7906,7 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 	successEvent := "session_reconnect_success:" + oldID
 	failedEvent := "session_reconnect_failed:" + oldID
 
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	for attempt := tries + 1; attempt <= maxAttempts; attempt++ {
 		delay := delaysSec[attempt-1]
 		EventsEmit(attemptEvent, ReconnectAttempt{
 			Attempt: attempt, DelaySeconds: delay, MaxAttempts: maxAttempts,
@@ -7933,29 +7952,23 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, cancel <-chan stru
 			// attempt's own context: cancelling by connection id could hit
 			// another tab's connect on the same connection.
 			actx, done := reconnectAttemptCtx(cancel, 2*time.Minute)
-			res, err = a.reconnectConnectCtx(withAfterDrop(actx), connID, launch)
+			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), attempt), connID, launch)
 			done()
 			mu.RUnlock()
 		} else {
 			// Cancel ends the attempt in flight too, not only the wait
 			// before the next one.
 			actx, done := reconnectAttemptCtx(cancel, 0)
-			res, err = a.reconnectConnectCtx(withAfterDrop(actx), connID, launchOpts{})
+			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), attempt), connID, launchOpts{})
 			done()
 		}
 		if err == nil {
-			// Taken off the list first: a cancel from here on has nothing to
-			// stop, one that came before it counts.
-			a.reconnectMu.Lock()
-			_, wanted := a.reconnects[oldID]
-			delete(a.reconnects, oldID)
-			a.reconnectMu.Unlock()
-			if !wanted {
+			a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
+			if !a.handOver(oldID, res.SessionID) {
 				_ = a.SshDisconnect(res.SessionID)
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})
 				return
 			}
-			a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
 			EventsEmit(successEvent, ReconnectSuccess{NewSessionID: res.SessionID, NetworkVia: res.NetworkVia})
 			return
 		}
