@@ -291,3 +291,23 @@ func TestForwardStoppedWhileItStarts(t *testing.T) {
 	}
 	p.StopAllForSession(a.ID)
 }
+
+// A stop counts for a start that waits for another one, too.
+func TestForwardStoppedWhileItWaits(t *testing.T) {
+	srv := startTunnelTestServer(t)
+	a := connectTunnelOnly(t, srv.addr)
+	defer a.Disconnect()
+	p := NewForwardPool()
+	_, done, err := p.begin(a, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() { _, err := p.StartDynamic(a, "f", "", 0); second <- err }()
+	time.Sleep(100 * time.Millisecond)
+	_ = p.Stop("f")
+	done()
+	if err := <-second; !errors.Is(err, ErrForwardStopped) || len(p.List("")) != 0 {
+		t.Errorf("%v, %d running", err, len(p.List("")))
+	}
+}

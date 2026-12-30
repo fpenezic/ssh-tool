@@ -216,6 +216,7 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 		m = make(chan struct{}, 1)
 		p.starts[id] = m
 	}
+	stops := p.stops[id] // before the wait: a stop during it is for this start too
 	p.mu.Unlock()
 	select {
 	case m <- struct{}{}:
@@ -232,7 +233,7 @@ func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done f
 	}
 	p.mu.Lock()
 	af := p.byID[id]
-	p.begun[id] = p.stops[id]
+	p.begun[id] = stops
 	p.mu.Unlock()
 	if af != nil {
 		if s := af.snapshot(); s.State == StateListening && !af.session.Ended() {
