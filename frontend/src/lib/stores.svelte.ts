@@ -2786,7 +2786,11 @@ class SessionStore {
     if (tab && (tab.kind ?? "ssh") === "ssh") {
       api.sshEndedState(sessionId).then((p) => {
         const now = this.tabs.find((t) => t.sessionId === sessionId);
-        if (p && this.unsubs.get(sessionId) === un && now?.status === "connected") onState(p);
+        if (!p || this.unsubs.get(sessionId) !== un || now?.status !== "connected") return;
+        if (p.next) { // a reconnect was quicker still
+          this.swapSessionId(sessionId, p.next);
+          paneTabs.swapSessionId(sessionId, p.next);
+        } else onState(p);
       }).catch(() => {});
     }
   }
@@ -2850,7 +2854,19 @@ class SessionStore {
       this.unsubs.delete(sessionId);
     }
   }
+  // Being closed: nothing that happens to it now, a reconnect that succeeds
+  // least of all, may bring it back. Until remove().
+  private closing = new Set<string>();
+  startClosing(sessionId: string) {
+    this.closing.add(sessionId);
+    this.detachEvents(sessionId);
+  }
+  /** Its tab is there and not on its way out. */
+  wanted(sessionId: string): boolean {
+    return !this.closing.has(sessionId) && this.tabs.some((t) => t.sessionId === sessionId);
+  }
   remove(sessionId: string) {
+    this.closing.delete(sessionId);
     const un = this.unsubs.get(sessionId);
     if (un) {
       un();

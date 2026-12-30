@@ -1964,6 +1964,15 @@ export class SessionState {
              */
             this["clean"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Next is the session that a reconnect has put in its place, only in an
+             * answer to a tab that asks.
+             * @member
+             * @type {string | undefined}
+             */
+            this["next"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

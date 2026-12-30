@@ -177,7 +177,7 @@ type ForwardPool struct {
 	mu     sync.Mutex
 	byID   map[string]*activeForward
 	bySess map[string]map[string]struct{} // sessionID -> set of forwardIDs
-	starts map[string]*sync.Mutex         // by forward id, see begin
+	starts map[string]chan struct{}       // by forward id, full while one starts; see begin
 
 	// stickyDyn remembers the OS-assigned port an auto-port forward (SOCKS or
 	// local) last bound, keyed by forward id, so a restart lands on the same
@@ -192,7 +192,7 @@ func NewForwardPool() *ForwardPool {
 	return &ForwardPool{
 		byID:      map[string]*activeForward{},
 		bySess:    map[string]map[string]struct{}{},
-		starts:    map[string]*sync.Mutex{},
+		starts:    map[string]chan struct{}{},
 		stickyDyn: map[string]uint16{},
 	}
 }
@@ -201,28 +201,39 @@ func NewForwardPool() *ForwardPool {
 // at a time (two terminals of a connection opened together) each saw that it was
 // not running, and the later one took the place of the first, whose listener then
 // stayed for good. Now the later one gets what the first started: st is set when
-// the forward runs already, in a session that is still there.
-func (p *ForwardPool) begin(id string) (st *ForwardStatus, done func()) {
+// the forward runs already, in a session that is still there. It does not wait
+// for long: a remote forward is up only when that session's server answers.
+func (p *ForwardPool) begin(sess *Session, id string) (st *ForwardStatus, done func(), err error) {
 	p.mu.Lock()
 	m := p.starts[id]
 	if m == nil {
-		m = &sync.Mutex{}
+		m = make(chan struct{}, 1)
 		p.starts[id] = m
 	}
 	p.mu.Unlock()
-	m.Lock()
+	select {
+	case m <- struct{}{}:
+	case <-sess.closed:
+		return nil, nil, errors.New("the session has ended")
+	case <-time.After(startWait):
+		return nil, nil, errors.New("another session is starting this forward, and its server does not answer")
+	}
+	done = func() { <-m }
 	p.mu.Lock()
 	af := p.byID[id]
 	p.mu.Unlock()
 	if af != nil {
 		if s := af.snapshot(); s.State == StateListening && !af.session.Ended() {
-			m.Unlock()
-			return &s, nil
+			done()
+			return &s, nil, nil
 		}
 		p.stopIf(id, af)
 	}
-	return nil, m.Unlock
+	return nil, done, nil
 }
+
+// startWait is how long a start waits for another one of the same forward.
+var startWait = 5 * time.Second
 
 func (p *ForwardPool) stickyPort(id string) uint16 {
 	p.mu.Lock()
@@ -287,9 +298,9 @@ func (p *ForwardPool) StartLocal(
 	}
 	// An auto port (0) is sticky like the SOCKS one: a {port} bookmark or a
 	// browser tab opened on the last run keeps working after a restart.
-	st, done := p.begin(id)
-	if st != nil {
-		return st, nil
+	st, done, err := p.begin(sess, id)
+	if st != nil || err != nil {
+		return st, err
 	}
 	defer done()
 	listener, localPort, movedFrom, err := p.listenSticky(id, localAddr, localPort)
@@ -369,9 +380,9 @@ func (p *ForwardPool) StartDynamic(
 	if localAddr == "" {
 		localAddr = "127.0.0.1"
 	}
-	st, done := p.begin(id)
-	if st != nil {
-		return st, nil
+	st, done, err := p.begin(sess, id)
+	if st != nil || err != nil {
+		return st, err
 	}
 	defer done()
 	listener, localPort, movedFrom, err := p.listenSticky(id, localAddr, localPort)
@@ -460,9 +471,9 @@ func (p *ForwardPool) StartRemote(
 	if remoteAddr == "" {
 		remoteAddr = "127.0.0.1"
 	}
-	st, done := p.begin(id)
-	if st != nil {
-		return st, nil
+	st, done, err := p.begin(sess, id)
+	if st != nil || err != nil {
+		return st, err
 	}
 	defer done()
 	client := lastClient(sess)

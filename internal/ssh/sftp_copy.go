@@ -74,12 +74,23 @@ type copier struct {
 // from different sources the later would replace the earlier without a word.
 var writing sync.Map
 
-// reserve takes a file for one transfer until done is called.
-func reserve(file string) (done func(), err error) {
-	if _, busy := writing.LoadOrStore(file, true); busy {
-		return nil, errors.New("another transfer is writing this file already")
+// reserve takes files for one transfer until done is called: where it goes, and
+// a partial file of a name that could be another one's destination.
+func reserve(files ...string) (done func(), err error) {
+	n := 0
+	done = func() {
+		for _, f := range files[:n] {
+			writing.Delete(f)
+		}
 	}
-	return func() { writing.Delete(file) }, nil
+	for _, f := range files {
+		if _, busy := writing.LoadOrStore(f, true); busy {
+			done()
+			return nil, errors.New("another transfer is writing this file already")
+		}
+		n++
+	}
+	return done, nil
 }
 
 // remoteFile names a file on a server for reserve. server is the name the caller

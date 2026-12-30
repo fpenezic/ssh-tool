@@ -240,3 +240,26 @@ func TestForwardOfAnEndedSession(t *testing.T) {
 	}
 	p.StopAllForSession(b.ID)
 }
+
+// A start does not wait for ever for another session's, whose server is silent.
+func TestForwardStartDoesNotWaitForASilentServer(t *testing.T) {
+	was := startWait
+	startWait = 50 * time.Millisecond
+	defer func() { startWait = was }()
+	srv := startTunnelTestServer(t)
+	a := connectTunnelOnly(t, srv.addr)
+	defer a.Disconnect()
+	p := NewForwardPool()
+	_, done, err := p.begin(a, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.StartDynamic(a, "f", "", 0); err == nil {
+		t.Error("started twice")
+	}
+	done()
+	if _, err := p.StartDynamic(a, "f", "", 0); err != nil {
+		t.Error(err)
+	}
+	p.StopAllForSession(a.ID)
+}

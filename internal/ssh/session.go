@@ -132,6 +132,9 @@ type SessionState struct {
 	// auto-close the tab on a clean Ctrl+D / `exit` rather than parse
 	// Reason strings.
 	Clean bool `json:"clean,omitempty"`
+	// Next is the session that a reconnect has put in its place, only in an
+	// answer to a tab that asks.
+	Next string `json:"next,omitempty"`
 }
 
 // OutputPayload is the base64-encoded data chunk sent to xterm.js. Cum is

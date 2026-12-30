@@ -286,7 +286,7 @@
       });
     }
     // First, or a reconnect that succeeds now renames what is being closed.
-    for (const sid of sessionsToKill) sessions.detachEvents(sid);
+    for (const sid of sessionsToKill) sessions.startClosing(sid);
     for (const sid of sessionsToKill) {
       const sess = sessions.tabs.find((s) => s.sessionId === sid);
       // Closing the tab kills these sessions, so tear down any background

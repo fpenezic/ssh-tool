@@ -201,7 +201,7 @@ class ConnectionActionsStore {
       throw e;
     }
     // Its tab was closed while this connected: nobody would see the new one.
-    if (!sessions.tabs.some((s) => s.sessionId === oldId)) {
+    if (!sessions.wanted(oldId)) {
       try { await api.sshDisconnect(r.session_id); } catch { /* already gone */ }
       return;
     }

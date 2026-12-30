@@ -1249,7 +1249,7 @@ If a remote shell exits cleanly (`Ctrl+D`, `exit`, `logout`), the tab closes aft
 
 ### Auto-reconnect
 
-Connections with auto-reconnect on retry with exponential backoff when the connection is lost or the shell is killed (a reboot, a kill). A shell you leave yourself (`exit`, `Ctrl+D`), a persistent session opened somewhere else, or a refused Become password is not retried. The pane shows "reconnecting..." with the attempt number. Cancel via the Reconnect button on the pane toolbar or by closing the tab. Cancel ends the attempt at once, also one stuck on a server that accepted the login but never opened the shell.
+Connections with auto-reconnect on retry with exponential backoff when the connection is lost or the shell is killed (a reboot, a kill). A shell you leave yourself (`exit`, `Ctrl+D`), a persistent session opened somewhere else, or a refused Become password is not retried. The pane shows "reconnecting..." with the attempt number. Cancel via the Reconnect button on the pane toolbar or by closing the tab. Cancel ends the attempt at once, also one stuck on a server that accepted the login but never opened the shell. A session that comes back but ends within 15 seconds counts as an attempt: after the set number of those in a row the pane stays disconnected with "max attempts exceeded", and Reconnect tries again.
 
 <a id="persistent-sessions"></a>
 ### Sessions and launchers under a connection
