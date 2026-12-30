@@ -387,7 +387,7 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.noteRemoteMeta(meta)
-	over, own := a.lookAtRemote(dav, cfg.Transport, meta)
+	meta, over, own := a.lookAtRemote(dav, cfg.Transport, meta)
 	if meta.Generation <= a.syncGenerationFor(cfg.Transport) && !over {
 		return
 	}

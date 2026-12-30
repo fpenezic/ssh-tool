@@ -183,6 +183,10 @@ func TestSFTPSilentServer(t *testing.T) {
 		done := make(chan error, 1)
 		go func() {
 			err := s.Put("x", []byte("y"))
+			if err == nil {
+				time.Sleep(2 * sftpIdle) // the snapshot being made
+				err = s.Put("x", []byte("z"))
+			}
 			s.Close()
 			done <- err
 		}()

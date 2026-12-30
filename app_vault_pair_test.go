@@ -49,15 +49,18 @@ func profileAt(t *testing.T, dir, url string) *App {
 }
 
 // davServer keeps what is put there in memory.
-func davServer(t *testing.T) string { return davServerWith(t, nil) }
+func davServer(t *testing.T) string { return davServerWith(t, nil, nil) }
 
 // davServerWith calls onPut (when set) before a file is stored; false drops the
-// connection after it was.
-func davServerWith(t *testing.T, onPut func(name string) bool) string {
+// connection after it was. onGet runs before one is read.
+func davServerWith(t *testing.T, onPut func(name string) bool, onGet func(name string)) string {
 	var mu sync.Mutex
 	files := map[string][]byte{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := path.Base(r.URL.Path)
+		if r.Method == "GET" && onGet != nil {
+			onGet(name)
+		}
 		answer := r.Method != "PUT" || onPut == nil || onPut(name)
 		mu.Lock()
 		defer mu.Unlock()

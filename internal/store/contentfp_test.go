@@ -164,6 +164,7 @@ func TestContentFingerprintSeesEveryEdit(t *testing.T) {
 			}
 		}
 	}
+	exec(`INSERT INTO images (id, md5, data, created_at) VALUES ('catimg-x', 'm', x'00', 1)`)()
 	name := "changed"
 	for _, s := range []struct {
 		what  string
@@ -181,7 +182,7 @@ func TestContentFingerprintSeesEveryEdit(t *testing.T) {
 		{"an inventory host", host("1", "old.example.com", "running"), true},
 		{"its address", host("2", "new.example.com", "running"), true},
 		{"the same host refreshed", host("3", "new.example.com", "stopped"), false},
-		{"a cached catalog icon", exec(`UPDATE connections SET icon_image_id = NULL`), false},
+		{"an image from a catalog as its icon", exec(`UPDATE connections SET icon_image_id = 'catimg-x' WHERE id = ?`, c.ID), true},
 		{"a column a migration adds", exec(`ALTER TABLE connections ADD COLUMN later INTEGER NOT NULL DEFAULT 0`), false},
 		{"set in one row", exec(`UPDATE connections SET later = 1 WHERE id = ?`, c.ID), true},
 	} {

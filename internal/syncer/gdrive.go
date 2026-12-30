@@ -123,8 +123,10 @@ func (g *GoogleDrive) resolveID(name string) (string, error) {
 	return ids[0], nil
 }
 
-// resolveIDs lists every file of a name, the last changed first. Drive lets two
-// files share one: two machines that write at the same moment can leave that.
+// resolveIDs lists every file of a name. Drive lets two files share one: two
+// machines that write at the same moment can leave that. The first is the one
+// that counts, by an order no write changes: two machines clearing up at once
+// keep the same file.
 func (g *GoogleDrive) resolveIDs(name string) ([]string, error) {
 	// q escapes single quotes per Drive query syntax.
 	q := fmt.Sprintf("name = '%s'", strings.ReplaceAll(name, "'", `\'`))
@@ -132,7 +134,7 @@ func (g *GoogleDrive) resolveIDs(name string) ([]string, error) {
 		"q":        {q},
 		"spaces":   {"appDataFolder"},
 		"fields":   {"files(id,name)"},
-		"orderBy":  {"modifiedTime desc"},
+		"orderBy":  {"createdTime"},
 		"pageSize": {"100"},
 	}
 	u := g.api() + "/files?" + params.Encode()

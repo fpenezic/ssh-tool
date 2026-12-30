@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -31,6 +32,7 @@ var (
 
 const (
 	commitTries   = 3
+	crossingTries = 8
 	snapshotTries = 4
 )
 
@@ -263,34 +265,31 @@ func commit(dav Transport, base, meta *Meta, again func() error) error {
 	if err != nil {
 		return err
 	}
-	inPlace := true // the snapshot, as far as this push knows
 	for try := 1; ; try++ {
 		perr := dav.Put(metaName, raw)
 		state := lookAt(dav, base, meta)
-		repaired := state == pushNoSnapshot
-		if repaired {
-			aerr := again()
-			inPlace = aerr == nil
-			perr = errors.Join(perr, aerr)
+		if state == pushNoSnapshot {
+			perr = errors.Join(perr, again())
 			state = lookAt(dav, base, meta)
 		}
+		// Two machines that keep crossing get more rounds than a storage that
+		// fails: giving up between them is what leaves a mix.
+		last := try >= commitTries && (state != pushNoRecord || perr != nil) || try >= crossingTries
 		switch {
 		case state == pushDone:
 			return nil // also when the answer to the PUT got lost
 		case state == pushGone:
 			return errPushGone
-		case state == pushUnknown && perr == nil && inPlace && !repaired:
-			return nil // written, and nothing says otherwise
-		case state == pushNoRecord && perr == nil && try == commitTries:
-			// Whoever wrote that record a moment ago brings its snapshot back.
+		case last && state == pushNoRecord && perr == nil:
 			return errPushGone
-		case try == commitTries:
+		case last:
 			if perr == nil {
-				perr = errors.New("the storage does not show the snapshot that was uploaded")
+				perr = errors.New("the storage does not show what was uploaded")
 			}
 			return fmt.Errorf("commit meta: %w", perr)
 		}
-		time.Sleep(commitRetryWait)
+		// Not in step with the other machine.
+		time.Sleep(commitRetryWait + rand.N(commitRetryWait))
 		// Not over a push that another machine finished during the wait.
 		switch lookAt(dav, base, meta) {
 		case pushDone:

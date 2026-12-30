@@ -45,6 +45,7 @@ type SFTP struct {
 
 	client *sftp.Client
 	ssh    *ssh.Client
+	conn   *idleConn
 }
 
 func (s *SFTP) timeout() time.Duration {
@@ -93,8 +94,9 @@ func (s *SFTP) connect() (*sftp.Client, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("sftp sync: ssh handshake: %w", err)
 	}
-	_ = conn.SetDeadline(time.Now().Add(sftpIdle))
-	idle.on.Store(true)
+	_ = conn.SetDeadline(time.Time{})
+	s.conn = idle
+	defer s.request()()
 	cli := ssh.NewClient(sshConn, chans, reqs)
 	sc, err := sftp.NewClient(cli)
 	if err != nil {
@@ -106,12 +108,26 @@ func (s *SFTP) connect() (*sftp.Client, error) {
 	return sc, nil
 }
 
-// sftpIdle ends a connection on which nothing moves: SFTP requests have no
+// sftpIdle ends a request during which nothing moves: SFTP requests have no
 // timeout of their own, and the app runs one sync at a time.
 var sftpIdle = 60 * time.Second
 
-// idleConn pushes the deadline ahead with every read and write once on is set
-// (the handshake has its own).
+// request puts the limit on the connection until the returned func runs. Between
+// requests (while the snapshot is made) it may rest.
+func (s *SFTP) request() func() {
+	c := s.conn
+	if c == nil {
+		return func() {}
+	}
+	c.on.Store(true)
+	_ = c.SetDeadline(time.Now().Add(c.limit))
+	return func() {
+		c.on.Store(false)
+		_ = c.SetDeadline(time.Time{})
+	}
+}
+
+// idleConn pushes the deadline ahead with every read and write while on is set.
 type idleConn struct {
 	net.Conn
 	limit time.Duration
@@ -166,6 +182,7 @@ func (s *SFTP) EnsureDir() error {
 	if err != nil {
 		return err
 	}
+	defer s.request()()
 	// MkdirAll is idempotent and creates intermediate dirs. A pre-existing
 	// directory is not an error.
 	if err := sc.MkdirAll(s.Dir); err != nil {
@@ -181,6 +198,7 @@ func (s *SFTP) Get(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer s.request()()
 	f, err := sc.Open(s.remote(name))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -202,6 +220,7 @@ func (s *SFTP) Put(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	defer s.request()()
 	f, err := sc.OpenFile(s.remote(name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		return fmt.Errorf("sftp sync: create %s: %w", name, err)
@@ -226,6 +245,7 @@ func (s *SFTP) Move(from, to string) error {
 	if err != nil {
 		return err
 	}
+	defer s.request()()
 	src, dst := s.remote(from), s.remote(to)
 	if err := sc.PosixRename(src, dst); err == nil {
 		return nil
