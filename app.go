@@ -7729,7 +7729,8 @@ type ReconnectFailed struct {
 // rowID, when set, is the named session row the tab is attached to: each
 // attempt resolves its current name (a Rename during the backoff), and a
 // removed row ends the retries instead of starting a new session.
-// tries is how many attempts it took so far (triesSoFar).
+// tries is how many sessions in a row did not last (triesSoFar): as many
+// attempts are taken off, and the wait before the next one is longer.
 func (a *App) spawnReconnect(oldSessionID, connectionID, tmux, rowID string, tries int) {
 	cancel := make(chan struct{})
 	a.reconnectMu.Lock()
@@ -7952,18 +7953,20 @@ func (a *App) runReconnect(oldID, connID, tmux, rowID string, tries int, cancel 
 			// attempt's own context: cancelling by connection id could hit
 			// another tab's connect on the same connection.
 			actx, done := reconnectAttemptCtx(cancel, 2*time.Minute)
-			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), attempt), connID, launch)
+			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), tries+1), connID, launch)
 			done()
 			mu.RUnlock()
 		} else {
 			// Cancel ends the attempt in flight too, not only the wait
 			// before the next one.
 			actx, done := reconnectAttemptCtx(cancel, 0)
-			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), attempt), connID, launchOpts{})
+			res, err = a.reconnectConnectCtx(withTries(withAfterDrop(actx), tries+1), connID, launchOpts{})
 			done()
 		}
 		if err == nil {
-			a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
+			if a.reconnecting(oldID) {
+				a.restoreForwardsOnReconnect(oldID, a.sessionOwner(res.SessionID, connID), res.SessionID)
+			}
 			if !a.handOver(oldID, res.SessionID) {
 				_ = a.SshDisconnect(res.SessionID)
 				EventsEmit(failedEvent, ReconnectFailed{Reason: "cancelled"})

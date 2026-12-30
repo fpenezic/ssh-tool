@@ -35,6 +35,14 @@ func (a *App) endReconnect(sessionID string) (next string) {
 	return next
 }
 
+// reconnecting: the retries for oldID are still wanted.
+func (a *App) reconnecting(oldID string) bool {
+	a.reconnectMu.Lock()
+	defer a.reconnectMu.Unlock()
+	_, ok := a.reconnects[oldID]
+	return ok
+}
+
 // handOver ends the retries for oldID, newID takes its place. False when they
 // were cancelled meanwhile: nobody wants the new session.
 func (a *App) handOver(oldID, newID string) bool {
@@ -58,14 +66,16 @@ func (a *App) handOver(oldID, newID string) bool {
 
 type triesKey struct{}
 
-// withTries marks a connect as the n-th attempt of a reconnect.
+// withTries marks the connect of a reconnect after n sessions in a row that did
+// not last.
 func withTries(ctx context.Context, n int) context.Context {
 	return context.WithValue(ctx, triesKey{}, n)
 }
 
-// triesSoFar is how many attempts a session that ended has behind it. One that
-// lasted starts anew; one that ended right away counts on, or a server that lets
-// in and drops at once would be logged into every second without end.
+// triesSoFar is that count for a session that ended. One that lasted starts anew;
+// one that ended right away counts on, or a server that lets in and drops at once
+// would be logged into every second without end. Attempts that did not get in do
+// not count: a host that restarts may drop once more when it is back.
 func triesSoFar(ctx context.Context, sess *sshlayer.Session) int {
 	n, _ := ctx.Value(triesKey{}).(int)
 	if sess.Age() > endedEarly {

@@ -812,7 +812,8 @@ func (a *App) tunnelForwardStarting(connectionID, forwardID, sessionID string) f
 	a.tunnelsMu.Unlock()
 	return func(err error) error {
 		if !held {
-			if errors.Is(err, errForwardElsewhere) {
+			if errors.Is(err, errForwardElsewhere) { // no fault, and not "stopped by you" any more
+				a.tunnelForwardStarted(connectionID, forwardID, sessionID, nil)
 				return err
 			}
 			a.tunnelForwardStarted(connectionID, forwardID, sessionID, err)
