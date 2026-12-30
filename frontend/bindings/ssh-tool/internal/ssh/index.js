@@ -27,6 +27,7 @@ export {
     RefusedLogin,
     RouteResult,
     ServerStats,
+    SessionState,
     SftpEntry,
     TransferProgress,
     UnitInfo

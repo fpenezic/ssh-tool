@@ -2706,8 +2706,7 @@ class SessionStore {
     const old = this.unsubs.get(sessionId);
     if (old) old();
     const unsubs: Array<() => void> = [];
-    unsubs.push(
-      EventsOn(`session_state:${sessionId}`, (p: any) => {
+    const onState = (p: any) => {
         const state = p?.state;
         console.log(`[session_state ${sessionId.slice(0, 8)}] ${state}`, p);
         if (state === "connecting" || state === "auth_in_progress") {
@@ -2739,8 +2738,8 @@ class SessionStore {
         } else if (state === "error") {
           this.setStatus(sessionId, "error", p.message);
         }
-      })
-    );
+    };
+    unsubs.push(EventsOn(`session_state:${sessionId}`, onState));
     unsubs.push(
       EventsOn(`session_reconnect_attempt:${sessionId}`, (p: any) => {
         this.tabs = this.tabs.map((t) =>
@@ -2779,7 +2778,17 @@ class SessionStore {
         );
       })
     );
-    this.unsubs.set(sessionId, () => unsubs.forEach((fn) => fn()));
+    const un = () => unsubs.forEach((fn) => fn());
+    this.unsubs.set(sessionId, un);
+    // A server that refuses the shell closes the session as soon as it is open,
+    // which can be before this listened.
+    const tab = this.tabs.find((t) => t.sessionId === sessionId);
+    if (tab && (tab.kind ?? "ssh") === "ssh") {
+      api.sshEndedState(sessionId).then((p) => {
+        const now = this.tabs.find((t) => t.sessionId === sessionId);
+        if (p && this.unsubs.get(sessionId) === un && now?.status === "connected") onState(p);
+      }).catch(() => {});
+    }
   }
 
   // swapSessionId rebinds the SessionTab on the old id to use a new id.

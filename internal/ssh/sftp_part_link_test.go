@@ -93,7 +93,7 @@ func TestCopyLeavesLinkedFilesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uploadFile(cli, src, dst, func(int64, int64) {}, nil); err != nil {
+	if _, err := uploadFile(cli, "s", src, dst, func(int64, int64) {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	untouched(t, victim)
@@ -117,7 +117,7 @@ func TestUploadLeavesOtherPartsAlone(t *testing.T) {
 	if err := os.WriteFile(dst+PartSuffix, []byte("mine"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uploadFile(cli, src, dst, func(int64, int64) {}, nil); err == nil {
+	if _, err := uploadFile(cli, "s", src, dst, func(int64, int64) {}, nil); err == nil {
 		t.Error("a read-only file was no obstacle")
 	}
 	if b, _ := os.ReadFile(dst + PartSuffix); string(b) != "mine" {
@@ -129,7 +129,7 @@ func TestUploadLeavesOtherPartsAlone(t *testing.T) {
 	if err := os.Mkdir(dst+PartSuffix, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uploadFile(cli, src, dst, func(int64, int64) {}, nil); err == nil {
+	if _, err := uploadFile(cli, "s", src, dst, func(int64, int64) {}, nil); err == nil {
 		t.Error("a folder was no obstacle")
 	}
 	if fi, err := os.Stat(dst + PartSuffix); err != nil || !fi.IsDir() {

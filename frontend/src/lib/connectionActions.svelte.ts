@@ -200,6 +200,11 @@ class ConnectionActionsStore {
       sessions.setStatus(oldId, "disconnected", `reconnect failed: ${unwrapRaw(String((e as any)?.message ?? e))}`);
       throw e;
     }
+    // Its tab was closed while this connected: nobody would see the new one.
+    if (!sessions.tabs.some((s) => s.sessionId === oldId)) {
+      try { await api.sshDisconnect(r.session_id); } catch { /* already gone */ }
+      return;
+    }
     sessions.remove(oldId);
     sessions.add({
       sessionId: r.session_id,

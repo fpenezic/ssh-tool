@@ -484,6 +484,11 @@ func downloadFile(cli *sftp.Client, remotePath, localPath string, onProgress fun
 	}
 	defer src.Close()
 
+	done, err := reserve(localFile(localPath))
+	if err != nil {
+		return 0, err
+	}
+	defer done()
 	part := localPath + PartSuffix
 	dst, err := os.OpenFile(part, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
@@ -508,6 +513,9 @@ func downloadFile(cli *sftp.Client, remotePath, localPath string, onProgress fun
 	prog := newProgress(fi.Size(), onProgress)
 	prog.bytes = off
 	n, err := src.WriteTo(&progressWriter{w: dst, p: prog, cancel: cancel})
+	if err == nil {
+		err = wholeFile(src, fi, off+n)
+	}
 	if cerr := dst.Close(); err == nil {
 		err = cerr
 	}
@@ -528,17 +536,37 @@ func downloadFile(cli *sftp.Client, remotePath, localPath string, onProgress fun
 // plain ReadFrom would not do: it only pipelines when the client was
 // built with UseConcurrentWrites, and it sizes the pipeline from the
 // reader, which the progress wrapper hides.
-func (s *Session) SftpUpload(localPath, remotePath string, onProgress func(written, total int64), cancel <-chan struct{}) (int64, error) {
+//
+// server names the server, the same for every session to it (see SftpCopy).
+func (s *Session) SftpUpload(server, localPath, remotePath string, onProgress func(written, total int64), cancel <-chan struct{}) (int64, error) {
 	cli, err := s.SFTPClient()
 	if err != nil {
 		return 0, err
 	}
-	return uploadFile(cli, localPath, remotePath, onProgress, cancel)
+	return uploadFile(cli, server, localPath, remotePath, onProgress, cancel)
+}
+
+// wholeFile checks what a transfer read, got bytes in all, against the file as it
+// was at the start: one that is cut while it is read ends early without an error,
+// and must not pass for all of it. Some files are shorter than they say (those in
+// /sys report a page), so one that has not changed is fine.
+func wholeFile(src interface{ Stat() (os.FileInfo, error) }, was os.FileInfo, got int64) error {
+	if got >= was.Size() {
+		return nil
+	}
+	now, err := src.Stat()
+	if err != nil {
+		return fmt.Errorf("the file ended early: %w", err)
+	}
+	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) {
+		return nil
+	}
+	return errors.New("the file became shorter while it was transferred, start again")
 }
 
 // uploadFile is SftpUpload on any SFTP client - the session's cached one,
 // or a fleet upload's own per-host client.
-func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(written, total int64), cancel <-chan struct{}) (int64, error) {
+func uploadFile(cli *sftp.Client, server, localPath, remotePath string, onProgress func(written, total int64), cancel <-chan struct{}) (int64, error) {
 	src, err := os.Open(localPath)
 	if err != nil {
 		return 0, err
@@ -549,6 +577,11 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 		return 0, err
 	}
 
+	done, err := reserve(remoteFile(server, remotePath))
+	if err != nil {
+		return 0, err
+	}
+	defer done()
 	part := remotePath + PartSuffix
 	dst, err := openPart(cli, part, false)
 	if err != nil {
@@ -576,6 +609,8 @@ func uploadFile(cli *sftp.Client, localPath, remotePath string, onProgress func(
 	n, err := dst.ReadFromWithConcurrency(&progressReader{r: src, p: prog, cancel: cancel}, 0)
 	if err != nil {
 		dropAfterHole(cli, dst)
+	} else {
+		err = wholeFile(src, fi, off+n)
 	}
 	if cerr := dst.Close(); err == nil {
 		err = cerr
@@ -848,12 +883,12 @@ func (s *Session) SftpDownloadDir(remoteRoot, localRoot string, onProgress func(
 
 // SftpUploadDir mirrors a local directory tree into a remote one.
 // Mirror logic + symlink rules match SftpDownloadDir.
-func (s *Session) SftpUploadDir(localRoot, remoteRoot string, onProgress func(DirProgress), cancel <-chan struct{}) error {
+func (s *Session) SftpUploadDir(server, localRoot, remoteRoot string, onProgress func(DirProgress), cancel <-chan struct{}) error {
 	cli, err := s.SFTPClient()
 	if err != nil {
 		return err
 	}
-	_, err = uploadDir(cli, localRoot, remoteRoot, onProgress, cancel, nil)
+	_, err = uploadDir(cli, server, localRoot, remoteRoot, onProgress, cancel, nil)
 	return err
 }
 
@@ -869,7 +904,7 @@ type uploadPolicy struct {
 // uploadDir mirrors a local tree into remoteRoot on cli. Returns how many
 // files the policy skipped; skipped bytes still count as done, so the
 // progress bar reaches the end.
-func uploadDir(cli *sftp.Client, localRoot, remoteRoot string, onProgress func(DirProgress), cancel <-chan struct{}, pol *uploadPolicy) (int, error) {
+func uploadDir(cli *sftp.Client, server, localRoot, remoteRoot string, onProgress func(DirProgress), cancel <-chan struct{}, pol *uploadPolicy) (int, error) {
 	type item struct {
 		Local string
 		Size  int64
@@ -943,7 +978,7 @@ func uploadDir(cli *sftp.Client, localRoot, remoteRoot string, onProgress func(D
 			}
 		}
 		base := prog.BytesDone
-		n, uerr := uploadFile(cli, it.Local, remotePath, func(w, _ int64) {
+		n, uerr := uploadFile(cli, server, it.Local, remotePath, func(w, _ int64) {
 			prog.BytesDone = base + w
 			onProgress(prog)
 		}, cancel)

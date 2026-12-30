@@ -1,0 +1,177 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	gossh "golang.org/x/crypto/ssh"
+
+	"ssh-tool/internal/recorder"
+	"ssh-tool/internal/store"
+)
+
+// refusingServer lets anybody in, then answers the shell with a line and closes.
+// login runs before it lets somebody in.
+func refusingServer(t *testing.T, a *App, login func()) int {
+	t.Helper()
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := gossh.NewSignerFromKey(priv)
+	cfg := &gossh.ServerConfig{PasswordCallback: func(gossh.ConnMetadata, []byte) (*gossh.Permissions, error) {
+		login()
+		return nil, nil
+	}}
+	cfg.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_, chans, reqs, err := gossh.NewServerConn(c, cfg)
+				if err != nil {
+					return
+				}
+				go gossh.DiscardRequests(reqs)
+				for nc := range chans {
+					ch, rq, _ := nc.Accept()
+					go func() {
+						for r := range rq {
+							_ = r.Reply(true, nil)
+							if r.Type == "shell" {
+								_, _ = ch.Write([]byte("This account is not available.\r\n"))
+								_, _ = ch.SendRequest("exit-status", false, gossh.Marshal(struct{ C uint32 }{1}))
+								_ = ch.Close()
+							}
+						}
+					}()
+				}
+			}()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	key := signer.PublicKey()
+	if err := a.db.UpsertKnownHost("127.0.0.1", port, key.Type(), base64.StdEncoding.EncodeToString(key.Marshal()), gossh.FingerprintSHA256(key)); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func sessionEndApp(t *testing.T) *App {
+	a := oneShotTestApp(t)
+	a.recorder = recorder.NewManager()
+	a.mcp = newMcpState()
+	a.reconnects = map[string]chan struct{}{}
+	a.reconnectForwards = map[string][]string{}
+	return a
+}
+
+// A server that refuses the shell says why and closes, before the tab is there:
+// the tab can still ask what it said, and the dead session is not in the pool.
+func TestSessionThatEndsBeforeItsTab(t *testing.T) {
+	a := sessionEndApp(t)
+	port := uint16(refusingServer(t, a, func() {}))
+	cred := dbTestCred(t, a, "u", "p")
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "x", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, AuthRef: &cred}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		res, err := a.sshConnectWith(context.Background(), c.ID, "", "", "", false, false, launchOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(5 * time.Second); a.SshEndedState(res.SessionID) == nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("nobody knows that it ended")
+			}
+		}
+		if st := a.SshEndedState(res.SessionID); st.State != "disconnected" || !strings.Contains(st.Reason, "exit 1") || st.Clean {
+			t.Errorf("%+v", st)
+		}
+		snap, _ := a.SshGetScrollback(res.SessionID)
+		out, _ := base64.StdEncoding.DecodeString(snap.B64)
+		if !strings.Contains(string(out), "not available") || snap.Ended == nil {
+			t.Errorf("output %q, ended %v", out, snap.Ended)
+		}
+		if _, ok := a.pool.Get(res.SessionID); ok {
+			t.Error("the dead session is in the pool")
+		}
+		a.metaMu.Lock()
+		if _, ok := a.sessionMeta[res.SessionID]; ok {
+			t.Error("the dead session is still booked")
+		}
+		a.metaMu.Unlock()
+	}
+}
+
+// A connection deleted while it logs in gives an error and no session.
+func TestConnectionDeletedWhileItConnects(t *testing.T) {
+	a := sessionEndApp(t)
+	var id string
+	port := uint16(refusingServer(t, a, func() { _ = a.db.DeleteConnection(id) }))
+	cred := dbTestCred(t, a, "u", "p")
+	for _, tunnel := range []bool{false, true} {
+		c, err := a.db.CreateConnection(store.NewConnection{Name: "x", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, AuthRef: &cred}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = c.ID
+		if _, err := a.sshConnectWith(context.Background(), id, "", "", "", tunnel, false, launchOpts{}); err == nil || !strings.Contains(err.Error(), "deleted") {
+			t.Errorf("tunnel %v: %v", tunnel, err)
+		}
+		if n := len(a.pool.IDs()); n != 0 {
+			t.Errorf("tunnel %v: %d sessions left", tunnel, n)
+		}
+	}
+}
+
+// Closing the tab of a session that is being reconnected ends the retries, also
+// when the new session is just up.
+func TestClosingATabEndsItsReconnect(t *testing.T) {
+	a := sessionEndApp(t)
+	srv := startLoginServer(t, a, "u", "p")
+	port := uint16(srv.port)
+	cred := dbTestCred(t, a, "u", "p")
+	c, err := a.db.CreateConnection(store.NewConnection{Name: "x", Hostname: "127.0.0.1", Overrides: store.InheritableSettings{Port: &port, AuthRef: &cred}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While it waits.
+	a.spawnReconnect("old", c.ID, "", "")
+	if err := a.SshDisconnect("old"); err != nil {
+		t.Fatal(err)
+	}
+	a.reconnectMu.Lock()
+	left := len(a.reconnects)
+	a.reconnectMu.Unlock()
+	if left != 0 {
+		t.Error("the retries go on")
+	}
+	// Cancelled too late to stop the login: runReconnect was not told.
+	a.runReconnect("gone", c.ID, "", "", make(chan struct{}))
+	if n := len(a.pool.IDs()); n != 0 {
+		t.Errorf("%d sessions nobody has a tab for", n)
+	}
+	// Not cancelled: it stays.
+	cancel := make(chan struct{})
+	a.reconnects["kept"] = cancel
+	a.runReconnect("kept", c.ID, "", "", cancel)
+	if n := len(a.pool.IDs()); n != 1 {
+		t.Errorf("%d sessions after a reconnect", n)
+	}
+	for _, id := range a.pool.IDs() {
+		_ = a.SshDisconnect(id)
+	}
+}

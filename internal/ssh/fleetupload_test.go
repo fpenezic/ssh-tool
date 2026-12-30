@@ -34,7 +34,7 @@ func TestFleetUploadExistingPolicies(t *testing.T) {
 				return cli.Chtimes(r, time.Now(), fi.ModTime())
 			},
 		}
-		skipped, err := uploadDir(cli, src, filepath.ToSlash(dst), func(DirProgress) {}, nil, pol)
+		skipped, err := uploadDir(cli, "s", src, filepath.ToSlash(dst), func(DirProgress) {}, nil, pol)
 		if err != nil {
 			t.Fatal(err)
 		}

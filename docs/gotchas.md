@@ -2296,6 +2296,12 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 245. **The fingerprint signs rows by content, and leaves out empty values.** (`internal/store/db.go` `rowsSignature`) A new column on a signed table must default to NULL, 0 or "": any other default moves the fingerprint of every machine at the upgrade, and they all push at once. A column that moves without an edit goes into `notSigned`. A change of the signature itself needs a new format tag and the old body kept for one comparison (`ContentFingerprintFP6`, `reconcileSyncStampOnStart`). `app_settings` are not signed (except `host_shell:`): a changed setting travels with the next push of something else.
 
+246. **A session can end before anyone listens.** (`internal/ssh/session.go` `SetOnClose`/`finish`, `app_session_ended.go`) A server that refuses the shell closes it within a round trip, before the connect has set the close hook and long before the tab subscribes to `session_state`. A late `SetOnClose` runs the hook at once, so everything the hook reads (pool entry, meta) must be in place before that call, and what is taken after it must check `Ended()` (`wgTrackSession`, `ForwardPool.register`). The tab asks (`SshEndedState`, `ended` in the scrollback snapshot) after it has subscribed.
+
+247. **The close hook comes after the last output.** (`session.go`, `internal/local/local.go` `awaitOutput`) The hook ends the recording and takes the session out of the pool, so it waits for the output pump, with a limit. A local PTY may never report its end (ConPTY, a program left in the background), so there a short silence counts; closing it first throws away what is still in it.
+
+248. **Every transfer reserves its destination.** (`internal/ssh/sftp_copy.go` `reserve`) Uploads, downloads and server-to-server copies share one list, keyed by the server's name (`App.serverOf`) and path. A new way to write a file over SFTP has to go through it, or it shares a `.part` with another one.
+
 ---
 
 # Archive

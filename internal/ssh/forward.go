@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -144,7 +145,15 @@ func (f *activeForward) closeConns() {
 	}
 }
 
+func (f *activeForward) markStopped() {
+	f.connMu.Lock()
+	f.state = StateStopped
+	f.connMu.Unlock()
+}
+
 func (f *activeForward) snapshot() ForwardStatus {
+	f.connMu.Lock()
+	defer f.connMu.Unlock()
 	return ForwardStatus{
 		ID:         f.id,
 		Kind:       f.kind,
@@ -168,6 +177,7 @@ type ForwardPool struct {
 	mu     sync.Mutex
 	byID   map[string]*activeForward
 	bySess map[string]map[string]struct{} // sessionID -> set of forwardIDs
+	starts map[string]*sync.Mutex         // by forward id, see begin
 
 	// stickyDyn remembers the OS-assigned port an auto-port forward (SOCKS or
 	// local) last bound, keyed by forward id, so a restart lands on the same
@@ -182,8 +192,36 @@ func NewForwardPool() *ForwardPool {
 	return &ForwardPool{
 		byID:      map[string]*activeForward{},
 		bySess:    map[string]map[string]struct{}{},
+		starts:    map[string]*sync.Mutex{},
 		stickyDyn: map[string]uint16{},
 	}
+}
+
+// begin takes a forward id for one start, until done. Two starts of one forward
+// at a time (two terminals of a connection opened together) each saw that it was
+// not running, and the later one took the place of the first, whose listener then
+// stayed for good. Now the later one gets what the first started: st is set when
+// the forward runs already, in a session that is still there.
+func (p *ForwardPool) begin(id string) (st *ForwardStatus, done func()) {
+	p.mu.Lock()
+	m := p.starts[id]
+	if m == nil {
+		m = &sync.Mutex{}
+		p.starts[id] = m
+	}
+	p.mu.Unlock()
+	m.Lock()
+	p.mu.Lock()
+	af := p.byID[id]
+	p.mu.Unlock()
+	if af != nil {
+		if s := af.snapshot(); s.State == StateListening && !af.session.Ended() {
+			m.Unlock()
+			return &s, nil
+		}
+		_ = p.Stop(id)
+	}
+	return nil, m.Unlock
 }
 
 func (p *ForwardPool) stickyPort(id string) uint16 {
@@ -249,6 +287,11 @@ func (p *ForwardPool) StartLocal(
 	}
 	// An auto port (0) is sticky like the SOCKS one: a {port} bookmark or a
 	// browser tab opened on the last run keeps working after a restart.
+	st, done := p.begin(id)
+	if st != nil {
+		return st, nil
+	}
+	defer done()
 	listener, localPort, movedFrom, err := p.listenSticky(id, localAddr, localPort)
 	if err != nil {
 		return nil, err
@@ -269,8 +312,10 @@ func (p *ForwardPool) StartLocal(
 		done:       make(chan struct{}),
 	}
 
+	if err := p.register(af); err != nil {
+		return nil, err
+	}
 	go p.acceptLocal(af, lastClient(sess))
-	p.register(af)
 	log.Printf("forward: local %s:%d -> %s:%d started (id=%s, session=%s)",
 		localAddr, localPort, remoteHost, remotePort, id, sess.ID)
 	s := af.snapshot()
@@ -282,9 +327,7 @@ func (p *ForwardPool) acceptLocal(af *activeForward, client *ssh.Client) {
 	for {
 		conn, err := af.listener.Accept()
 		if err != nil {
-			if af.state == StateListening {
-				af.state = StateStopped
-			}
+			af.markStopped()
 			return
 		}
 		// If the parent session has gone away, stop accepting + drop the
@@ -293,7 +336,7 @@ func (p *ForwardPool) acceptLocal(af *activeForward, client *ssh.Client) {
 		case <-af.session.closed:
 			_ = conn.Close()
 			_ = af.listener.Close()
-			af.state = StateStopped
+			af.markStopped()
 			return
 		default:
 		}
@@ -326,6 +369,11 @@ func (p *ForwardPool) StartDynamic(
 	if localAddr == "" {
 		localAddr = "127.0.0.1"
 	}
+	st, done := p.begin(id)
+	if st != nil {
+		return st, nil
+	}
+	defer done()
 	listener, localPort, movedFrom, err := p.listenSticky(id, localAddr, localPort)
 	if err != nil {
 		return nil, err
@@ -344,8 +392,10 @@ func (p *ForwardPool) StartDynamic(
 		done:      make(chan struct{}),
 	}
 
+	if err := p.register(af); err != nil {
+		return nil, err
+	}
 	go p.acceptDynamic(af, lastClient(sess))
-	p.register(af)
 	log.Printf("forward: dynamic (SOCKS5) %s:%d started (id=%s, session=%s)",
 		localAddr, localPort, id, sess.ID)
 	s := af.snapshot()
@@ -356,16 +406,14 @@ func (p *ForwardPool) acceptDynamic(af *activeForward, client *ssh.Client) {
 	for {
 		conn, err := af.listener.Accept()
 		if err != nil {
-			if af.state == StateListening {
-				af.state = StateStopped
-			}
+			af.markStopped()
 			return
 		}
 		select {
 		case <-af.session.closed:
 			_ = conn.Close()
 			_ = af.listener.Close()
-			af.state = StateStopped
+			af.markStopped()
 			return
 		default:
 		}
@@ -412,6 +460,11 @@ func (p *ForwardPool) StartRemote(
 	if remoteAddr == "" {
 		remoteAddr = "127.0.0.1"
 	}
+	st, done := p.begin(id)
+	if st != nil {
+		return st, nil
+	}
+	defer done()
 	client := lastClient(sess)
 	addr := hostPort(remoteAddr, remotePort)
 	listener, err := client.Listen("tcp", addr)
@@ -433,8 +486,10 @@ func (p *ForwardPool) StartRemote(
 		done:       make(chan struct{}),
 	}
 
+	if err := p.register(af); err != nil {
+		return nil, err
+	}
 	go p.acceptRemote(af)
-	p.register(af)
 	log.Printf("forward: remote %s:%d -> %s:%d started (id=%s, session=%s)",
 		remoteAddr, remotePort, localHost, localPort, id, sess.ID)
 	s := af.snapshot()
@@ -445,16 +500,14 @@ func (p *ForwardPool) acceptRemote(af *activeForward) {
 	for {
 		conn, err := af.listener.Accept()
 		if err != nil {
-			if af.state == StateListening {
-				af.state = StateStopped
-			}
+			af.markStopped()
 			return
 		}
 		select {
 		case <-af.session.closed:
 			_ = conn.Close()
 			_ = af.listener.Close()
-			af.state = StateStopped
+			af.markStopped()
 			return
 		default:
 		}
@@ -520,8 +573,10 @@ func (p *ForwardPool) StartReverseProxy(
 		done:          make(chan struct{}),
 	}
 
+	if err := p.register(af); err != nil {
+		return nil, err
+	}
 	go p.acceptReverseProxy(af)
-	p.register(af)
 	log.Printf("forward: reverse-proxy (give internet) %s:%d started (id=%s, session=%s)",
 		remoteAddr, remotePort, id, sess.ID)
 	s := af.snapshot()
@@ -532,16 +587,14 @@ func (p *ForwardPool) acceptReverseProxy(af *activeForward) {
 	for {
 		conn, err := af.listener.Accept()
 		if err != nil {
-			if af.state == StateListening {
-				af.state = StateStopped
-			}
+			af.markStopped()
 			return
 		}
 		select {
 		case <-af.session.closed:
 			_ = conn.Close()
 			_ = af.listener.Close()
-			af.state = StateStopped
+			af.markStopped()
 			return
 		default:
 		}
@@ -621,7 +674,7 @@ func (p *ForwardPool) Stop(id string) error {
 	}
 	p.mu.Unlock()
 
-	af.state = StateStopped
+	af.markStopped()
 	if af.listener != nil {
 		_ = af.listener.Close()
 	}
@@ -635,6 +688,7 @@ func (p *ForwardPool) Stop(id string) error {
 func (p *ForwardPool) StopAllForSession(sessionID string) {
 	p.mu.Lock()
 	set := p.bySess[sessionID]
+	delete(p.bySess, sessionID)
 	ids := make([]string, 0, len(set))
 	for id := range set {
 		ids = append(ids, id)
@@ -659,9 +713,17 @@ func (p *ForwardPool) List(sessionID string) []ForwardStatus {
 	return out
 }
 
-func (p *ForwardPool) register(af *activeForward) {
+// register books a started forward. One whose session ended meanwhile is closed
+// instead: StopAllForSession has been and did not see it.
+func (p *ForwardPool) register(af *activeForward) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if af.session.Ended() {
+		if af.listener != nil {
+			_ = af.listener.Close()
+		}
+		return errors.New("the session has ended")
+	}
 	p.byID[af.id] = af
 	set, ok := p.bySess[af.session.ID]
 	if !ok {
@@ -669,6 +731,7 @@ func (p *ForwardPool) register(af *activeForward) {
 		p.bySess[af.session.ID] = set
 	}
 	set[af.id] = struct{}{}
+	return nil
 }
 
 // tunnel copies bytes both ways between local and remote, accumulating

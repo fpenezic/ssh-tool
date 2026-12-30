@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -67,10 +69,37 @@ type copier struct {
 	bytes       int64
 }
 
-// writing holds the files being written, "<server>\x00<path>": the same copy
-// started twice would write into one partial file, and of two copies from
-// different sources the later would replace the earlier without a word.
+// writing holds the files that transfers of any kind are writing (remoteFile,
+// localFile): two into one file would write into one partial file, and of two
+// from different sources the later would replace the earlier without a word.
 var writing sync.Map
+
+// reserve takes a file for one transfer until done is called.
+func reserve(file string) (done func(), err error) {
+	if _, busy := writing.LoadOrStore(file, true); busy {
+		return nil, errors.New("another transfer is writing this file already")
+	}
+	return func() { writing.Delete(file) }, nil
+}
+
+// remoteFile names a file on a server for reserve. server is the name the caller
+// has for it, the same one for every session to it.
+func remoteFile(server, p string) string { return server + "\x00" + path.Clean(p) }
+
+// localFile does so for one on this machine. Names that differ in case only are
+// one file on Windows and usually on macOS.
+func localFile(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		p = filepath.Join(dir, filepath.Base(p))
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		p = strings.ToLower(p)
+	}
+	return "\x00" + p // no server has an empty name
+}
 
 // partName is where a file is written until it is whole. The name belongs to
 // this very source, in this version: an ordinary "x.part", an upload's, or what
@@ -212,11 +241,11 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 	}()
 
 	part := c.partName(srcPath, fi, dstPath)
-	key := c.server + "\x00" + dstPath
-	if _, busy := writing.LoadOrStore(key, true); busy {
-		return 0, errors.New("target: this file is being copied there already")
+	done, err := reserve(remoteFile(c.server, dstPath))
+	if err != nil {
+		return 0, fmt.Errorf("target: %w", err)
 	}
-	defer writing.Delete(key)
+	defer done()
 	dst, err := openPart(dc, part, true)
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
@@ -260,13 +289,13 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 		readErr <- err
 		pw.CloseWithError(err)
 	}()
-	done := make(chan struct{})
-	defer close(done)
+	ended := make(chan struct{})
+	defer close(ended)
 	go func() {
 		select {
 		case <-cancel: // also when the source has stopped answering
 			pw.CloseWithError(ErrTransferCancelled)
-		case <-done:
+		case <-ended:
 		}
 	}()
 	prog := newProgress(fi.Size(), onProgress)

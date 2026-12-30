@@ -116,7 +116,7 @@ func TestSftpTransfersRoundTripAndReportProgress(t *testing.T) {
 	want := writeRandom(t, filepath.Join(dir, "src"), 3<<20+123)
 
 	var last int64
-	n, err := s.SftpUpload(filepath.Join(dir, "src"), filepath.Join(dir, "remote"), func(w, _ int64) { last = w }, nil)
+	n, err := s.SftpUpload("s", filepath.Join(dir, "src"), filepath.Join(dir, "remote"), func(w, _ int64) { last = w }, nil)
 	if err != nil || n != int64(len(want)) {
 		t.Fatalf("upload: n=%d err=%v", n, err)
 	}
@@ -143,7 +143,7 @@ func TestSftpTransfersHonourCancel(t *testing.T) {
 	writeRandom(t, filepath.Join(dir, "src"), 4<<20)
 	cancel := make(chan struct{})
 	close(cancel)
-	if _, err := s.SftpUpload(filepath.Join(dir, "src"), filepath.Join(dir, "remote"), func(_, _ int64) {}, cancel); !errors.Is(err, ErrTransferCancelled) {
+	if _, err := s.SftpUpload("s", filepath.Join(dir, "src"), filepath.Join(dir, "remote"), func(_, _ int64) {}, cancel); !errors.Is(err, ErrTransferCancelled) {
 		t.Errorf("upload: want ErrTransferCancelled, got %v", err)
 	}
 	if _, err := s.SftpDownload(filepath.Join(dir, "src"), filepath.Join(dir, "back"), func(_, _ int64) {}, cancel); !errors.Is(err, ErrTransferCancelled) {
@@ -206,7 +206,7 @@ func TestSftpTransfersPipelineOverLatency(t *testing.T) {
 		return err
 	})
 	up := best(func(i int) error {
-		_, err := s.SftpUpload(filepath.Join(dir, "src"), filepath.Join(dir, fmt.Sprintf("up%d", i)), func(_, _ int64) {}, nil)
+		_, err := s.SftpUpload("s", filepath.Join(dir, "src"), filepath.Join(dir, fmt.Sprintf("up%d", i)), func(_, _ int64) {}, nil)
 		return err
 	})
 
@@ -254,7 +254,7 @@ func TestSftpTransfersResumeFromPart(t *testing.T) {
 			if dirn == "download" {
 				n, err = s.SftpDownload(src, dest, cb, nil)
 			} else {
-				n, err = s.SftpUpload(src, dest, cb, nil)
+				n, err = s.SftpUpload("s", src, dest, cb, nil)
 			}
 			if err != nil || n != int64(len(want)) {
 				t.Fatalf("n=%d err=%v", n, err)
@@ -328,7 +328,7 @@ func TestSftpUploadReplacesExistingTarget(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("old contents"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SftpUpload(src, dest, func(_, _ int64) {}, nil); err != nil {
+	if _, err := s.SftpUpload("s", src, dest, func(_, _ int64) {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dest)
