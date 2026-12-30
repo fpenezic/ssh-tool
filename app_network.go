@@ -1816,8 +1816,8 @@ func (a *App) quitSteps() {
 	}
 	// An app started from here on waits for this one to end, rather than hand
 	// over to a window that is about to go.
-	if a.stopInstance != nil {
-		a.stopInstance()
+	if a.markQuitting != nil {
+		a.markQuitting()
 	}
 	start := time.Now()
 	quitTimed("sync flush", a.syncFlushOnQuit)

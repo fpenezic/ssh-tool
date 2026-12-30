@@ -15,30 +15,44 @@ func after(d time.Duration) func() time.Duration { return func() time.Duration {
 // A start during a quit is not handed to the app that is about to go: it waits
 // for it, longer than the last push may take.
 func TestStartDuringQuit(t *testing.T) {
+	dir := t.TempDir()
 	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
-		t.Setenv(k, t.TempDir())
+		t.Setenv(k, dir)
 	}
 	if err := os.MkdirAll(filepath.Dir(instanceLockPath()), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	if startWait(false) > 30*time.Second {
+		t.Error("waits long for an app that never had a port")
 	}
 	stop, err := startInstanceServer(func(instanceMsg) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{stopInstance: stop}
-	if !trySendToRunning(nil) || startWait(false) > 30*time.Second {
-		t.Fatal("a running app is not handed over to")
-	}
-	a.stopInstance = func() { stop(); panic("quitting") } // no store to close here
-	func() {
-		defer func() { _ = recover() }()
-		a.quitSteps()
-	}()
-	if trySendToRunning(nil) {
-		t.Error("handed over to an app that quits")
-	}
-	if startWait(false) <= quitPushWait+quitCommitWait {
-		t.Errorf("waits %s", startWait(false))
+	defer stop()
+	defer func() { profileLock = nil }()
+	for _, locks := range []bool{false, true} {
+		if profileLock = nil; locks {
+			if profileLock, err = lockProfile(profileLockPath()); err != nil {
+				t.Fatal(err)
+			}
+			defer profileLock.Close()
+		}
+		if !trySendToRunning(nil) || startWait(false) > 30*time.Second {
+			t.Fatal("a running app is not handed over to")
+		}
+		a := &App{markQuitting: func() { markInstanceQuitting(); panic("no store to close here") }}
+		func() {
+			defer func() { _ = recover() }()
+			a.quitSteps()
+		}()
+		// Without file locks the port is all that keeps a second one away.
+		if trySendToRunning(nil) == locks {
+			t.Errorf("locks %v: handed over %v", locks, !locks)
+		}
+		if long := startWait(false) > quitPushWait+quitCommitWait; long != locks {
+			t.Errorf("locks %v: waits %s", locks, startWait(false))
+		}
 	}
 }
 

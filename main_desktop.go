@@ -15,7 +15,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"ssh-tool/internal/updater"
@@ -194,7 +193,9 @@ func buildApp(appInst *App) *application.App {
 		// frontend confirm, ConfirmQuit() sets quitConfirmed and
 		// re-quits, which passes straight through here.
 		ShouldQuit: func() bool {
-			if appInst.quitConfirmed.Load() {
+			// appClosing: the main window is closed already and nothing could
+			// ask any more. Wails asks here too when the last window goes.
+			if appInst.quitConfirmed.Load() || appInst.appClosing.Load() {
 				appInst.appClosing.Store(true)
 				appInst.quitSteps()
 				return true
@@ -546,10 +547,10 @@ func configurePlatform(app *application.App, appInst *App) func() {
 		log.Printf("single-instance: %v (continuing without)", err)
 		return stopTheme
 	}
-	appInst.stopInstance = sync.OnceFunc(stopInstance)
+	appInst.markQuitting = markInstanceQuitting
 	return func() {
 		stopTheme()
-		appInst.stopInstance()
+		stopInstance()
 	}
 }
 

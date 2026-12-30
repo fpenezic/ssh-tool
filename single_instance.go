@@ -178,6 +178,27 @@ func writeInstanceLockPort(port int) error {
 	return os.WriteFile(instanceLockPath(), []byte(strconv.Itoa(port)), 0o600)
 }
 
+// instanceQuittingMark stands in place of the port while the app closes. Older
+// builds read it as no port.
+const instanceQuittingMark = "quitting"
+
+// markInstanceQuitting makes starts from here on wait for this app to end
+// (startWait) instead of handing over to a window that is about to go. Not
+// without the profile lock: the port is then all that keeps a second one away.
+func markInstanceQuitting() {
+	if profileLock == nil {
+		return
+	}
+	if err := os.WriteFile(instanceLockPath(), []byte(instanceQuittingMark), 0o600); err != nil {
+		log.Printf("single-instance: %v", err)
+	}
+}
+
+func instanceQuitting() bool {
+	b, err := os.ReadFile(instanceLockPath())
+	return err == nil && strings.TrimSpace(string(b)) == instanceQuittingMark
+}
+
 func readInstanceLockPort() int {
 	b, err := os.ReadFile(instanceLockPath())
 	if err != nil {
@@ -205,7 +226,7 @@ func waitForParentExit() {
 		return
 	}
 	port := readInstanceLockPort()
-	if port == 0 {
+	if port == 0 { // none, or it is quitting: claimProfile waits for it
 		time.Sleep(500 * time.Millisecond)
 		return
 	}
