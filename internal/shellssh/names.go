@@ -24,9 +24,12 @@ type Entry struct {
 	Given        bool
 	GivenFolders int
 	Address      string
-	// Source is the inventory it is from, "" for none. Hosts of one are named
-	// by the same hand, so one that is left out keeps no name from another.
+	// Source is the inventory it is from, "" for none. Picked: the user let in
+	// this very host. Of two with one name there it then has the name, though
+	// the other is left out. One that is just in the list does not get it: a new
+	// machine must not step into the place of the one that was left out.
 	Source string
+	Picked bool
 	// OwnGit: git@<Address> is not for the app. A git server knows the user by
 	// a key on this computer, while the login here is that of the machine.
 	// Only for the address itself: any other name is known to nobody else.
@@ -60,7 +63,7 @@ type names struct {
 	patterns []string          // the same for the config, sorted
 	out      map[string]string // names that are left out, with the reason
 	ownGit   []string          // patterns that git@ does not go to the app with, sorted
-	kept     map[string]string // the names of left out entries, with their Source ("" for several): no given one from elsewhere gets them
+	kept     map[string]string // the names of left out entries, with their Source ("" for several): no given one gets them but a picked one from there
 }
 
 // aliasMax is the longest DNS name. For one name of 1023 bytes ssh gives up on
@@ -78,7 +81,7 @@ func (n *names) takes(e Entry, name string, bare bool) bool {
 	if !e.Given {
 		return true
 	}
-	if from, ok := n.kept[strings.ToLower(name)]; ok && (from == "" || from != e.Source) {
+	if from, ok := n.kept[strings.ToLower(name)]; ok && (from == "" || from != e.Source || !e.Picked) {
 		return false
 	}
 	return !bare || !strings.Contains(name, ".") && asAddress(name) == "" || strings.EqualFold(name, e.Address)
