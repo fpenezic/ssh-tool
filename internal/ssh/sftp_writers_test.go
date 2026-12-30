@@ -19,9 +19,7 @@ func TestTransfersRefuseASecondWriter(t *testing.T) {
 	want := writeRandom(t, filepath.Join(dir, "one"), 4<<20)
 	writeRandom(t, filepath.Join(dir, "two"), 1<<20)
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(dir, link); err != nil {
-		t.Skip(err)
-	}
+	linked := os.Symlink(dir, link)
 	one, two, dst := filepath.Join(dir, "one"), filepath.Join(dir, "two"), filepath.Join(dir, "dst")
 	up := func(s *Session, src, dst string, p func(int64, int64)) error {
 		_, err := s.SftpUpload("srv", src, dst, p, nil)
@@ -46,6 +44,9 @@ func TestTransfersRefuseASecondWriter(t *testing.T) {
 		{"upload and copy", up, copyTo, filepath.Join(into, "two"), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if linked != nil && strings.HasPrefix(c.dst2, link) {
+				t.Skip(linked)
+			}
 			var once sync.Once
 			var second error
 			if err := c.first(a, one, c.dst, func(int64, int64) {

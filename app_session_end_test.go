@@ -97,7 +97,13 @@ func TestSessionThatEndsBeforeItsTab(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for end := time.Now().Add(5 * time.Second); a.SshEndedState(res.SessionID) == nil; time.Sleep(time.Millisecond) {
+		booked := func() bool {
+			a.metaMu.Lock()
+			defer a.metaMu.Unlock()
+			_, ok := a.sessionMeta[res.SessionID]
+			return ok
+		}
+		for end := time.Now().Add(5 * time.Second); a.SshEndedState(res.SessionID) == nil || booked(); time.Sleep(time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("nobody knows that it ended")
 			}
@@ -113,11 +119,6 @@ func TestSessionThatEndsBeforeItsTab(t *testing.T) {
 		if _, ok := a.pool.Get(res.SessionID); ok {
 			t.Error("the dead session is in the pool")
 		}
-		a.metaMu.Lock()
-		if _, ok := a.sessionMeta[res.SessionID]; ok {
-			t.Error("the dead session is still booked")
-		}
-		a.metaMu.Unlock()
 	}
 }
 
@@ -171,7 +172,9 @@ func TestClosingATabEndsItsReconnect(t *testing.T) {
 	}
 	// Not cancelled: it stays.
 	cancel := make(chan struct{})
+	a.reconnectMu.Lock()
 	a.reconnects["kept"] = cancel
+	a.reconnectMu.Unlock()
 	a.runReconnect("kept", c.ID, "", "", 0, cancel)
 	if n := len(a.pool.IDs()); n != 1 {
 		t.Errorf("%d sessions after a reconnect", n)
@@ -184,6 +187,8 @@ func TestClosingATabEndsItsReconnect(t *testing.T) {
 	// Closed while the close hook runs, which starts the retries last.
 	_ = a.SshDisconnect("hook")
 	a.spawnReconnect("hook", c.ID, "", "", 0)
+	a.reconnectMu.Lock()
+	defer a.reconnectMu.Unlock()
 	if len(a.reconnects) != 0 {
 		t.Error("retries for a closed tab")
 	}
