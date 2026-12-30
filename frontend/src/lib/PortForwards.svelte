@@ -757,6 +757,7 @@
     const editedAt = addBookmarkFor === spec.id && editBmIndex !== null && editBmWas !== null
       ? bookmarkAt(spec.bookmarks ?? [], editBmIndex, editBmWas) : -1;
     const updated = (spec.bookmarks ?? []).filter((_, i) => i !== index);
+    bmSaving = true; // no other form in the meantime
     try {
       await api.forwardsSetBookmarks(spec.id, updated);
       if (editedAt === index) { // it goes with its form
@@ -766,6 +767,8 @@
       await reload();
     } catch (e: any) {
       err = errMsg(e);
+    } finally {
+      bmSaving = false;
     }
   }
 

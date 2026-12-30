@@ -72,6 +72,48 @@ func TestConvertKeepsForwardsAndSessions(t *testing.T) {
 	}
 }
 
+// A pinned host has its copies already: its own sessions go, those that were
+// never copied (a pin from another machine) and its forwards stay.
+func TestConvertLeavesWhatAPinDidNotCopy(t *testing.T) {
+	a := newDbTestApp(t)
+	a.inventory = inventory.NewManager(a.db, nil, nil)
+	path := filepath.Join(t.TempDir(), "team")
+	if err := os.WriteFile(path, []byte("Host web\n  HostName web.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := a.DynamicFolderCreate(DynamicFolderCreateInput{Name: "ssh", Provider: "ssh_config", Config: map[string]any{"path": path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DynamicFolderRefreshNow(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.db.ListDynamicEntries(f.ID)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	dyn := "dyn:" + entries[0].ID
+	for _, n := range []string{"copied", "not copied"} {
+		if _, err := a.db.CreateTerminalSessionWith(dyn, store.TerminalSessionInput{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := a.PinDynamicEntry(PinDynamicEntryInput{FolderID: f.ID, EntryID: entries[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Conn().Exec(`DELETE FROM terminal_sessions WHERE connection_id = ? AND name = 'not copied'`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ConvertDynamicFolderToStatic(f.ID); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := a.db.Conn().QueryRow(`SELECT group_concat(name) FROM dynamic_entry_sessions`).Scan(&left); err != nil || left != "not copied" {
+		t.Errorf("left %q, %v", left, err)
+	}
+}
+
 // One notice for a login that reads more than one thing from an old copy, none
 // for a fresh one.
 func TestOldCopyNotice(t *testing.T) {
