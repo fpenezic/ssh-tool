@@ -262,7 +262,7 @@ func (b *shellBackend) entries() ([]shellssh.Entry, error) {
 			if h.Hostname == "" {
 				continue
 			}
-			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: up, Why: why,
+			e := shellssh.Entry{ID: "dyn:" + h.ID, Name: h.Name, Folders: up, Why: why, Source: folder,
 				Given: df.Provider != inventory.SSHConfig{}.Name(), Address: h.Hostname} // that file is the user's own
 			on := picked
 			if h.ShellSSH != nil {

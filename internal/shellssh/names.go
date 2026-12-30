@@ -24,6 +24,9 @@ type Entry struct {
 	Given        bool
 	GivenFolders int
 	Address      string
+	// Source is the inventory it is from, "" for none. Hosts of one are named
+	// by the same hand, so one that is left out keeps no name from another.
+	Source string
 	// OwnGit: git@<Address> is not for the app. A git server knows the user by
 	// a key on this computer, while the login here is that of the machine.
 	// Only for the address itself: any other name is known to nobody else.
@@ -57,7 +60,7 @@ type names struct {
 	patterns []string          // the same for the config, sorted
 	out      map[string]string // names that are left out, with the reason
 	ownGit   []string          // patterns that git@ does not go to the app with, sorted
-	kept     map[string]bool   // the names of left out entries: no given one gets them
+	kept     map[string]string // the names of left out entries, with their Source ("" for several): no given one from elsewhere gets them
 }
 
 // aliasMax is the longest DNS name. For one name of 1023 bytes ssh gives up on
@@ -75,7 +78,7 @@ func (n *names) takes(e Entry, name string, bare bool) bool {
 	if !e.Given {
 		return true
 	}
-	if n.kept[strings.ToLower(name)] {
+	if from, ok := n.kept[strings.ToLower(name)]; ok && (from == "" || from != e.Source) {
 		return false
 	}
 	return !bare || !strings.Contains(name, ".") && asAddress(name) == "" || strings.EqualFold(name, e.Address)
@@ -194,10 +197,15 @@ func loose(s string) string {
 
 func buildNames(all []Entry) *names {
 	entries, out := usable(all)
-	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}, out: map[string]string{}, kept: map[string]bool{}}
+	n := &names{ids: map[string][]string{}, entries: map[string]Entry{}, out: map[string]string{}, kept: map[string]string{}}
 	for _, e := range out {
 		for _, a := range append(aliases(e), loose(e.Name)) {
-			n.kept[strings.ToLower(a)] = true
+			a = strings.ToLower(a)
+			if from, ok := n.kept[a]; ok && from != e.Source {
+				n.kept[a] = ""
+			} else {
+				n.kept[a] = e.Source
+			}
 		}
 	}
 	defer func() { n.leaveOut(out); n.notTaken(entries) }()
