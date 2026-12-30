@@ -30,7 +30,7 @@ func TestEditDuringPushStaysUnpushed(t *testing.T) {
 				addConn(t, a, "meanwhile")
 			}
 			return true
-		}))
+		}, nil))
 		addConn(t, a, "before")
 		if quit {
 			if err := a.db.SetSetting("sync_auto", "1"); err != nil {
@@ -57,7 +57,12 @@ func TestEditDuringPushStaysUnpushed(t *testing.T) {
 
 // A pull offered as lossless is not applied over an edit made since.
 func TestPullOnlyIfClean(t *testing.T) {
-	url := davServer(t)
+	var hold func(string)
+	url := davServerWith(t, nil, func(name string) {
+		if hold != nil {
+			hold(name)
+		}
+	})
 	other := profileAt(t, t.TempDir(), url)
 	addConn(t, other, "theirs")
 	if _, err := other.SyncPush(false); err != nil {
@@ -72,6 +77,17 @@ func TestPullOnlyIfClean(t *testing.T) {
 	}
 	if list, _ := a.db.ListConnections(nil); !res.LocalChanges || len(list) != 1 || list[0].Name != "mine" || a.syncGeneration() != 0 {
 		t.Fatalf("pulled over an edit: %+v %+v", res, list)
+	}
+	a.recordSyncPushedFingerprint()
+	during := ""
+	hold = func(name string) {
+		if name == "snapshot.stb" && during == "" {
+			during = "edited while it came down"
+			addConn(t, a, "during")
+		}
+	}
+	if res, err = a.SyncPullLive(true, true); err != nil || !res.LocalChanges || during == "" || a.syncGeneration() != 0 {
+		t.Fatalf("pulled over an edit made during the download: %+v %v", res, err)
 	}
 	a.recordSyncPushedFingerprint()
 	if res, err = a.SyncPullLive(true, true); err != nil || res.LocalChanges {
@@ -122,6 +138,10 @@ func TestUnseenPushIsOwn(t *testing.T) {
 		}
 		if a.syncGeneration() != c.wantGen || a.syncKnownAll()["webdav"].Attempt != nil {
 			t.Errorf("%s: generation %d, want %d", c.name, a.syncGeneration(), c.wantGen)
+		}
+		// Cut short after the snapshot, say: repaired without an edit.
+		if !c.landed && !st.LocalDirty {
+			t.Errorf("%s: nothing pushes again", c.name)
 		}
 		if c.landed && c.wantGen == 2 && st.State != "in_sync" {
 			t.Errorf("%s: %s", c.name, st.State)
@@ -221,7 +241,7 @@ func TestQuitPushIsCapped(t *testing.T) {
 				}
 			}
 			return true
-		}))
+		}, nil))
 		if err := a.db.SetSetting("sync_auto", "1"); err != nil {
 			t.Fatal(err)
 		}

@@ -20,7 +20,7 @@ Sync between machines no longer loses an edit when two things happen at once.
 - After a push that lost its connection, or an app closed in the middle of one, the machine recognises its own push and continues. No force push is needed.
 - Every edit is noticed, also when the clocks of your machines differ, and also a changed address in an inventory folder you refresh by hand. Saving without a change no longer causes a push.
 - On Google Drive, two files left under one name by two machines are cleaned up with the next push.
-- Quitting waits at most 30 seconds for the last upload. One that is cut off is completed after the next start.
+- Quitting waits at most 30 seconds for the last upload, and up to a minute more when the push is just being completed. One that is cut off is completed after the next start.
 - An SFTP server that stops answering ends the sync with an error after a minute instead of holding it for good.
 - The time of the last sync shown on the start page and in Settings counts pulls too.
 - The push on quit counts for the storage in use. With SFTP, Dropbox, OneDrive or Google Drive the next start used to report a newer version, the machine's own.

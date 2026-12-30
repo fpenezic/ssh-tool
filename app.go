@@ -3514,7 +3514,7 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 		return nil, err
 	}
 	a.noteRemoteMeta(meta)
-	over, own := a.lookAtRemote(dav, cfg.Transport, meta)
+	meta, over, own := a.lookAtRemote(dav, cfg.Transport, meta)
 	res := &SyncStatusResult{
 		LocalGeneration: a.syncGenerationFor(cfg.Transport),
 		LocalDirty:      own || a.syncDirty(),

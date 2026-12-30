@@ -83,6 +83,10 @@ func (a *App) settleAttempt(transport string, meta *syncer.Meta) {
 		// cannot be told, so one more push follows rather than none.
 		to = t.Generation
 		r.Generation, r.Commit, r.Pushed = t.Generation, t.Commit, true
+	} else if t.Commit != "" && (meta == nil || meta.Generation == t.Base) {
+		// It may have stopped between the snapshot and the record, which nobody
+		// can pull. The next push repairs that, also with nothing edited here.
+		writeSyncStamp(syncRepushPrefix + "interrupted")
 	}
 	if gen != to {
 		if err := a.setSyncGenerationFor(transport, to); err != nil {
@@ -106,27 +110,30 @@ func (a *App) syncOverwritten(transport string, meta *syncer.Meta) (over, own bo
 
 // lookAtRemote settles what an earlier push left open and tells whether another
 // machine's push took the place of the one this machine knows. When that was this
-// machine's own (own), the profile counts as edited: a pull has to ask.
-func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.Meta) (over, own bool) {
+// machine's own (own), the profile counts as edited: a pull has to ask. now is
+// the record this was told from.
+func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.Meta) (now *syncer.Meta, over, own bool) {
+	now = meta
 	if !a.syncPullMu.TryLock() {
 		// A push or a pull is running, which settles and stamps itself.
-		return a.syncOverwritten(transport, meta)
+		over, own = a.syncOverwritten(transport, now)
+		return now, over, own
 	}
 	defer a.syncPullMu.Unlock()
 	if a.syncKnownAll()[transport].Attempt != nil {
 		// meta may be from before that push ended: look again, now that none runs.
-		now, err := syncer.FetchMeta(dav)
+		again, err := syncer.FetchMeta(dav)
 		if err != nil {
-			return false, false
+			return now, false, false
 		}
-		meta = now
-		a.settleAttempt(transport, meta)
+		now = again
+		a.settleAttempt(transport, now)
 	}
-	over, own = a.syncOverwritten(transport, meta)
+	over, own = a.syncOverwritten(transport, now)
 	if own {
 		writeSyncStamp(syncRepushPrefix + "overwritten")
 	}
-	return over, own
+	return now, over, own
 }
 
 // syncKnownAfterRestore: what is noted about this machine's own pushes is not
