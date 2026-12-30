@@ -107,6 +107,7 @@ func startInstanceServer(handler func(msg instanceMsg)) (cancel func(), err erro
 	}
 	if err := writeInstanceLockPort(port); err != nil {
 		_ = ln.Close()
+		_ = os.Remove(instanceLockPath()) // an empty one would read as quitting
 		return nil, err
 	}
 	go func() {
@@ -151,8 +152,10 @@ func serveInstance(conn net.Conn, token string, handler func(msg instanceMsg)) {
 	handler(msg)
 }
 
+const instanceLockName = "instance.lock"
+
 func instanceLockPath() string {
-	return filepath.Join(store.DataDir(), "instance.lock")
+	return filepath.Join(store.DataDir(), instanceLockName)
 }
 
 func instanceTokenPath() string {

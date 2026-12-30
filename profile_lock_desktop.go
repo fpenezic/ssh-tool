@@ -63,6 +63,9 @@ func claimProfile(path string, handOver func() bool, wait func() time.Duration, 
 		f, err := lockProfile(path)
 		if err == nil {
 			profileLock = f
+			// What the last one left, its quitting mark above all: it says
+			// nothing about this one.
+			_ = os.Remove(filepath.Join(filepath.Dir(path), instanceLockName))
 			return true, nil
 		}
 		if errors.Is(err, errNoLocks) {

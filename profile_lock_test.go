@@ -66,6 +66,15 @@ func TestStartDuringQuit(t *testing.T) {
 	if startWait(false) <= quitPushWait+quitCommitWait {
 		t.Error("an empty file does not count as quitting")
 	}
+	// The next one has the profile: what is left of this one says nothing.
+	profileLock.Close()
+	if mine, err := claimProfile(profileLockPath(), func() bool { return false }, after(0), time.Millisecond); !mine || err != nil {
+		t.Fatal(mine, err)
+	}
+	defer profileLock.Close()
+	if startWait(false) > 30*time.Second {
+		t.Error("the new instance passes for a quitting one")
+	}
 }
 
 // Where files cannot be locked, the next instance may be up before the last one
