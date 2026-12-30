@@ -94,8 +94,14 @@ func reserve(files ...string) (done func(), err error) {
 }
 
 // remoteFile names a file on a server for reserve. server is the name the caller
-// has for it, the same one for every session to it.
-func remoteFile(server, p string) string { return server + "\x00" + path.Clean(p) }
+// has for it, the same one for every session to it. The folder may be a link.
+func remoteFile(cli *sftp.Client, server, p string) string {
+	p = path.Clean(p)
+	if dir, err := cli.RealPath(path.Dir(p)); err == nil {
+		p = path.Join(dir, path.Base(p))
+	}
+	return server + "\x00" + p
+}
 
 // localFile does so for one on this machine. Names that differ in case only are
 // one file on Windows and usually on macOS.
@@ -252,7 +258,7 @@ func (c *copier) file(srcPath, dstPath string, fresh bool, onProgress func(writt
 	}()
 
 	part := c.partName(srcPath, fi, dstPath)
-	done, err := reserve(remoteFile(c.server, dstPath))
+	done, err := reserve(remoteFile(dc, c.server, dstPath))
 	if err != nil {
 		return 0, fmt.Errorf("target: %w", err)
 	}

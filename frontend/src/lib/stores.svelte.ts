@@ -2790,6 +2790,7 @@ class SessionStore {
         if (p.next) { // a reconnect was quicker still
           this.swapSessionId(sessionId, p.next);
           paneTabs.swapSessionId(sessionId, p.next);
+          this.setNetworkVia(p.next, undefined); // not known here; no badge rather than a wrong one
         } else onState(p);
       }).catch(() => {});
     }

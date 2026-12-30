@@ -577,11 +577,8 @@ func uploadFile(cli *sftp.Client, server, localPath, remotePath string, onProgre
 		return 0, err
 	}
 
-	place := remotePath
-	if dir, err := cli.RealPath(path.Dir(remotePath)); err == nil { // the folder may be a link
-		place = path.Join(dir, path.Base(remotePath))
-	}
-	done, err := reserve(remoteFile(server, place), remoteFile(server, place+PartSuffix))
+	place := remoteFile(cli, server, remotePath)
+	done, err := reserve(place, place+PartSuffix)
 	if err != nil {
 		return 0, err
 	}
