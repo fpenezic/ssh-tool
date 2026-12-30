@@ -120,8 +120,15 @@ func startInstanceServer(handler func(msg instanceMsg)) (cancel func(), err erro
 	}()
 	return func() {
 		_ = ln.Close()
-		_ = os.Remove(instanceLockPath())
-		_ = os.Remove(instanceTokenPath())
+		// Only what is still this run's own. The quitting mark stays: the
+		// process has the profile until it is gone. And where files cannot be
+		// locked, the next instance may already have written its own.
+		if readInstanceLockPort() == port {
+			_ = os.Remove(instanceLockPath())
+		}
+		if readInstanceToken() == token {
+			_ = os.Remove(instanceTokenPath())
+		}
 	}, nil
 }
 
@@ -194,9 +201,12 @@ func markInstanceQuitting() {
 	}
 }
 
+// instanceQuitting: an empty file counts too, it is what a mark that could not be
+// written (disk full) leaves behind.
 func instanceQuitting() bool {
 	b, err := os.ReadFile(instanceLockPath())
-	return err == nil && strings.TrimSpace(string(b)) == instanceQuittingMark
+	s := strings.TrimSpace(string(b))
+	return err == nil && (s == instanceQuittingMark || s == "")
 }
 
 func readInstanceLockPort() int {
