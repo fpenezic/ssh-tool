@@ -116,13 +116,24 @@ func (g *GoogleDrive) do(build func(token string) (*http.Request, error)) (*http
 // resolveID returns the fileId of a name in the appDataFolder space, or "" if
 // it does not exist yet.
 func (g *GoogleDrive) resolveID(name string) (string, error) {
+	ids, err := g.resolveIDs(name)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	return ids[0], nil
+}
+
+// resolveIDs lists every file of a name, the last changed first. Drive lets two
+// files share one: two machines that write at the same moment can leave that.
+func (g *GoogleDrive) resolveIDs(name string) ([]string, error) {
 	// q escapes single quotes per Drive query syntax.
 	q := fmt.Sprintf("name = '%s'", strings.ReplaceAll(name, "'", `\'`))
 	params := url.Values{
 		"q":        {q},
 		"spaces":   {"appDataFolder"},
 		"fields":   {"files(id,name)"},
-		"pageSize": {"1"},
+		"orderBy":  {"modifiedTime desc"},
+		"pageSize": {"100"},
 	}
 	u := g.api() + "/files?" + params.Encode()
 	resp, err := g.do(func(token string) (*http.Request, error) {
@@ -134,12 +145,12 @@ func (g *GoogleDrive) resolveID(name string) (string, error) {
 		return req, nil
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("gdrive list %s: HTTP %d: %s", name, resp.StatusCode, summarizeGraphErr(raw))
+		return nil, fmt.Errorf("gdrive list %s: HTTP %d: %s", name, resp.StatusCode, summarizeGraphErr(raw))
 	}
 	var body struct {
 		Files []struct {
@@ -147,12 +158,13 @@ func (g *GoogleDrive) resolveID(name string) (string, error) {
 		} `json:"files"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return "", fmt.Errorf("gdrive list decode: %w", err)
+		return nil, fmt.Errorf("gdrive list decode: %w", err)
 	}
-	if len(body.Files) == 0 {
-		return "", nil
+	ids := make([]string, len(body.Files))
+	for i, f := range body.Files {
+		ids[i] = f.ID
 	}
-	return body.Files[0].ID, nil
+	return ids, nil
 }
 
 // EnsureDir is a no-op: the appDataFolder space exists per app implicitly.
@@ -195,12 +207,15 @@ func (g *GoogleDrive) Get(name string) ([]byte, error) {
 // (keeps the id stable); otherwise multipart-POST new metadata + content with an
 // appDataFolder parent.
 func (g *GoogleDrive) Put(name string, data []byte) error {
-	id, err := g.resolveID(name)
+	ids, err := g.resolveIDs(name)
 	if err != nil {
 		return err
 	}
-	if id != "" {
-		return g.updateMedia(id, data)
+	if len(ids) > 0 {
+		if err := g.updateMedia(ids[0], data); err != nil {
+			return err
+		}
+		return g.deleteIDs(ids[1:])
 	}
 	return g.createMultipart(name, data)
 }
@@ -280,15 +295,13 @@ func (g *GoogleDrive) Move(from, to string) error {
 		return fmt.Errorf("gdrive move: source %s not found", from)
 	}
 	// Drop any existing destination so the rename doesn't create a duplicate name.
-	toID, err := g.resolveID(to)
+	toIDs, err := g.resolveIDs(to)
 	if err != nil {
 		// Renaming anyway would leave two files of that name.
 		return fmt.Errorf("gdrive move resolve dest %s: %w", to, err)
 	}
-	if toID != "" {
-		if derr := g.deleteID(toID); derr != nil {
-			return fmt.Errorf("gdrive move clear dest %s: %w", to, derr)
-		}
+	if derr := g.deleteIDs(toIDs); derr != nil {
+		return fmt.Errorf("gdrive move clear dest %s: %w", to, derr)
 	}
 	patch, _ := json.Marshal(map[string]any{"name": to})
 	u := g.api() + "/files/" + fromID
@@ -310,6 +323,15 @@ func (g *GoogleDrive) Move(from, to string) error {
 	}
 	raw, _ := io.ReadAll(resp.Body)
 	return fmt.Errorf("gdrive move %s -> %s: HTTP %d: %s", from, to, resp.StatusCode, summarizeGraphErr(raw))
+}
+
+func (g *GoogleDrive) deleteIDs(ids []string) error {
+	for _, id := range ids {
+		if err := g.deleteID(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (g *GoogleDrive) deleteID(id string) error {

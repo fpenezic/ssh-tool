@@ -385,7 +385,7 @@ func (a *App) autoSyncRemoteCheck() {
 		return
 	}
 	a.noteRemoteMeta(meta)
-	over := a.lookAtRemote(cfg.Transport, meta)
+	over := a.lookAtRemote(dav, cfg.Transport, meta)
 	if meta.Generation <= a.syncGenerationFor(cfg.Transport) && !over {
 		return
 	}
@@ -412,6 +412,10 @@ func (a *App) autoSyncRemoteCheck() {
 	})
 }
 
+// quitPushWait caps the push at quit: a server that stalls must not hold the
+// app open. One that is cut off here is settled at the next start.
+const quitPushWait = 30 * time.Second
+
 // syncFlushOnQuit pushes a dirty profile on the way out, best-effort
 // with a hard cap so a dead network can't hold the quit hostage.
 // Skipped when the remote is ahead - quitting is not the moment to
@@ -429,13 +433,22 @@ func (a *App) syncFlushOnQuit() {
 		log.Printf("sync flush on quit: skipped, a sync is running")
 		return
 	}
-	defer a.syncPullMu.Unlock()
-	res, err := a.syncPushLocked(withBackgroundStart(context.Background()), false, "quit")
-	if err != nil {
-		log.Printf("sync flush on quit: %v", err)
-		return
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer a.syncPullMu.Unlock()
+		res, err := a.syncPushLocked(withBackgroundStart(context.Background()), false, "quit")
+		if err != nil {
+			log.Printf("sync flush on quit: %v", err)
+			return
+		}
+		log.Printf("sync flush on quit: pushed generation %d", res.Generation)
+	}()
+	select {
+	case <-done:
+	case <-time.After(quitPushWait):
+		log.Printf("sync flush on quit: no answer in %s, left for the next start", quitPushWait)
 	}
-	log.Printf("sync flush on quit: pushed generation %d", res.Generation)
 }
 
 // fingerprintChanges names the fingerprint segments that differ between

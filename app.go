@@ -621,6 +621,9 @@ func (a *App) initialise() {
 
 	a.db = db
 	a.vault = vault
+	if appliedRestore {
+		a.forgetSyncKnown()
+	}
 	if appliedRestore && !strings.HasPrefix(a.syncPushedFingerprint(), syncRepushPrefix) {
 		// Mark the just-applied profile as the synced baseline so the
 		// auto-sync loop doesn't push it straight back out. Not when the
@@ -3511,7 +3514,7 @@ func (a *App) SyncStatus() (*SyncStatusResult, error) {
 		return nil, err
 	}
 	a.noteRemoteMeta(meta)
-	over := a.lookAtRemote(cfg.Transport, meta)
+	over := a.lookAtRemote(dav, cfg.Transport, meta)
 	res := &SyncStatusResult{
 		LocalGeneration: a.syncGenerationFor(cfg.Transport),
 		LocalDirty:      a.syncDirty(),

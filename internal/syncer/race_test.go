@@ -17,6 +17,7 @@ type memRemote struct {
 	before  map[string]func()
 	failPut map[string]int
 	landed  bool
+	after   func() // runs once, after the next failed write
 }
 
 func newMemRemote(t *testing.T) *memRemote {
@@ -49,6 +50,10 @@ func (m *memRemote) Put(n string, b []byte) error {
 		m.failPut[n]--
 		if m.landed {
 			m.files[n] = b
+		}
+		if h := m.after; h != nil {
+			m.after = nil
+			defer h()
 		}
 		return errors.New("connection reset")
 	}
@@ -113,28 +118,57 @@ func TestPushSeesAnotherOneDuringUpload(t *testing.T) {
 	}
 }
 
-// Past the last look, the record tells the two apart.
-func TestPushSeesAnotherOneAtTheCommit(t *testing.T) {
+// Pushes that cross past the last look: whatever the order of their steps, the
+// remote ends with one whole push, the other machine can tell that it is not its
+// own, and nobody is told that a push is there which is not.
+func TestPushesCrossing(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		where string // a's write in front of which b goes in whole
+		fail  int    // failed writes of a's record before that
+	}{
+		{"before a's snapshot goes live", snapshotName, 0},
+		{"between a's snapshot and a's record", metaName, 0},
+		{"while a waits to write its record again", metaName, 1},
+	} {
+		r := newMemRemote(t)
+		a, b := pushOf(t, "a"), pushOf(t, "b")
+		var other *PushResult
+		cross := func() { other = mustPush(t, r, b) }
+		if c.fail > 0 {
+			r.failPut[metaName] = c.fail
+			r.before[metaName] = func() { r.before[metaName] = nil; r.after = cross }
+		} else {
+			r.before[c.where] = cross
+		}
+		res, err := Push(r, a)
+		meta, _, ferr := FetchSnapshot(r)
+		if ferr != nil {
+			t.Errorf("%s: the remote is left unusable: %v", c.name, ferr)
+			continue
+		}
+		if err == nil && meta.Commit() != res.Commit || err != nil && (!IsGenerationConflict(err) || meta.Commit() != other.Commit) {
+			t.Errorf("%s: a got %v, the remote holds the push of %s", c.name, err, meta.Device)
+		}
+		if err == nil {
+			b.Known = Known{Generation: other.Generation, Commit: other.Commit}
+			if _, err := Push(r, b); !IsGenerationConflict(err) {
+				t.Errorf("%s: b pushed over a's push: %v", c.name, err)
+			}
+		}
+	}
+}
+
+// Failing to note the push here leaves the remote as it was.
+func TestPushNotNoted(t *testing.T) {
 	r := newMemRemote(t)
 	a, b := pushOf(t, "a"), pushOf(t, "b")
-	var first *PushResult
-	// b goes in whole between a's snapshot and a's record.
-	r.before[metaName] = func() { first = mustPush(t, r, b) }
-	res := mustPush(t, r, a)
-	if res.Generation != first.Generation || res.Commit == first.Commit {
-		t.Fatalf("two pushes of generation %d and %d look the same", res.Generation, first.Generation)
+	first := mustPush(t, r, a)
+	b.Known = Known{Generation: 1, Commit: first.Commit}
+	b.BeforeCommit = func(string) error { return errors.New("disk full") }
+	if _, err := Push(r, b); err == nil {
+		t.Fatal("pushed without a note")
 	}
-	// The snapshot is b's, the record a's: not taken for either.
-	if _, _, err := FetchSnapshot(r); !errors.Is(err, ErrSnapshotMoving) {
-		t.Errorf("a snapshot under another push's record was taken: %v", err)
-	}
-	// b meets the same number with another push behind it.
-	b.Known = Known{Generation: first.Generation, Commit: first.Commit}
-	if _, err := Push(r, b); !IsGenerationConflict(err) {
-		t.Errorf("b pushed over a's push: %v", err)
-	}
-	a.Known = Known{Generation: res.Generation, Commit: res.Commit}
-	mustPush(t, r, a)
 	consistent(t, r, "a")
 }
 

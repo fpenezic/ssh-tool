@@ -241,3 +241,62 @@ func itoa(n int) string {
 	}
 	return string(b)
 }
+
+// Two machines writing at once can leave two files of one name. The next write
+// leaves one, whichever way it goes in.
+func TestGDriveClearsDuplicates(t *testing.T) {
+	for _, move := range []bool{false, true} {
+		type file struct{ id, name, data string }
+		files := []file{{"new", "snapshot.stb", "b"}, {"old", "snapshot.stb", "a"}, {"up", "up", "c"}}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id := strings.TrimPrefix(r.URL.Path, "/files/")
+			at := -1
+			for i, f := range files {
+				if f.id == id {
+					at = i
+				}
+			}
+			switch {
+			case r.URL.Query().Get("q") != "":
+				out := []map[string]string{}
+				for _, f := range files {
+					if f.name == parseGDriveName(r.URL.Query().Get("q")) {
+						out = append(out, map[string]string{"id": f.id})
+					}
+				}
+				json.NewEncoder(w).Encode(map[string]any{"files": out})
+			case r.Method == http.MethodDelete:
+				files = append(files[:at:at], files[at+1:]...)
+			case r.Method == http.MethodPatch:
+				body, _ := io.ReadAll(r.Body)
+				if r.URL.Query().Get("uploadType") == "media" {
+					files[at].data = string(body)
+				} else {
+					files[at].name = "snapshot.stb"
+				}
+			case r.Method == http.MethodGet:
+				io.WriteString(w, files[at].data)
+			}
+		}))
+		g := newTestGDrive(srv.URL, srv.URL, nil)
+		var err error
+		if move {
+			err = g.Move("up", "snapshot.stb")
+		} else {
+			err = g.Put("snapshot.stb", []byte("c"))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := 0
+		for _, f := range files {
+			if f.name == "snapshot.stb" {
+				left++
+			}
+		}
+		if got, err := g.Get("snapshot.stb"); left != 1 || string(got) != "c" || err != nil {
+			t.Errorf("move %v: %d files left, %q %v", move, left, got, err)
+		}
+		srv.Close()
+	}
+}

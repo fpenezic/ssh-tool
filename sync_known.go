@@ -107,15 +107,33 @@ func (a *App) syncOverwritten(transport string, meta *syncer.Meta) (over, own bo
 // lookAtRemote settles what an earlier push left open and tells whether another
 // machine's push took the place of the one this machine knows. The profile then
 // counts as edited when that was this machine's own push: a pull has to ask.
-func (a *App) lookAtRemote(transport string, meta *syncer.Meta) bool {
+func (a *App) lookAtRemote(dav syncer.Transport, transport string, meta *syncer.Meta) bool {
 	if !a.syncPullMu.TryLock() {
-		return false // a push or a pull is running: its own to end
+		// A push or a pull is running, which settles and stamps itself.
+		over, _ := a.syncOverwritten(transport, meta)
+		return over
 	}
 	defer a.syncPullMu.Unlock()
-	a.settleAttempt(transport, meta)
+	if a.syncKnownAll()[transport].Attempt != nil {
+		// meta may be from before that push ended: look again, now that none runs.
+		now, err := syncer.FetchMeta(dav)
+		if err != nil {
+			return false
+		}
+		meta = now
+		a.settleAttempt(transport, meta)
+	}
 	over, own := a.syncOverwritten(transport, meta)
 	if own {
 		writeSyncStamp(syncRepushPrefix + "overwritten")
 	}
 	return over
+}
+
+// forgetSyncKnown is for a profile put in place of the one these notes are
+// about: a restored backup may stand at the same generation with other content.
+func (a *App) forgetSyncKnown() {
+	if err := a.localSettingDelete(syncKnownKey); err != nil {
+		log.Printf("sync: %v", err)
+	}
 }
