@@ -112,23 +112,20 @@ func (a *App) CredentialStoreIssues() ([]CredentialStoreIssue, error) {
 }
 
 // noteOldCopy tells the user that a login takes its secret from the last copy
-// read, because the store did not answer: a password changed there since is not
-// in it. Once for a login that asks for more than one thing.
+// read, because the store could not be read now: a password changed there since
+// is not in it. Once until the store is read again, as logins also come from
+// tunnels that go on trying.
 func (a *App) noteOldCopy(cred *store.CredentialRef, fresh string) {
-	if fresh != "stale" { // FreshStale of all three
-		return
-	}
+	stale := fresh == "stale" // FreshStale of all three
 	a.oldCopyMu.Lock()
-	recent := time.Since(a.oldCopyTold[cred.ID]) < 10*time.Second
+	told := a.oldCopyTold[cred.ID]
 	if a.oldCopyTold == nil {
-		a.oldCopyTold = map[string]time.Time{}
+		a.oldCopyTold = map[string]bool{}
 	}
-	if !recent {
-		a.oldCopyTold[cred.ID] = time.Now()
-	}
+	a.oldCopyTold[cred.ID] = stale
 	a.oldCopyMu.Unlock()
-	if !recent {
-		oldCopyNotice(a, fmt.Sprintf("%s: the %s cannot be reached, the last copy read is used.", cred.Name, storeLabels[externalStoreOf(cred)]))
+	if stale && !told {
+		oldCopyNotice(a, fmt.Sprintf("%s: the %s could not be read now, the last copy is used.", cred.Name, storeLabels[externalStoreOf(cred)]))
 	}
 }
 

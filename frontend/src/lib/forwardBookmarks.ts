@@ -39,11 +39,17 @@ export function withPortPlaceholder(url: string, addr: string | null | undefined
     (all, scheme, host, p) => (Number(p) === port && own.has(canon(host)) ? `${scheme}${host}:{port}` : all));
 }
 
-/** `list` with the bookmark `was`, opened for editing at `index`, replaced by
- *  `now`. Another one may have been removed in the meantime, so it is looked for
- *  by what it was; null when it is not there any more. */
-export function replaceBookmark(list: ProxyBookmark[], index: number, was: ProxyBookmark, now: ProxyBookmark): ProxyBookmark[] | null {
+/** Where the bookmark `was`, opened for editing at `index`, is in `list` now;
+ *  -1 when it is not. Another one may have been removed in the meantime, so it is
+ *  looked for by what it was. */
+export function bookmarkAt(list: ProxyBookmark[], index: number, was: ProxyBookmark): number {
   const same = (b?: ProxyBookmark) => !!b && b.name === was.name && b.url === was.url;
-  const at = same(list[index]) ? index : list.findIndex(same);
+  return same(list[index]) ? index : list.findIndex(same);
+}
+
+/** `list` with the bookmark `was`, opened for editing at `index`, replaced by
+ *  `now`; null when it is not there any more. */
+export function replaceBookmark(list: ProxyBookmark[], index: number, was: ProxyBookmark, now: ProxyBookmark): ProxyBookmark[] | null {
+  const at = bookmarkAt(list, index, was);
   return at < 0 ? null : list.map((b, i) => (i === at ? now : b));
 }
