@@ -54,6 +54,54 @@ func TestStartDuringQuit(t *testing.T) {
 			t.Errorf("locks %v: waits %s", locks, startWait(false))
 		}
 	}
+	// The process still has the profile after its listener is gone.
+	stop()
+	if startWait(false) <= quitPushWait+quitCommitWait {
+		t.Error("the quitting mark went with the listener")
+	}
+	// A mark that could not be written leaves an empty file.
+	if err := os.WriteFile(instanceLockPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if startWait(false) <= quitPushWait+quitCommitWait {
+		t.Error("an empty file does not count as quitting")
+	}
+}
+
+// Where files cannot be locked, the next instance may be up before the last one
+// is done: what it wrote stays.
+func TestStopLeavesTheNextInstanceAlone(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"XDG_DATA_HOME", "HOME", "APPDATA"} {
+		t.Setenv(k, dir)
+	}
+	if err := os.MkdirAll(filepath.Dir(instanceLockPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stopOld, err := startInstanceServer(func(instanceMsg) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan bool, 1)
+	stopNew, err := startInstanceServer(func(instanceMsg) { got <- true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopOld()
+	if !trySendToRunning(nil) {
+		t.Fatal("the new instance cannot be found any more")
+	}
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Error("the new instance refused the hand-over")
+	}
+	stopNew()
+	for _, p := range []string{instanceLockPath(), instanceTokenPath()} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is left behind", filepath.Base(p))
+		}
+	}
 }
 
 func TestOneInstancePerProfile(t *testing.T) {

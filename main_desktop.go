@@ -524,6 +524,7 @@ func configurePlatform(app *application.App, appInst *App) func() {
 	// clicks "Open in ssh-tool" while this instance is already
 	// running) connect here, hand us their argv, and exit. We
 	// re-emit the deep link event and refocus the window.
+	appInst.markQuitting = markInstanceQuitting // needs the profile lock, not the listener
 	stopInstance, err := startInstanceServer(func(msg instanceMsg) {
 		log.Printf("instance handoff: argv = %v (from %s %s)", msg.Argv, msg.Version, msg.ExePath)
 		// Bring the main window forward before the import flow
@@ -547,7 +548,6 @@ func configurePlatform(app *application.App, appInst *App) func() {
 		log.Printf("single-instance: %v (continuing without)", err)
 		return stopTheme
 	}
-	appInst.markQuitting = markInstanceQuitting
 	return func() {
 		stopTheme()
 		stopInstance()
