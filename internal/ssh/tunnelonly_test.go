@@ -275,10 +275,17 @@ func TestConnectToAnIPv6Address(t *testing.T) {
 		}
 	}()
 	user, pw := "tunnel", "secret"
+	var asked []string // which stored key: the address as it is stored, without brackets
+	lookup := func(host string, _ int) []string { asked = append(asked, host); return nil }
+	defer func() {
+		if len(asked) != 2 || asked[0] != "::1" || asked[1] != "::1" {
+			t.Errorf("looked up %q", asked)
+		}
+	}()
 	for _, host := range []string{"::1", "[::1]"} {
 		s, err := Connect(context.Background(), nil, nil, &store.ResolvedSettings{
 			Hostname: host, Port: uint16(ln.Addr().(*net.TCPAddr).Port), Username: &user, PasswordOverride: &pw, TunnelOnly: true,
-		}, nopSink{}, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second, nil)
+		}, nopSink{}, ssh.InsecureIgnoreHostKey(), lookup, 5*time.Second, nil)
 		if err != nil {
 			t.Errorf("%s: %v", host, err)
 			continue

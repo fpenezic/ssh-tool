@@ -19,16 +19,18 @@ export function snippetVars(body: string): SnipVar[] {
 }
 
 /** The placeholders that get a field before a command is run: ${name} and
- *  ${name:default}, wherever one is. The shell's own forms (${N:-5}, ${h:0:7},
- *  ${f%.log}, ${1}) are left to it. Whether ${i} is a loop's cannot be told
+ *  ${name:default}, wherever one is. The shell's own forms (${N:-5}, ${f%.log},
+ *  ${1}) are left to it. Whether ${i} is a loop's cannot be told
  *  without reading the script as a shell does, so an empty field asks. */
 export function valuesToAsk(body: string): SnipVar[] {
   const out = new Map<string, SnipVar>();
   for (const [all] of body.matchAll(/\$\{[^}]*\}/g)) {
     const [v] = snippetVars(all);
     if (!v || out.has(v.name)) continue;
-    if (/[%#[\]!/^,@*?$+=]|^\d+$/.test(v.name) || /^[-=?+]|^\s*-?\d+:-?\d+$|^\s+-\d+$/.test(v.def)) continue;
-    out.set(v.name, v);
+    if (/[%#[\]!/^,@*?$+=]|^\d+$/.test(v.name) || /^[-=?+]|^\s+-\d+$/.test(v.def)) continue;
+    // ${h:0:7} is a part of h, ${ports:8080:80} a default: cannot be told, so
+    // nothing is filled in for it.
+    out.set(v.name, /^\s*-?\d+:-?\d+$/.test(v.def) ? { ...v, def: "" } : v);
   }
   return [...out.values()];
 }

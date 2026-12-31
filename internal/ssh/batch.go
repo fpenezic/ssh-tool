@@ -474,7 +474,7 @@ func dialChainFrom(
 		}
 		var pinnedAlgos []string
 		if algoLookup != nil {
-			pinnedAlgos = algoLookup(h.Hostname, int(h.Port))
+			pinnedAlgos = algoLookup(strings.Trim(h.Hostname, "[]"), int(h.Port))
 		}
 		cfg := &ssh.ClientConfig{
 			User:              h.Username,
