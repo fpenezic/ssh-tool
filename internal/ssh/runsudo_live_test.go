@@ -48,11 +48,13 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 				{"sudo id -u\necho two", "0\ntwo\n"},
 				{"sudo cat; echo end", "end\n"}, // no input, nothing left in it
 				{"echo x >&2; sudo id -u", "x\n0\n"},
+				{"sudo id -u # last", "0\n"},
 				{"echo ž 100%; sudo id -u", "ž 100%\n0\n"},
 			} {
 				out, err := RunCaptureSudo(ctx, c, tc.cmd, pw)
-				if strings.Contains(tc.cmd, "$(sudo") && SudoNoTicket(out) || strings.Contains(out, "fish: Unsupported") || strings.Contains(out, "fish: $(") {
-					continue // an older bash starts it from a subshell; an older fish knows neither && nor $()
+				if strings.Contains(tc.cmd, "$(sudo") && SudoNoTicket(out) || strings.Contains(out, "fish: Unsupported") || strings.Contains(out, "fish: $(") ||
+					strings.Contains(user, "csh") && strings.ContainsAny(tc.cmd, "$&") {
+					continue // an older bash starts it from a subshell; an older fish knows neither && nor $(), csh no >&2
 				}
 				if err != nil || out != tc.want {
 					t.Errorf("%q = %q, %v; want %q", tc.cmd, out, err, tc.want)
@@ -61,7 +63,11 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 			if out, err := RunCaptureSudo(ctx, c, "sudo false", pw); err == nil || !strings.Contains(err.Error(), "status 1") {
 				t.Errorf("exit code lost: %q, %v", out, err)
 			}
-			// Also where the server shares the login between sessions.
+			// Also where the server shares the login between sessions: it is
+			// closed again.
+			if out, err := RunCapture(ctx, c, "sudo -n true"); err == nil {
+				t.Errorf("sudo stays open for others: %q", out)
+			}
 			if asks, err := SudoAsks(ctx, c); !asks || err != nil {
 				t.Error("an opened sudo counts as one that asks nothing", err)
 			}
@@ -69,6 +75,16 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 			long := strings.Repeat("0123456789abcdef", 6000)
 			if out, err := RunCaptureSudo(ctx, c, "sudo cat /dev/null; echo '"+long+"' | wc -c", pw); err != nil || strings.TrimSpace(out) != "96001" {
 				t.Errorf("long command: %.200q, %v", out, err)
+			}
+			// Cut off on the way: not a part of it runs.
+			sess, err := c.NewSession()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess.Stdin = strings.NewReader(pw + "\necho ran; echo r")
+			cut, err := sess.CombinedOutput(sudoScript("n0"))
+			if err == nil || !strings.Contains(string(cut), "n0-in") || !strings.Contains(string(cut), "did not arrive whole") || strings.Contains(string(cut), "ran\n") {
+				t.Errorf("half a command: %q, %v", cut, err)
 			}
 			// The password is nowhere the command can look.
 			out, _ := RunCaptureSudo(ctx, c, "sudo cat /proc/self/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; cat", pw)

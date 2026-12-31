@@ -492,6 +492,32 @@ func TestLocalShellConnectionRoundTrip(t *testing.T) {
 	}
 }
 
+// Whether the LLM may use sudo is the importer's own choice.
+func TestLlmSudoIsNotImported(t *testing.T) {
+	src, on := openTestDB(t), true
+	set := store.InheritableSettings{LlmSudo: &on}
+	f, err := src.CreateFolder(store.NewFolder{Name: "f", Settings: set})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.CreateConnection(store.NewConnection{FolderID: &f.ID, Name: "web-01", Hostname: "h", Overrides: set}); err != nil {
+		t.Fatal(err)
+	}
+	arc, err := Build(src, nil, nil, Options{}, noSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := openTestDB(t)
+	if _, err := Apply(dst, arc, ImportOptions{}, rejectSecrets); err != nil {
+		t.Fatal(err)
+	}
+	conns, _ := dst.ListConnections(nil)
+	folders, _ := dst.ListFolders()
+	if len(conns) != 1 || len(folders) != 1 || conns[0].Overrides.LlmSudo != nil || folders[0].Settings.LlmSudo != nil {
+		t.Errorf("%+v %+v", conns, folders)
+	}
+}
+
 func strptr(s string) *string { return &s }
 
 // Built-in (lucide) named icons + palette colour must travel in the

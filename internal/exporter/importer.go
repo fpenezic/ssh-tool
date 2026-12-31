@@ -1035,6 +1035,7 @@ func remapFolderID(oldID *string, m map[string]string) *string {
 // credential, instead of pointing at a dangling uuid the user then has to
 // hunt down and replace by hand. Dropped ids are appended to dropped.
 func remapAuthRefInSettings(s store.InheritableSettings, resolve func(id string) (string, bool)) (store.InheritableSettings, []string) {
+	s.LlmSudo = nil // whoever wrote the file does not decide this
 	var dropped []string
 	out := s
 	if out.AuthRef != nil {

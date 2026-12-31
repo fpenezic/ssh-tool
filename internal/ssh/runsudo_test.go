@@ -9,6 +9,7 @@ func TestUsesSudo(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"sudo ls": true, "cd /x && sudo ls": true, "/usr/bin/sudo ls": true, "A=1 sudo ls": true,
 		"echo $(sudo cat x)": true, "(sudo a)": true, "sh -c 'sudo ls'": true, "a |sudo tee b": true, "a\nsudo b": true, `\sudo ls`: true,
+		"cd /x; docker ps; sudo ls": true, "docker exec a sudo -u www x": false, "ssh h 'sudo x'": false, "echo sudo": false, "echo $(sudo x)": true, "nohup sudo x": true,
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false,
 	} {
 		if got := UsesSudo(cmd); got != want {

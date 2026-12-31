@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"maps"
 	"slices"
 
@@ -82,14 +81,39 @@ func (a *App) llmSudoPassword(ctx context.Context, sessionID string) (string, er
 		return "", errors.New("the connection's settings changed meanwhile; the command was not run")
 	}
 	if s.BecomeMethod == "sudo" && s.BecomeAuthRef != nil {
-		p, err := a.credentialPassword(askedNow(ctx), *s.BecomeAuthRef)
-		if err != nil {
-			// No detail: the error can name the credential's store.
-			log.Printf("llm sudo: the chosen credential gave no password (session %s)", sessionID)
+		if p, err := a.credentialPassword(askedNow(ctx), *s.BecomeAuthRef); err == nil && p != "" {
+			return p, nil
 		}
+		return "", errSudoPasswordKept
+	}
+	if p := a.resolveSudoCandidate(sessionID); p != "" {
 		return p, nil
 	}
-	return a.resolveSudoCandidate(sessionID), nil
+	if a.savesPassword(sessionID, s) {
+		return "", errSudoPasswordKept
+	}
+	return "", nil
+}
+
+// errSudoPasswordKept: there is a password, but it could not be read (the vault
+// or its store is locked, or the user cancelled). No detail for the LLM: the
+// error can name the store.
+var errSudoPasswordKept = errors.New("the password saved for sudo could not be read; the command was not run")
+
+// savesPassword reports whether the connection names a password of its own or a
+// password credential, readable or not.
+func (a *App) savesPassword(sessionID string, s *store.ResolvedSettings) bool {
+	a.metaMu.Lock()
+	id := a.sessionMeta[sessionID].connectionID
+	a.metaMu.Unlock()
+	if c, err := a.db.GetConnection(id); err == nil && c.PasswordVaultKey != nil {
+		return true
+	}
+	if s.AuthRef == nil {
+		return false
+	}
+	c, err := a.db.GetCredential(*s.AuthRef)
+	return err != nil || c.Kind == store.CredPassword
 }
 
 // runWithSudo runs command with sudo opened by the saved password; gave says
