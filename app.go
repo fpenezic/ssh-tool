@@ -121,6 +121,9 @@ type App struct {
 	// Shared bastion (jump) multiplexing: one connection to a bastion,
 	// reused by every target behind it. See app_jumppool.go.
 	jumpPool *jumpPool
+	// batchRows writes the audit row of each Run command host that is not done.
+	batchRowsMu sync.Mutex
+	batchRows   map[string]func(key, value string)
 	// secretChanged: credential id -> when its secret was last replaced, in
 	// this run (time.Time).
 	secretChanged sync.Map
@@ -5690,6 +5693,7 @@ func (a *App) closeSessionsOnQuit() {
 	for _, id := range a.pool.IDs() {
 		a.recordSessionClosed(id, "app_quit")
 	}
+	a.auditBatchOnQuit()
 	if a.db != nil {
 		if err := a.db.Close(); err != nil {
 			log.Printf("store close on quit: %v", err)
@@ -10605,13 +10609,13 @@ func (a *App) BatchExec(in BatchExecInput) ([]sshlayer.BatchHostResult, error) {
 
 // auditBatch has every host of a Run command write its own row to the audit
 // log when it is done: what ran there, as whom and how it ended, never the
-// output.
+// output. A host that is not done when the app quits gets its row then.
 func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secrets []string) {
 	shown := hideValues(command, secrets)
 	run := uuid.NewString() // the rows of one run
 	for i := range hosts {
 		h := hosts[i]
-		if h.Settings == nil {
+		if h.Settings == nil || h.Refused != "" {
 			continue
 		}
 		meta := map[string]string{"name": h.Name, "host": h.Hostname, "command": clip(shown, 300), "run_id": run}
@@ -10621,14 +10625,41 @@ func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secret
 		if h.Settings.Username != nil {
 			meta["user"] = *h.Settings.Username
 		}
-		hosts[i].Done = func(r sshlayer.BatchHostResult) {
-			if r.State == "ok" {
-				meta["exit"] = strconv.Itoa(r.ExitCode)
-			} else {
-				meta["error"] = clip(r.Error, 300)
-			}
-			a.recordAudit("command.run", h.ConnectionID, meta)
+		var once sync.Once
+		id := uuid.NewString()
+		write := func(k, v string) {
+			once.Do(func() {
+				meta[k] = v
+				a.recordAudit("command.run", h.ConnectionID, meta)
+			})
 		}
+		a.batchRowsMu.Lock()
+		if a.batchRows == nil {
+			a.batchRows = map[string]func(string, string){}
+		}
+		a.batchRows[id] = write
+		a.batchRowsMu.Unlock()
+		hosts[i].Done = func(r sshlayer.BatchHostResult) {
+			a.batchRowsMu.Lock()
+			delete(a.batchRows, id)
+			a.batchRowsMu.Unlock()
+			if r.State == "ok" {
+				write("exit", strconv.Itoa(r.ExitCode))
+			} else {
+				write("error", clip(hideValues(r.Error, secrets), 300))
+			}
+		}
+	}
+}
+
+// auditBatchOnQuit writes the rows of the hosts that are not done.
+func (a *App) auditBatchOnQuit() {
+	a.batchRowsMu.Lock()
+	rows := a.batchRows
+	a.batchRows = nil
+	a.batchRowsMu.Unlock()
+	for _, write := range rows {
+		write("error", "ssh-tool was closed before this server was done")
 	}
 }
 

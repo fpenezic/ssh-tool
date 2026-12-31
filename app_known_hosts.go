@@ -26,7 +26,8 @@ func (a *App) KnownHostsList() ([]KnownHostInfo, error) {
 }
 
 // KnownHostsForget removes accepted keys, so that the next connect to those
-// servers asks again. Sessions that are open stay open. A key that was
+// servers asks again, also where they are a shared bastion. Sessions that are
+// open stay open. A key that was
 // replaced since it was listed is left alone; the count says how many went.
 func (a *App) KnownHostsForget(hosts []KnownHostInfo) (int, error) {
 	gone := 0
@@ -39,6 +40,9 @@ func (a *App) KnownHostsForget(hosts []KnownHostInfo) (int, error) {
 			continue
 		}
 		gone++
+		if a.jumpPool != nil {
+			a.jumpPool.retireHost(h.Hostname, h.Port)
+		}
 		a.recordAudit("host_key.forget", h.Hostname, map[string]string{
 			"host": h.Hostname, "port": strconv.Itoa(h.Port), "fingerprint": h.Fingerprint,
 		})

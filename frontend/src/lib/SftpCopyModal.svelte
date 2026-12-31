@@ -50,7 +50,7 @@
       });
       // A detached window has not read the inventories, which say the folder.
       if (targets.some((t) => t.connection_id.startsWith("dyn:") && !openTarget(t.connection_id))) {
-        for (const id of Object.keys(tree.dynamicFolders)) if (!tree.dynamicEntries[id]) void tree.loadDynamicEntries(id);
+        void tree.loadInventories();
       }
       // Never preselected, not even when only one is open: the wrong server
       // is one click away then.

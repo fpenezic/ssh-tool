@@ -246,6 +246,11 @@ class TreeStore {
   // before and after its refresh) must not let the older answer land last.
   private entriesSeq: Record<string, number> = {};
 
+  /** Reads the hosts of the inventories nothing in this window has shown yet. */
+  async loadInventories(): Promise<void> {
+    await Promise.all(Object.keys(this.dynamicFolders).filter((id) => !this.dynamicEntries[id]).map((id) => this.loadDynamicEntries(id)));
+  }
+
   async loadDynamicEntries(folderId: string) {
     const seq = (this.entriesSeq[folderId] ?? 0) + 1;
     this.entriesSeq[folderId] = seq;
@@ -279,6 +284,7 @@ class TreeStore {
 
   /** All of them, those of a hidden catalog too. */
   everyConnection(): readonly Connection[] { return this.allConnections; }
+  everyFolder(): readonly Folder[] { return this.allFolders; }
 
   connectionsIn(folderId: string | null): Connection[] {
     return this.inIdx.get(folderId)?.slice() ?? [];

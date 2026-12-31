@@ -297,7 +297,7 @@ A small person sign marks a connection whose user, credential or port is not wha
 
 ### Saved commands
 
-Every run is in the audit log (`command.run`), one entry per server: the command (cut to 300 characters), the user, and the exit code or the error. The output is not kept. A value you fill in for a placeholder whose name contains *pass*, *pwd*, *secret*, *token*, *key* or *credential* is written as `***`; a password typed into the command itself is not recognised.
+Every run is in the audit log (`command.run`), one entry per server, written when that server is done or the app quits: the command (cut to 300 characters), the user, and the exit code or the error. The output is not kept. A value you fill in for a placeholder whose name says it is a secret (such as *password*, *pw*, *pin*, *token*, *key*, *cred* or *auth*) is written as `***`; a password typed into the command itself is not recognised.
 
 **Save...** in **Run command** asks for a name and for the servers: *these servers*, *everything in the folder* (when you opened it on one: whatever is in it at the time of the run, also what is added later) or *the command only*, which is a plain snippet. The timeout is kept too.
 
@@ -1223,11 +1223,7 @@ fingerprint, key type, and three actions:
 Subsequent connects compare; a changed key shows a sterner modal
 with the old and new fingerprints side by side.
 
-Multiple host-key prompts queue (e.g. parallel "Connect all"); the
-modal shows "N more queued" so you know what's coming. When several
-queued hosts are unknown, a **Trust & remember all** button accepts
-every queued unknown host at once. A changed key is never part of that -
-it always requires an individual decision.
+Multiple host-key prompts queue (e.g. parallel "Connect all"); the modal shows "N more queued" so you know what's coming. When several queued hosts are unknown, a **Trust & remember all** button accepts every queued unknown host at once. A changed key is never part of that - it always requires an individual decision.
 
 The accepted keys are listed in **Settings > Known hosts**, where you can forget one.
 
@@ -2911,9 +2907,7 @@ Three entry points:
      to the new group so subsequent ticks land in it.
    - **Delete group** - only available for non-default groups.
      Members keep running, they're just no longer in this group.
-   - Per-session checkboxes - toggle membership in the active
-     group. The folder of each server is shown next to its name. Sessions already in another group show small chips
-     listing those other groups.
+   - Per-session checkboxes - toggle membership in the active group. The folder of each server is shown next to its name. Sessions already in another group show small chips listing those other groups.
    - **Show sessions in other groups** - off by default; the
      picker hides sessions that already sit in a different
      group so the active group's candidate list stays focused.
@@ -4108,10 +4102,10 @@ KeePass databases, Bitwarden / Vaultwarden and Infisical, one tab each: where cr
 
 ### Security > Known hosts
 
-The host keys you accepted with **Trust & remember**: the address, the connections and inventory hosts at that address, the key type and fingerprint, and when you accepted it. The filter finds an address, a connection name or a fingerprint.
+The host keys you accepted with **Trust & remember**: the address, the connections and inventory hosts at that address (and those with it as a typed jump host), the key type and fingerprint, and when you accepted it. The filter finds an address, a connection name or a fingerprint.
 
 - **Forget** removes a key after a confirm, for example when a server was reinstalled or a key was accepted by mistake. The next connect asks you to accept the key again. Sessions that are open stay open. With a filter set, **Forget these N...** removes everything it shows.
-- **Used by** compares addresses only: a connection whose port comes from its folder is listed for every port of that address.
+- **Used by** compares addresses only: a connection whose port comes from its folder is listed for every port of that address. "None found" does not prove a key unused: a jump host that comes from an Ansible inventory, for example, is not looked up.
 - With sync on, the list is part of the profile. A key you forget does not start a push by itself: push afterwards, or a later pull can bring the key back.
 
 ### Security > Audit log

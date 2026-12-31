@@ -1,10 +1,11 @@
 <script lang="ts">
   // Settings > Known hosts: the host keys accepted with "Trust & remember",
   // what uses each, and a way to forget one.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, type KnownHost } from "./api";
-  import { tree } from "./stores.svelte";
+  import { tree, view } from "./stores.svelte";
   import { folderOf } from "./askOpen";
+  import { EventsOn } from "./wailsRuntime";
   import { errMsg } from "./connectErrors";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte";
@@ -15,7 +16,7 @@
   let busy = $state(false);
   let error = $state("");
 
-  const users = $derived(usersByHost(tree.connections, tree.dynamicEntries));
+  const users = $derived(usersByHost(tree.everyConnection(), tree.dynamicEntries, tree.everyFolder()));
   const shown = $derived(filterHosts(hosts ?? [], users, filter));
 
   const placed = (u: { id: string; name: string }) => {
@@ -23,15 +24,24 @@
     return folder ? `${folder} / ${u.name}` : u.name;
   };
 
+  let gen = 0; // the newest read is the one shown
   async function load() {
+    const mine = ++gen;
     try {
-      hosts = await api.knownHostsList();
+      const list = await api.knownHostsList();
+      if (mine !== gen) return;
+      hosts = list;
       error = "";
     } catch (e) {
-      error = errMsg(e);
+      if (mine === gen) error = errMsg(e);
     }
   }
-  onMount(load);
+  // Settings stays mounted behind the other tabs: read again on the way back.
+  $effect(() => { if (view.tab === "settings") untrack(() => void load()); });
+  onMount(() => {
+    void tree.loadInventories();
+    return EventsOn("profile_reloaded", () => void load());
+  });
 
   async function forget(list: KnownHost[]) {
     if (busy || !list.length) return;
@@ -88,7 +98,7 @@
             <tr>
               <td class="mono">{addressOf(h)}</td>
               <td title={by.map(placed).join("\n")}>
-                {#if by.length}{by.slice(0, 2).map((u) => u.name).join(", ")}{by.length > 2 ? ` +${by.length - 2}` : ""}{:else}<span class="dim">no connection</span>{/if}
+                {#if by.length}{by.slice(0, 2).map((u) => u.name).join(", ")}{by.length > 2 ? ` +${by.length - 2}` : ""}{:else}<span class="dim">none found</span>{/if}
               </td>
               <td class="mono"><span class="dim">{h.key_type}</span><br />{h.fingerprint}</td>
               <td class="when">{new Date(h.added_at * 1000).toLocaleDateString()}</td>

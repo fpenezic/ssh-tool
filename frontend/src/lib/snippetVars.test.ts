@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fillSnippet, snippetVars, valuesToAsk } from "./snippetVars";
+import { fillSnippet, secretName, snippetVars, valuesToAsk } from "./snippetVars";
 
 describe("fillSnippet", () => {
   it("puts values in and leaves the shell's own alone", () => {
@@ -41,4 +41,9 @@ describe("valuesToAsk", () => {
     expect(names("tail -n ${n:20} x")).toEqual(["n"]);
     expect(names("N=${N:-5}; : ${M:=3} ${P:?no} ${Q:+x} ${f%.log} ${#a[@]} ${a[0]} ${!x} ${1} ${V+x} ${W=1}")).toEqual([]);
   });
+});
+
+it("a name that says secret is one", () => {
+  for (const n of ["password", "db_pw", "dbPw", "psk", "PIN", "otp", "api-key", "cred", "auth"]) expect(secretName(n), n).toBe(true);
+  for (const n of ["host", "path", "pinned", "service", "n"]) expect(secretName(n), n).toBe(false);
 });

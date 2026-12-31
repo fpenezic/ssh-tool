@@ -21,6 +21,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,7 +61,9 @@ type jumpEntry struct {
 	stopTimer  *time.Timer // idle linger, armed when refs hits 0
 	// replaced are credentials whose secret changed while it was being built:
 	// it may have signed in with the one before.
-	replaced  []string
+	replaced []string
+	// keyGone: the accepted key of one of its hosts was forgotten meanwhile.
+	keyGone   bool
 	closeOnce sync.Once
 }
 
@@ -166,6 +169,26 @@ func (p *jumpPool) retire(credentialID string) {
 			p.takeOut(key, e)
 			log.Printf("jump pool: shared bastion for key %q signed in with a secret that was replaced", key)
 		}
+	}
+	p.changed()
+}
+
+// retireHost takes the bastions that go through a host out of the pool: its
+// accepted key was forgotten, and the next connect has to ask about it.
+// Riders keep theirs until they end.
+func (p *jumpPool) retireHost(host string, port int) {
+	hop := fmt.Sprintf("\x1f%s:%d|", host, port) // as in ssh.JumpPrefixKey
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, e := range p.entries {
+		if !strings.Contains(key, hop) {
+			continue
+		}
+		if e.client == nil {
+			e.keyGone = true
+			continue
+		}
+		p.takeOut(key, e)
 	}
 	p.changed()
 }
@@ -304,12 +327,12 @@ func (p *jumpPool) acquire(
 	}
 	e.refs++
 	first := e.refs == 1
-	if len(e.replaced) > 0 { // this one rides it, those waiting build anew
+	if len(e.replaced) > 0 || e.keyGone { // this one rides it, those waiting build anew
 		in := p.letIn(e.client)
-		if slices.ContainsFunc(e.replaced, func(id string) bool { _, ok := in[id]; return ok }) {
+		if e.keyGone || slices.ContainsFunc(e.replaced, func(id string) bool { _, ok := in[id]; return ok }) {
 			p.takeOut(key, e)
 		}
-		e.replaced = nil
+		e.replaced, e.keyGone = nil, false
 	}
 	p.mu.Unlock()
 	if first {
