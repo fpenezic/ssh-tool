@@ -17,6 +17,16 @@ An LLM you share a session with can now run commands with sudo where sudo asks f
 - On an auto-run (YOLO) session a sudo command that needs the password asks too. **Remember for this session** stops the question until the session disconnects.
 - A sudo command that fails because nobody can type the password now tells the LLM why and what you can turn on, instead of only failing.
 
+### Security
+
+- **Settings > Known hosts** lists the host keys you accepted, with the connections that use each one. **Forget** removes a key, for a server that was reinstalled or a key accepted by mistake; the next connect asks again.
+- **Run command** is in the audit log (`command.run`): one entry per server with the command, the user and the exit code or the error. The output is not kept, and neither is the value you fill in for a placeholder named like a password, token or key.
+
+### Files and terminals
+
+- **Copy to server** and the **Broadcast manager** show the folder next to each server, and the question before a copy replaces files names it too, so servers of the same name can be told apart.
+- Esc closes the Broadcast manager.
+
 ### Fixes
 
 - The password saved at an inventory host's login prompt is used for sudo too, for a packet capture or a log.

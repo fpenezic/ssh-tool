@@ -154,6 +154,7 @@ Common keys:
 - Host key mismatch → loud red modal, blocks the connect until
   the user explicitly accepts the new key. The "Trust & remember"
   button overwrites the stored fingerprint.
+- Settings > Known hosts lists the accepted keys and can forget one; the next connect then prompts as for a new host. The removal is in the audit log.
 - Challenge response has a **2-minute timeout fallback**. If the
   user closes the modal without responding (frontend bug, hard
   crash, deliberate hang), the connect goroutine doesn't sit on

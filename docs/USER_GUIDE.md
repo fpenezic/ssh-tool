@@ -297,6 +297,8 @@ A small person sign marks a connection whose user, credential or port is not wha
 
 ### Saved commands
 
+Every run is in the audit log (`command.run`), one entry per server: the command (cut to 300 characters), the user, and the exit code or the error. The output is not kept. A value you fill in for a placeholder whose name contains *pass*, *pwd*, *secret*, *token*, *key* or *credential* is written as `***`; a password typed into the command itself is not recognised.
+
 **Save...** in **Run command** asks for a name and for the servers: *these servers*, *everything in the folder* (when you opened it on one: whatever is in it at the time of the run, also what is added later) or *the command only*, which is a plain snippet. The timeout is kept too.
 
 A command with servers is on **Home** under **Saved commands** and in the quick palette (Ctrl+K, *Run <name>*). **Run** starts it at once and shows the output of every server; a click on the name opens it first, to look at or change. Servers marked **Ask before opening** ask as always. A command with `${name}` in it does not start by itself: fill it in, then press **Run**. Servers that are gone are named and left out.
@@ -1227,6 +1229,8 @@ queued hosts are unknown, a **Trust & remember all** button accepts
 every queued unknown host at once. A changed key is never part of that -
 it always requires an individual decision.
 
+The accepted keys are listed in **Settings > Known hosts**, where you can forget one.
+
 ### Interactive username and password / 2FA prompts
 
 ssh-tool does not force every connection to have a stored username and credential up front:
@@ -1423,7 +1427,7 @@ id so the right pane gets the upload.
 
 ### Copy to another server
 
-Select one or more files and folders and click **Copy to server...**. Choose a server and a folder there, then **Copy here**. The list holds the servers you have a terminal open to; for another one, open it first. Dragging the rows into another server's file browser in the same window does the same, into the folder shown there.
+Select one or more files and folders and click **Copy to server...**. Choose a server and a folder there, then **Copy here**. Each server is listed with the folder it is in. The list holds the servers you have a terminal open to; for another one, open it first. Dragging the rows into another server's file browser in the same window does the same, into the folder shown there.
 
 - The data goes through your computer and is not stored on it. The two servers need no connection to each other, and each is reached the way its own session is (jump hosts and VPN included).
 - When something with the same name is there already, you are asked first. A file is replaced; a folder is merged into, and files in it with the same name are replaced, while the folder keeps its own permissions (one you may not write to stays closed, and the copy says so). A link to a folder there is followed.
@@ -2908,7 +2912,7 @@ Three entry points:
    - **Delete group** - only available for non-default groups.
      Members keep running, they're just no longer in this group.
    - Per-session checkboxes - toggle membership in the active
-     group. Sessions already in another group show small chips
+     group. The folder of each server is shown next to its name. Sessions already in another group show small chips
      listing those other groups.
    - **Show sessions in other groups** - off by default; the
      picker hides sessions that already sit in a different
@@ -4102,9 +4106,17 @@ Reachability dots on connection rows in open folders; see *Liveness probe* in se
 
 KeePass databases, Bitwarden / Vaultwarden and Infisical, one tab each: where credentials can read their secrets from instead of the vault. See [Credentials](#credentials).
 
+### Security > Known hosts
+
+The host keys you accepted with **Trust & remember**: the address, the connections and inventory hosts at that address, the key type and fingerprint, and when you accepted it. The filter finds an address, a connection name or a fingerprint.
+
+- **Forget** removes a key after a confirm, for example when a server was reinstalled or a key was accepted by mistake. The next connect asks you to accept the key again. Sessions that are open stay open. With a filter set, **Forget these N...** removes everything it shows.
+- **Used by** compares addresses only: a connection whose port comes from its folder is listed for every port of that address.
+- With sync on, the list is part of the profile. A key you forget does not start a push by itself: push afterwards, or a later pull can bring the key back.
+
 ### Security > Audit log
 
-A local, append-only record of sensitive operations: vault unlock / lock / passphrase change, backup create / restore, SSH connect / disconnect, database writes, LLM (MCP) actions when their logging is on. It lives in `audit.db` next to the rest of your data and normally stays on this machine: backups and sync leave it out. Only if `audit.db` cannot be opened do events go to `store.db`, which backups and sync include. Audit rows a restored older backup brings back in `store.db` move into `audit.db` on the next start.
+A local, append-only record of sensitive operations: vault unlock / lock / passphrase change, backup create / restore, SSH connect / disconnect, what **Run command** ran on which server, forgotten host keys, database writes, LLM (MCP) actions when their logging is on. It lives in `audit.db` next to the rest of your data and normally stays on this machine: backups and sync leave it out. Only if `audit.db` cannot be opened do events go to `store.db`, which backups and sync include. Audit rows a restored older backup brings back in `store.db` move into `audit.db` on the next start.
 
 - **Insights** - for 7 / 30 / 90 days or all: events, SSH connects, time connected, average and longest session, activity by hour, top hosts, top actions, LLM actions, and failures and denials. Clicking an item filters the list below.
 - The event list: **Filter**, **Limit**, sort by time or action, expand a row's details, **Export CSV**.
