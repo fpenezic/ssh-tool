@@ -42,6 +42,7 @@ type dialing struct {
 	err     error
 	waiters int
 	cancel  context.CancelFunc
+	old     bool // retired before it was done
 }
 
 type dialFunc func(context.Context) (Conn, error)
@@ -248,6 +249,14 @@ func (p *pool) dial(ctx context.Context, key string, d *dialing, dial dialFunc) 
 			err = errClosed
 		}
 	}
+	if d.old { // whoever waits for it dials anew
+		if err == nil {
+			go c.Close()
+		}
+		p.mu.Unlock()
+		close(d.done)
+		return
+	}
 	d.err = err
 	if err == nil {
 		l := &lane{Conn: c, max: laneMax}
@@ -322,10 +331,15 @@ func (p *pool) drop(key string, l *lane) {
 }
 
 // retire takes every connection out of use: at once where nothing runs, else
-// with the last of it.
+// with the last of it. A login that is under way starts over.
 func (p *pool) retire() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for key, d := range p.dials {
+		d.old = true
+		d.cancel()
+		delete(p.dials, key)
+	}
 	for key, ls := range p.lanes {
 		for _, l := range ls {
 			l.max = 0

@@ -833,6 +833,44 @@ func TestPoolRetire(t *testing.T) {
 	}
 }
 
+// Retired while a login is under way: that one is not used, the caller gets a
+// connection made after it.
+func TestPoolRetireDuringTheLogin(t *testing.T) {
+	app := &fakeApp{t: newTarget(t, 10)}
+	p, n := newPool(), &atomic.Int32{}
+	defer p.close()
+	inner := dialer(app, n, 0)
+	started, gone := make(chan struct{}), make(chan struct{})
+	dial := func(ctx context.Context) (Conn, error) {
+		if n.Load() > 0 {
+			return inner(ctx)
+		}
+		c, err := inner(context.WithoutCancel(ctx))
+		close(started)
+		<-ctx.Done()
+		end := c.Close
+		c.Close = func() { end(); close(gone) }
+		return c, err
+	}
+	go func() { <-started; p.retire() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, reqs, release, err := p.channel(ctx, "k", "session", nil, dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ssh.DiscardRequests(reqs)
+	defer release()
+	select {
+	case <-gone:
+	case <-ctx.Done():
+		t.Error("the first connection stays open")
+	}
+	if n.Load() != 2 {
+		t.Errorf("%d logins", n.Load())
+	}
+}
+
 // Forwards do not use up the sessions.
 func TestPoolManyForwards(t *testing.T) {
 	app := &fakeApp{t: newTarget(t, 10)}
