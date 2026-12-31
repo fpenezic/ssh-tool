@@ -19,53 +19,25 @@ export function snippetVars(body: string): SnipVar[] {
 }
 
 /** The placeholders that get a field before a command is run: ${name} and
- *  ${name:default}. The shell's own forms (${N:-5}, ${f%.log}, ${1}) are left to
- *  it. Whether ${i} is a loop's cannot be told here without reading the script as
- *  a shell does, so a field left empty means that (LeftToShell). */
+ *  ${name:default}, wherever one is. The shell's own forms (${N:-5}, ${h:0:7},
+ *  ${f%.log}, ${1}) are left to it. Whether ${i} is a loop's cannot be told
+ *  without reading the script as a shell does, so an empty field asks. */
 export function valuesToAsk(body: string): SnipVar[] {
-  return snippetVars(body).filter(({ name, def }) => !/[%#[\]!/^,@*?$+=]|^\d+$/.test(name) && !/^[-=?+]/.test(def));
+  const out = new Map<string, SnipVar>();
+  for (const [all] of body.matchAll(/\$\{[^}]*\}/g)) {
+    const [v] = snippetVars(all);
+    if (!v || out.has(v.name)) continue;
+    if (/[%#[\]!/^,@*?$+=]|^\d+$/.test(v.name) || /^[-=?+]|^\s*-?\d+:-?\d+$|^\s+-\d+$/.test(v.def)) continue;
+    out.set(v.name, v);
+  }
+  return [...out.values()];
 }
 
-// Kept instead of the command, which may have a password in it.
-function digest(s: string): string {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    a = Math.imul(a ^ c, 2654435761);
-    b = Math.imul(b ^ c, 1597334677);
-  }
-  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
-}
-
-const KEY = "run_left_to_shell";
-const KEPT = 200;
-
-/** Which placeholders of which commands the user has left to the shell: asked
- *  once for each command. */
-export class LeftToShell {
-  private known: string[] = [];
-  constructor(private store: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined" ? null : localStorage) {
-    try {
-      const v = JSON.parse(this.store?.getItem(KEY) ?? "[]");
-      if (Array.isArray(v)) this.known = v.filter((x) => typeof x === "string");
-    } catch { /* asked again */ }
-  }
-  has(body: string, name: string): boolean {
-    return this.known.includes(`${name}\n${digest(body)}`);
-  }
-  add(body: string, names: string[]) {
-    const now = names.map((n) => `${n}\n${digest(body)}`);
-    this.known = [...this.known.filter((x) => !now.includes(x)), ...now].slice(-KEPT);
-    try { this.store?.setItem(KEY, JSON.stringify(this.known)); } catch { /* asked again */ }
-  }
-}
-
-/** body with the values put in, as the backend does it (snippet_vars.go). A
- *  placeholder that values does not name stays as it is, default included: in a
- *  command typed by hand it is the shell's. */
+/** body with the values put in. Only the placeholders valuesToAsk gives a field
+ *  to: a shell form of the same name, and one that values does not name, stay. */
 export function fillSnippet(body: string, values: Record<string, string>): string {
-  return body.replace(/\$\{([^}]*)\}/g, (all, token: string) => {
-    const name = token.split(":", 1)[0];
-    return Object.hasOwn(values, name) ? values[name] : all;
+  return body.replace(/\$\{[^}]*\}/g, (all) => {
+    const [v] = valuesToAsk(all);
+    return v && Object.hasOwn(values, v.name) ? values[v.name] : all;
   });
 }

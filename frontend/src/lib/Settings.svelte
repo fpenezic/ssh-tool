@@ -473,6 +473,7 @@
     try {
       const added = await api.snippetLoadDefaults();
       await reloadSnippets();
+      void savedCommands.load(); // one of them may have been corrected
       toast.ok(added > 0 ? `Added ${added} default snippet${added === 1 ? "" : "s"}` : "Defaults already present");
     } catch (e: any) {
       toast.err("Load defaults failed: " + errMsg(e));
@@ -6195,7 +6196,7 @@
         <label>
           <span>Body</span>
           <textarea bind:value={snippetForm.body} rows="6" placeholder="sudo tail -f /var/log/syslog"></textarea>
-          <small class="hint">Use <code>{"${var}"}</code> or <code>{"${var:default}"}</code> to prompt for values when firing (e.g. <code>{"journalctl -u ${svc} --since ${since:-1h}"}</code>).</small>
+          <small class="hint">Use <code>{"${var}"}</code> or <code>{"${var:default}"}</code> to prompt for values when firing (e.g. <code>{"journalctl -u ${svc} --since '${since:1 hour ago}'"}</code>).</small>
         </label>
         <label>
           <span>Tags (comma-separated)</span>
