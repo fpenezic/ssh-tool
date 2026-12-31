@@ -816,7 +816,7 @@ func TestPoolRetire(t *testing.T) {
 		t.Fatal(err)
 	}
 	go ssh.DiscardRequests(reqs)
-	p.retire()
+	p.retire(errOff)
 	time.Sleep(100 * time.Millisecond)
 	if _, err := ch.SendRequest("exec", true, ssh.Marshal(struct{ V string }{"echo still"})); err != nil {
 		t.Fatal(err)
@@ -852,7 +852,7 @@ func TestPoolRetireDuringTheLogin(t *testing.T) {
 		c.Close = func() { end(); close(gone) }
 		return c, err
 	}
-	go func() { <-started; p.retire() }()
+	go func() { <-started; p.retire(nil) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, reqs, release, err := p.channel(ctx, "k", "session", nil, dial)
@@ -868,6 +868,24 @@ func TestPoolRetireDuringTheLogin(t *testing.T) {
 	}
 	if n.Load() != 2 {
 		t.Errorf("%d logins", n.Load())
+	}
+}
+
+// Switched off while a login is under way: no second login.
+func TestPoolSwitchedOffDuringTheLogin(t *testing.T) {
+	p, n := newPool(), &atomic.Int32{}
+	defer p.close()
+	started := make(chan struct{})
+	go func() { <-started; p.retire(errOff) }()
+	_, _, _, err := p.channel(context.Background(), "k", "session", nil, func(ctx context.Context) (Conn, error) {
+		if n.Add(1) == 1 {
+			close(started)
+		}
+		<-ctx.Done()
+		return Conn{}, ctx.Err()
+	})
+	if !errors.Is(err, errOff) || n.Load() != 1 {
+		t.Errorf("%v after %d logins", err, n.Load())
 	}
 }
 
