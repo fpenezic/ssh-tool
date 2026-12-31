@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -32,58 +33,105 @@ var ErrSudoRefused = errors.New("sudo did not let the login in; the command was 
 // that asks for something else as well (a code) gets no answer.
 var sudoAuthTimeout = 45 * time.Second
 
-// What a "sudo" after these words is. wrappers: still a command to come;
-// callers: one of their arguments is a command; elsewhere: it runs in a
-// container or on another host, or is only text.
-var (
-	sudoWrappers = wordSet("env nice ionice nohup time timeout setsid stdbuf exec command then do else if elif while until ! {")
-	sudoCallers  = wordSet("xargs parallel watch script flock strace sh ash dash bash zsh ksh fish -exec -execdir -ok -okdir")
-	sudoText     = wordSet("docker podman nerdctl docker-compose kubectl oc crictl lxc incus ssh echo printf")
-)
+// sudoWrappers come before the command itself and turn into it. Not timeout,
+// xargs, find -exec or sh -c: they start sudo as a child of their own, for
+// which the login the app opened does not count (see above).
+var sudoWrappers = map[string]bool{"env": true, "nice": true, "ionice": true, "nohup": true, "stdbuf": true, "exec": true, "command": true, "time": true,
+	"then": true, "do": true, "else": true, "if": true, "elif": true, "while": true, "until": true, "!": true, "{": true}
 
-func wordSet(words string) map[string]bool {
-	out := map[string]bool{}
-	for w := range strings.FieldsSeq(words) {
-		out[w] = true
-	}
-	return out
-}
-
-// UsesSudo reports whether the command calls sudo, as far as its words tell:
-// where a command name stands, not as an argument ("dpkg -l sudo").
+// UsesSudo reports whether the command calls this login's sudo, as far as its
+// words tell: where a command name stands, not in an argument or a text.
 func UsesSudo(command string) bool {
-	for _, text := range dangerText(command) {
-		for _, seg := range splitSegments(text) {
-			if segmentCallsSudo(strings.Fields(seg)) {
-				return true
-			}
+	for _, seg := range splitSegments(sudoSigns.Replace(shellCode(command))) {
+		if segmentCallsSudo(strings.Fields(seg)) {
+			return true
 		}
 	}
 	return false
 }
 
+var sudoSigns = strings.NewReplacer("$(", ";", "(", ";", ")", ";", "`", ";", "&", ";")
+
 func segmentCallsSudo(words []string) bool {
-	leads, prev := true, ""
+	prev := ""
 	for _, tok := range words {
-		name := path.Base(dangerToken(tok))
+		name := path.Base(tok)
 		switch {
-		case !leads:
-			leads = sudoCallers[name]
-		case name == "sudo":
+		case name == "sudo" && !isEnvAssignment(tok):
 			return true
-		case prev == "command" && (tok == "-v" || tok == "-V"), sudoText[name] && !isEnvAssignment(tok):
+		case prev == "command" && (tok == "-v" || tok == "-V"):
 			return false
+		case isEnvAssignment(tok) || sudoWrappers[name]:
+		case prev != "" && (prev[0] == '-' || tok[0] == '-' || tok[0] >= '0' && tok[0] <= '9'):
+			// An option, its value or a number belongs to what stands before it.
 		default:
-			// An option or a number belongs to what stands before it.
-			leads = isEnvAssignment(tok) || sudoWrappers[name] || sudoCallers[name] || prev != "" && (tok[0] == '-' || tok[0] >= '0' && tok[0] <= '9')
+			return false
 		}
 		prev = name
 	}
 	return false
 }
 
+var heredocStart = regexp.MustCompile(`<<-?\s*["'\\]?(\w+)`)
+
+// shellCode is command without what it only passes on: quoted text (but for
+// the substitutions in double quotes) and the lines of a heredoc.
+func shellCode(command string) string {
+	var lines []string
+	end := ""
+	for line := range strings.Lines(strings.ReplaceAll(command, "\\\n", " ")) {
+		if end != "" {
+			if strings.TrimSpace(line) == end {
+				end = ""
+			}
+			continue
+		}
+		if m := heredocStart.FindStringSubmatch(line); m != nil {
+			end = m[1]
+		}
+		lines = append(lines, line)
+	}
+	text := strings.Join(lines, "")
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; c {
+		case '\\':
+			if i++; i < len(text) {
+				out.WriteByte(text[i])
+			}
+		case '\'':
+			n := strings.IndexByte(text[i+1:], '\'')
+			if n < 0 {
+				return out.String()
+			}
+			i += n + 1
+			out.WriteByte('_')
+		case '"':
+			j := i + 1
+			for j < len(text) && text[j] != '"' {
+				if text[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			quoted := text[i+1 : min(j, len(text))]
+			out.WriteByte('_')
+			if k := strings.IndexAny(quoted, "`$"); k >= 0 && (quoted[k] == '`' || strings.Contains(quoted, "$(")) {
+				if quoted[k] == '$' {
+					k = strings.Index(quoted, "$(")
+				}
+				out.WriteString(quoted[k:])
+			}
+			i = j
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
 // SudoAsks reports whether sudo wants a password from this login: false for
-// root, for a login that may sudo without one, and without a sudo. A login that
+// root, for a login that may do all it may without one, and without a sudo. A login that
 // sudo still remembers (-k) does not count: some servers share it between
 // sessions, and an earlier command may have opened it.
 func SudoAsks(ctx context.Context, client *ssh.Client) (bool, error) {
@@ -92,7 +140,7 @@ func SudoAsks(ctx context.Context, client *ssh.Client) (bool, error) {
 		return false, err
 	}
 	defer sess.Close()
-	err = runSession(ctx, sess, `/bin/sh -c '[ "$(id -u)" = 0 ] || sudo -k -n true'`)
+	err = runSession(ctx, sess, `/bin/sh -c '[ "$(id -u)" = 0 ] || sudo -k -n -v'`)
 	if exit := (*ssh.ExitError)(nil); errors.As(err, &exit) {
 		return exit.ExitStatus() != 127, nil
 	}
@@ -224,8 +272,8 @@ type SudoUse struct {
 	// Login names the account on the host: its commands open and close sudo one
 	// at a time, so that a refused password is known before the next try.
 	Login string
-	// Turn is asked right before the password is used, and again before the
-	// command goes out, which can be a while later; an error stops it.
+	// Turn is asked before anything starts, and again before the password and
+	// before the command go out, which can be a while later; an error stops it.
 	Turn func() error
 	// Given is told that the password goes out: sudo asked for it.
 	Given func()
@@ -264,9 +312,24 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 		return "", err
 	}
 	var out headWriter
+	taken := make(chan error, 1) // the error of a later Turn
+	still := func() bool {
+		if use.Turn == nil {
+			return true
+		}
+		err := use.Turn()
+		if err != nil {
+			taken <- err // sudo gets no answer, or without the end mark nothing runs
+		}
+		return err == nil
+	}
 	g := &sudoGate{
 		nonce: "sshtool-" + uuid.NewString(), password: use.Password, out: &out, decided: make(chan struct{}),
 		answer: func(line string) {
+			if !still() {
+				_ = stdin.Close()
+				return
+			}
 			if use.Given != nil {
 				use.Given()
 			}
@@ -278,7 +341,6 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	late := make(chan struct{})
-	taken := make(chan error, 1) // the error of the second Turn
 	login.open++
 	go func() {
 		select {
@@ -286,13 +348,7 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 			switch state, _, _ := g.result(); state {
 			case "in":
 				release()
-				var err error
-				if use.Turn != nil {
-					err = use.Turn()
-				}
-				if err != nil {
-					taken <- err // without the end mark nothing runs
-				} else {
+				if still() {
 					_, _ = io.WriteString(stdin, command+g.nonce+"-end")
 				}
 			case "flood":
@@ -314,8 +370,8 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 		case err := <-taken:
 			return "", err
 		default:
+			return out.text(), runErr
 		}
-		return out.text(), runErr
 	}
 	// Still this command's turn.
 	login.open--
@@ -324,6 +380,11 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 	}
 	if use.Refused != nil && state != "none" && (asked > 0 || ctx.Err() == nil) {
 		use.Refused()
+	}
+	select {
+	case err := <-taken:
+		return "", err
+	default:
 	}
 	switch {
 	case ctx.Err() != nil:

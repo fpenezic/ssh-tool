@@ -7,11 +7,17 @@ import (
 
 func TestUsesSudo(t *testing.T) {
 	for cmd, want := range map[string]bool{
-		"sudo ls": true, "cd /x && sudo ls": true, "/usr/bin/sudo ls": true, "A=1 sudo ls": true,
-		"echo $(sudo cat x)": true, "(sudo a)": true, "sh -c 'sudo ls'": true, "a |sudo tee b": true, "a\nsudo b": true, `\sudo ls`: true,
-		"cd /x; docker ps; sudo ls": true, "docker exec a sudo -u www x": false, "ssh h 'sudo x'": false, "echo sudo": false, "echo $(sudo x)": true, "nohup sudo x": true, "find /etc/ssh -exec sudo cat {} +": true, "D=/etc/ssh sudo ls": true, "nohup docker exec a sudo x": false,
-		"command -v sudo && echo yes": false, "dpkg -l sudo > /tmp/x": false, "apt-get install -y sudo": false, "usermod -aG sudo bob": false, "timeout -k 5 10 sudo x": true, "ls | xargs -n1 sudo rm": true, "if sudo x; then y; fi": true,
-		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false,
+		"sudo ls": true, "cd /x && sudo ls": true, "/usr/bin/sudo ls": true, "A=1 sudo ls": true, "D=/etc/ssh sudo ls": true,
+		"echo $(sudo cat x)": true, "echo \"a $(sudo cat x)\"": true, "x=`sudo cat x`": true, "(sudo a)": true, "a |sudo tee b": true, "a\nsudo b": true,
+		`\sudo ls`: true, "nohup sudo x": true, "env -u HOME sudo x": true, "nice -n 5 sudo x": true, "if sudo x; then y; fi": true,
+		"cd /x; docker ps; sudo ls": true, "sudo tee /x <<'EOF'\na\nEOF": true, "cat <<EOF >/x\nb\nEOF\nsudo mv /x /y": true, "a \\\n && sudo b": true,
+		// Not this login's sudo, or not called at all.
+		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false, "echo sudo": false, "command -v sudo && echo yes": false,
+		"dpkg -l sudo > /tmp/x": false, "apt-get install -y sudo": false, "usermod -aG sudo bob": false, "docker exec a sudo -u www x": false,
+		"ssh h 'cd /x && sudo y'": false, "docker exec a sh -c \"cd /x; sudo y\"": false, "git commit -m 'x; sudo y'": false, "cat > /x <<EOF\nsudo b\nEOF": false,
+		"echo 'open": false, "echo \"open": false, `ls \`: false,
+		// Started by another program, where the opened login does not count.
+		"timeout 30 sudo x": false, "ls | xargs -n1 sudo rm": false, "find /etc -exec sudo cat {} +": false, "sh -c 'a; sudo ls'": false,
 	} {
 		if got := UsesSudo(cmd); got != want {
 			t.Errorf("%q = %v", cmd, got)

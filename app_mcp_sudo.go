@@ -204,7 +204,7 @@ func (a *App) sudoAdvice(sessionID, command, out string, gave bool) string {
 	case !sshlayer.SudoNoTicket(out) || sshlayer.IsReadOnly(command, nil): // a log may say so too
 		return ""
 	case gave || a.llmSudoOn(sessionID) && !sshlayer.UsesSudo(command):
-		return "\n[ssh-tool: part of the command called sudo from a subshell or a script, where sudo asks again. " +
+		return "\n[ssh-tool: part of the command called sudo from a subshell, a script or a program like timeout or xargs, where sudo asks again. " +
 			"Put all of it into one call: sudo sh -c '...'. What came before may already have run.]"
 	case a.llmSudoOn(sessionID):
 		return "\n[ssh-tool: sudo asks for a password on this host and the app has none saved for this connection. " +
