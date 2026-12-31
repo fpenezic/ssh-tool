@@ -1,8 +1,10 @@
 package ssh
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUsesSudo(t *testing.T) {
@@ -13,6 +15,7 @@ func TestUsesSudo(t *testing.T) {
 		"cd /x; docker ps; sudo ls": true, "sudo tee /x <<'EOF'\na\nEOF": true, "cat <<EOF >/x\nb\nEOF\nsudo mv /x /y": true, "a \\\n && sudo b": true,
 		"# don't stop it\nsudo x": true, "ls # it's\nsudo x": true, "echo a#'b' && sudo x": true, "grep x <<<foo\nsudo y": true, "echo $((1<<4))\nsudo y": true,
 		"cat <<'END-1' >/x\nit's\nEND-1\nsudo mv /x /y": true, "cat <<A\nsudo b": true,
+		"conf=\"$(sed \"s/ #.*//\" /etc/x)\"; sudo y": true, "x=${line% #*}; sudo y": true, "# one \\\nsudo y": true, "echo `ls # x`; sudo y": true, `echo a\ #b; sudo y`: true,
 		"ls # sudo x": false, "# sudo x; sudo y": false,
 		// Not this login's sudo, or not called at all.
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false, "echo sudo": false, "command -v sudo && echo yes": false,
@@ -78,5 +81,18 @@ func TestSudoGate(t *testing.T) {
 	feed(g, "n0-ask", "Sorry, try again.\nn0-ask", "\nn0-no\n")
 	if state, asked, said := g.result(); len(*sent) != 1 || !*ended || state != "no" || asked != 2 || said != "" && strings.Contains(said, "n0") {
 		t.Errorf("%q %d %q, sent %q", state, asked, said, *sent)
+	}
+}
+
+// It runs before the question, on whatever the LLM sends.
+func TestUsesSudoIsQuick(t *testing.T) {
+	var b strings.Builder
+	for i := range 40000 {
+		fmt.Fprintf(&b, "a <<E%d\n", i)
+	}
+	start := time.Now()
+	UsesSudo(b.String())
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%s for %d bytes", d, b.Len())
 	}
 }
