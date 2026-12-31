@@ -51,6 +51,7 @@ export interface DbTabsSaved {
 // A query tab's run state; not saved.
 export interface DbRunState {
   running: boolean;
+  starting?: boolean; // between the key and the script on its way
   results: DbResult[];
   shown: number; // index of the result in front
   inTx: boolean;

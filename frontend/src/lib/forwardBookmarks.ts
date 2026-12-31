@@ -34,7 +34,9 @@ export function browseHost(addr: string | null | undefined): string {
 export function withPortPlaceholder(url: string, addr: string | null | undefined, port: number): string {
   // As the browser writes it: IPv6 has many spellings.
   const canon = (host: string) => { try { return new URL(`http://${host}/`).hostname; } catch { return host.toLowerCase(); } };
-  const own = new Set([canon(browseHost(addr)), "localhost"]);
+  // localhost is the listener only when that is where it listens.
+  const own = new Set([canon(browseHost(addr))]);
+  if (["127.0.0.1", "localhost", "[::1]"].some((h) => own.has(h))) own.add("localhost");
   return url.replace(/^([a-z]+:\/\/)(\[[^\]]*\]|[^/?#:]+):(\d+)(?=[/?#]|$)/i,
     (all, scheme, host, p) => (Number(p) === port && own.has(canon(host)) ? `${scheme}${host}:{port}` : all));
 }

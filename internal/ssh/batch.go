@@ -484,7 +484,7 @@ func dialChainFrom(
 			HostKeyAlgorithms: pinnedAlgos,
 			Timeout:           connectTimeout,
 		}
-		addr := fmt.Sprintf("%s:%d", h.Hostname, h.Port)
+		addr := hostPort(h.Hostname, h.Port)
 		var client *ssh.Client
 		if prev == nil {
 			// True first hop: fresh TCP (or network-profile) dial.

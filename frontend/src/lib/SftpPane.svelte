@@ -397,8 +397,9 @@
     const sel = [...selected];
     if (sel.length === 0) return;
     const server = sessions.tabs.find((t) => t.sessionId === sessionId)?.name;
+    const dirs = new Set(entries.filter((e) => e.is_dir).map((e) => e.path));
     const ok = await showConfirm({
-      ...deleteQuestion(sel.map((p) => ({ path: p, isDir: !!entries.find((e) => e.path === p)?.is_dir })), server),
+      ...deleteQuestion(sel.map((p) => ({ path: p, isDir: dirs.has(p) })), server),
       okLabel: "Delete",
       danger: true,
       focusCancel: true,

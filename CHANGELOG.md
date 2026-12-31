@@ -14,6 +14,7 @@ Safer where a slip hurts: the mark for production reaches tabs that are open, a 
 ### Databases
 
 - **Sensitive** set on a connection or its folder counts at once in Database and Kafka tabs that are already open. A tab from before the mark used to run a write without asking.
+- A Kafka delete removes the topic or group that the question named, also when another one is picked meanwhile.
 - A Redis password without a user name can be saved and used, under **New login** too. Where a user name is needed, the form says so.
 
 ### Files
@@ -34,6 +35,7 @@ Safer where a slip hurts: the mark for production reaches tabs that are open, a 
 
 ### App
 
+- A bare IPv6 address works as a hostname.
 - **+ Connection** on a folder takes `user@host:port`, as the other ways to add one do.
 - Under Settings, a VPN profile shows that it is used without a reload, and Sync shows this machine's version right after a pull.
 

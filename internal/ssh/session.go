@@ -1001,7 +1001,7 @@ func connect(
 			methods = typedLoginMethods(material, h.typed, login)
 		}
 		if check != nil && (h.Username == "" || len(methods) == 0) {
-			err := checkReach(ctx, settings, prev, i, fmt.Sprintf("%s:%d", h.Hostname, h.Port), connectTimeout, report)
+			err := checkReach(ctx, settings, prev, i, hostPort(h.Hostname, h.Port), connectTimeout, report)
 			cleanup(clients)
 			var silent *JumpSilentError
 			if errors.As(err, &silent) {
@@ -1076,7 +1076,7 @@ func connect(
 			_ = settings.KeepaliveInterval
 		}
 
-		addr := fmt.Sprintf("%s:%d", h.Hostname, h.Port)
+		addr := hostPort(h.Hostname, h.Port)
 		var client *ssh.Client
 		if i == 0 {
 			progress("TCP dial " + h.Label)

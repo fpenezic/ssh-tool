@@ -250,3 +250,39 @@ func TestTunnelOnlyServerDropRunsOnClose(t *testing.T) {
 		t.Fatal("server drop recorded as user-initiated")
 	}
 }
+
+// An IPv6 address is dialled with or without brackets.
+func TestConnectToAnIPv6Address(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer ln.Close()
+	srv := startTunnelTestServer(t)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", srv.addr)
+			if err != nil {
+				_ = c.Close()
+				return
+			}
+			go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
+			go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+		}
+	}()
+	user, pw := "tunnel", "secret"
+	for _, host := range []string{"::1", "[::1]"} {
+		s, err := Connect(context.Background(), nil, nil, &store.ResolvedSettings{
+			Hostname: host, Port: uint16(ln.Addr().(*net.TCPAddr).Port), Username: &user, PasswordOverride: &pw, TunnelOnly: true,
+		}, nopSink{}, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second, nil)
+		if err != nil {
+			t.Errorf("%s: %v", host, err)
+			continue
+		}
+		s.Disconnect()
+	}
+}

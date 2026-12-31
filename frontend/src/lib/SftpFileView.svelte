@@ -348,7 +348,7 @@
       }
       toast.push("ok", "Saved");
     } catch (e) {
-      if (/changed on the server/.test(errMsg(e))) conflict = true;
+      if (/file changed on the server since it was opened/.test(errMsg(e))) conflict = true;
       else toast.push("err", errMsg(e));
     } finally {
       saving = false;
