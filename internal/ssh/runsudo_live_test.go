@@ -29,6 +29,9 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 		t.Cleanup(func() { c.Close() })
 		return c
 	}
+	try := func(ctx context.Context, c *ssh.Client, cmd, pw string) (string, error) {
+		return RunCaptureSudo(ctx, c, cmd, SudoUse{Password: pw, Login: c.User()})
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	t.Cleanup(cancel) // after the parallel ones
 	for user := range strings.FieldsSeq(os.Getenv("SUDOTEST_USERS")) {
@@ -49,9 +52,10 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 				{"sudo cat; echo end", "end\n"}, // no input, nothing left in it
 				{"echo x >&2; sudo id -u", "x\n0\n"},
 				{"sudo id -u # last", "0\n"},
+				{"echo a b | sudo awk \"{print \\$2}\"; sudo sh -c \"echo [$1]\"", "b\n[]\n"},
 				{"echo ž 100%; sudo id -u", "ž 100%\n0\n"},
 			} {
-				out, err := RunCaptureSudo(ctx, c, tc.cmd, pw)
+				out, err := try(ctx, c, tc.cmd, pw)
 				if strings.Contains(tc.cmd, "$(sudo") && SudoNoTicket(out) || strings.Contains(out, "fish: Unsupported") || strings.Contains(out, "fish: $(") ||
 					strings.Contains(user, "csh") && strings.ContainsAny(tc.cmd, "$&") {
 					continue // an older bash starts it from a subshell; an older fish knows neither && nor $(), csh no >&2
@@ -60,7 +64,7 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 					t.Errorf("%q = %q, %v; want %q", tc.cmd, out, err, tc.want)
 				}
 			}
-			if out, err := RunCaptureSudo(ctx, c, "sudo false", pw); err == nil || !strings.Contains(err.Error(), "status 1") {
+			if out, err := try(ctx, c, "sudo false", pw); err == nil || !strings.Contains(err.Error(), "status 1") {
 				t.Errorf("exit code lost: %q, %v", out, err)
 			}
 			// Also where the server shares the login between sessions: it is
@@ -71,9 +75,25 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 			if asks, err := SudoAsks(ctx, c); !asks || err != nil {
 				t.Error("an opened sudo counts as one that asks nothing", err)
 			}
+			// At once: neither closes sudo under the other.
+			errs := make(chan error, 3)
+			for range cap(errs) {
+				go func() {
+					out, err := try(ctx, c, "sudo true; sleep 0.3; sudo id -u", pw)
+					if err == nil && out != "0\n" {
+						err = errors.New(out)
+					}
+					errs <- err
+				}()
+			}
+			for range cap(errs) {
+				if err := <-errs; err != nil {
+					t.Error("at once:", err)
+				}
+			}
 			// Long, and with all that a shell reads in its own way.
 			long := strings.Repeat("0123456789abcdef", 6000)
-			if out, err := RunCaptureSudo(ctx, c, "sudo cat /dev/null; echo '"+long+"' | wc -c", pw); err != nil || strings.TrimSpace(out) != "96001" {
+			if out, err := try(ctx, c, "sudo cat /dev/null; echo '"+long+"' | wc -c", pw); err != nil || strings.TrimSpace(out) != "96001" {
 				t.Errorf("long command: %.200q, %v", out, err)
 			}
 			// Cut off on the way: not a part of it runs.
@@ -88,11 +108,11 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 				t.Errorf("half a command: %q, %v", cut, err)
 			}
 			// The password is nowhere the command can look.
-			out, _ := RunCaptureSudo(ctx, c, "sudo cat /proc/self/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; cat", pw)
+			out, _ := try(ctx, c, "sudo cat /proc/self/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; cat", pw)
 			if strings.Contains(out, pw) || out == "" {
 				t.Errorf("the command sees the password, or nothing at all (%d bytes)", len(out))
 			}
-			if out, err := RunCaptureSudo(ctx, c, "echo ran", "wrong"); !errors.Is(err, ErrSudoRefused) || out != "" {
+			if out, err := try(ctx, c, "echo ran", "wrong"); !errors.Is(err, ErrSudoRefused) || out != "" {
 				t.Errorf("wrong password: %q, %v", out, err)
 			}
 			if out, _ := RunCapture(ctx, c, "sudo id"); !SudoNoTicket(out) {
@@ -108,7 +128,7 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 				t.Error("sudo asks", err)
 			}
 			// Not asked before the command, the password goes nowhere.
-			out, err := RunCaptureSudo(ctx, c, "sudo id -u; cat", pw)
+			out, err := try(ctx, c, "sudo id -u; cat", pw)
 			if err != nil || out != "0\n" {
 				t.Errorf("%q, %v", out, err)
 			}
@@ -117,7 +137,7 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 	if u := os.Getenv("SUDOTEST_NOSUDO"); u != "" {
 		t.Run("nosudo", func(t *testing.T) {
 			t.Parallel()
-			out, err := RunCaptureSudo(ctx, dial(t, u), "echo ran", pw)
+			out, err := try(ctx, dial(t, u), "echo ran", pw)
 			if err == nil || out != "" {
 				t.Errorf("%q, %v", out, err)
 			}

@@ -1059,7 +1059,7 @@ func remapAuthRefInSettings(s store.InheritableSettings, resolve func(id string)
 		dropped = append(dropped, d...)
 		out.JumpHost = &store.JumpHostOverride{Kind: out.JumpHost.Kind, Chain: &newChain}
 	}
-	// The other credential references (TOTP source, Kafka and database
+	// The other credential references (TOTP source, Become password, Kafka and database
 	// logins) go through the same resolver: left as archive values they
 	// would name an existing local credential without the link opt-in.
 	// An empty string keeps its meaning (explicitly none).
@@ -1075,6 +1075,7 @@ func remapAuthRefInSettings(s store.InheritableSettings, resolve func(id string)
 		}
 	}
 	remapRef(&out.OTPRef)
+	remapRef(&out.BecomeAuthRef)
 	remapRef(&out.KafkaCredentialRef)
 	remapRef(&out.DbCredentialRef)
 	if len(out.DbTargets) > 0 {

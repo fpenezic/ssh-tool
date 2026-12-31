@@ -250,6 +250,28 @@ func TestMcpRunSudo(t *testing.T) {
 	set(&on)
 	share("read-run-yolo")
 
+	// Another user than the saved password's.
+	a.metaMu.Lock()
+	meta := a.sessionMeta[sid]
+	other := meta
+	other.endpoint = strings.Replace(meta.endpoint, "ops@", "bob@", 1)
+	a.sessionMeta[sid] = other
+	a.metaMu.Unlock()
+	if a.savesSudoPassword(sid) || a.resolveSudoCandidate(sid) != "" {
+		t.Error("the password goes to another user's sudo")
+	}
+	a.metaMu.Lock()
+	a.sessionMeta[sid] = meta
+	a.metaMu.Unlock()
+
+	// Ticked after the switch went off.
+	set(&off)
+	a.rememberSudo(sid)
+	if a.sudoRemembered(sid) {
+		t.Error("remembered with the switch off")
+	}
+	set(&on)
+
 	// Off and on again is a new start.
 	set(&off)
 	a.mcpSweepGrants()

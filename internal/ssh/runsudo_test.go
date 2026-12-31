@@ -10,6 +10,7 @@ func TestUsesSudo(t *testing.T) {
 		"sudo ls": true, "cd /x && sudo ls": true, "/usr/bin/sudo ls": true, "A=1 sudo ls": true,
 		"echo $(sudo cat x)": true, "(sudo a)": true, "sh -c 'sudo ls'": true, "a |sudo tee b": true, "a\nsudo b": true, `\sudo ls`: true,
 		"cd /x; docker ps; sudo ls": true, "docker exec a sudo -u www x": false, "ssh h 'sudo x'": false, "echo sudo": false, "echo $(sudo x)": true, "nohup sudo x": true, "find /etc/ssh -exec sudo cat {} +": true, "D=/etc/ssh sudo ls": true, "nohup docker exec a sudo x": false,
+		"command -v sudo && echo yes": false, "dpkg -l sudo > /tmp/x": false, "apt-get install -y sudo": false, "usermod -aG sudo bob": false, "timeout -k 5 10 sudo x": true, "ls | xargs -n1 sudo rm": true, "if sudo x; then y; fi": true,
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false,
 	} {
 		if got := UsesSudo(cmd); got != want {
