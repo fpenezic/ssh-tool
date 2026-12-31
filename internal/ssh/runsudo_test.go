@@ -11,6 +11,9 @@ func TestUsesSudo(t *testing.T) {
 		"echo $(sudo cat x)": true, "echo \"a $(sudo cat x)\"": true, "x=`sudo cat x`": true, "(sudo a)": true, "a |sudo tee b": true, "a\nsudo b": true,
 		`\sudo ls`: true, "nohup sudo x": true, "env -u HOME sudo x": true, "nice -n 5 sudo x": true, "if sudo x; then y; fi": true,
 		"cd /x; docker ps; sudo ls": true, "sudo tee /x <<'EOF'\na\nEOF": true, "cat <<EOF >/x\nb\nEOF\nsudo mv /x /y": true, "a \\\n && sudo b": true,
+		"# don't stop it\nsudo x": true, "ls # it's\nsudo x": true, "echo a#'b' && sudo x": true, "grep x <<<foo\nsudo y": true, "echo $((1<<4))\nsudo y": true,
+		"cat <<'END-1' >/x\nit's\nEND-1\nsudo mv /x /y": true, "cat <<A\nsudo b": true,
+		"ls # sudo x": false, "# sudo x; sudo y": false,
 		// Not this login's sudo, or not called at all.
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false, "echo sudo": false, "command -v sudo && echo yes": false,
 		"dpkg -l sudo > /tmp/x": false, "apt-get install -y sudo": false, "usermod -aG sudo bob": false, "docker exec a sudo -u www x": false,
