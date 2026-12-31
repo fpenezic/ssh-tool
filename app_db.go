@@ -637,7 +637,11 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	r := []rune(s) // never half a character
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "..."
 }
 
 // dbStopWaits ends the runs of a query tab that wait for the way to the

@@ -42,7 +42,8 @@ test("a jump host typed as an address is used by what goes through it", () => {
     [{ id: "f", name: "Customer", settings: { jump_host: { chain: { connection_id: "9", hostname: "saved.example.com", via: { hostname: "edge.example.com" } } } } }],
   );
   const at = (host: string, port = 22) => usersOf(u, key(host, port)).map((x) => x.name);
-  expect(at("edge.example.com", 2222)).toEqual(["Customer (jump host)", "app (jump host)"]);
+  expect(at("edge.example.com", 2222)).toEqual(["app (jump host)"]);
+  expect(at("edge.example.com")).toEqual(["Customer (jump host)"]); // no port typed: 22
   expect(at("inner.example.com")).toEqual(["app (jump host)"]);
   expect(at("saved.example.com")).toEqual([]);
 });
