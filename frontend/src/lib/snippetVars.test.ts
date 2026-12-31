@@ -25,11 +25,14 @@ describe("valuesToAsk", () => {
     expect(names(b)).toEqual(["svc"]);
     expect(fillSnippet(b, { svc: "nginx" })).toBe("echo ${svc:-none}; systemctl restart nginx");
   });
-  it("takes h:0:7 for a part of h where h has a placeholder of its own", () => {
-    expect(fillSnippet("n=${n:abcdef}; echo ${n:0:3}", { n: "abcdef" })).toBe("n=abcdef; echo ${n:0:3}");
-    expect(valuesToAsk("echo ${h:0:7}; git checkout ${h:main}")).toEqual([{ name: "h", def: "main" }]);
-    expect(fillSnippet("echo ${h:0:7}; git checkout ${h:main}", { h: "dev" })).toBe("echo ${h:0:7}; git checkout dev");
-    expect(fillSnippet("docker run -p ${ports:8080:80} x", { ports: "8080:80" })).toBe("docker run -p 8080:80 x");
+  it("has no default for a name with an N:N, which may be a part of a variable", () => {
+    for (const b of ["echo ${h:0:7}; git checkout ${h:main}", "git checkout ${h:main}; echo ${h:0:7}", "h=$(git rev-parse HEAD); echo ${h:0:7} ${h:7}"]) {
+      expect(valuesToAsk(b)).toEqual([{ name: "h", def: "" }]);
+      expect(fillSnippet(b, {})).toBe(b);
+    }
+  });
+  it("fills every placeholder of a name", () => {
+    expect(fillSnippet("docker run -p ${ports:8080:80} x; echo ${ports}", { ports: "8080:80" })).toBe("docker run -p 8080:80 x; echo 8080:80");
   });
   it("leaves the shell's forms alone", () => {
     expect(names("echo ${s: -3} ${t:-3:1}")).toEqual([]);
