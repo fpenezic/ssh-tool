@@ -36,9 +36,17 @@ func UsesSudo(command string) bool {
 }
 
 func segmentCallsSudo(words []string) bool {
-	prev := ""
+	prev, target := "", false // target: what a redirection goes to
 	for _, tok := range words {
 		name := path.Base(tok)
+		if target {
+			target = false
+			continue
+		}
+		if op := strings.TrimLeft(tok, "0123456789"); op != "" && (op[0] == '<' || op[0] == '>') {
+			target = strings.Trim(op, "<>") == ""
+			continue
+		}
 		switch {
 		case name == "sudo" && !isEnvAssignment(tok):
 			return true
@@ -56,7 +64,7 @@ func segmentCallsSudo(words []string) bool {
 }
 
 // shellReader goes over a command once and collects its code: the command and
-// each substitution in it, without quoted text ("_" stands for it), comments
+// each substitution in it, without quoted text ("_" stands for it, unless it is a plain word), comments
 // and the lines of a heredoc. Not known to it: a case pattern's ) in a $( ), a #
 // in a [[ =~ ]], backticks in backticks and a shift in a $(( )).
 type shellReader struct {
@@ -103,11 +111,13 @@ func (r *shellReader) read(closer byte, depth int) {
 				r.pos++
 			}
 		case c == '\'':
+			from := r.pos
 			r.skipPast("'")
-			out.WriteByte('_')
+			out.WriteString(plainWord(r.text[from:r.pos], '\''))
 		case c == '"':
+			from := r.pos
 			r.quoted(depth)
-			out.WriteByte('_')
+			out.WriteString(plainWord(r.text[from:r.pos], '"'))
 		case c == '`' || c == '$':
 			if !r.substitution(c, depth, false) {
 				out.WriteByte(c)
@@ -140,6 +150,18 @@ func (r *shellReader) read(closer byte, depth int) {
 			starts = c == ' ' || c == '\t' || c == '\r'
 		}
 	}
+}
+
+// plainWord is a quoted text that may be a name ("sudo", '/usr/bin/sudo') as it
+// is, and "_" for any other.
+func plainWord(s string, quote byte) string {
+	s = strings.TrimSuffix(s, string(quote))
+	for i := range len(s) {
+		if c := s[i]; !(c == '/' || c == '-' || c == '.' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return "_"
+		}
+	}
+	return s
 }
 
 func (r *shellReader) next(s string) bool { return strings.HasPrefix(r.text[r.pos:], s) }

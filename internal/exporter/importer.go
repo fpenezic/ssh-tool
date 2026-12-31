@@ -206,6 +206,7 @@ func Apply(
 	// overwrote - the ones whose jump-chain connection references get
 	// remapped once the connection ids are known.
 	folderWritten := map[string]bool{}
+	keptSudo := map[string]*bool{} // LlmSudo of the rows overwritten here, by id
 	// skippedLocalFolder: archive folder ids skip mode mapped onto an
 	// existing local folder (its dynamic hosts keep local credentials).
 	skippedLocalFolder := map[string]bool{}
@@ -623,6 +624,7 @@ func Apply(
 				if !opts.DryRun {
 					settings, dropped := remapAuthRefInSettings(f.Settings, resolveAuthRef)
 					settings.LlmSudo = existing.Settings.LlmSudo
+					keptSudo[existing.ID] = settings.LlmSudo
 					noteDropped(dropped)
 					if _, err := db.UpdateFolder(store.UpdateFolder{
 						ID:       existing.ID,
@@ -770,6 +772,7 @@ func Apply(
 					}
 					overrides, droppedC := remapAuthRefInSettings(c.Overrides, resolveAuthRef)
 					overrides.LlmSudo = existing.Overrides.LlmSudo
+					keptSudo[existing.ID] = overrides.LlmSudo
 					noteDropped(droppedC)
 					protocol := c.Protocol
 					if _, err := db.UpdateConnection(store.UpdateConnection{
@@ -882,12 +885,7 @@ func Apply(
 				continue
 			}
 			settings, _ := remapAuthRefInSettings(f.Settings, resolveAuthRef)
-			now, err := db.GetFolder(folderIDMap[f.ID])
-			if err != nil {
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: jump host remap: %v", f.Name, err))
-				continue
-			}
-			settings.LlmSudo = now.Settings.LlmSudo
+			settings.LlmSudo = keptSudo[folderIDMap[f.ID]]
 			missing := remapJumpConnRefs(settings.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", f.Name, m))
@@ -902,12 +900,7 @@ func Apply(
 				continue
 			}
 			overrides, _ := remapAuthRefInSettings(c.Overrides, resolveAuthRef)
-			now, err := db.GetConnection(newID)
-			if err != nil {
-				sum.Warnings = append(sum.Warnings, fmt.Sprintf("conn %s: jump host remap: %v", c.Name, err))
-				continue
-			}
-			overrides.LlmSudo = now.Overrides.LlmSudo
+			overrides.LlmSudo = keptSudo[newID]
 			missing := remapJumpConnRefs(overrides.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("conn %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", c.Name, m))
