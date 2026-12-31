@@ -13,7 +13,7 @@
   import { refusedText } from "./refusedLogin";
   import { api, type BatchHostResult, type SnippetInput, type SnippetTargets, type Snippet } from "./api";
   import { savedCommands, targetsForIds } from "./savedCommands.svelte";
-  import { snippetVars } from "./snippetVars";
+  import { fillSnippet, snippetVars } from "./snippetVars";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { toast } from "./toast.svelte";
@@ -42,8 +42,19 @@
   let command = $state(saved?.snippet.body ?? "");
   // svelte-ignore state_referenced_locally
   let timeoutSeconds = $state(saved?.snippet.targets?.timeout_seconds || 60);
-  // Placeholders a saved command cannot run with at once.
-  let fillIn = $state("");
+  // The placeholders of the saved command that is loaded, and the values for them.
+  // One typed by hand is the shell's own and stays as it is.
+  // svelte-ignore state_referenced_locally
+  let loadedBody = $state(saved?.snippet.body ?? "");
+  // svelte-ignore state_referenced_locally
+  let values = $state<Record<string, string>>(Object.fromEntries(snippetVars(saved?.snippet.body ?? "").map((v) => [v.name, v.def])));
+  const vars = $derived.by(() => {
+    const known = new Set(snippetVars(loadedBody).map((v) => v.name));
+    return snippetVars(command).filter((v) => known.has(v.name));
+  });
+  const empty = $derived(vars.filter((v) => !(values[v.name] ?? "").trim()).map((v) => v.name));
+  let varsEl = $state<HTMLDivElement | null>(null);
+  const toVars = () => setTimeout(() => varsEl?.querySelector("input")?.focus(), 0);
   let cmdEl: HTMLTextAreaElement | undefined = $state();
 
   let running = $state(false);
@@ -100,10 +111,12 @@
     );
   });
   function loadSnippetIntoCommand(snip: Snippet) {
-    command = snip.body;
+    command = loadedBody = snip.body;
+    values = Object.fromEntries(snippetVars(snip.body).map((v) => [v.name, v.def]));
     snippetPickerOpen = false;
     snippetQuery = "";
-    setTimeout(() => cmdEl?.focus(), 0);
+    if (vars.length) toVars();
+    else setTimeout(() => cmdEl?.focus(), 0);
   }
 
   const ids = $derived(
@@ -127,8 +140,7 @@
   onMount(() => {
     setTimeout(() => cmdEl?.focus(), 0);
     if (saved?.start) {
-      const vars = snippetVars(command).map((v) => "${" + v.name + "}");
-      if (vars.length) fillIn = vars.join(", ");
+      if (vars.length) toVars();
       else void run();
     }
     return () => { gone = true; };
@@ -141,6 +153,12 @@
     if (!command.trim()) return;
     if (running || asking) return;
     if (ids.length === 0) { errorMsg = "No connections selected"; return; }
+    if (empty.length) {
+      errorMsg = `Give a value for ${empty.join(", ")}: the command would run without it.`;
+      toVars();
+      return;
+    }
+    const sent = fillSnippet(command.trim(), Object.fromEntries(vars.map((v) => [v.name, values[v.name]])));
     // One yes is for these connections while the dialog is open.
     if (!allowed) {
       asking = true;
@@ -150,7 +168,6 @@
       if (!allowed || gone) return;
     }
     errorMsg = null;
-    fillIn = "";
     running = true;
     // Optimistic placeholders so the user sees something the moment
     // they hit Run.
@@ -170,7 +187,7 @@
     try {
       const out = await api.batchExec({
         connection_ids: ids,
-        command: command.trim(),
+        command: sent,
         timeout_seconds: timeoutSeconds || 60,
       });
       // Re-order to match request order even if backend returned out of order.
@@ -381,6 +398,17 @@
           if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !running) run();
         }}
       ></textarea>
+      {#if vars.length}
+        <div class="vars" bind:this={varsEl}>
+          {#each vars as v (v.name)}
+            <label>
+              <span>{v.name}</span>
+              <input bind:value={values[v.name]} placeholder={v.def || "value"} spellcheck="false" autocomplete="off"
+                onkeydown={(e) => { if (e.key === "Enter" && !running) { e.preventDefault(); void run(); } }} />
+            </label>
+          {/each}
+        </div>
+      {/if}
       <div class="cmd-row">
         <label class="num">
           <span>Timeout (s)</span>
@@ -472,9 +500,6 @@
       {/if}
     </div>
 
-    {#if fillIn}
-      <div class="note">Fill in {fillIn} in the command, then press Run.</div>
-    {/if}
     {#if errorMsg}
       <div class="err">⚠ {errorMsg}</div>
     {/if}
@@ -619,6 +644,9 @@
   .cmd-row button:disabled { opacity: 0.5; cursor: not-allowed; }
   .cmd-row button.primary { background: var(--primary); color: var(--on-accent); font-weight: 600; }
   .cmd-row button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .vars { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .vars label { display: flex; align-items: center; gap: 0.4rem; font-size: var(--fs-sm); color: var(--subtext0); }
+  .vars input { background: var(--mantle); color: var(--text); border: 1px solid var(--surface1); border-radius: var(--r-sm); padding: 0.3rem 0.5rem; font: inherit; }
   .save-row {
     display: flex; gap: 0.4rem; align-items: center;
     margin-top: 0.5rem;

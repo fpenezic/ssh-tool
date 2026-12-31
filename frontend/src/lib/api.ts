@@ -1918,6 +1918,7 @@ export const api = {
   sshWriteCommand: (sessionId: string, dataB64: string) => G.SshWriteCommand(sessionId, dataB64),
   sshGetScrollback: (sessionId: string) =>
     G.SshGetScrollback(sessionId) as unknown as Promise<{ b64: string; cum: number; lines?: number; marks?: CommandMark[] | null; ended?: { reason?: string } }>,
+  sessionSensitive: (sessionId: string) => G.SessionSensitive(sessionId) as unknown as Promise<boolean>,
   sshEndedState: (sessionId: string) =>
     G.SshEndedState(sessionId) as unknown as Promise<{ state: string; reason?: string; clean?: boolean; next?: string } | null>,
   sshResize: (sessionId: string, cols: number, rows: number) =>

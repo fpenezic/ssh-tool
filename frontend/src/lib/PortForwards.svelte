@@ -13,7 +13,7 @@
     type CatalogSaveResult,
     type ForwardUpdateInput,
   } from "./api";
-  import { sessions, tree } from "./stores.svelte";
+  import { isSshTab, sessions, tree } from "./stores.svelte";
   import { showPrompt } from "./promptModal.svelte.ts";
   import { showConfirm } from "./confirmModal.svelte.ts";
   import { toast } from "./toast.svelte";
@@ -55,7 +55,7 @@
     tunnelSessionId
       ? { sessionId: tunnelSessionId }
       : sessions.tabs
-          .filter((t) => t.connectionId === connection.id && t.status === "connected")
+          .filter((t) => t.connectionId === connection.id && t.status === "connected" && isSshTab(t))
           .at(-1)
   );
 
@@ -605,6 +605,12 @@
     return `http://${host}:{port}`;
   }
 
+  // The port it listens on now is not the saved one (Start on a free port).
+  const movedPort = (spec: PortForward): number => {
+    const st = statusOf(spec.id);
+    return spec.kind === "local" && spec.local_port && st?.state === "listening" && st.local_port !== spec.local_port ? st.local_port : 0;
+  };
+
   async function launchBrowser(spec: PortForward, url?: string) {
     err = null;
     // Start the tunnel BEFORE prompting. On an auto-port forward the
@@ -621,7 +627,7 @@
       err = errMsg(e);
       return;
     }
-    const target = url ?? await showPrompt("URL to open:", defaultURL(spec)) ?? "";
+    const target = url ?? await showPrompt("URL to open:", movedPort(spec) ? `http://${browseHost(spec.local_addr)}:${movedPort(spec)}` : defaultURL(spec)) ?? "";
     if (!target) return;
     try {
       await api.sshLaunchBrowser(spec.id, target);
@@ -630,7 +636,7 @@
       return;
     }
     // Typed by hand: offer to keep it.
-    const port = spec.kind === "local" && !spec.local_port ? statusOf(spec.id)?.local_port : 0;
+    const port = movedPort(spec) || (spec.kind === "local" && !spec.local_port ? statusOf(spec.id)?.local_port : 0);
     const save = port ? withPortPlaceholder(target, spec.local_addr, port) : target;
     const known = [...(spec.bookmarks ?? []), ...sharedBookmarks(spec)].some((b) => b.url === save || b.url === target);
     offerSave = !url && !known ? { spec: spec.id, url: save, opened: target } : null;

@@ -14,9 +14,8 @@
   interface Props {
     clusterId: string;
     writable: boolean;
-    sensitive: boolean;
   }
-  let { clusterId, writable, sensitive }: Props = $props();
+  let { clusterId, writable }: Props = $props();
 
   let groups = $state<KafkaGroupSummary[] | null>(null);
   let loadErr = $state<string | null>(null);
@@ -101,7 +100,7 @@
 
   async function del() {
     if (!detail) return;
-    if (!(await confirmKafkaDestructive("Delete group", detail.name, sensitive,
+    if (!(await confirmKafkaDestructive("Delete group", detail.name, clusterId,
       `Delete consumer group "${detail.name}" and its committed offsets?`))) return;
     busy = true;
     try {

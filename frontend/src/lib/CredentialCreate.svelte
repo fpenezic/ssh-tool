@@ -657,7 +657,7 @@
         {:else if kind === "keepass"}
           {#if kpDatabases.length === 0}
             <p class="hint">
-              No KeePass databases registered. Add one in Settings → KeePass
+              No KeePass databases registered. Add one in Settings → External secrets
               first, then come back here.
             </p>
           {:else}

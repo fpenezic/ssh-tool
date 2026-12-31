@@ -50,7 +50,7 @@
   const NEW_LOGIN = "__new_login__";
   // "+ New login..." in a login select: ask, save as a credential, pick it.
   // Anything else is the value as picked.
-  async function pickLogin(sel: HTMLSelectElement, current: string, set: (v: string) => void, label: string) {
+  async function pickLogin(sel: HTMLSelectElement, current: string, set: (v: string) => void, label: string, forEngine?: string) {
     const value = sel.value;
     if (value !== NEW_LOGIN) {
       set(value);
@@ -58,7 +58,7 @@
     }
     // Back to the current pick while the dialog is up (and on cancel).
     sel.value = current;
-    const id = await createLoginCredential(`${label} database`);
+    const id = await createLoginCredential(`${label} database`, forEngine === "redis");
     if (id) set(id);
   }
 
@@ -181,7 +181,7 @@
         <input bind:value={draft.name} placeholder={engine === "opensearch" ? "(not used - the cluster)" : engine === "redis" ? "0 (the database number)" : engine === "oracle" ? "e.g. ORCLPDB1 or sid:ORCL" : engine === "db2" ? "e.g. SAMPLE (required)" : inheritLabel === "(inherit from folder)" ? "(inherit) e.g. app" : "e.g. app"} spellcheck="false" />
       </label>
       <label title="Its default username and its password are the database login. A credential without a password works for trust authentication. OpenSearch / Elasticsearch: a password with no username is sent as an API key. Redis: a password with no username is the requirepass password. None: you are asked when the tab opens.">Login
-        <select value={draft.cred} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, draft.cred, (v) => (draft = { ...draft, cred: v }), connName || "New")}>
+        <select value={draft.cred} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, draft.cred, (v) => (draft = { ...draft, cred: v }), connName || "New", engine)}>
           <option value="">{inheritLabel}</option>
           <option value={DB_NONE}>None (ask)</option>
           {#each credOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
@@ -257,7 +257,7 @@
             </div>
             {#if !isFolder}
               <label>Login
-                <select value={inhCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, inhCred(t), (v) => setOvr(t.id, { credential_ref: v === "" ? undefined : v === DB_NONE ? "" : v }), `${connName || "New"} / ${t.name || t.database || "db"}`)}>
+                <select value={inhCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, inhCred(t), (v) => setOvr(t.id, { credential_ref: v === "" ? undefined : v === DB_NONE ? "" : v }), `${connName || "New"} / ${t.name || t.database || "db"}`, t.engine || engine)}>
                   <option value="">(as the folder lists it)</option>
                   <option value={DB_NONE}>None (ask)</option>
                   {#each credOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
@@ -288,7 +288,7 @@
               <input value={t.database ?? ""} placeholder={draft.name || "(as above)"} spellcheck="false" oninput={(e) => updateTarget(i, { database: (e.currentTarget as HTMLInputElement).value })} />
             </label>
             <label>Login
-              <select value={targetCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, targetCred(t), (v) => setTargetCred(i, v), `${connName || "New"} / ${t.name || t.database || "db"}`)}>
+              <select value={targetCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, targetCred(t), (v) => setTargetCred(i, v), `${connName || "New"} / ${t.name || t.database || "db"}`, t.engine || engine)}>
                 <option value="">(as above)</option>
                 <option value={DB_NONE}>None (ask)</option>
                 {#each credOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}

@@ -5100,6 +5100,18 @@ export function SendUpdateNotification(title, body) {
 }
 
 /**
+ * SessionSensitive reports whether the connection of an open database or Kafka tab
+ * is marked Sensitive now. The tab can be older than the mark, which may come
+ * from its folder. When the settings cannot be read, the mark from when the tab
+ * was opened counts, or, for a tab that is not known, yes: the caller then asks.
+ * @param {string} sessionID
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function SessionSensitive(sessionID) {
+    return $Call.ByID(1001675485, sessionID);
+}
+
+/**
  * SetConnectionPassword stores a per-connection password in the vault and
  * records the vault-key reference on the connection row.
  * @param {string} connectionID

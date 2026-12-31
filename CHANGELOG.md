@@ -7,6 +7,36 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+Safer where a slip hurts: the mark for production reaches tabs that are open, a delete says what and where, and a saved command asks for its values.
+
+### Databases
+
+- **Sensitive** set on a connection or its folder counts at once in Database and Kafka tabs that are already open. A tab from before the mark used to run a write without asking.
+- A Redis password without a user name can be saved and used, under **New login** too. Where a user name is needed, the form says so.
+
+### Files
+
+- Deleting asks with the name, the kind and the server, and Cancel has the focus. A folder that is not empty says so instead of "Failure".
+- Deleting a link removes the link. One that leads to a folder could not be deleted.
+- When a file has changed on the server since you opened it, the refused save stays on the screen, with your text to copy and a button to read the file again. **Discard** used to show the old text, and the next save was refused the same way.
+
+### Commands
+
+- **Run command** has fields for the values of a loaded snippet, and does not run while one is empty. `${svc}` used to go to the servers as it was, where it became nothing and the command still counted as done.
+- The shipped snippet **Tail a log** opens `/var/log/syslog` again. **Load default snippets** corrects the one you have.
+
+### Tunnels
+
+- A forward starts also when the last opened tab of its connection is a database or Kafka tab. It used to say "session not connected".
+- **Open URL...** offers the port the tunnel listens on now, also after **Start on a free port**. With the saved port another program's page could open.
+
+### App
+
+- **+ Connection** on a folder takes `user@host:port`, as the other ways to add one do.
+- Under Settings, a VPN profile shows that it is used without a reload, and Sync shows this machine's version right after a pull.
+
 ## [1.8.4] - Sync, transfers and sessions hold when two things happen at once
 
 Sync between your machines no longer loses an edit made during a push or a pull. Two file transfers no longer mix in one file, closing a tab ends its reconnect for good, and a server that turns you away right after the login now shows what it said.

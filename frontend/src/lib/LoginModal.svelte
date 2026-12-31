@@ -6,6 +6,7 @@
   let password = $state("");
   let save = $state(true);
   let name = $state("");
+  let noUser = $state(false);
   let userEl = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
@@ -13,6 +14,7 @@
     if (p) {
       user = p.defaultUser;
       password = "";
+      noUser = false;
       save = true;
       name = p.defaultName;
       setTimeout(() => userEl?.focus(), 0);
@@ -20,7 +22,8 @@
   });
 
   function ok() {
-    if (!user.trim()) {
+    if (!user.trim() && !loginModal.pending?.userOptional) {
+      noUser = true;
       userEl?.focus();
       return;
     }
@@ -46,8 +49,9 @@
   <div class="modal" role="document" onkeydown={(e) => { e.stopPropagation(); onKey(e); }}>
     <h3>{loginModal.pending.title}</h3>
     {#if loginModal.pending.message}<p class="msg">{loginModal.pending.message}</p>{/if}
-    <label>Username
+    <label>Username{loginModal.pending.userOptional ? " (optional)" : ""}
       <input bind:this={userEl} bind:value={user} class="inp" autocomplete="off" spellcheck="false" />
+      {#if noUser && !user.trim()}<span class="missing">A user name is needed.</span>{/if}
     </label>
     <label>Password
       <PasswordInput bind:value={password} autocomplete="new-password" />
@@ -84,6 +88,7 @@
     border: 1px solid var(--surface1); border-radius: var(--r-sm); padding: 0.4rem 0.6rem; font: inherit; font-size: var(--fs-md); outline: none;
   }
   .inp:focus { border-color: var(--blue); }
+  .missing { color: var(--red); }
   .row { display: flex; justify-content: flex-end; gap: 0.5rem; }
   button { background: var(--surface0); color: var(--text); border: 0; padding: 0.35rem 0.8rem; border-radius: var(--r-sm); cursor: pointer; font: inherit; }
   button:hover { background: var(--surface1); }

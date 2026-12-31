@@ -99,6 +99,8 @@
   let draft = $state("");
   let saving = $state(false);
   let modTime = $state(0);
+  // A save was refused, the file is another one on the server by now.
+  let conflict = $state(false);
   let taEl = $state<HTMLTextAreaElement | null>(null);
   const dirty = $derived(editing && draft !== content);
 
@@ -151,6 +153,7 @@
       size = r.size;
       modTime = r.mod_time;
       editing = false;
+      conflict = false;
       draft = "";
       const bytes = decodeB64(r.b64);
       if (looksBinary(bytes)) {
@@ -302,6 +305,10 @@
       });
       if (!ok) return;
     }
+    if (conflict) { // the text from before would only be refused again
+      await load();
+      return;
+    }
     editing = false;
     draft = "";
   }
@@ -339,7 +346,8 @@
       }
       toast.push("ok", "Saved");
     } catch (e) {
-      toast.push("err", errMsg(e));
+      conflict = /changed on the server/.test(errMsg(e));
+      if (!conflict) toast.push("err", errMsg(e));
     } finally {
       saving = false;
     }
@@ -446,6 +454,13 @@
     >✕</button>
     </div>
   </header>
+  {#if conflict}
+    <div class="conflict" role="alert">
+      <span>Not saved: the file has changed on the server since you opened it. Copy what you need from your text, then read it again.</span>
+      <button onclick={() => navigator.clipboard.writeText(draft).then(() => toast.push("ok", "Copied to clipboard"), (e) => toast.push("err", errMsg(e)))}>Copy my text</button>
+      <button onclick={cancelEdit}>Read again</button>
+    </div>
+  {/if}
 
   {#if truncated}
     <div class="banner">
@@ -696,4 +711,6 @@
   .lc :global(.tok-lvl-warn) { color: var(--yellow-text); font-weight: 600; }
   .lc :global(.tok-lvl-info) { color: var(--blue-text); }
   .lc :global(.tok-lvl-dbg)  { color: var(--overlay1); }
+  .conflict { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.7rem; font-size: var(--fs-sm); color: var(--text); background: var(--surface0); border-left: 3px solid var(--red); }
+  .conflict span { flex: 1; }
 </style>

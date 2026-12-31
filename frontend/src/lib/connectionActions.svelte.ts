@@ -1201,6 +1201,7 @@ class ConnectionActionsStore {
           title: `Log in to ${label}`,
           message: "No database login is set for this connection.",
           canSkipSave: true,
+          userOptional: /user name is optional/.test(msg),
           defaultName: `${label} database`,
         });
         if (!r) return null;

@@ -21,7 +21,6 @@
     // The topic tab's key (several tabs can show one topic); default topic.
     tab?: string;
     writable: boolean;
-    sensitive: boolean;
     onDeleted: () => void;
     onChanged: () => void;
     // Opens another tab on this topic, with a consumer of its own.
@@ -29,7 +28,7 @@
     // On screen; a topic tab that is not stays mounted.
     active?: boolean;
   }
-  let { clusterId, topic, tab, writable, sensitive, onDeleted, onChanged, onNewTab, active = true }: Props = $props();
+  let { clusterId, topic, tab, writable, onDeleted, onChanged, onNewTab, active = true }: Props = $props();
 
   // The subtab lives with the topic's consumer state, so a remount keeps it.
   const ts = $derived(topicState(clusterId, tab ?? topic));
@@ -71,13 +70,13 @@
   }
 
   async function truncate() {
-    if (!(await confirmKafkaDestructive("Truncate topic", topic, sensitive,
+    if (!(await confirmKafkaDestructive("Truncate topic", topic, clusterId,
       `Delete every record currently in "${topic}"? The topic and its config stay.`))) return;
     run("Truncated " + topic, () => api.kafkaTruncate(clusterId, topic));
   }
 
   async function del() {
-    if (!(await confirmKafkaDestructive("Delete topic", topic, sensitive,
+    if (!(await confirmKafkaDestructive("Delete topic", topic, clusterId,
       `Delete topic "${topic}" and all its records? This cannot be undone.`))) return;
     busy = true;
     try {

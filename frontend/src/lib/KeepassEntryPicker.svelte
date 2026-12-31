@@ -149,7 +149,7 @@
 
     {#if dbs.length === 0}
       <p class="hint">
-        No KeePass databases registered. Add one in Settings → KeePass first.
+        No KeePass databases registered. Add one in Settings → External secrets first.
       </p>
     {:else}
       <div class="body">

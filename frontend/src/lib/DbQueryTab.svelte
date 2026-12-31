@@ -185,7 +185,8 @@
     let script = sqlText;
     if (mode === "statement") script = await statementHere();
     if (!script.trim()) return;
-    if (info.sensitive && !info.read_only) {
+    // As it is marked now: the tab may be older than the mark.
+    if (!info.read_only && await api.sessionSensitive(sessionId)) {
       const writes = (await api.dbIsWrite(info.engine, script)) ?? [];
       if (writes.length > 0) {
         const list = writes.slice(0, 5).map((w) => (w.length > 160 ? w.slice(0, 160) + "..." : w)).join("\n\n");
