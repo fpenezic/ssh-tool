@@ -9846,10 +9846,8 @@ func (a *App) savedSudoPassword(sessionID string) string {
 		return ""
 	}
 	connID := meta.connectionID
-	if rawConn, err := a.db.GetConnection(connID); err == nil && rawConn.PasswordVaultKey != nil {
-		if pass, ok, _ := a.vault.Get(*rawConn.PasswordVaultKey); ok && pass != "" {
-			return pass
-		}
+	if pass := a.savedLoginPassword(connID); pass != "" {
+		return pass
 	}
 	if pass, err := a.connectionRevealPassword(connID); err == nil && pass != "" {
 		return pass

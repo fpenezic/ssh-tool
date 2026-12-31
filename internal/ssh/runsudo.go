@@ -32,26 +32,31 @@ var ErrSudoRefused = errors.New("sudo did not let the login in; the command was 
 // that asks for something else as well (a code) gets no answer.
 var sudoAuthTimeout = 45 * time.Second
 
-// sudoElsewhere are programs after which "sudo" is no sudo of this login: it
+// sudoElsewhere are commands after which "sudo" is no sudo of this login: it
 // runs in a container or on another host, or is only text.
 var sudoElsewhere = map[string]bool{
 	"docker": true, "podman": true, "nerdctl": true, "docker-compose": true, "kubectl": true, "oc": true, "crictl": true,
 	"lxc": true, "incus": true, "ssh": true, "echo": true, "printf": true, "grep": true, "which": true, "man": true,
 }
 
+// sudoWrappers come before the command itself.
+var sudoWrappers = map[string]bool{"env": true, "nice": true, "nohup": true, "time": true, "exec": true, "command": true, "then": true, "do": true, "else": true, "if": true, "!": true, "{": true}
+
 // UsesSudo reports whether the command calls sudo, as far as its words tell.
 // A false hit costs a question and a login at sudo.
 func UsesSudo(command string) bool {
 	for _, text := range dangerText(command) {
 		for _, seg := range splitSegments(text) {
+			leads := true // no command name yet
 			for _, tok := range strings.Fields(seg) {
 				name := path.Base(dangerToken(tok))
 				if name == "sudo" {
 					return true
 				}
-				if sudoElsewhere[name] {
+				if leads && sudoElsewhere[name] && !isEnvAssignment(tok) {
 					break
 				}
+				leads = leads && (isEnvAssignment(tok) || sudoWrappers[name])
 			}
 		}
 	}
@@ -198,6 +203,8 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command, password s
 		return "", err
 	}
 	defer sess.Close()
+	done := usingSudo(client)
+	defer done()
 	stdin, err := sess.StdinPipe()
 	if err != nil {
 		return "", err
@@ -226,7 +233,7 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command, password s
 		}
 	}()
 	runErr := runSession(runCtx, sess, sudoScript(g.nonce))
-	closeSharedSudo(ctx, client)
+	closeSharedSudo(ctx, client, done())
 	state, asked, said := g.result()
 	switch {
 	case state == "in":
@@ -249,10 +256,37 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command, password s
 	return "", fmt.Errorf("%w%s", ErrSudoRefused, saidSuffix(said))
 }
 
+// sudoUsers counts the commands with an open sudo per connection.
+var sudoUsers = struct {
+	sync.Mutex
+	n map[*ssh.Client]int
+}{n: map[*ssh.Client]int{}}
+
+// usingSudo counts one in; done counts it out, once, and says whether it was
+// the last.
+func usingSudo(client *ssh.Client) (done func() bool) {
+	sudoUsers.Lock()
+	defer sudoUsers.Unlock()
+	sudoUsers.n[client]++
+	return sync.OnceValue(func() bool {
+		sudoUsers.Lock()
+		defer sudoUsers.Unlock()
+		if sudoUsers.n[client]--; sudoUsers.n[client] > 0 {
+			return false
+		}
+		delete(sudoUsers.n, client)
+		return true
+	})
+}
+
 // closeSharedSudo ends a sudo login that the server shares between sessions
 // (timestamp_type=global): what is run later would find sudo open, asked about
-// or not. Elsewhere the login is of no use to another session, and stays.
-func closeSharedSudo(ctx context.Context, client *ssh.Client) {
+// or not. Elsewhere this finds nothing to end. The last
+// of the commands that run at once over the connection does it.
+func closeSharedSudo(ctx context.Context, client *ssh.Client, last bool) {
+	if !last {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	sess, err := openSession(ctx, client)
@@ -260,7 +294,7 @@ func closeSharedSudo(ctx context.Context, client *ssh.Client) {
 		return
 	}
 	defer sess.Close()
-	_ = runSession(ctx, sess, `/bin/sh -c 'sudo -n true 2>/dev/null && sudo -k'`)
+	_ = runSession(ctx, sess, "sudo -k")
 }
 
 func saidSuffix(said string) string {
