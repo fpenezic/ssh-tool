@@ -7,6 +7,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
+	"maps"
+	"slices"
 
 	"golang.org/x/crypto/ssh"
 
@@ -29,6 +32,19 @@ func (a *App) sessionSettings(sessionID string) *store.ResolvedSettings {
 		return nil
 	}
 	return s
+}
+
+// sweepSudo forgets what was remembered for sessions whose switch is off by
+// now: turned on again, it asks again.
+func (a *App) sweepSudo() {
+	a.mcp.mu.Lock()
+	ids := slices.Collect(maps.Keys(a.mcp.sudoOK))
+	a.mcp.mu.Unlock()
+	for _, id := range ids {
+		if !a.llmSudoOn(id) {
+			a.forgetSudo(id)
+		}
+	}
 }
 
 func (a *App) llmSudoOn(sessionID string) bool {
@@ -58,27 +74,22 @@ func (a *App) forgetSudo(sessionID string) {
 	delete(a.mcp.sudoOK, sessionID)
 }
 
-var errNoSudoPassword = errors.New("sudo asks for a password on this host and the app has none saved for this connection; " +
-	"the command was not run. The user can save one, or type the password in the terminal (type_into_terminal)")
-
 // llmSudoPassword is what the login's sudo asks for: the Become password when
-// one is chosen for sudo, else the connection's own.
+// one is chosen for sudo, else the connection's own. "" when none is saved.
 func (a *App) llmSudoPassword(ctx context.Context, sessionID string) (string, error) {
 	s := a.sessionSettings(sessionID)
 	if s == nil || !s.LlmSudo {
 		return "", errors.New("the connection's settings changed meanwhile; the command was not run")
 	}
 	if s.BecomeMethod == "sudo" && s.BecomeAuthRef != nil {
-		// No detail for the LLM: the error can name the credential's store.
-		if p, err := a.credentialPassword(askedNow(ctx), *s.BecomeAuthRef); err == nil && p != "" {
-			return p, nil
+		p, err := a.credentialPassword(askedNow(ctx), *s.BecomeAuthRef)
+		if err != nil {
+			// No detail: the error can name the credential's store.
+			log.Printf("llm sudo: the chosen credential gave no password (session %s)", sessionID)
 		}
-		return "", errNoSudoPassword
-	}
-	if p := a.resolveSudoCandidate(sessionID); p != "" {
 		return p, nil
 	}
-	return "", errNoSudoPassword
+	return a.resolveSudoCandidate(sessionID), nil
 }
 
 // runWithSudo runs command with sudo opened by the saved password; gave says
@@ -92,6 +103,11 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 	if err := a.mcpStillAllowed(sessionID); err != nil {
 		return "", false, err
 	}
+	if pw == "" {
+		// This very command may be one that sudo lets the login run without.
+		out, err = sshlayer.RunCapture(ctx, client, command)
+		return out, false, err
+	}
 	out, err = sshlayer.RunCaptureSudo(ctx, client, command, pw)
 	if errors.Is(err, sshlayer.ErrSudoRefused) {
 		// Each try counts against the account: the next one is the user's call.
@@ -101,13 +117,16 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 }
 
 // sudoAdvice tells the LLM what to do about a sudo that found nobody to ask.
-func sudoAdvice(command, out string, opened bool) string {
+func sudoAdvice(command, out string, on, gave bool) string {
 	switch {
 	case !sshlayer.UsesSudo(command) || !sshlayer.SudoNoTicket(out):
 		return ""
-	case opened:
+	case gave:
 		return "\n[ssh-tool: part of the command called sudo from a subshell or a script, where sudo asks again. " +
 			"Put all of it into one call: sudo sh -c '...'. What came before may already have run.]"
+	case on:
+		return "\n[ssh-tool: sudo asks for a password on this host and the app has none saved for this connection. " +
+			"The user can save one, or you put the command at their prompt with type_into_terminal.]"
 	}
 	return "\n[ssh-tool: sudo asks for a password on this host, and a command run here cannot answer. " +
 		"The user can turn on \"LLM may use sudo\" on the connection, or you put the command at their prompt with type_into_terminal.]"

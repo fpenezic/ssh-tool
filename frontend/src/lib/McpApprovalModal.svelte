@@ -86,8 +86,9 @@
       {#if sudoPassword}
         <div class="sudo">
           <div class="sudo-label"><IconKey size={13} /> sudo asks for a password on this server</div>
-          <p>If you allow it, the app gives sudo the password saved for this connection. The LLM does not see it.</p>
+          <p>If you allow it, the app gives sudo the password saved for this connection. It is not shown to the LLM.</p>
           {#if sudoRemember}
+            <p>On an auto-run session the LLM can change this login's start files without asking, and with them catch a password: allow it only where you would leave the LLM alone as root.</p>
             <label><input type="checkbox" bind:checked={remember} /> Remember for this session</label>
             <p class="hint">Later sudo commands then run without this question, like the rest of an auto-run session, until it disconnects or you stop sharing it.</p>
           {/if}

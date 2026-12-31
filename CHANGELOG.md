@@ -9,7 +9,7 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-An LLM you share a session with can now run commands with sudo where sudo asks for a password, without ever getting that password.
+An LLM you share a session with can now run commands with sudo where sudo asks for a password. The app answers sudo, and the password is not shown to the LLM.
 
 ### LLM (MCP)
 
