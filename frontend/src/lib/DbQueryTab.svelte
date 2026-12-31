@@ -186,7 +186,7 @@
     const state = live(); // outlives this view, which goes when another tab is in front
     state.starting = true;
     try {
-      await start(mode);
+      await start(mode, tab.key);
     } catch (e) {
       state.error = errMsg(e);
     } finally {
@@ -194,7 +194,9 @@
     }
   }
 
-  async function start(mode: "statement" | "all") {
+  // key: of the tab it was pressed in. Another one can come to the front while
+  // this looks, and `tab` is that one then.
+  async function start(mode: "statement" | "all", key: string) {
     setPlan(null, null);
     const database = tab.database; // it can be changed while this looks
     let script = sqlText;
@@ -214,16 +216,16 @@
         if (!ok) return;
       }
     }
-    if (!dbTabs.runs[`${sessionId}\0${tab.key}`]?.starting) return; // the tab was closed meanwhile
-    await send(script, database);
+    if (!dbTabs.runs[`${sessionId}\0${key}`]?.starting) return; // the tab was closed meanwhile
+    await send(script, database, key);
   }
 
-  async function send(script: string, database = tab.database) {
-    const run = live();
+  async function send(script: string, database = tab.database, key = tab.key) {
+    const run = dbTabs.run(sessionId, key);
     run.running = true;
     run.error = undefined;
     try {
-      const r = await api.dbRun(sessionId, tab.key, database, script, maxRows);
+      const r = await api.dbRun(sessionId, key, database, script, maxRows);
       const results = r.results ?? [];
       run.results = results;
       // In front: the error, else the last result set, else the last result.
@@ -243,7 +245,7 @@
   }
 
   function setDatabase(db: string) {
-    if (db === tab.database) return;
+    if (db === tab.database || run.running || run.starting) return;
     if (run.inTx) {
       live().error = "Commit or roll back the open transaction before switching database.";
       return;
@@ -275,7 +277,8 @@
 
 <div class="qtab">
   <div class="bar">
-    <select title="Database this tab runs on" value={tab.database} onchange={(e) => setDatabase((e.currentTarget as HTMLSelectElement).value)}>
+    <select title="Database this tab runs on" value={tab.database} disabled={run.running || run.starting}
+      onchange={(e) => { const sel = e.currentTarget as HTMLSelectElement; setDatabase(sel.value); sel.value = tab.database; /* refused: as it was */ }}>
       {#if !databases.includes(tab.database)}<option value={tab.database}>{tab.database || "(default)"}</option>{/if}
       {#each databases as d (d)}<option value={d}>{d}</option>{/each}
     </select>

@@ -1034,7 +1034,7 @@ func connect(
 
 		var pinnedAlgos []string
 		if algoLookup != nil {
-			pinnedAlgos = algoLookup(h.Hostname, int(h.Port))
+			pinnedAlgos = algoLookup(strings.Trim(h.Hostname, "[]"), int(h.Port))
 		}
 		// Buffer the pre-auth banner instead of emitting straight to
 		// the terminal: BannerCallback fires BEFORE HostKeyCallback

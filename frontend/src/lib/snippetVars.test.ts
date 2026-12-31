@@ -26,7 +26,9 @@ describe("valuesToAsk", () => {
     expect(fillSnippet(b, { svc: "nginx" })).toBe("echo ${svc:-none}; systemctl restart nginx");
   });
   it("leaves the shell's forms alone", () => {
-    expect(names("h=x; echo ${h:0:7} ${s: -3} ${t:-3:1}")).toEqual([]);
+    expect(names("echo ${s: -3} ${t:-3:1}")).toEqual([]);
+    // Either a part of h or a default: a field, with nothing in it.
+    expect(valuesToAsk("docker run -p ${ports:8080:80} x ${h:0:7}")).toEqual([{ name: "ports", def: "" }, { name: "h", def: "" }]);
     expect(names("tail -n ${n:20} x")).toEqual(["n"]);
     expect(names("N=${N:-5}; : ${M:=3} ${P:?no} ${Q:+x} ${f%.log} ${#a[@]} ${a[0]} ${!x} ${1} ${V+x} ${W=1}")).toEqual([]);
   });
