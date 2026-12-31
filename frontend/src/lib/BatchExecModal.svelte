@@ -13,7 +13,8 @@
   import { refusedText } from "./refusedLogin";
   import { api, type BatchHostResult, type SnippetInput, type SnippetTargets, type Snippet } from "./api";
   import { savedCommands, targetsForIds } from "./savedCommands.svelte";
-  import { fillSnippet, snippetVars } from "./snippetVars";
+  import { showConfirm } from "./confirmModal.svelte.ts";
+  import { fillSnippet, valuesToAsk } from "./snippetVars";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { toast } from "./toast.svelte";
@@ -47,12 +48,15 @@
   // svelte-ignore state_referenced_locally
   let loadedBody = $state(saved?.snippet.body ?? "");
   // svelte-ignore state_referenced_locally
-  let values = $state<Record<string, string>>(Object.fromEntries(snippetVars(saved?.snippet.body ?? "").map((v) => [v.name, v.def])));
+  let values = $state<Record<string, string>>(Object.fromEntries(valuesToAsk(saved?.snippet.body ?? "").map((v) => [v.name, v.def])));
   const vars = $derived.by(() => {
-    const known = new Set(snippetVars(loadedBody).map((v) => v.name));
-    return snippetVars(command).filter((v) => known.has(v.name));
+    const known = new Set(valuesToAsk(loadedBody).map((v) => v.name));
+    return valuesToAsk(command).filter((v) => known.has(v.name));
   });
-  const empty = $derived(vars.filter((v) => !(values[v.name] ?? "").trim()).map((v) => v.name));
+  const valueOf = (v: { name: string; def: string }) => (values[v.name] ?? "").trim() || v.def;
+  const empty = $derived(vars.filter((v) => !valueOf(v)).map((v) => v.name));
+  // What the shown results are of, values included.
+  let ran = $state("");
   let varsEl = $state<HTMLDivElement | null>(null);
   const toVars = () => setTimeout(() => varsEl?.querySelector("input")?.focus(), 0);
   let cmdEl: HTMLTextAreaElement | undefined = $state();
@@ -112,7 +116,7 @@
   });
   function loadSnippetIntoCommand(snip: Snippet) {
     command = loadedBody = snip.body;
-    values = Object.fromEntries(snippetVars(snip.body).map((v) => [v.name, v.def]));
+    values = Object.fromEntries(valuesToAsk(snip.body).map((v) => [v.name, v.def]));
     snippetPickerOpen = false;
     snippetQuery = "";
     if (vars.length) toVars();
@@ -154,11 +158,21 @@
     if (running || asking) return;
     if (ids.length === 0) { errorMsg = "No connections selected"; return; }
     if (empty.length) {
-      errorMsg = `Give a value for ${empty.join(", ")}: the command would run without it.`;
-      toVars();
-      return;
+      asking = true;
+      let go = false;
+      try {
+        go = await showConfirm({
+          title: `Run without a value for ${empty.join(", ")}?`,
+          message: `${empty.map((n) => "${" + n + "}").join(", ")} would go to the server as it is, and the shell there usually puts nothing in its place.`,
+          okLabel: "Run as it is",
+          danger: true,
+          focusCancel: true,
+        });
+      } finally { setTimeout(() => { asking = false; }, 0); }
+      if (gone) return;
+      if (!go) { toVars(); return; }
     }
-    const sent = fillSnippet(command.trim(), Object.fromEntries(vars.map((v) => [v.name, values[v.name]])));
+    const sent = fillSnippet(command.trim(), Object.fromEntries(vars.filter((v) => valueOf(v)).map((v) => [v.name, valueOf(v)])));
     // One yes is for these connections while the dialog is open.
     if (!allowed) {
       asking = true;
@@ -169,6 +183,7 @@
     }
     errorMsg = null;
     running = true;
+    ran = sent;
     // Optimistic placeholders so the user sees something the moment
     // they hit Run.
     results = ids.map((id) => {
@@ -300,7 +315,7 @@
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
   function resultsAsHtml(): string {
-    const out: string[] = [`<p><code>${esc(command.trim())}</code></p>`];
+    const out: string[] = [`<p><code>${esc(ran)}</code></p>`];
     for (const r of results) {
       const note = statusNote(r);
       out.push(`<p><b>${esc(hostLabel(r))}</b>${note ? ` - ${esc(note)}` : ""}</p>`);
@@ -313,7 +328,7 @@
   // Plain-text twin, used as the text/plain flavour of the same clipboard write
   // (and as the fallback when the async clipboard API is unavailable).
   function resultsAsText(): string {
-    const parts: string[] = [`$ ${command.trim()}`, ""];
+    const parts: string[] = [`$ ${ran}`, ""];
     for (const r of results) {
       const note = statusNote(r);
       parts.push(hostLabel(r) + (note ? ` - ${note}` : ""));

@@ -1256,8 +1256,9 @@
     try {
       syncStatusRes = await api.syncStatus();
       // The line of this machine too: a pull changes it.
-      const now = await api.syncConfigGet();
-      if (syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
+      void api.syncConfigGet().then((now) => {
+        if (syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
+      }).catch(() => {});
       // Manual check is authoritative for the status-bar pill.
       if (syncStatusRes.state === "remote_ahead") {
         syncState.remoteAhead = {

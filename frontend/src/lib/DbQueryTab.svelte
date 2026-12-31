@@ -179,8 +179,22 @@
     return end + (text.slice(end).match(/^[\s;]*/)?.[0].length ?? 0);
   }
 
+  // Between the key and the statement on its way there is a look at the
+  // connection: a second key in that time must not run it twice.
+  let starting = false;
   async function exec(mode: "statement" | "all") {
-    if (run.running) return;
+    if (run.running || starting) return;
+    starting = true;
+    try {
+      await start(mode);
+    } catch (e) {
+      live().error = errMsg(e);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function start(mode: "statement" | "all") {
     setPlan(null, null);
     let script = sqlText;
     if (mode === "statement") script = await statementHere();

@@ -186,9 +186,9 @@
     }
   }
 
-  const snapshot = () => ({ content, truncated, size, isBinary, lang, eol, crlfLines: [...crlfLines], pretty, modTime, draft });
+  const snapshot = () => ({ content, truncated, size, isBinary, lang, eol, crlfLines: [...crlfLines], pretty, modTime, draft, conflict });
   function restore(s: ReturnType<typeof snapshot>) {
-    ({ content, truncated, size, isBinary, lang, eol, crlfLines, pretty, modTime, draft } = s);
+    ({ content, truncated, size, isBinary, lang, eol, crlfLines, pretty, modTime, draft, conflict } = s);
     editing = true;
     loading = false;
   }
@@ -296,6 +296,7 @@
   }
 
   async function cancelEdit() {
+    if (loading || saving) return;
     if (dirty) {
       const ok = await showConfirm({
         title: "Discard changes",
@@ -330,6 +331,7 @@
       const body =
         eol === "crlf" || eol === "mixed" ? draft.replace(/\n/g, "\r\n") : draft;
       await api.sftpWriteFile(sessionId, path, utf8ToB64(body), modTime);
+      conflict = false;
       content = draft;
       // Refresh only the mod-time baseline. Re-reading the file would
       // reassign the textarea's bound value and send the caret to the end
@@ -346,8 +348,8 @@
       }
       toast.push("ok", "Saved");
     } catch (e) {
-      conflict = /changed on the server/.test(errMsg(e));
-      if (!conflict) toast.push("err", errMsg(e));
+      if (/changed on the server/.test(errMsg(e))) conflict = true;
+      else toast.push("err", errMsg(e));
     } finally {
       saving = false;
     }
@@ -458,7 +460,7 @@
     <div class="conflict" role="alert">
       <span>Not saved: the file has changed on the server since you opened it. Copy what you need from your text, then read it again.</span>
       <button onclick={() => navigator.clipboard.writeText(draft).then(() => toast.push("ok", "Copied to clipboard"), (e) => toast.push("err", errMsg(e)))}>Copy my text</button>
-      <button onclick={cancelEdit}>Read again</button>
+      <button onclick={cancelEdit} disabled={loading || saving}>Read again</button>
     </div>
   {/if}
 

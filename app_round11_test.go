@@ -20,14 +20,15 @@ func TestSessionSensitiveIsReadNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.dbHandles = map[string]*dbHandle{"db:1": {info: DbHandleInfo{ID: "db:1", ConnectionID: c.ID}}}
-	if a.SessionSensitive("db:1") {
+	a.kafkaClusters = map[string]*kafkaCluster{"kafka:1": {info: KafkaClusterInfo{ID: "kafka:1", ConnectionID: c.ID}}}
+	if a.SessionSensitive("db:1") || a.SessionSensitive("kafka:1") {
 		t.Error("not marked yet")
 	}
 	yes := true
 	if _, err := a.db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &store.InheritableSettings{Sensitive: &yes}}); err != nil {
 		t.Fatal(err)
 	}
-	if !a.SessionSensitive("db:1") {
+	if !a.SessionSensitive("db:1") || !a.SessionSensitive("kafka:1") {
 		t.Error("the mark on the folder does not reach the open tab")
 	}
 	if !a.SessionSensitive("gone") {

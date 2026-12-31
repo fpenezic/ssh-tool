@@ -24,7 +24,7 @@ Safer where a slip hurts: the mark for production reaches tabs that are open, a 
 
 ### Commands
 
-- **Run command** has fields for the values of a loaded snippet, and does not run while one is empty. `${svc}` used to go to the servers as it was, where it became nothing and the command still counted as done.
+- **Run command** has fields for the values of a loaded snippet, and asks before it runs with one left empty. `${svc}` used to go to the servers as it was, where it became nothing and the command still counted as done. Copied results show the command with its values.
 - The shipped snippet **Tail a log** opens `/var/log/syslog` again. **Load default snippets** corrects the one you have.
 
 ### Tunnels
