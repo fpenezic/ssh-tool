@@ -19,6 +19,9 @@ func TestUsesSudo(t *testing.T) {
 		"cat <<'EOF' | \\\n  sudo tee /x\nkey=1\nEOF": true, "echo \"a=1\n# managed\" | sudo tee -a /x": true, "x=\"$(a \"$(b)\")\" ; sudo y": true,
 		"cat <<A; cat <<B\nx\nA\ny\nB\nsudo z": true, "a 2>&1 | sudo tee x": true, "echo \"$(date) $(sudo x)\"": true, "{ a; sudo b; }": true,
 		"ssh h 'cd /x && sudo y' # it's the replica": false, "echo \"$(date)\" sudo": false, "echo `date` sudo": false,
+		"x=\"${x#\"${x%%[![:space:]]*}\"}\"; sudo y": true, "cp f \"${D:-\"${HOME}\"}\"; sudo y": true, "n=$((cd /a && ls) | wc -l); sudo x": true,
+		"echo \"${T:-$(sudo cat /x)}\"": true, "echo $(( $(sudo cat /x) + 1 ))": true, `printf $'it\'s\n' >/x; sudo y`: true, "echo \"costs $'5\"; sudo y": true,
+		"cat <<'END OF FILE' >/x\na\nEND OF FILE\nsudo y": true, "echo \"`date`'\"; sudo y": true, "echo \"`'a' x; sudo y`\"": true,
 		"ls # sudo x": false, "# sudo x; sudo y": false,
 		// Not this login's sudo, or not called at all.
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false, "echo sudo": false, "command -v sudo && echo yes": false,
