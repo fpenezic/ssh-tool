@@ -38,10 +38,10 @@
   }
   // Settings stays mounted behind the other tabs: read again on the way back.
   $effect(() => { if (view.tab === "settings") untrack(() => void load()); });
-  onMount(() => {
-    void tree.loadInventories();
-    return EventsOn("profile_reloaded", () => void load());
-  });
+  // The tree can be read later than this page, and a sync can bring a folder.
+  const inventories = $derived(Object.keys(tree.dynamicFolders).sort().join());
+  $effect(() => { if (inventories && view.tab === "settings") untrack(() => void tree.loadInventories()); });
+  onMount(() => EventsOn("profile_reloaded", () => void load()));
 
   async function forget(list: KnownHost[]) {
     if (busy || !list.length) return;

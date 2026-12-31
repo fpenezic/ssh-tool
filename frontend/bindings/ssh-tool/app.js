@@ -3644,7 +3644,8 @@ export function KeepassSave($in) {
 
 /**
  * KnownHostsForget removes accepted keys, so that the next connect to those
- * servers asks again, also where they are a shared bastion. Sessions that are
+ * servers asks again, also where they are a shared bastion
+ * or kept open for the local shell. Sessions that are
  * open stay open. A key that was
  * replaced since it was listed is left alone; the count says how many went.
  * @param {$models.KnownHostInfo[]} hosts
