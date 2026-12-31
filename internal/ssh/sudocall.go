@@ -57,7 +57,8 @@ func segmentCallsSudo(words []string) bool {
 
 // shellReader goes over a command once and collects its code: the command and
 // each substitution in it, without quoted text ("_" stands for it), comments
-// and the lines of a heredoc.
+// and the lines of a heredoc. Not known to it: a case pattern's ) in a $( ), a #
+// in a [[ =~ ]] and backticks in backticks.
 type shellReader struct {
 	text     string
 	pos      int
@@ -162,7 +163,9 @@ func (r *shellReader) quoted(depth int) {
 		case '\\':
 			r.pos++
 		case '`', '$':
-			r.substitution(c, depth)
+			if c == '`' || !r.next("'") { // $' is a plain $ in here
+				r.substitution(c, depth)
+			}
 		}
 	}
 	r.pos = len(r.text)
@@ -170,20 +173,51 @@ func (r *shellReader) quoted(depth int) {
 
 // substitution passes what follows a ` or a $, if it is one.
 func (r *shellReader) substitution(c byte, depth int) bool {
+	if depth > maxShellDepth {
+		r.pos = len(r.text)
+		return true
+	}
 	switch {
 	case c == '`':
 		r.read('`', depth+1)
-	case r.next("(("):
-		r.skipPast("))")
-	case r.next("("):
+	case r.next("("): // $(( too: its words are no command names
 		r.pos++
 		r.read(')', depth+1)
 	case r.next("{"):
-		r.skipPast("}")
+		r.pos++
+		r.expansion(depth + 1)
+	case r.next("'"): // $'it\'s'
+		r.pos++
+		for r.pos < len(r.text) && r.text[r.pos] != '\'' {
+			if r.text[r.pos] == '\\' {
+				r.pos++
+			}
+			r.pos++
+		}
+		r.pos = min(r.pos+1, len(r.text))
 	default:
 		return false
 	}
 	return true
+}
+
+// expansion passes a ${...}, which can hold others and quotes.
+func (r *shellReader) expansion(depth int) {
+	for depth <= maxShellDepth && r.pos < len(r.text) {
+		c := r.text[r.pos]
+		r.pos++
+		switch c {
+		case '}':
+			return
+		case '\\':
+			r.pos++
+		case '"':
+			r.quoted(depth)
+		case '`', '$':
+			r.substitution(c, depth)
+		}
+	}
+	r.pos = len(r.text)
 }
 
 // heredoc notes the end word after a <<.
@@ -196,7 +230,11 @@ func (r *shellReader) heredoc() {
 	}
 	from := r.pos
 	for r.pos < len(r.text) && strings.IndexByte(" \t\r\n;&|<>()", r.text[r.pos]) < 0 {
+		q := r.text[r.pos]
 		r.pos++
+		if q == '\'' || q == '"' {
+			r.skipPast(string(q))
+		}
 	}
 	if word := strings.NewReplacer("'", "", `"`, "", `\`, "").Replace(r.text[from:r.pos]); word != "" {
 		r.heredocs = append(r.heredocs, word)
