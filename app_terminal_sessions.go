@@ -282,17 +282,18 @@ func (a *App) savedLoginPassword(connectionID string) string {
 // savedLoginAccount is the vault account of that password, "" when none is
 // saved. With a locked vault an inventory host counts as having one.
 func (a *App) savedLoginAccount(connectionID string) string {
+	acct := ""
 	if entryID, ok := strings.CutPrefix(connectionID, "dyn:"); ok {
 		if e, err := a.db.GetDynamicEntry(entryID); err == nil && e != nil && e.ExternalID != "" {
-			acct := creds.DynPasswordAccount(e.FolderID, e.ExternalID)
-			if a.vault.HasStored(acct) != "no" {
-				return acct
-			}
+			acct = creds.DynPasswordAccount(e.FolderID, e.ExternalID)
 		}
 	} else if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
-		return *conn.PasswordVaultKey
+		acct = *conn.PasswordVaultKey
 	}
-	return ""
+	if acct == "" || a.vault.HasStored(acct) == "no" {
+		return ""
+	}
+	return acct
 }
 
 // launchFor builds the connect options for a row.

@@ -35,7 +35,7 @@ func sudoHost(t *testing.T, password string, tries *atomic.Int32) (int, gossh.Pu
 	t.Cleanup(func() { ln.Close() })
 	asks := regexp.MustCompile(`-S -p (\S+)-ask -v`)
 	run := func(ch gossh.Channel, cmd string) uint32 {
-		if strings.Contains(cmd, "sudo -k -n true") || cmd == "sudo -k" {
+		if strings.Contains(cmd, "sudo -k -n -v") || cmd == "sudo -k" {
 			return 1
 		}
 		m := asks.FindStringSubmatch(cmd)

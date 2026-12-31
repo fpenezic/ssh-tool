@@ -124,8 +124,10 @@ type mcpState struct {
 	// sudoOK: sessions where the user let the saved sudo password be used
 	// without another question. Goes with the grant and with the session.
 	sudoOK map[string]bool
-	// shareNo counts how often a session was shared.
+	// shareNo numbers the shares, each with a number of its own (shares counts
+	// them).
 	shareNo map[string]int
+	shares  int
 
 	// manageStore, when set, lets the LLM create folders/connections and
 	// move/rename existing connections (the create_folder / create_connection
@@ -335,7 +337,8 @@ func (a *App) McpShareSession(sessionID, level, despite string) error {
 	}
 	a.mcp.mu.Lock()
 	a.mcp.grants[sessionID] = lvl
-	a.mcp.shareNo[sessionID]++
+	a.mcp.shares++
+	a.mcp.shareNo[sessionID] = a.mcp.shares
 	a.mcp.despiteMark[sessionID] = marked
 	if lvl != mcpGrantReadRunYolo {
 		delete(a.mcp.sudoOK, sessionID) // offered on an auto-run session, and for it
