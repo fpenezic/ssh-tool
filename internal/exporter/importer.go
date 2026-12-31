@@ -882,9 +882,12 @@ func Apply(
 				continue
 			}
 			settings, _ := remapAuthRefInSettings(f.Settings, resolveAuthRef)
-			if now, err := db.GetFolder(folderIDMap[f.ID]); err == nil {
-				settings.LlmSudo = now.Settings.LlmSudo
+			now, err := db.GetFolder(folderIDMap[f.ID])
+			if err != nil {
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: jump host remap: %v", f.Name, err))
+				continue
 			}
+			settings.LlmSudo = now.Settings.LlmSudo
 			missing := remapJumpConnRefs(settings.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", f.Name, m))
@@ -899,9 +902,12 @@ func Apply(
 				continue
 			}
 			overrides, _ := remapAuthRefInSettings(c.Overrides, resolveAuthRef)
-			if now, err := db.GetConnection(newID); err == nil {
-				overrides.LlmSudo = now.Overrides.LlmSudo
+			now, err := db.GetConnection(newID)
+			if err != nil {
+				sum.Warnings = append(sum.Warnings, fmt.Sprintf("conn %s: jump host remap: %v", c.Name, err))
+				continue
 			}
+			overrides.LlmSudo = now.Overrides.LlmSudo
 			missing := remapJumpConnRefs(overrides.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("conn %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", c.Name, m))

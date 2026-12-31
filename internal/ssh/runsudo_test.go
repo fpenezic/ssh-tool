@@ -58,6 +58,12 @@ func TestSudoGate(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Errorf("the command got %q", *sent)
 	}
+	// It never comes to sudo.
+	g, sent, _ = gate()
+	feed(g, strings.Repeat("y\n", sudoTalkLimit), "n0-ask")
+	if state, _, _ := g.result(); state != "flood" || len(*sent) != 0 || len(g.buf) > sudoTalkLimit {
+		t.Errorf("%q, sent %q, %d kept", state, *sent, len(g.buf))
+	}
 	// Refused: once, then the input ends.
 	g, sent, ended = gate()
 	feed(g, "n0-ask", "Sorry, try again.\nn0-ask", "\nn0-no\n")

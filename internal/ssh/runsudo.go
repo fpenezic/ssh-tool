@@ -150,7 +150,7 @@ type sudoGate struct {
 	mu    sync.Mutex
 	buf   []byte
 	asked int
-	state string // "", "in", "no", "none"
+	state string // "", "in", "no", "none", "flood"
 }
 
 func (g *sudoGate) Write(p []byte) (int, error) {
@@ -187,6 +187,11 @@ func (g *sudoGate) take(p []byte) func() {
 		}
 		return nil
 	}
+	if len(g.buf) > sudoTalkLimit {
+		g.buf, g.state = g.buf[:sudoTalkLimit], "flood"
+		close(g.decided)
+		return nil
+	}
 	if n := bytes.Count(g.buf, []byte(g.nonce+"-ask")); n > g.asked {
 		g.asked = n
 		if n == 1 {
@@ -196,6 +201,9 @@ func (g *sudoGate) take(p []byte) func() {
 	}
 	return nil
 }
+
+// sudoTalkLimit is more than any lecture.
+const sudoTalkLimit = 32 * 1024
 
 // result is how sudo ended, and what it said.
 func (g *sudoGate) result() (state string, asked int, said string) {
@@ -216,10 +224,13 @@ type SudoUse struct {
 	// Login names the account on the host: its commands open and close sudo one
 	// at a time, so that a refused password is known before the next try.
 	Login string
-	// Turn is asked right before the password is used; an error stops it.
+	// Turn is asked right before the password is used, and again before the
+	// command goes out, which can be a while later; an error stops it.
 	Turn func() error
-	// Refused is told that sudo did not let the login in, before the next one
-	// gets its turn.
+	// Given is told that the password goes out: sudo asked for it.
+	Given func()
+	// Refused is told that sudo did not open, before the next one gets its turn.
+	// Not about a call that ended before sudo asked.
 	Refused func()
 }
 
@@ -241,7 +252,9 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 			return "", err
 		}
 	}
-	sess, err := openSession(ctx, client)
+	openCtx, stop := context.WithTimeout(ctx, sudoAuthTimeout)
+	defer stop()
+	sess, err := openSession(openCtx, client)
 	if err != nil {
 		return "", err
 	}
@@ -253,20 +266,37 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 	var out headWriter
 	g := &sudoGate{
 		nonce: "sshtool-" + uuid.NewString(), password: use.Password, out: &out, decided: make(chan struct{}),
-		answer: func(line string) { _, _ = stdin.Write([]byte(line)) },
+		answer: func(line string) {
+			if use.Given != nil {
+				use.Given()
+			}
+			_, _ = stdin.Write([]byte(line))
+		},
 		giveUp: func() { _ = stdin.Close() },
 	}
 	sess.Stdout, sess.Stderr = &out, g
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	late := make(chan struct{})
+	taken := make(chan error, 1) // the error of the second Turn
 	login.open++
 	go func() {
 		select {
 		case <-g.decided:
-			if state, _, _ := g.result(); state == "in" {
+			switch state, _, _ := g.result(); state {
+			case "in":
 				release()
-				_, _ = io.WriteString(stdin, command+g.nonce+"-end")
+				var err error
+				if use.Turn != nil {
+					err = use.Turn()
+				}
+				if err != nil {
+					taken <- err // without the end mark nothing runs
+				} else {
+					_, _ = io.WriteString(stdin, command+g.nonce+"-end")
+				}
+			case "flood":
+				cancel()
 			}
 			_ = stdin.Close()
 		case <-runCtx.Done():
@@ -279,17 +309,27 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command string, use
 	state, asked, said := g.result()
 	if state == "in" {
 		release()
-		login.closeSudo(ctx, client)
+		login.closeSudo(client)
+		select {
+		case err := <-taken:
+			return "", err
+		default:
+		}
 		return out.text(), runErr
 	}
 	// Still this command's turn.
 	login.open--
-	if asked > 0 && use.Refused != nil {
+	if asked > 0 && login.open == 0 {
+		endSharedSudo(client) // sudo may open yet, with nobody waiting
+	}
+	if use.Refused != nil && state != "none" && (asked > 0 || ctx.Err() == nil) {
 		use.Refused()
 	}
 	switch {
 	case ctx.Err() != nil:
 		return "", runErr
+	case state == "flood":
+		return "", fmt.Errorf("%w: the server sends too much before sudo asks%s", ErrSudoRefused, saidSuffix(said))
 	case state == "none":
 		return "", errors.New("sudo is not installed on the host; the command was not run")
 	case asked > 1:
@@ -335,14 +375,26 @@ func (l *sudoLogin) release() { <-l.turn }
 // closeSudo counts a command out. The last one ends a sudo login that the
 // server shares between sessions (timestamp_type=global): what is run later
 // would find sudo open, asked about or not. Elsewhere there is nothing to end.
-func (l *sudoLogin) closeSudo(ctx context.Context, client *ssh.Client) {
-	ctx = context.WithoutCancel(ctx)
-	_ = l.take(ctx) // held for as long as sudoAuthTimeout at most
-	defer l.release()
-	if l.open--; l.open > 0 {
-		return
+func (l *sudoLogin) closeSudo(client *ssh.Client) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = l.take(context.Background())
+		defer l.release()
+		if l.open--; l.open == 0 {
+			endSharedSudo(client)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(sudoCloseTimeout): // it goes on, the result does not wait
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+}
+
+const sudoCloseTimeout = 10 * time.Second
+
+func endSharedSudo(client *ssh.Client) {
+	ctx, cancel := context.WithTimeout(context.Background(), sudoCloseTimeout)
 	defer cancel()
 	sess, err := openSession(ctx, client)
 	if err != nil {
@@ -355,6 +407,9 @@ func (l *sudoLogin) closeSudo(ctx context.Context, client *ssh.Client) {
 func saidSuffix(said string) string {
 	if said == "" {
 		return ""
+	}
+	if r := []rune(said); len(r) > 500 {
+		said = string(r[:500]) + "..."
 	}
 	return ": " + said
 }
