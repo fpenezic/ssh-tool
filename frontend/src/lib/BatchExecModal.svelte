@@ -53,7 +53,7 @@
     const known = new Set(valuesToAsk(loadedBody).map((v) => v.name));
     return valuesToAsk(command).filter((v) => known.has(v.name));
   });
-  const valueOf = (v: { name: string; def: string }) => (values[v.name] ?? "").trim() || v.def;
+  const valueOf = (v: { name: string; def: string }) => values[v.name] || v.def;
   const empty = $derived(vars.filter((v) => !valueOf(v)).map((v) => v.name));
   // What the shown results are of, values included.
   let ran = $state("");
@@ -157,30 +157,27 @@
     if (!command.trim()) return;
     if (running || asking) return;
     if (ids.length === 0) { errorMsg = "No connections selected"; return; }
-    if (empty.length) {
-      asking = true;
-      let go = false;
-      try {
-        go = await showConfirm({
+    // The clicks that answer are outside of this dialog, and do not close it.
+    asking = true;
+    try {
+      if (empty.length) {
+        const go = await showConfirm({
           title: `Run without a value for ${empty.join(", ")}?`,
           message: `${empty.map((n) => "${" + n + "}").join(", ")} would go to the server as it is, and the shell there usually puts nothing in its place.`,
           okLabel: "Run as it is",
           danger: true,
           focusCancel: true,
         });
-      } finally { setTimeout(() => { asking = false; }, 0); }
-      if (gone) return;
-      if (!go) { toVars(); return; }
+        if (gone) return;
+        if (!go) { toVars(); return; }
+      }
+      // One yes is for these connections while the dialog is open.
+      if (!allowed) allowed = await askOpen(ids, true);
+    } finally {
+      setTimeout(() => { asking = false; }, 0);
     }
+    if (!allowed || gone) return;
     const sent = fillSnippet(command.trim(), Object.fromEntries(vars.filter((v) => valueOf(v)).map((v) => [v.name, valueOf(v)])));
-    // One yes is for these connections while the dialog is open.
-    if (!allowed) {
-      asking = true;
-      try { allowed = await askOpen(ids, true); }
-      // The click that answers is outside of this dialog, and does not close it.
-      finally { setTimeout(() => { asking = false; }, 0); }
-      if (!allowed || gone) return;
-    }
     errorMsg = null;
     running = true;
     ran = sent;
