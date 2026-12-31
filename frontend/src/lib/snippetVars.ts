@@ -45,7 +45,7 @@ export function valuesToAsk(body: string): SnipVar[] {
 
 /** Whether a value goes by a name that says it is a secret. */
 export const secretName = (name: string) =>
-  /pass|pwd|secret|token|key|cred|auth|psk|(^|[^a-z])(pw|pin|otp|pat)([^a-z]|$)/i.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
+  /pass|pwd|(pw|pin|otp)$|secret|token|key|cred|auth|psk|(^|[^a-z])(pw|pin|otp|pat)([^a-z]|$)/i.test(name.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4"));
 
 /** body with the values put in: every placeholder of a name, or none of them.
  *  The shell's own forms, and a name that values does not have, stay. */

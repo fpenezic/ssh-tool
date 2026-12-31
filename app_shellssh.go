@@ -147,10 +147,17 @@ func (a *App) shellSSHClose() {
 
 // shellSSHSettingChanged closes what is kept open when it is switched off.
 func (a *App) shellSSHSettingChanged() {
+	if !a.shellSSHOn() {
+		a.shellSSHDrop()
+	}
+}
+
+// shellSSHDrop has the next command in a local shell connect anew.
+func (a *App) shellSSHDrop() {
 	a.shellSSH.mu.Lock()
 	m := a.shellSSH.mgr
 	a.shellSSH.mu.Unlock()
-	if m != nil && !a.shellSSHOn() {
+	if m != nil {
 		m.Drop()
 	}
 }

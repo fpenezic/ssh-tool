@@ -26,11 +26,16 @@ func (a *App) KnownHostsList() ([]KnownHostInfo, error) {
 }
 
 // KnownHostsForget removes accepted keys, so that the next connect to those
-// servers asks again, also where they are a shared bastion. Sessions that are
-// open stay open. A key that was
-// replaced since it was listed is left alone; the count says how many went.
+// servers asks again, also through a shared bastion or a connection kept for
+// the local shell. Sessions that are open stay open. A key that was replaced
+// since it was listed is left alone; the count says how many went.
 func (a *App) KnownHostsForget(hosts []KnownHostInfo) (int, error) {
 	gone := 0
+	defer func() {
+		if gone > 0 {
+			a.shellSSHDrop()
+		}
+	}()
 	for _, h := range hosts {
 		ok, err := a.db.DeleteKnownHost(h.Hostname, h.Port, h.Fingerprint)
 		if err != nil {
