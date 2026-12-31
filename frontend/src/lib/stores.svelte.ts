@@ -3115,6 +3115,8 @@ export interface McpApproval {
   command: string;
   explanation?: string;
   risks?: string[];
+  sudoPassword?: boolean;
+  sudoRemember?: boolean;
 }
 
 class McpApprovalStore {

@@ -8076,6 +8076,14 @@ export class McpActivity {
              */
             this["risks"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * SudoPassword: the login's saved password opened sudo for it.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["sudo_password"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

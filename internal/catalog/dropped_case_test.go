@@ -11,9 +11,9 @@ import (
 func TestDroppedKeysInAnyCase(t *testing.T) {
 	for _, keys := range []string{"lower", "mixed"} {
 		e := newSyncEnv(t)
-		set := map[string]any{"shell_ssh": true, "confirm_open": false, "tunnel_autostart": true, "disabled": false}
+		set := map[string]any{"shell_ssh": true, "confirm_open": false, "tunnel_autostart": true, "disabled": false, "llm_sudo": true}
 		if keys == "mixed" {
-			set = map[string]any{"Shell_ssh": true, "Confirm_open": false, "Tunnel_autostart": true, "Disabled": false}
+			set = map[string]any{"Shell_ssh": true, "Confirm_open": false, "Tunnel_autostart": true, "Disabled": false, "Llm_sudo": true}
 		}
 		conn := connRec("web", 1, "space", "web-1")
 		conn["settings"] = set
@@ -33,7 +33,7 @@ func TestDroppedKeysInAnyCase(t *testing.T) {
 		fs, _ := e.db.ListFolders()
 		on, _ := resolver.ShellSSH(*c, fs)
 		r := resolver.EffectiveOverrides(*c, fs)
-		if on || r.ConfirmOpen == nil || !*r.ConfirmOpen || r.Disabled == nil || !*r.Disabled || r.TunnelAutostart != nil {
+		if on || r.ConfirmOpen == nil || !*r.ConfirmOpen || r.Disabled == nil || !*r.Disabled || r.TunnelAutostart != nil || r.LlmSudo != nil {
 			t.Errorf("%s: the reader's choices are gone: shell %v, %+v", keys, on, r)
 		}
 	}

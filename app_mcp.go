@@ -104,9 +104,12 @@ const mcpApprovalTimeout = 2 * time.Minute
 type mcpDecision string
 
 const (
-	mcpDecisionRun  mcpDecision = "run"  // execute via side channel
-	mcpDecisionType mcpDecision = "type" // inject into the live PTY, no newline
-	mcpDecisionDeny mcpDecision = "deny"
+	mcpDecisionRun mcpDecision = "run" // execute via side channel
+	// mcpDecisionRunSession: run, and use the saved sudo password without
+	// asking until the session ends. Only where the prompt offers it.
+	mcpDecisionRunSession mcpDecision = "run-session"
+	mcpDecisionType       mcpDecision = "type" // inject into the live PTY, no newline
+	mcpDecisionDeny       mcpDecision = "deny"
 )
 
 // mcpState holds the bridge's in-memory state. Grants are NOT persisted -
@@ -118,6 +121,9 @@ type mcpState struct {
 	// despiteMark: the marks the user was asked about and shared the session
 	// all the same. Any other mark ends the share.
 	despiteMark map[string]mcpMarks
+	// sudoOK: sessions where the user let the saved sudo password be used
+	// without another question. Goes with the grant and with the session.
+	sudoOK map[string]bool
 
 	// manageStore, when set, lets the LLM create folders/connections and
 	// move/rename existing connections (the create_folder / create_connection
@@ -162,6 +168,7 @@ func newMcpState() *mcpState {
 	return &mcpState{
 		grants:      map[string]mcpGrantLevel{},
 		despiteMark: map[string]mcpMarks{},
+		sudoOK:      map[string]bool{},
 		approvals:   map[string]chan mcpDecision{},
 		factsPicks:  map[string][]string{},
 	}
@@ -185,6 +192,8 @@ type McpActivity struct {
 	// Risks are what ssh-tool found in the command itself (ShellRisks,
 	// dbx.WriteRisks), as the approval prompt listed them.
 	Risks []string `json:"risks,omitempty"`
+	// SudoPassword: the login's saved password opened sudo for it.
+	SudoPassword bool `json:"sudo_password,omitempty"`
 }
 
 // recordActivity appends an entry to the ring (and audit.db when enabled). It
@@ -228,6 +237,9 @@ func (a *App) recordActivity(e McpActivity) {
 		}
 		if len(e.Risks) > 0 {
 			meta["risks"] = strings.Join(e.Risks, "; ")
+		}
+		if e.SudoPassword {
+			meta["sudo_password"] = "used"
 		}
 		if a.mcpAuditOutputEnabled() {
 			meta["output"] = e.Output
@@ -340,6 +352,7 @@ func (a *App) McpUnshareSession(sessionID string) error {
 	a.mcp.mu.Lock()
 	delete(a.mcp.grants, sessionID)
 	delete(a.mcp.despiteMark, sessionID)
+	delete(a.mcp.sudoOK, sessionID)
 	a.mcp.mu.Unlock()
 	EventsEmit("mcp_grants_changed", a.McpListGrants())
 	return nil
@@ -427,6 +440,7 @@ func (a *App) grantLevel(sessionID string) mcpGrantLevel {
 		}
 		delete(a.mcp.grants, sessionID)
 		delete(a.mcp.despiteMark, sessionID)
+		delete(a.mcp.sudoOK, sessionID)
 		a.mcp.mu.Unlock()
 		EventsEmit("mcp_grants_changed", a.McpListGrants())
 		return mcpGrantNone
@@ -681,6 +695,7 @@ func (a *App) clearMcpGrant(sessionID string) {
 	_, had := a.mcp.grants[sessionID]
 	delete(a.mcp.grants, sessionID)
 	delete(a.mcp.despiteMark, sessionID)
+	delete(a.mcp.sudoOK, sessionID)
 	a.mcp.mu.Unlock()
 	if had {
 		EventsEmit("mcp_grants_changed", a.McpListGrants())
@@ -739,12 +754,18 @@ type McpApprovalRequest struct {
 	// Risks are found by ssh-tool in the command itself (ShellRisks,
 	// dbx.WriteRisks), independently of the explanation.
 	Risks []string `json:"risks,omitempty"`
+	// SudoPassword: approving also gives the login's saved password to sudo.
+	// SudoRemember: the prompt offers to do so for the rest of the session.
+	SudoPassword bool `json:"sudo_password,omitempty"`
+	SudoRemember bool `json:"sudo_remember,omitempty"`
 }
 
 // approvalNote is what a command approval carries besides the command.
 type approvalNote struct {
-	Explanation string
-	Risks       []string
+	Explanation  string
+	Risks        []string
+	SudoPassword bool
+	SudoRemember bool
 }
 
 // mcpExplanationMax caps the explanation the modal shows.
@@ -795,11 +816,15 @@ func (a *App) requestApproval(ctx context.Context, sessionID, sessionName, kind,
 	if len(note) > 0 {
 		req.Explanation = clipExplanation(note[0].Explanation)
 		req.Risks = note[0].Risks
+		req.SudoPassword, req.SudoRemember = note[0].SudoPassword, note[0].SudoRemember
 	}
 	EventsEmit("mcp_approval_request", req)
 
 	select {
 	case d := <-ch:
+		if d == mcpDecisionRunSession && req.SudoRemember {
+			return d
+		}
 		return approvalFor(kind, d)
 	case <-ctx.Done(): // the client gave up on the call: nothing to approve
 		return mcpDecisionDeny
@@ -858,7 +883,7 @@ func (a *App) requestPlanApproval(preview McpPlanPreview) mcpDecision {
 }
 
 // McpApprovalRespond is called by the frontend modal. decision is
-// "run" | "type" | "deny".
+// "run" | "run-session" | "type" | "deny".
 func (a *App) McpApprovalRespond(approvalID, decision string) error {
 	a.mcp.approvalsMu.Lock()
 	ch, ok := a.mcp.approvals[approvalID]
@@ -867,7 +892,7 @@ func (a *App) McpApprovalRespond(approvalID, decision string) error {
 		return fmt.Errorf("no pending approval %s", approvalID)
 	}
 	d := mcpDecision(decision)
-	if d != mcpDecisionRun && d != mcpDecisionType && d != mcpDecisionDeny {
+	if d != mcpDecisionRun && d != mcpDecisionRunSession && d != mcpDecisionType && d != mcpDecisionDeny {
 		d = mcpDecisionDeny
 	}
 	// One answer per approval: a second (double click, two windows) would
@@ -965,18 +990,30 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	name := a.sessionDisplayName(sessionID)
 	gate := "auto"
 	note := approvalNote{Explanation: explanation}
+	client := sess.TargetClient()
+	if client == nil {
+		return "", fmt.Errorf("session has no live client")
+	}
 	if !sshlayer.IsReadOnly(command, a.mcpReadOnlyExtra()) {
 		note.Risks = sshlayer.ShellRisks(command)
+		note.SudoPassword = sshlayer.UsesSudo(command) && a.llmSudoOn(sessionID) && sshlayer.SudoAsks(ctx, client)
+		ask := note.SudoPassword && !a.sudoRemembered(sessionID)
 		// Under YOLO a non-read-only command auto-runs UNLESS it is catastrophic
 		// (IsDangerous), in which case it still goes through the approval modal -
-		// the hard guardrail the YOLO grant can't bypass.
-		if lvl == mcpGrantReadRunYolo && !sshlayer.IsDangerous(command) {
+		// the hard guardrail the YOLO grant can't bypass. So does one that gets
+		// the saved sudo password, until the user lets that be for the session.
+		if lvl == mcpGrantReadRunYolo && !sshlayer.IsDangerous(command) && !ask {
 			gate = "yolo"
 		} else {
+			// Elsewhere every such command is asked about anyway.
+			note.SudoRemember = ask && lvl == mcpGrantReadRunYolo
 			if err := mcpNeedExplanation(explanation); err != nil {
 				return "", err
 			}
+			remember := false
 			switch a.requestApproval(ctx, sessionID, name, "run", command, note) {
+			case mcpDecisionRunSession:
+				gate, remember = "approved", true
 			case mcpDecisionRun, mcpDecisionType:
 				gate = "approved"
 			default:
@@ -990,13 +1027,19 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 			if err := a.mcpStillAllowed(sessionID); err != nil {
 				return "", err
 			}
+			if remember {
+				a.rememberSudo(sessionID)
+			}
 		}
 	}
-	client := sess.TargetClient()
-	if client == nil {
-		return "", fmt.Errorf("session has no live client")
+	var out string
+	var err error
+	gaveSudo := false
+	if note.SudoPassword {
+		out, gaveSudo, err = a.runWithSudo(ctx, sessionID, client, command)
+	} else {
+		out, err = sshlayer.RunCapture(ctx, client, command)
 	}
-	out, err := sshlayer.RunCapture(ctx, client, command)
 	exit := "ok"
 	if err != nil {
 		exit = "error"
@@ -1004,7 +1047,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	a.recordActivity(McpActivity{
 		SessionID: sessionID, Session: name, Kind: "run",
 		Command: command, Output: out, Exit: exit, Gate: gate,
-		Explanation: note.Explanation, Risks: note.Risks,
+		Explanation: note.Explanation, Risks: note.Risks, SudoPassword: gaveSudo,
 	})
 	if a.grantLevel(sessionID) == mcpGrantNone {
 		return "", errResultKept
@@ -1012,6 +1055,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)
 	}
+	out += sudoAdvice(command, out, note.SudoPassword)
 	if err != nil {
 		return out + fmt.Sprintf("\n[the command did not end well: %v]", err), nil
 	}

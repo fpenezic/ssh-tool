@@ -4,7 +4,7 @@
   // the choice is Type-into-terminal (inject the text at the prompt with NO
   // Enter, so the user reviews and submits) or Deny. A "file" request is
   // download_file wanting to write a remote file to the local disk.
-  import { IconBot, IconInfo, IconAlertTriangle } from "./iconMap";
+  import { IconBot, IconInfo, IconAlertTriangle, IconKey } from "./iconMap";
   import type { McpDecision } from "./api";
   import { onMount } from "svelte";
   import { modalKeys } from "./modalKeys";
@@ -19,16 +19,22 @@
     // spotted in the command itself.
     explanation?: string;
     risks?: string[];
+    // Approving gives the saved password to sudo; sudoRemember offers to do
+    // that without a question until the session ends.
+    sudoPassword?: boolean;
+    sudoRemember?: boolean;
     queueLength?: number;
     onRespond: (decision: McpDecision) => void;
   }
-  let { sessionName, kind, command, explanation, risks = [], queueLength = 0, onRespond }: Props = $props();
+  let { sessionName, kind, command, explanation, risks = [], sudoPassword = false, sudoRemember = false, queueLength = 0, onRespond }: Props = $props();
 
   // Only a click meant for this question approves it: the one before may just
   // have been answered by a double-click.
   const clicks = new StrayClick();
   onMount(() => clicks.watch());
   const approve = (e: MouseEvent, d: McpDecision) => { if (clicks.meant(e)) onRespond(d); };
+
+  let remember = $state(false);
 
   const title = $derived(
     kind === "run" ? "run a command"
@@ -77,6 +83,16 @@
           </ul>
         </div>
       {/if}
+      {#if sudoPassword}
+        <div class="sudo">
+          <div class="sudo-label"><IconKey size={13} /> sudo asks for a password on this server</div>
+          <p>If you allow it, the app gives sudo the password saved for this connection. The LLM does not see it.</p>
+          {#if sudoRemember}
+            <label><input type="checkbox" bind:checked={remember} /> Remember for this session</label>
+            <p class="hint">Later sudo commands then run without this question, like the rest of an auto-run session, until it disconnects or you stop sharing it.</p>
+          {/if}
+        </div>
+      {/if}
     {/if}
 
     {#if kind === "file"}
@@ -92,8 +108,9 @@
       </p>
     {:else if kind === "run"}
       <p class="hint">
-        This command isn't on the read-only allowlist, so it needs your
-        approval. It runs on a side channel and its output goes back to the LLM.
+        {sudoRemember ? "This session runs commands without asking, but this one needs your saved password."
+          : "This command isn't on the read-only allowlist, so it needs your approval."}
+        It runs on a side channel and its output goes back to the LLM.
       </p>
     {:else}
       <p class="hint">
@@ -111,7 +128,7 @@
     <div class="row">
       <button data-autofocus onclick={() => onRespond("deny")}>Deny</button>
       {#if kind === "run"}
-        <button class="primary" onclick={(e) => approve(e, "run")}>Run command</button>
+        <button class="primary" onclick={(e) => approve(e, sudoRemember && remember ? "run-session" : "run")}>Run command</button>
       {:else if kind === "file"}
         <button class="primary" onclick={(e) => approve(e, "run")}>Download file</button>
       {:else if kind === "connect"}
@@ -184,6 +201,16 @@
   }
   .risks-label { color: var(--peach-text); font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
   .risks ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+  .sudo {
+    border-left: 3px solid var(--yellow);
+    background: color-mix(in srgb, var(--yellow) 8%, transparent);
+    border-radius: var(--r-sm);
+    padding: 0.35rem 0.6rem;
+    margin: 0.4rem 0;
+  }
+  .sudo p { margin: 0.25rem 0; }
+  .sudo-label { font-weight: 600; font-size: var(--fs-xs); display: flex; align-items: center; gap: 0.3rem; }
+  .sudo label { display: flex; align-items: center; gap: 0.4rem; font-size: var(--fs-sm); cursor: pointer; }
   .queue-hint :global(svg) {
     vertical-align: -2px;
   }

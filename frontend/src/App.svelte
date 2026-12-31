@@ -1050,6 +1050,8 @@
       command: data.command,
       explanation: data.explanation || undefined,
       risks: data.risks ?? [],
+      sudoPassword: !!data.sudo_password,
+      sudoRemember: !!data.sudo_remember,
     });
   });
 
@@ -1981,6 +1983,8 @@
       command={mcpApprovalStore.pending.command}
       explanation={mcpApprovalStore.pending.explanation}
       risks={mcpApprovalStore.pending.risks ?? []}
+      sudoPassword={mcpApprovalStore.pending.sudoPassword}
+      sudoRemember={mcpApprovalStore.pending.sudoRemember}
       queueLength={Math.max(0, mcpApprovalStore.queue.length - 1)}
       onRespond={async (decision) => {
         const a = mcpApprovalStore.pending!;

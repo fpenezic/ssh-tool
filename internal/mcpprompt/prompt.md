@@ -73,6 +73,14 @@ Never tell the user to "enable file access"; there is no such setting.
    a call is refused. Calls that run without a prompt need none: read-only
    commands, and on an auto-run session everything except the catastrophic
    commands that still prompt there (those need one too).
+   A command with `sudo` works when the login's sudo asks for no password, or
+   when the user turned on "LLM may use sudo" for the connection: ssh-tool then
+   gives sudo the saved password itself, once the user approves (on an auto-run
+   session too, so give an `explanation` there as well). You never see or need
+   the password: do not ask for it and do not put one in a command (`sudo -S`,
+   `echo ... | sudo`). Call sudo at the top level of the command; for several
+   steps, or inside `$( )`, a loop or a script, use one `sudo sh -c '...'`. If
+   sudo refuses the password, tell the user instead of trying again.
 4. Use `type_into_terminal` when the user should eyeball a command before it
    runs (a risky one-liner, something interactive) - it lands at their prompt
    unsent.
@@ -125,6 +133,8 @@ per-command prompt. Be MORE careful, not less:
   chmod broad paths; operate on specific files and directories.
 - Never pipe remote output into a shell (no `curl ... | sh`), and don't chain
   destructive operations.
+- A `sudo` that needs the saved password raises a prompt here too, until the user
+  lets it be for the session.
 - Genuinely catastrophic commands (recursive delete of a system path, disk
   wipe, shutdown, ...) still raise a prompt even here - that is a safety net, not
   a workflow. If you hit it, stop and reconsider rather than working around it.

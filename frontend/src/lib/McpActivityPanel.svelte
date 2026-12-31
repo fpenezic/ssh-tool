@@ -10,7 +10,7 @@
   import { EventsOn } from "./wailsRuntime";
   import { showHidden } from "./hiddenText";
   import { clickOutside } from "./clickOutside";
-  import { IconAlertTriangle, IconChevronRight } from "./iconMap";
+  import { IconAlertTriangle, IconChevronRight, IconKey } from "./iconMap";
 
   interface Props {
     // Empty = all sessions (global panel); otherwise filter to this session.
@@ -134,6 +134,7 @@
             {#if !sessionId}<span class="sess">{a.session}</span>{/if}
             <span class="cmd">{showHidden(a.command)}</span>
             {#if a.risks?.length}<span class="risk-mark" title="ssh-tool saw risks in this command"><IconAlertTriangle size={11} /></span>{/if}
+            {#if a.sudo_password}<span class="sudo-mark" title="Your saved password was given to sudo for this command"><IconKey size={11} /></span>{/if}
             {#if a.exit === "error"}<span class="exit err">err</span>
             {:else if a.exit === "ok"}<span class="exit ok">ok</span>{/if}
             <span class="gate {gateClass(a.gate)}">{a.gate}</span>
@@ -246,6 +247,7 @@
   .gate.denied { background: var(--red); color: var(--base); }
   .gate.yolo { background: var(--peach); color: var(--base); }
   .risk-mark { flex-shrink: 0; color: var(--peach-text); display: inline-flex; }
+  .sudo-mark { color: var(--yellow-text); display: inline-flex; }
   .expl, .risks { margin: 0 0.4rem 0.35rem 2rem; font-size: var(--fs-sm); }
   .expl-label { color: var(--overlay1); font-size: var(--fs-xs); font-weight: 600; }
   .unverified { font-weight: 400; margin-left: 0.3rem; }

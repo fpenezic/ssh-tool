@@ -3910,7 +3910,7 @@ export function McpActivityList(sessionID) {
 
 /**
  * McpApprovalRespond is called by the frontend modal. decision is
- * "run" | "type" | "deny".
+ * "run" | "run-session" | "type" | "deny".
  * @param {string} approvalID
  * @param {string} decision
  * @returns {$CancellablePromise<void>}

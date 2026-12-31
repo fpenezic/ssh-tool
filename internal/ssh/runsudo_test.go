@@ -1,0 +1,68 @@
+package ssh
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestUsesSudo(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"sudo ls": true, "cd /x && sudo ls": true, "/usr/bin/sudo ls": true, "A=1 sudo ls": true,
+		"echo $(sudo cat x)": true, "(sudo a)": true, "sh -c 'sudo ls'": true, "a |sudo tee b": true, "a\nsudo b": true, `\sudo ls`: true,
+		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false,
+	} {
+		if got := UsesSudo(cmd); got != want {
+			t.Errorf("%q = %v", cmd, got)
+		}
+	}
+}
+
+// Any login shell must hand the script to sh as it is.
+func TestSudoScriptQuoting(t *testing.T) {
+	s := sudoScript("sudo echo 'a' \"b\" \\ ! \n ž", "n0")
+	inner := strings.TrimSuffix(strings.TrimPrefix(s, "exec sh -c '"), "'")
+	for _, bad := range []string{"'", "!", "\n", `\\`, `\'`} {
+		if strings.Contains(inner, bad) {
+			t.Errorf("%q in %s", bad, inner)
+		}
+	}
+	if strings.Contains(s, "echo 'a'") {
+		t.Error("the command is in it as it is")
+	}
+}
+
+func TestSudoGate(t *testing.T) {
+	gate := func() (*sudoGate, *[]string, *bool) {
+		var sent []string
+		ended := false
+		g := &sudoGate{nonce: "n0", password: "pw", out: &headWriter{}, decided: make(chan struct{})}
+		g.answer = func(l string) { sent = append(sent, l) }
+		g.giveUp = func() { ended = true }
+		return g, &sent, &ended
+	}
+	feed := func(g *sudoGate, parts ...string) {
+		for _, p := range parts {
+			if n, err := g.Write([]byte(p)); n != len(p) || err != nil {
+				t.Fatal(n, err)
+			}
+		}
+	}
+	// In pieces, and what comes after the mark is the command's.
+	g, sent, ended := gate()
+	feed(g, "We trust you\nn0-", "ask", "", "n0-in", "\nout n0-ask", " n0-ask")
+	if len(*sent) != 1 || (*sent)[0] != "pw\n" || *ended || g.out.text() != "out n0-ask n0-ask" {
+		t.Errorf("sent %q, ended %v, out %q", *sent, *ended, g.out.text())
+	}
+	// Nobody asked before the command: it gets nothing by asking itself.
+	g, sent, _ = gate()
+	feed(g, "n0-in\n", "n0-ask")
+	if len(*sent) != 0 {
+		t.Errorf("the command got %q", *sent)
+	}
+	// Refused: once, then the input ends.
+	g, sent, ended = gate()
+	feed(g, "n0-ask", "Sorry, try again.\nn0-ask", "\nn0-no\n")
+	if state, asked, said := g.result(); len(*sent) != 1 || !*ended || state != "no" || asked != 2 || said != "" && strings.Contains(said, "n0") {
+		t.Errorf("%q %d %q, sent %q", state, asked, said, *sent)
+	}
+}

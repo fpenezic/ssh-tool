@@ -161,6 +161,7 @@ func mergeSettings(base, over store.InheritableSettings) store.InheritableSettin
 		Disabled:           firstNonNilBool(over.Disabled, base.Disabled),
 		ConfirmOpen:        firstNonNilBool(over.ConfirmOpen, base.ConfirmOpen),
 		ShellSSH:           firstNonNilBool(over.ShellSSH, base.ShellSSH),
+		LlmSudo:            firstNonNilBool(over.LlmSudo, base.LlmSudo),
 		// A folder's databases, then the connection's own.
 		DbTargets: mergeTargets(base.DbTargets, over.DbTargets),
 		DbLabel:   over.DbLabel,
@@ -394,6 +395,7 @@ func finalize(s store.InheritableSettings, hostname string) store.ResolvedSettin
 		Sensitive:          s.Sensitive != nil && *s.Sensitive,
 		Disabled:           s.Disabled != nil && *s.Disabled,
 		ConfirmOpen:        s.ConfirmOpen != nil && *s.ConfirmOpen,
+		LlmSudo:            s.LlmSudo != nil && *s.LlmSudo,
 	}
 }
 

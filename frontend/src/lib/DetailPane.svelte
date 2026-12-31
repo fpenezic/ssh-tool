@@ -766,6 +766,7 @@
     disabled: string;
     confirmOpen: string;
     shellSsh: string;
+    llmSudo: string;
     verbose: string;
     probeLiveness: string;
     keepalive: string;
@@ -896,6 +897,7 @@
         disabled: encodeBool(fsrc.settings.disabled),
         confirmOpen: encodeBool(fsrc.settings.confirm_open),
         shellSsh: encodeBool(fsrc.settings.shell_ssh),
+        llmSudo: encodeBool(fsrc.settings.llm_sudo),
         verbose: encodeBool(fsrc.settings.verbose),
         probeLiveness: encodeBool(fsrc.settings.probe_liveness),
         keepalive: fsrc.settings.keepalive_interval !== undefined
@@ -945,6 +947,7 @@
       editingFolder.disabled !== encodeBool(s.disabled) ||
       editingFolder.confirmOpen !== encodeBool(s.confirm_open) ||
       editingFolder.shellSsh !== encodeBool(s.shell_ssh) ||
+      editingFolder.llmSudo !== encodeBool(s.llm_sudo) ||
       editingFolder.verbose !== encodeBool(s.verbose) ||
       editingFolder.probeLiveness !== encodeBool(s.probe_liveness) ||
       editingFolder.tunnelOnly !== encodeBool(s.tunnel_only) ||
@@ -1004,6 +1007,7 @@
     settings.disabled = recordMode ? undefined : decodeBool(editingFolder.disabled);
     settings.confirm_open = recordMode ? undefined : decodeBool(editingFolder.confirmOpen);
     settings.shell_ssh = recordMode ? undefined : decodeBool(editingFolder.shellSsh);
+    settings.llm_sudo = recordMode ? undefined : decodeBool(editingFolder.llmSudo);
     settings.verbose = decodeBool(editingFolder.verbose);
     settings.probe_liveness = decodeBool(editingFolder.probeLiveness);
     settings.tunnel_only = decodeBool(editingFolder.tunnelOnly);
@@ -1237,6 +1241,7 @@
     disabled: string;
     confirmOpen: string;
     shellSsh: string;
+    llmSudo: string;
     verbose: string;
     keepalive: string;
     vncEnabled: string;
@@ -1831,6 +1836,7 @@
         disabled: encodeBool(src.overrides?.disabled),
         confirmOpen: encodeBool(src.overrides?.confirm_open),
         shellSsh: encodeBool(src.overrides?.shell_ssh),
+        llmSudo: encodeBool(src.overrides?.llm_sudo),
         verbose: encodeBool(src.overrides?.verbose),
         keepalive: src.overrides?.keepalive_interval !== undefined
           ? String(src.overrides.keepalive_interval)
@@ -1898,6 +1904,7 @@
       editing.disabled !== encodeBool(o.disabled) ||
       editing.confirmOpen !== encodeBool(o.confirm_open) ||
       editing.shellSsh !== encodeBool(o.shell_ssh) ||
+      editing.llmSudo !== encodeBool(o.llm_sudo) ||
       editing.verbose !== encodeBool(o.verbose) ||
       numText(editing.keepalive) !== (o.keepalive_interval !== undefined ? String(o.keepalive_interval) : "") ||
       editing.vncEnabled !== encodeBool(o.vnc_enabled) ||
@@ -2010,6 +2017,7 @@
     overrides.disabled = recordMode ? undefined : decodeBool(editing.disabled);
     overrides.confirm_open = recordMode ? undefined : decodeBool(editing.confirmOpen);
     overrides.shell_ssh = recordMode ? undefined : decodeBool(editing.shellSsh);
+    overrides.llm_sudo = recordMode ? undefined : decodeBool(editing.llmSudo);
     overrides.verbose = decodeBool(editing.verbose);
     {
       const k = numText(editing.keepalive);
@@ -2887,6 +2895,10 @@
         title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete. Covers every connection and subfolder here; one can opt out."
         note="On: off limits to the LLM, writes and deletes confirmed." />
       {#if !recordMode && !isMobile}
+        {@const inhSudo = tree.inheritedFieldForFolder(folder.id, "llm_sudo")}
+        <TriState label="LLM may use sudo" bind:value={editingFolder.llmSudo} inherited={!!inhSudo.value} from={inhSudo.from?.name}
+          title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. The LLM never sees it. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. Only on this profile: never sent to a catalog."
+          note="On: the saved password answers sudo, once you approve." />
         {@const inhShell = shellReachInherited(decodeBool(editingFolder.sensitive), tree.foldersAbove(folder.parent_id))}
         <TriState label="Use in the local shell" bind:value={editingFolder.shellSsh} inherited={inhShell.value} from={inhShell.from}
           title="Whether ssh, scp, sftp and git in the app's local shell may go to the servers here by name, with the logins the app has. git@ with the server's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
@@ -3473,6 +3485,10 @@
           title="Production or otherwise critical. The LLM (MCP) cannot list, open, change or route through it; a Database tab asks before statements that change data; Kafka asks for the name before a delete."
           note="On: off limits to the LLM, writes and deletes confirmed." />
         {#if !recordMode && !isMobile}
+          {@const inhSudo = tree.inheritedFieldForConnection(conn.id, "llm_sudo")}
+          <TriState label="LLM may use sudo" bind:value={editing.llmSudo} inherited={!!inhSudo.value} from={inhSudo.from?.name}
+            title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. The LLM never sees it. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. Only on this profile: never sent to a catalog."
+            note="On: the saved password answers sudo, once you approve." />
           {@const inhShell = shellReachInherited(decodeBool(editing.sensitive), tree.foldersAbove(conn.folder_id))}
           <TriState label="Use in the local shell" bind:value={editing.shellSsh} inherited={inhShell.value} from={inhShell.from}
             title="Whether ssh, scp, sftp and git in the app's local shell may go here by name, with the login the app has. git@ with the server's own address uses your own ssh keys instead, unless On is picked here or on a folder above (Inherit with the default is not enough), or the server signs in as git with a credential of its own. Works only when it is switched on in Settings > Shells. Off by itself where Sensitive is on. Only on this profile: never sent to a catalog."
