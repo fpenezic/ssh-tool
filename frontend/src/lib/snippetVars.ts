@@ -18,14 +18,21 @@ export function snippetVars(body: string): SnipVar[] {
   return out;
 }
 
-/** The placeholders to ask for before a command is run as it is: plain names that
- *  the command does not set itself. `for i in ...; do echo ${i}` and `${f%.log}`
- *  are the shell's. */
+/** The placeholders to ask for before a command is run as it is: all but the
+ *  shell's own, which are those the command sets itself (`for i in ...; do echo
+ *  ${i}`) and forms that are no name (`${f%.log}`, `${1}`). In doubt it asks. */
 export function valuesToAsk(body: string): SnipVar[] {
+  // What a placeholder says is no command, so it is out of the way here.
+  const bare = body.replace(/\$\{([^}]*)\}/g, (_, t: string) => `\0${t.split(":", 1)[0]}\0`);
+  const at = "(?:^|[;&|(\\n{]|\\b(?:do|then|else|while|until|export|local|declare|readonly)\\s)\\s*";
   return snippetVars(body).filter(({ name }) => {
-    if (!/^[A-Za-z_][\w.-]*$/.test(name)) return false;
-    const n = name.replace(/[.-]/g, "\\$&");
-    return !new RegExp(`\\bfor\\s+${n}\\b|(^|[\\s;&|(])${n}=|\\bread\\s[^;|&\\n]*\\b${n}\\b`).test(body);
+    if (/[%#[\]!/^,@*?$]|^\d+$/.test(name)) return false;
+    if (!/^[A-Za-z_]\w*$/.test(name)) return true; // the shell could not set it
+    return ![
+      `${at}for\\s+${name}\\b`,
+      `${at}${name}=(?!["']?\\0${name}\\0)`, // not app=${app}
+      `${at}(?:\\w+=\\S*\\s+)?read\\s(?:[^;|&\\n\\0]*\\s)?${name}(?![\\w=\\0])`,
+    ].some((re) => new RegExp(re).test(bare));
   });
 }
 
