@@ -2897,7 +2897,7 @@
       {#if !recordMode && !isMobile}
         {@const inhSudo = tree.inheritedFieldForFolder(folder.id, "llm_sudo")}
         <TriState label="LLM may use sudo" bind:value={editingFolder.llmSudo} inherited={!!inhSudo.value} from={inhSudo.from?.name}
-          title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. The LLM never sees it. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. Only on this profile: never sent to a catalog."
+          title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. It is not shown to the LLM. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. An auto-run LLM can change the login's start files, and with them catch the password. Only on this profile: never sent to a catalog."
           note="On: the saved password answers sudo, once you approve." />
         {@const inhShell = shellReachInherited(decodeBool(editingFolder.sensitive), tree.foldersAbove(folder.parent_id))}
         <TriState label="Use in the local shell" bind:value={editingFolder.shellSsh} inherited={inhShell.value} from={inhShell.from}
@@ -3487,7 +3487,7 @@
         {#if !recordMode && !isMobile}
           {@const inhSudo = tree.inheritedFieldForConnection(conn.id, "llm_sudo")}
           <TriState label="LLM may use sudo" bind:value={editing.llmSudo} inherited={!!inhSudo.value} from={inhSudo.from?.name}
-            title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. The LLM never sees it. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. Only on this profile: never sent to a catalog."
+            title="For a login whose sudo asks for a password. When a command the LLM (MCP) runs calls sudo, the app gives sudo the saved password: the Become password where one is chosen for sudo, otherwise the connection's own. It is not shown to the LLM. You approve such a command, on an auto-run (YOLO) session too; there you can let it be for the rest of the session. An auto-run LLM can change the login's start files, and with them catch the password. Only on this profile: never sent to a catalog."
             note="On: the saved password answers sudo, once you approve." />
           {@const inhShell = shellReachInherited(decodeBool(editing.sensitive), tree.foldersAbove(conn.folder_id))}
           <TriState label="Use in the local shell" bind:value={editing.shellSsh} inherited={inhShell.value} from={inhShell.from}

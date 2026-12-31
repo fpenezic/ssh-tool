@@ -483,6 +483,7 @@ func (a *App) mcpSweepGrants() {
 	if a.mcp == nil {
 		return
 	}
+	a.sweepSudo()
 	a.mcp.mu.Lock()
 	ids := slices.Collect(maps.Keys(a.mcp.grants))
 	a.mcp.mu.Unlock()
@@ -996,7 +997,13 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	}
 	if !sshlayer.IsReadOnly(command, a.mcpReadOnlyExtra()) {
 		note.Risks = sshlayer.ShellRisks(command)
-		note.SudoPassword = sshlayer.UsesSudo(command) && a.llmSudoOn(sessionID) && sshlayer.SudoAsks(ctx, client)
+		if sshlayer.UsesSudo(command) && a.llmSudoOn(sessionID) {
+			asks, err := sshlayer.SudoAsks(ctx, client)
+			if err != nil {
+				return "", fmt.Errorf("nothing was run: %w", err)
+			}
+			note.SudoPassword = asks
+		}
 		ask := note.SudoPassword && !a.sudoRemembered(sessionID)
 		// Under YOLO a non-read-only command auto-runs UNLESS it is catastrophic
 		// (IsDangerous), in which case it still goes through the approval modal -
@@ -1055,7 +1062,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)
 	}
-	out += sudoAdvice(command, out, note.SudoPassword)
+	out += sudoAdvice(command, out, note.SudoPassword, gaveSudo)
 	if err != nil {
 		return out + fmt.Sprintf("\n[the command did not end well: %v]", err), nil
 	}

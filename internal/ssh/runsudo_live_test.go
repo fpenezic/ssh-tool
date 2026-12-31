@@ -35,8 +35,8 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 		t.Run(user, func(t *testing.T) {
 			t.Parallel()
 			c := dial(t, user)
-			if !SudoAsks(ctx, c) {
-				t.Fatal("sudo asks nothing here")
+			if asks, err := SudoAsks(ctx, c); !asks || err != nil {
+				t.Fatal("sudo asks nothing here", err)
 			}
 			for _, tc := range []struct{ cmd, want string }{
 				{"sudo id -u", "0\n"},
@@ -61,6 +61,15 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 			if out, err := RunCaptureSudo(ctx, c, "sudo false", pw); err == nil || !strings.Contains(err.Error(), "status 1") {
 				t.Errorf("exit code lost: %q, %v", out, err)
 			}
+			// Also where the server shares the login between sessions.
+			if asks, err := SudoAsks(ctx, c); !asks || err != nil {
+				t.Error("an opened sudo counts as one that asks nothing", err)
+			}
+			// Long, and with all that a shell reads in its own way.
+			long := strings.Repeat("0123456789abcdef", 6000)
+			if out, err := RunCaptureSudo(ctx, c, "sudo cat /dev/null; echo '"+long+"' | wc -c", pw); err != nil || strings.TrimSpace(out) != "96001" {
+				t.Errorf("long command: %.200q, %v", out, err)
+			}
 			// The password is nowhere the command can look.
 			out, _ := RunCaptureSudo(ctx, c, "sudo cat /proc/self/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; cat", pw)
 			if strings.Contains(out, pw) || out == "" {
@@ -78,8 +87,8 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 		t.Run("nopasswd", func(t *testing.T) {
 			t.Parallel()
 			c := dial(t, u)
-			if SudoAsks(ctx, c) {
-				t.Error("sudo asks")
+			if asks, err := SudoAsks(ctx, c); asks || err != nil {
+				t.Error("sudo asks", err)
 			}
 			// Not asked before the command, the password goes nowhere.
 			out, err := RunCaptureSudo(ctx, c, "sudo id -u; cat", pw)

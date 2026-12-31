@@ -19,15 +19,12 @@ func TestUsesSudo(t *testing.T) {
 
 // Any login shell must hand the script to sh as it is.
 func TestSudoScriptQuoting(t *testing.T) {
-	s := sudoScript("sudo echo 'a' \"b\" \\ ! \n ž", "n0")
-	inner := strings.TrimSuffix(strings.TrimPrefix(s, "exec sh -c '"), "'")
+	s := sudoScript("n0")
+	inner := strings.TrimSuffix(strings.TrimPrefix(s, "exec /bin/sh -c '"), "'")
 	for _, bad := range []string{"'", "!", "\n", `\\`, `\'`} {
 		if strings.Contains(inner, bad) {
 			t.Errorf("%q in %s", bad, inner)
 		}
-	}
-	if strings.Contains(s, "echo 'a'") {
-		t.Error("the command is in it as it is")
 	}
 }
 
