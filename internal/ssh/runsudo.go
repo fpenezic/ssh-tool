@@ -16,9 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,116 +30,6 @@ var ErrSudoRefused = errors.New("sudo did not let the login in; the command was 
 // sudoAuthTimeout bounds the wait for sudo to let the login in: a PAM setup
 // that asks for something else as well (a code) gets no answer.
 var sudoAuthTimeout = 45 * time.Second
-
-// sudoWrappers come before the command itself and turn into it. Not timeout,
-// xargs, find -exec or sh -c: they start sudo as a child of their own, for
-// which the login the app opened does not count (see above).
-var sudoWrappers = map[string]bool{"env": true, "nice": true, "ionice": true, "nohup": true, "stdbuf": true, "exec": true, "command": true, "time": true,
-	"then": true, "do": true, "else": true, "if": true, "elif": true, "while": true, "until": true, "!": true, "{": true}
-
-// UsesSudo reports whether the command calls this login's sudo, as far as its
-// words tell: where a command name stands, not in an argument or a text.
-func UsesSudo(command string) bool {
-	for _, seg := range splitSegments(sudoSigns.Replace(shellCode(command))) {
-		if segmentCallsSudo(strings.Fields(seg)) {
-			return true
-		}
-	}
-	return false
-}
-
-var sudoSigns = strings.NewReplacer("$(", ";", "(", ";", ")", ";", "`", ";", "&", ";")
-
-func segmentCallsSudo(words []string) bool {
-	prev := ""
-	for _, tok := range words {
-		name := path.Base(tok)
-		switch {
-		case name == "sudo" && !isEnvAssignment(tok):
-			return true
-		case prev == "command" && (tok == "-v" || tok == "-V"):
-			return false
-		case isEnvAssignment(tok) || sudoWrappers[name]:
-		case prev != "" && (prev[0] == '-' || tok[0] == '-' || tok[0] >= '0' && tok[0] <= '9'):
-			// An option, its value or a number belongs to what stands before it.
-		default:
-			return false
-		}
-		prev = name
-	}
-	return false
-}
-
-// Not <<< (a here-string) nor 1<<4.
-var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w.-]*))`)
-
-// shellCode is command without what it only passes on: quoted text (but for
-// the substitutions in double quotes), the lines of a heredoc and lines that
-// are a comment. No shell parser, on purpose: a sudo it misses fails with a
-// hint for the LLM, one it finds too many costs a question. Quotes that do not
-// pair up (it's, in a comment at the end of a line) are left as they are.
-func shellCode(command string) string {
-	all := slices.Collect(strings.Lines(command))
-	last := map[string]int{} // of each line, where it comes last
-	for i, l := range all {
-		last[strings.TrimSpace(l)] = i
-	}
-	var lines []string
-	for i := 0; i < len(all); i++ {
-		if strings.HasPrefix(strings.TrimSpace(all[i]), "#") {
-			lines = append(lines, "\n")
-			continue
-		}
-		lines = append(lines, all[i])
-		if m := heredocStart.FindStringSubmatch(all[i]); m != nil {
-			// Without an end line it was no heredoc.
-			if end := m[1] + m[2] + m[3]; last[end] > i {
-				for i++; strings.TrimSpace(all[i]) != end; i++ {
-				}
-			}
-		}
-	}
-	text := strings.ReplaceAll(strings.Join(lines, ""), "\\\n", " ")
-	var out strings.Builder
-	for i := 0; i < len(text); i++ {
-		switch c := text[i]; c {
-		case '\\':
-			if i++; i < len(text) {
-				out.WriteByte(text[i])
-			}
-		case '\'':
-			n := strings.IndexByte(text[i+1:], '\'')
-			if n < 0 {
-				return text
-			}
-			i += n + 1
-			out.WriteByte('_')
-		case '"':
-			j := i + 1
-			for j < len(text) && text[j] != '"' {
-				if text[j] == '\\' {
-					j++
-				}
-				j++
-			}
-			if j >= len(text) {
-				return text
-			}
-			quoted := text[i+1 : j]
-			out.WriteByte('_')
-			if k := strings.IndexAny(quoted, "`$"); k >= 0 && (quoted[k] == '`' || strings.Contains(quoted, "$(")) {
-				if quoted[k] == '$' {
-					k = strings.Index(quoted, "$(")
-				}
-				out.WriteString(quoted[k:])
-			}
-			i = j
-		default:
-			out.WriteByte(c)
-		}
-	}
-	return out.String()
-}
 
 // SudoAsks reports whether sudo wants a password from this login: false for
 // root, for a login that may do all it may without one, and without a sudo. A login that

@@ -16,6 +16,9 @@ func TestUsesSudo(t *testing.T) {
 		"# don't stop it\nsudo x": true, "ls # it's\nsudo x": true, "echo a#'b' && sudo x": true, "grep x <<<foo\nsudo y": true, "echo $((1<<4))\nsudo y": true,
 		"cat <<'END-1' >/x\nit's\nEND-1\nsudo mv /x /y": true, "cat <<A\nsudo b": true,
 		"conf=\"$(sed \"s/ #.*//\" /etc/x)\"; sudo y": true, "x=${line% #*}; sudo y": true, "# one \\\nsudo y": true, "echo `ls # x`; sudo y": true, `echo a\ #b; sudo y`: true,
+		"cat <<'EOF' | \\\n  sudo tee /x\nkey=1\nEOF": true, "echo \"a=1\n# managed\" | sudo tee -a /x": true, "x=\"$(a \"$(b)\")\" ; sudo y": true,
+		"cat <<A; cat <<B\nx\nA\ny\nB\nsudo z": true, "a 2>&1 | sudo tee x": true, "echo \"$(date) $(sudo x)\"": true, "{ a; sudo b; }": true,
+		"ssh h 'cd /x && sudo y' # it's the replica": false, "echo \"$(date)\" sudo": false, "echo `date` sudo": false,
 		"ls # sudo x": false, "# sudo x; sudo y": false,
 		// Not this login's sudo, or not called at all.
 		"ls": false, "cat /etc/sudoers": false, "sudoedit x": false, "ls sudo.d": false, "echo sudo": false, "command -v sudo && echo yes": false,
@@ -88,11 +91,18 @@ func TestSudoGate(t *testing.T) {
 func TestUsesSudoIsQuick(t *testing.T) {
 	var b strings.Builder
 	for i := range 40000 {
-		fmt.Fprintf(&b, "a <<E%d\n", i)
+		fmt.Fprintf(&b, "a <<E%d \"$(x ${y\n", i)
 	}
 	start := time.Now()
 	UsesSudo(b.String())
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("%s for %d bytes", d, b.Len())
 	}
+}
+
+func FuzzUsesSudo(f *testing.F) {
+	for _, s := range []string{"a \"$(b 'c')\" `d", "cat <<A\nx\nA\n", "${a", "$((1<<4))", `\`, `"\`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) { UsesSudo(s) })
 }

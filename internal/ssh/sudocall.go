@@ -1,0 +1,222 @@
+package ssh
+
+// Does a command call sudo? Asked before the question to the user, and only to
+// find out whether the saved password is needed (runsudo.go): a sudo missed
+// here fails on the host with a hint for the LLM, one too many costs a question.
+
+import (
+	"path"
+	"strings"
+)
+
+// sudoWrappers come before the command itself and turn into it. Not timeout,
+// xargs, find -exec or sh -c: they start sudo as a child of their own, for
+// which the login the app opened does not count.
+var sudoWrappers = map[string]bool{"env": true, "nice": true, "ionice": true, "nohup": true, "stdbuf": true, "exec": true, "command": true, "time": true,
+	"then": true, "do": true, "else": true, "if": true, "elif": true, "while": true, "until": true, "!": true, "{": true}
+
+// UsesSudo reports whether the command calls this login's sudo: where a
+// command name stands, not in an argument or a text.
+func UsesSudo(command string) bool {
+	r := shellReader{text: command, lastLine: map[string]int{}}
+	at := 0
+	for line := range strings.Lines(command) {
+		r.lastLine[strings.TrimSpace(line)] = at
+		at += len(line)
+	}
+	r.read(0, 0)
+	for _, code := range r.code {
+		for _, seg := range splitSegments(code) {
+			if segmentCallsSudo(strings.Fields(seg)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func segmentCallsSudo(words []string) bool {
+	prev := ""
+	for _, tok := range words {
+		name := path.Base(tok)
+		switch {
+		case name == "sudo" && !isEnvAssignment(tok):
+			return true
+		case prev == "command" && (tok == "-v" || tok == "-V"):
+			return false
+		case isEnvAssignment(tok) || sudoWrappers[name]:
+		case prev != "" && (prev[0] == '-' || tok[0] == '-' || tok[0] >= '0' && tok[0] <= '9'):
+			// An option, its value or a number belongs to what stands before it.
+		default:
+			return false
+		}
+		prev = name
+	}
+	return false
+}
+
+// shellReader goes over a command once and collects its code: the command and
+// each substitution in it, without quoted text ("_" stands for it), comments
+// and the lines of a heredoc.
+type shellReader struct {
+	text     string
+	pos      int
+	code     []string
+	heredocs []string       // the end words of those that start after this line
+	lastLine map[string]int // where a line of this text comes last
+}
+
+// maxShellDepth is deeper than any substitution one writes.
+const maxShellDepth = 50
+
+// read collects code up to the unquoted closer (0: the end) and passes it.
+func (r *shellReader) read(closer byte, depth int) {
+	if depth > maxShellDepth {
+		r.pos = len(r.text)
+		return
+	}
+	var out strings.Builder
+	defer func() { r.code = append(r.code, out.String()) }()
+	open, starts := 0, true // parentheses; at the start of a word
+	for r.pos < len(r.text) {
+		c := r.text[r.pos]
+		r.pos++
+		started := starts
+		starts = false
+		switch {
+		case c == closer && open == 0:
+			return
+		case c == '\\':
+			if r.pos < len(r.text) {
+				if e := r.text[r.pos]; e == '\n' {
+					starts = started
+				} else if strings.IndexByte(" \t;&|()#", e) >= 0 {
+					out.WriteByte('_')
+				} else {
+					out.WriteByte(e)
+				}
+				r.pos++
+			}
+		case c == '#' && started:
+			for r.pos < len(r.text) && r.text[r.pos] != '\n' && (closer != '`' || r.text[r.pos] != '`') {
+				r.pos++
+			}
+		case c == '\'':
+			r.skipPast("'")
+			out.WriteByte('_')
+		case c == '"':
+			r.quoted(depth)
+			out.WriteByte('_')
+		case c == '`' || c == '$':
+			if !r.substitution(c, depth) {
+				out.WriteByte(c)
+				continue
+			}
+			out.WriteByte('_')
+		case c == '<' && r.next("<<"): // a here-string
+			r.pos += 2
+			out.WriteByte(' ')
+		case c == '<' && r.next("<"):
+			r.pos++
+			r.heredoc()
+			out.WriteByte(' ')
+		case c == '\n':
+			out.WriteByte(c)
+			starts = true
+			r.skipHeredocs()
+		case c == '&' && r.pos > 1 && r.text[r.pos-2] == '>': // 2>&1
+			out.WriteByte('_')
+		case strings.IndexByte(";&|()", c) >= 0:
+			if c == '(' {
+				open++
+			} else if c == ')' && open > 0 {
+				open--
+			}
+			out.WriteByte(';')
+			starts = true
+		default:
+			out.WriteByte(c)
+			starts = c == ' ' || c == '\t' || c == '\r'
+		}
+	}
+}
+
+func (r *shellReader) next(s string) bool { return strings.HasPrefix(r.text[r.pos:], s) }
+
+func (r *shellReader) skipPast(s string) {
+	if n := strings.Index(r.text[r.pos:], s); n >= 0 {
+		r.pos += n + len(s)
+	} else {
+		r.pos = len(r.text)
+	}
+}
+
+// quoted passes a text in double quotes, collecting its substitutions.
+func (r *shellReader) quoted(depth int) {
+	for r.pos < len(r.text) {
+		c := r.text[r.pos]
+		r.pos++
+		switch c {
+		case '"':
+			return
+		case '\\':
+			r.pos++
+		case '`', '$':
+			r.substitution(c, depth)
+		}
+	}
+	r.pos = len(r.text)
+}
+
+// substitution passes what follows a ` or a $, if it is one.
+func (r *shellReader) substitution(c byte, depth int) bool {
+	switch {
+	case c == '`':
+		r.read('`', depth+1)
+	case r.next("(("):
+		r.skipPast("))")
+	case r.next("("):
+		r.pos++
+		r.read(')', depth+1)
+	case r.next("{"):
+		r.skipPast("}")
+	default:
+		return false
+	}
+	return true
+}
+
+// heredoc notes the end word after a <<.
+func (r *shellReader) heredoc() {
+	if r.next("-") {
+		r.pos++
+	}
+	for r.next(" ") || r.next("\t") {
+		r.pos++
+	}
+	from := r.pos
+	for r.pos < len(r.text) && strings.IndexByte(" \t\r\n;&|<>()", r.text[r.pos]) < 0 {
+		r.pos++
+	}
+	if word := strings.NewReplacer("'", "", `"`, "", `\`, "").Replace(r.text[from:r.pos]); word != "" {
+		r.heredocs = append(r.heredocs, word)
+	}
+}
+
+// skipHeredocs passes the lines of the heredocs that begin here. One whose end
+// line does not come was none (1<<n).
+func (r *shellReader) skipHeredocs() {
+	for _, end := range r.heredocs {
+		if at, ok := r.lastLine[end]; !ok || at < r.pos {
+			continue
+		}
+		for r.pos < len(r.text) {
+			line, _, _ := strings.Cut(r.text[r.pos:], "\n")
+			r.pos = min(r.pos+len(line)+1, len(r.text))
+			if strings.TrimSpace(line) == end {
+				break
+			}
+		}
+	}
+	r.heredocs = nil
+}
