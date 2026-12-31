@@ -58,7 +58,7 @@ func segmentCallsSudo(words []string) bool {
 // shellReader goes over a command once and collects its code: the command and
 // each substitution in it, without quoted text ("_" stands for it), comments
 // and the lines of a heredoc. Not known to it: a case pattern's ) in a $( ), a #
-// in a [[ =~ ]] and backticks in backticks.
+// in a [[ =~ ]], backticks in backticks and a shift in a $(( )).
 type shellReader struct {
 	text     string
 	pos      int
@@ -109,7 +109,7 @@ func (r *shellReader) read(closer byte, depth int) {
 			r.quoted(depth)
 			out.WriteByte('_')
 		case c == '`' || c == '$':
-			if !r.substitution(c, depth) {
+			if !r.substitution(c, depth, false) {
 				out.WriteByte(c)
 				continue
 			}
@@ -164,7 +164,7 @@ func (r *shellReader) quoted(depth int) {
 			r.pos++
 		case '`', '$':
 			if c == '`' || !r.next("'") { // $' is a plain $ in here
-				r.substitution(c, depth)
+				r.substitution(c, depth, true)
 			}
 		}
 	}
@@ -172,7 +172,7 @@ func (r *shellReader) quoted(depth int) {
 }
 
 // substitution passes what follows a ` or a $, if it is one.
-func (r *shellReader) substitution(c byte, depth int) bool {
+func (r *shellReader) substitution(c byte, depth int, inQuotes bool) bool {
 	if depth > maxShellDepth {
 		r.pos = len(r.text)
 		return true
@@ -185,7 +185,9 @@ func (r *shellReader) substitution(c byte, depth int) bool {
 		r.read(')', depth+1)
 	case r.next("{"):
 		r.pos++
-		r.expansion(depth + 1)
+		r.expansion(depth+1, inQuotes)
+	case r.next("$"): // $$, the shell's pid
+		r.pos++
 	case r.next("'"): // $'it\'s'
 		r.pos++
 		for r.pos < len(r.text) && r.text[r.pos] != '\'' {
@@ -202,7 +204,7 @@ func (r *shellReader) substitution(c byte, depth int) bool {
 }
 
 // expansion passes a ${...}, which can hold others and quotes.
-func (r *shellReader) expansion(depth int) {
+func (r *shellReader) expansion(depth int, inQuotes bool) {
 	for depth <= maxShellDepth && r.pos < len(r.text) {
 		c := r.text[r.pos]
 		r.pos++
@@ -211,10 +213,16 @@ func (r *shellReader) expansion(depth int) {
 			return
 		case '\\':
 			r.pos++
+		case '\'':
+			// In double quotes it is a plain character (${x:-it's}) or a
+			// quote (${x#'"'}), depending on what stands before.
+			if !inQuotes || r.next(`"'`) {
+				r.skipPast("'")
+			}
 		case '"':
 			r.quoted(depth)
 		case '`', '$':
-			r.substitution(c, depth)
+			r.substitution(c, depth, inQuotes)
 		}
 	}
 	r.pos = len(r.text)
