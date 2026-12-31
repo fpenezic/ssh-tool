@@ -518,6 +518,48 @@ func TestLlmSudoIsNotImported(t *testing.T) {
 	}
 }
 
+// Overwritten rows keep what the user chose here.
+func TestLlmSudoSurvivesOverwrite(t *testing.T) {
+	db, on, off := openTestDB(t), true, false
+	jump, err := db.CreateConnection(store.NewConnection{Name: "jump", Hostname: "j"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With a jump host the import writes the row twice.
+	set := func(v *bool) store.InheritableSettings {
+		return store.InheritableSettings{LlmSudo: v, JumpHost: &store.JumpHostOverride{Kind: "chain",
+			Chain: &store.JumpHostSpec{Hostname: "j", ConnectionID: &jump.ID}}}
+	}
+	f, err := db.CreateFolder(store.NewFolder{Name: "f", Settings: set(&off)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := db.CreateConnection(store.NewConnection{FolderID: &f.ID, Name: "web-01", Hostname: "h", Overrides: set(&on)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	arc, err := Build(db, nil, nil, Options{}, noSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, cs := set(&on), set(&off)
+	if _, err := db.UpdateFolder(store.UpdateFolder{ID: f.ID, Settings: &fs}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateConnection(store.UpdateConnection{ID: c.ID, Overrides: &cs}); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Apply(db, arc, ImportOptions{Conflict: ConflictOverwrite, LinkExistingCredentials: true}, rejectSecrets)
+	if err != nil || len(sum.FoldersUpdated) != 1 || len(sum.ConnsUpdated) != 2 {
+		t.Fatalf("not overwritten: %+v %v", sum, err)
+	}
+	c, _ = db.GetConnection(c.ID)
+	f, _ = db.GetFolder(f.ID)
+	if cv, fv := c.Overrides.LlmSudo, f.Settings.LlmSudo; cv == nil || *cv || fv == nil || !*fv {
+		t.Errorf("connection %v, folder %v", cv, fv)
+	}
+}
+
 func strptr(s string) *string { return &s }
 
 // Built-in (lucide) named icons + palette colour must travel in the

@@ -622,6 +622,7 @@ func Apply(
 				}
 				if !opts.DryRun {
 					settings, dropped := remapAuthRefInSettings(f.Settings, resolveAuthRef)
+					settings.LlmSudo = existing.Settings.LlmSudo
 					noteDropped(dropped)
 					if _, err := db.UpdateFolder(store.UpdateFolder{
 						ID:       existing.ID,
@@ -768,6 +769,7 @@ func Apply(
 						newFolderID = &t
 					}
 					overrides, droppedC := remapAuthRefInSettings(c.Overrides, resolveAuthRef)
+					overrides.LlmSudo = existing.Overrides.LlmSudo
 					noteDropped(droppedC)
 					protocol := c.Protocol
 					if _, err := db.UpdateConnection(store.UpdateConnection{
@@ -880,6 +882,9 @@ func Apply(
 				continue
 			}
 			settings, _ := remapAuthRefInSettings(f.Settings, resolveAuthRef)
+			if now, err := db.GetFolder(folderIDMap[f.ID]); err == nil {
+				settings.LlmSudo = now.Settings.LlmSudo
+			}
 			missing := remapJumpConnRefs(settings.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("folder %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", f.Name, m))
@@ -894,6 +899,9 @@ func Apply(
 				continue
 			}
 			overrides, _ := remapAuthRefInSettings(c.Overrides, resolveAuthRef)
+			if now, err := db.GetConnection(newID); err == nil {
+				overrides.LlmSudo = now.Overrides.LlmSudo
+			}
 			missing := remapJumpConnRefs(overrides.JumpHost, remapRef)
 			for _, m := range missing {
 				sum.Warnings = append(sum.Warnings, fmt.Sprintf("conn %s: jump host %s is not in the archive or is one of your hosts not linked - hop cleared", c.Name, m))
@@ -1035,7 +1043,7 @@ func remapFolderID(oldID *string, m map[string]string) *string {
 // credential, instead of pointing at a dangling uuid the user then has to
 // hunt down and replace by hand. Dropped ids are appended to dropped.
 func remapAuthRefInSettings(s store.InheritableSettings, resolve func(id string) (string, bool)) (store.InheritableSettings, []string) {
-	s.LlmSudo = nil // whoever wrote the file does not decide this
+	s.LlmSudo = nil // whoever wrote the file does not decide this; an overwritten row keeps its own
 	var dropped []string
 	out := s
 	if out.AuthRef != nil {

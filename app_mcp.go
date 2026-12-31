@@ -1006,6 +1006,10 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 				return "", fmt.Errorf("nothing was run: %w", err)
 			}
 			note.SudoPassword = asks
+			// The server may have taken its time.
+			if lvl = a.grantLevel(sessionID); !canRun(lvl) {
+				return "", errAccessTaken
+			}
 		}
 		ask := note.SudoPassword && !a.sudoRemembered(sessionID)
 		// Under YOLO a non-read-only command auto-runs UNLESS it is catastrophic
@@ -1046,7 +1050,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	var err error
 	gaveSudo := false
 	if note.SudoPassword {
-		out, gaveSudo, err = a.runWithSudo(ctx, sessionID, client, command)
+		out, gaveSudo, err = a.runWithSudo(ctx, sessionID, client, command, gate == "approved")
 	} else {
 		out, err = sshlayer.RunCapture(ctx, client, command)
 	}
@@ -1065,7 +1069,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("run: %w", err)
 	}
-	out += sudoAdvice(command, out, note.SudoPassword, gaveSudo)
+	out += a.sudoAdvice(sessionID, command, out, gaveSudo)
 	if err != nil {
 		return out + fmt.Sprintf("\n[the command did not end well: %v]", err), nil
 	}

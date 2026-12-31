@@ -271,19 +271,26 @@ func (a *App) tmuxName(connectionID, name string) (string, error) {
 // connection's PasswordVaultKey, an inventory host's password saved at the
 // prompt), which the resolver does not see; "" when there is none.
 func (a *App) savedLoginPassword(connectionID string) string {
-	acct := ""
+	if acct := a.savedLoginAccount(connectionID); acct != "" {
+		if p, ok, _ := a.vault.Get(acct); ok {
+			return p
+		}
+	}
+	return ""
+}
+
+// savedLoginAccount is the vault account of that password, "" when none is
+// saved. With a locked vault an inventory host counts as having one.
+func (a *App) savedLoginAccount(connectionID string) string {
 	if entryID, ok := strings.CutPrefix(connectionID, "dyn:"); ok {
 		if e, err := a.db.GetDynamicEntry(entryID); err == nil && e != nil && e.ExternalID != "" {
-			acct = creds.DynPasswordAccount(e.FolderID, e.ExternalID)
+			acct := creds.DynPasswordAccount(e.FolderID, e.ExternalID)
+			if a.vault.HasStored(acct) != "no" {
+				return acct
+			}
 		}
 	} else if conn, err := a.db.GetConnection(connectionID); err == nil && conn.PasswordVaultKey != nil {
-		acct = *conn.PasswordVaultKey
-	}
-	if acct == "" {
-		return ""
-	}
-	if p, ok, _ := a.vault.Get(acct); ok {
-		return p
+		return *conn.PasswordVaultKey
 	}
 	return ""
 }

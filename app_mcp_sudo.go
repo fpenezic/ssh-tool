@@ -57,12 +57,12 @@ func (a *App) sudoRemembered(sessionID string) bool {
 	return a.mcp.sudoOK[sessionID]
 }
 
-// rememberSudo holds for as long as the session is shared: a reconnect is
+// rememberSudo holds for as long as the session is auto-run: a reconnect is
 // another session, and asks again.
 func (a *App) rememberSudo(sessionID string) {
 	a.mcp.mu.Lock()
 	defer a.mcp.mu.Unlock()
-	if a.mcp.grants[sessionID] != mcpGrantNone {
+	if a.mcp.grants[sessionID] == mcpGrantReadRunYolo {
 		a.mcp.sudoOK[sessionID] = true
 	}
 }
@@ -74,57 +74,67 @@ func (a *App) forgetSudo(sessionID string) {
 }
 
 // llmSudoPassword is what the login's sudo asks for: the Become password when
-// one is chosen for sudo, else the connection's own. "" when none is saved.
+// one is chosen for sudo, else the one saved for the connection, else its
+// credential's. "" when there is none.
 func (a *App) llmSudoPassword(ctx context.Context, sessionID string) (string, error) {
 	s := a.sessionSettings(sessionID)
-	if s == nil || !s.LlmSudo {
-		return "", errors.New("the connection's settings changed meanwhile; the command was not run")
+	if s == nil {
+		return "", errSudoChanged
 	}
+	a.metaMu.Lock()
+	id := a.sessionMeta[sessionID].connectionID
+	a.metaMu.Unlock()
+	ref := s.AuthRef
 	if s.BecomeMethod == "sudo" && s.BecomeAuthRef != nil {
-		if p, err := a.credentialPassword(askedNow(ctx), *s.BecomeAuthRef); err == nil && p != "" {
+		ref = s.BecomeAuthRef
+	} else if a.savedLoginAccount(id) != "" {
+		if p := a.savedLoginPassword(id); p != "" {
 			return p, nil
 		}
 		return "", errSudoPasswordKept
+	} else if ref == nil {
+		return "", nil
+	} else if c, err := a.db.GetCredential(*ref); err == nil && c.Kind != store.CredPassword {
+		return "", nil // a key
 	}
-	if p := a.resolveSudoCandidate(sessionID); p != "" {
+	if p, err := a.credentialPassword(askedNow(ctx), *ref); err == nil && p != "" {
 		return p, nil
 	}
-	if a.savesPassword(sessionID, s) {
-		return "", errSudoPasswordKept
-	}
-	return "", nil
+	return "", errSudoPasswordKept
 }
+
+// sudoStillAllowed looks again at everything the user may have changed while
+// the server, the vault or a password manager was waited for.
+func (a *App) sudoStillAllowed(sessionID string, approved bool) error {
+	if !a.llmSudoOn(sessionID) {
+		return errSudoChanged
+	}
+	lvl := a.grantLevel(sessionID)
+	if !canRun(lvl) {
+		return errAccessTaken
+	}
+	if !approved && (lvl != mcpGrantReadRunYolo || !a.sudoRemembered(sessionID)) {
+		return errors.New("the user wants to be asked again; nothing was run. Call it again to ask")
+	}
+	return nil
+}
+
+var errSudoChanged = errors.New("the connection's settings changed meanwhile; the command was not run")
 
 // errSudoPasswordKept: there is a password, but it could not be read (the vault
 // or its store is locked, or the user cancelled). No detail for the LLM: the
 // error can name the store.
 var errSudoPasswordKept = errors.New("the password saved for sudo could not be read; the command was not run")
 
-// savesPassword reports whether the connection names a password of its own or a
-// password credential, readable or not.
-func (a *App) savesPassword(sessionID string, s *store.ResolvedSettings) bool {
-	a.metaMu.Lock()
-	id := a.sessionMeta[sessionID].connectionID
-	a.metaMu.Unlock()
-	if c, err := a.db.GetConnection(id); err == nil && c.PasswordVaultKey != nil {
-		return true
-	}
-	if s.AuthRef == nil {
-		return false
-	}
-	c, err := a.db.GetCredential(*s.AuthRef)
-	return err != nil || c.Kind == store.CredPassword
-}
-
 // runWithSudo runs command with sudo opened by the saved password; gave says
-// that the password was handed over.
-func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Client, command string) (out string, gave bool, err error) {
+// that the password was handed over. approved: the user said yes to this very
+// command, not to the session.
+func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Client, command string, approved bool) (out string, gave bool, err error) {
 	pw, err := a.llmSudoPassword(ctx, sessionID)
 	if err != nil {
 		return "", false, err
 	}
-	// The vault or a password manager may have asked the user to unlock it.
-	if err := a.mcpStillAllowed(sessionID); err != nil {
+	if err := a.sudoStillAllowed(sessionID, approved); err != nil {
 		return "", false, err
 	}
 	if pw == "" {
@@ -141,14 +151,14 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 }
 
 // sudoAdvice tells the LLM what to do about a sudo that found nobody to ask.
-func sudoAdvice(command, out string, on, gave bool) string {
+func (a *App) sudoAdvice(sessionID, command, out string, gave bool) string {
 	switch {
-	case !sshlayer.UsesSudo(command) || !sshlayer.SudoNoTicket(out):
+	case !sshlayer.SudoNoTicket(out) || sshlayer.IsReadOnly(command, nil): // a log may say so too
 		return ""
-	case gave:
+	case gave || a.llmSudoOn(sessionID) && !sshlayer.UsesSudo(command):
 		return "\n[ssh-tool: part of the command called sudo from a subshell or a script, where sudo asks again. " +
 			"Put all of it into one call: sudo sh -c '...'. What came before may already have run.]"
-	case on:
+	case a.llmSudoOn(sessionID):
 		return "\n[ssh-tool: sudo asks for a password on this host and the app has none saved for this connection. " +
 			"The user can save one, or you put the command at their prompt with type_into_terminal.]"
 	}

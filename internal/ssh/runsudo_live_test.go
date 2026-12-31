@@ -81,6 +81,7 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer context.AfterFunc(ctx, func() { sess.Close() })()
 			sess.Stdin = strings.NewReader(pw + "\necho ran; echo r")
 			cut, err := sess.CombinedOutput(sudoScript("n0"))
 			if err == nil || !strings.Contains(string(cut), "n0-in") || !strings.Contains(string(cut), "did not arrive whole") || strings.Contains(string(cut), "ran\n") {

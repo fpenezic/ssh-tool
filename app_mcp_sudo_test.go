@@ -35,7 +35,7 @@ func sudoHost(t *testing.T, password string, tries *atomic.Int32) (int, gossh.Pu
 	t.Cleanup(func() { ln.Close() })
 	asks := regexp.MustCompile(`-S -p (\S+)-ask -v`)
 	run := func(ch gossh.Channel, cmd string) uint32 {
-		if strings.Contains(cmd, "sudo -k -n true") || strings.Contains(cmd, "&& sudo -k") {
+		if strings.Contains(cmd, "sudo -k -n true") || cmd == "sudo -k" {
 			return 1
 		}
 		m := asks.FindStringSubmatch(cmd)
@@ -204,6 +204,8 @@ func TestMcpRunSudo(t *testing.T) {
 	want("catastrophic all the same", true, "denied", 3, out, asked, err)
 	out, asked, err = run("id -un > /tmp/x", mcpDecisionDeny)
 	want("no sudo, no password", false, "", 3, out, asked, err)
+	out, asked, err = run("./deploy.sh", mcpDecisionDeny)
+	want("sudo in a script", false, "sudo sh -c", 3, out, asked, err)
 
 	// Elsewhere every command is asked about, remembered or not, and the
 	// answer for a session is not one of them.
@@ -231,6 +233,22 @@ func TestMcpRunSudo(t *testing.T) {
 	password("dummy-A")
 	out, asked, err = run("sudo id", mcpDecisionRunSession)
 	want("asks after a refusal", true, "as root", 7, out, asked, err)
+
+	// Taken back while the server or a password manager was waited for.
+	if err := a.sudoStillAllowed(sid, false); err != nil {
+		t.Error(err)
+	}
+	share("read-run")
+	a.rememberSudo(sid) // ticked after auto-run went
+	if a.sudoRemembered(sid) || a.sudoStillAllowed(sid, false) == nil || a.sudoStillAllowed(sid, true) != nil {
+		t.Error("auto-run taken back does not count")
+	}
+	set(&off)
+	if a.sudoStillAllowed(sid, true) == nil {
+		t.Error("the switch does not count")
+	}
+	set(&on)
+	share("read-run-yolo")
 
 	// Off and on again is a new start.
 	set(&off)
