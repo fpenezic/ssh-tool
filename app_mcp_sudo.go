@@ -27,7 +27,11 @@ func (a *App) sessionSettings(sessionID string) *store.ResolvedSettings {
 		return nil
 	}
 	s, err := a.resolveAnyConnection(meta.connectionID)
-	if err != nil || !sameLogin(meta.endpoint, sessionEndpoint(s)) {
+	if err != nil {
+		return nil
+	}
+	a.fillUsername(s)
+	if !sameLogin(meta.endpoint, sessionEndpoint(s)) {
 		return nil
 	}
 	return s
@@ -60,6 +64,9 @@ func (a *App) sudoRemembered(sessionID string) bool {
 // rememberSudo holds for as long as the session is auto-run: a reconnect is
 // another session, and asks again.
 func (a *App) rememberSudo(sessionID string) {
+	if !a.llmSudoOn(sessionID) {
+		return
+	}
 	a.mcp.mu.Lock()
 	defer a.mcp.mu.Unlock()
 	if a.mcp.grants[sessionID] == mcpGrantReadRunYolo {
@@ -73,40 +80,66 @@ func (a *App) forgetSudo(sessionID string) {
 	delete(a.mcp.sudoOK, sessionID)
 }
 
-// llmSudoPassword is what the login's sudo asks for: the Become password when
-// one is chosen for sudo, else the one saved for the connection, else its
-// credential's. "" when there is none.
-func (a *App) llmSudoPassword(ctx context.Context, sessionID string) (string, error) {
+// sudoSource is where the password for the login's sudo is saved: the
+// credential ref (the Become password when one is chosen for sudo), or with
+// own the connection itself. Neither: none is saved, or, with no user set, it
+// is not known whose it is.
+func (a *App) sudoSource(sessionID string, s *store.ResolvedSettings) (connID string, own bool, ref *string) {
+	a.metaMu.Lock()
+	id := a.sessionMeta[sessionID].connectionID
+	a.metaMu.Unlock()
+	switch {
+	case s.BecomeMethod == "sudo" && s.BecomeAuthRef != nil:
+		return id, false, s.BecomeAuthRef
+	case s.Username == nil || *s.Username == "":
+		return id, false, nil
+	case a.savedLoginAccount(id) != "":
+		return id, true, nil
+	case s.AuthRef == nil:
+		return id, false, nil
+	}
+	if c, err := a.db.GetCredential(*s.AuthRef); err == nil && c.Kind != store.CredPassword {
+		return id, false, nil // a key
+	}
+	return id, false, s.AuthRef
+}
+
+// savesSudoPassword reports whether the switch is on and there is a password
+// for it, readable or not. It unlocks nothing.
+func (a *App) savesSudoPassword(sessionID string) bool {
+	s := a.sessionSettings(sessionID)
+	if s == nil || !s.LlmSudo {
+		return false
+	}
+	_, own, ref := a.sudoSource(sessionID, s)
+	return own || ref != nil
+}
+
+// llmSudoPassword is what the login's sudo asks for, "" when none is saved.
+func (a *App) llmSudoPassword(ctx context.Context, sessionID string) (p string, err error) {
 	s := a.sessionSettings(sessionID)
 	if s == nil {
 		return "", errSudoChanged
 	}
-	a.metaMu.Lock()
-	id := a.sessionMeta[sessionID].connectionID
-	a.metaMu.Unlock()
-	ref := s.AuthRef
-	if s.BecomeMethod == "sudo" && s.BecomeAuthRef != nil {
-		ref = s.BecomeAuthRef
-	} else if a.savedLoginAccount(id) != "" {
-		if p := a.savedLoginPassword(id); p != "" {
-			return p, nil
-		}
-		return "", errSudoPasswordKept
-	} else if ref == nil {
+	switch id, own, ref := a.sudoSource(sessionID, s); {
+	case own:
+		p = a.savedLoginPassword(id)
+	case ref != nil:
+		p, err = a.credentialPassword(askedNow(ctx), *ref)
+	default:
 		return "", nil
-	} else if c, err := a.db.GetCredential(*ref); err == nil && c.Kind != store.CredPassword {
-		return "", nil // a key
 	}
-	if p, err := a.credentialPassword(askedNow(ctx), *ref); err == nil && p != "" {
-		return p, nil
+	if err != nil || p == "" {
+		return "", errSudoPasswordKept
 	}
-	return "", errSudoPasswordKept
+	return p, nil
 }
 
 // sudoStillAllowed looks again at everything the user may have changed while
 // the server, the vault or a password manager was waited for.
 func (a *App) sudoStillAllowed(sessionID string, approved bool) error {
 	if !a.llmSudoOn(sessionID) {
+		a.forgetSudo(sessionID)
 		return errSudoChanged
 	}
 	lvl := a.grantLevel(sessionID)
@@ -134,20 +167,29 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 	if err != nil {
 		return "", false, err
 	}
-	if err := a.sudoStillAllowed(sessionID, approved); err != nil {
-		return "", false, err
+	turn := func() error {
+		err := a.sudoStillAllowed(sessionID, approved)
+		gave = err == nil && pw != ""
+		return err
 	}
 	if pw == "" {
-		// This very command may be one that sudo lets the login run without.
+		// Taken off meanwhile. This very command may be one that sudo lets the
+		// login run without.
+		if err := turn(); err != nil {
+			return "", false, err
+		}
 		out, err = sshlayer.RunCapture(ctx, client, command)
 		return out, false, err
 	}
-	out, err = sshlayer.RunCaptureSudo(ctx, client, command, pw)
-	if errors.Is(err, sshlayer.ErrSudoRefused) {
+	a.metaMu.Lock()
+	login := endpointLogin(a.sessionMeta[sessionID].endpoint)
+	a.metaMu.Unlock()
+	out, err = sshlayer.RunCaptureSudo(ctx, client, command, sshlayer.SudoUse{
+		Password: pw, Login: login, Turn: turn,
 		// Each try counts against the account: the next one is the user's call.
-		a.forgetSudo(sessionID)
-	}
-	return out, true, err
+		Refused: func() { a.forgetSudo(sessionID) },
+	})
+	return out, gave, err
 }
 
 // sudoAdvice tells the LLM what to do about a sudo that found nobody to ask.

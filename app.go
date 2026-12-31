@@ -10310,6 +10310,7 @@ func (a *App) savedEndpoint(sessionID string) string {
 	if err != nil {
 		return ""
 	}
+	a.fillUsername(s)
 	return sessionEndpoint(s)
 }
 

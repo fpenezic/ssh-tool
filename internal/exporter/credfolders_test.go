@@ -817,7 +817,7 @@ func TestOtherCredentialRolesRoundTrip(t *testing.T) {
 		return &c.ID
 	}
 	roles := func(p string) store.InheritableSettings {
-		return store.InheritableSettings{AuthRef: cred(p + "login"), OTPRef: cred(p + "otp"), KafkaCredentialRef: cred(p + "kafka"),
+		return store.InheritableSettings{AuthRef: cred(p + "login"), OTPRef: cred(p + "otp"), BecomeAuthRef: cred(p + "become"), KafkaCredentialRef: cred(p + "kafka"),
 			DbCredentialRef: cred(p + "db"), DbTargets: []store.DbTarget{{Name: "one", CredentialRef: cred(p + "target")}}}
 	}
 	cred("unused")
@@ -832,8 +832,8 @@ func TestOtherCredentialRolesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(arc.Credentials) != 10 {
-		t.Errorf("%d credentials in the archive, want 10", len(arc.Credentials))
+	if len(arc.Credentials) != 12 {
+		t.Errorf("%d credentials in the archive, want 12", len(arc.Credentials))
 	}
 	dst := openTestDB(t)
 	if _, err := Apply(dst, arc, ImportOptions{}, rejectSecrets); err != nil {
@@ -841,11 +841,11 @@ func TestOtherCredentialRolesRoundTrip(t *testing.T) {
 	}
 	check := func(p string, s store.InheritableSettings) {
 		t.Helper()
-		got := map[string]*string{"login": s.AuthRef, "otp": s.OTPRef, "kafka": s.KafkaCredentialRef, "db": s.DbCredentialRef}
+		got := map[string]*string{"login": s.AuthRef, "otp": s.OTPRef, "become": s.BecomeAuthRef, "kafka": s.KafkaCredentialRef, "db": s.DbCredentialRef}
 		if len(s.DbTargets) == 1 {
 			got["target"] = s.DbTargets[0].CredentialRef
 		}
-		for _, role := range []string{"login", "otp", "kafka", "db", "target"} {
+		for _, role := range []string{"login", "otp", "become", "kafka", "db", "target"} {
 			if got[role] == nil {
 				t.Errorf("%s%s: no credential", p, role)
 			} else if c, err := dst.GetCredential(*got[role]); err != nil || c.Name != p+role {

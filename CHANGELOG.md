@@ -17,6 +17,12 @@ An LLM you share a session with can now run commands with sudo where sudo asks f
 - On an auto-run (YOLO) session a sudo command that needs the password asks too. **Remember for this session** stops the question until the session disconnects.
 - A sudo command that fails because nobody can type the password now tells the LLM why and what you can turn on, instead of only failing.
 
+### Fixes
+
+- The password saved at an inventory host's login prompt is used for sudo too, for a packet capture or a log.
+- A saved sudo password goes only to the user it was saved for, not to a session opened with another user.
+- Export and import carry the credential picked under **Become password**. Without **Link to existing credentials** an import does not point it at one of yours.
+
 ## [1.8.5] - Safer deletes, live production marks and values for saved commands
 
 Safer where a slip hurts: the mark for production reaches tabs that are open, a delete says what and where, and a saved command asks for its values.

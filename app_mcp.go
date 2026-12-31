@@ -1000,7 +1000,7 @@ func (a *App) mcpRun(ctx context.Context, sessionID, command, explanation string
 	}
 	if !sshlayer.IsReadOnly(command, a.mcpReadOnlyExtra()) {
 		note.Risks = sshlayer.ShellRisks(command)
-		if sshlayer.UsesSudo(command) && a.llmSudoOn(sessionID) {
+		if sshlayer.UsesSudo(command) && a.savesSudoPassword(sessionID) {
 			asks, err := sshlayer.SudoAsks(ctx, client)
 			if err != nil {
 				return "", fmt.Errorf("nothing was run: %w", err)

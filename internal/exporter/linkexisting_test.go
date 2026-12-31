@@ -135,7 +135,7 @@ func TestImportOtherCredentialRefsNotLinked(t *testing.T) {
 	}
 	id := pw.ID
 	arc, err := Decode(`{"schema_version":1,"connections":[{"id":"cx","name":"k","hostname":"h.example.com","overrides":{
-"otp_ref":"` + id + `","kafka_credential_ref":"` + id + `","db_credential_ref":"` + id + `",
+"otp_ref":"` + id + `","become_auth_ref":"` + id + `","kafka_credential_ref":"` + id + `","db_credential_ref":"` + id + `",
 "db_targets":[{"id":"t1","name":"prod","credential_ref":"` + id + `"}]}}]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestImportOtherCredentialRefsNotLinked(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := onlyConn(t, db, "k").Overrides
-	if o.OTPRef != nil || o.KafkaCredentialRef != nil || o.DbCredentialRef != nil {
+	if o.OTPRef != nil || o.BecomeAuthRef != nil || o.KafkaCredentialRef != nil || o.DbCredentialRef != nil {
 		t.Fatalf("refs kept: otp=%v kafka=%v db=%v", o.OTPRef, o.KafkaCredentialRef, o.DbCredentialRef)
 	}
 	if len(o.DbTargets) != 1 || o.DbTargets[0].CredentialRef != nil {

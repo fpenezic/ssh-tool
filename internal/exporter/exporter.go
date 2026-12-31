@@ -445,7 +445,7 @@ func Build(
 		referenced := map[string]bool{}
 		collectAuthRef := func(s store.InheritableSettings) {
 			// Every reference the importer remaps (remapAuthRefInSettings).
-			refs := []*string{s.AuthRef, s.OTPRef, s.KafkaCredentialRef, s.DbCredentialRef}
+			refs := []*string{s.AuthRef, s.OTPRef, s.BecomeAuthRef, s.KafkaCredentialRef, s.DbCredentialRef}
 			for _, t := range s.DbTargets {
 				refs = append(refs, t.CredentialRef)
 			}

@@ -596,12 +596,7 @@ func (a *App) openSessionOf(connectionID string) *sshlayer.Session {
 func (a *App) openSessionLogin(connectionID string) (*sshlayer.Session, string) {
 	want := ""
 	if s, err := a.resolveAnyConnection(connectionID); err == nil {
-		// The same username fill as the connect path.
-		if s.Username == nil && s.AuthRef != nil {
-			if cred, e := a.db.GetCredential(*s.AuthRef); e == nil && cred.DefaultUsername != nil {
-				s.Username = cred.DefaultUsername
-			}
-		}
+		a.fillUsername(s)
 		want = sessionEndpoint(s)
 	}
 	a.metaMu.Lock()
@@ -629,6 +624,16 @@ func (a *App) openSessionLogin(connectionID string) (*sshlayer.Session, string) 
 		}
 	}
 	return nil, ""
+}
+
+// fillUsername gives s the credential's user when it has none, as the connect
+// path does.
+func (a *App) fillUsername(s *store.ResolvedSettings) {
+	if s.Username == nil && s.AuthRef != nil {
+		if cred, err := a.db.GetCredential(*s.AuthRef); err == nil && cred.DefaultUsername != nil {
+			s.Username = cred.DefaultUsername
+		}
+	}
 }
 
 // sessionEndpoint is the login a session was opened with: user, host, port,
