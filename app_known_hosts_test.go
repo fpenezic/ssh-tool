@@ -105,3 +105,19 @@ func TestRunCommandCutOffByQuitIsAudited(t *testing.T) {
 		t.Errorf("%+v", evs)
 	}
 }
+
+func TestRunCommandAuditNamesTheCredentialsUser(t *testing.T) {
+	a := newAuditTestApp(t)
+	ops, none := "ops", ""
+	cred, err := a.db.CreateCredential(store.NewCredential{Name: "k", Kind: "password", DefaultUsername: &ops})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := []sshlayer.BatchHostInput{{ConnectionID: "c1", Settings: &store.ResolvedSettings{Username: &none, AuthRef: &cred.ID}}}
+	a.auditBatch(hosts, "echo "+strings.Repeat("\u754c", 400), nil)
+	hosts[0].Done(sshlayer.BatchHostResult{State: "ok"})
+	m := lastAudit(t, a).Metadata
+	if m["user"] != "ops" || strings.Contains(m["command"], "\ufffd") || len([]rune(m["command"])) != 303 {
+		t.Errorf("%+v", m)
+	}
+}

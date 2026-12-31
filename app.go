@@ -10625,8 +10625,17 @@ func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secret
 		if h.Settings.Port != 0 {
 			meta["port"] = strconv.Itoa(int(h.Settings.Port))
 		}
+		user := ""
 		if h.Settings.Username != nil {
-			meta["user"] = *h.Settings.Username
+			user = *h.Settings.Username
+		}
+		if user == "" && h.Settings.AuthRef != nil { // as the login does
+			if cred, err := a.db.GetCredential(*h.Settings.AuthRef); err == nil && cred.DefaultUsername != nil {
+				user = *cred.DefaultUsername
+			}
+		}
+		if user != "" {
+			meta["user"] = user
 		}
 		var once sync.Once
 		id := uuid.NewString()

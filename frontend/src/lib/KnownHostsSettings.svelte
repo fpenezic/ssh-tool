@@ -16,7 +16,9 @@
   let busy = $state(false);
   let error = $state("");
 
-  const users = $derived(usersByHost(tree.everyConnection(), tree.dynamicEntries, tree.everyFolder()));
+  // The hosts of a deleted inventory stay in dynamicEntries until a reload.
+  const present = $derived(Object.fromEntries(Object.entries(tree.dynamicEntries).filter(([id]) => id in tree.dynamicFolders)));
+  const users = $derived(usersByHost(tree.everyConnection(), present, tree.everyFolder()));
   const shown = $derived(filterHosts(hosts ?? [], users, filter));
 
   const placed = (u: { id: string; name: string }) => {

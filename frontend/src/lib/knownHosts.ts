@@ -28,7 +28,7 @@ export function usersByHost(conns: readonly Conn[], inventory: Record<string, { 
   const hops = (id: string, name: string, s?: Jump) => {
     let h = s?.jump_host?.chain;
     for (let i = 0; h && i < 100; i++, h = h.via) {
-      if (!h.connection_id) add(h.hostname ?? "", { id, name: `${name} (jump host)`, port: h.port });
+      if (!h.connection_id) add(h.hostname ?? "", { id, name: `${name} (jump host)`, port: h.port ?? 22 });
     }
   };
   for (const f of folders) hops(f.id, f.name, f.settings);
