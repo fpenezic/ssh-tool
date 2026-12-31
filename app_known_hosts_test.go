@@ -81,10 +81,27 @@ func TestRunCommandIsAudited(t *testing.T) {
 func TestRunCommandAuditSaysWhyItFailed(t *testing.T) {
 	a := newAuditTestApp(t)
 	hosts := []sshlayer.BatchHostInput{{ConnectionID: "c1", Settings: &store.ResolvedSettings{}}}
-	a.auditBatch(hosts, "uptime", nil)
-	hosts[0].Done(sshlayer.BatchHostResult{State: "error", Error: "command timed out"})
+	a.auditBatch(hosts, "uptime", []string{"hunter2"})
+	hosts[0].Done(sshlayer.BatchHostResult{State: "error", Error: "no hunter2 here"})
 	m := lastAudit(t, a).Metadata
-	if _, exit := m["exit"]; exit || m["error"] != "command timed out" {
+	if _, exit := m["exit"]; exit || m["error"] != "no *** here" {
 		t.Errorf("%+v", m)
+	}
+}
+
+func TestRunCommandCutOffByQuitIsAudited(t *testing.T) {
+	a := newAuditTestApp(t)
+	set := &store.ResolvedSettings{}
+	hosts := []sshlayer.BatchHostInput{{ConnectionID: "done", Settings: set}, {ConnectionID: "running", Settings: set}, {ConnectionID: "disabled", Settings: set, Refused: "disabled"}}
+	a.auditBatch(hosts, "reboot", nil)
+	hosts[0].Done(sshlayer.BatchHostResult{State: "ok"})
+	a.auditBatchOnQuit()
+	hosts[1].Done(sshlayer.BatchHostResult{State: "ok"}) // too late, one row is enough
+	evs, err := a.db.ListAudit(store.AuditFilter{})
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("%+v %v", evs, err)
+	}
+	if evs[0].Target != "running" || evs[0].Metadata["error"] == "" || evs[1].Target != "done" {
+		t.Errorf("%+v", evs)
 	}
 }

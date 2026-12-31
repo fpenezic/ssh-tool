@@ -34,3 +34,15 @@ test("the filter finds an address, a connection's name and a fingerprint", () =>
   expect(filterHosts(all, users, "sha256:bbb")).toEqual([all[1]]);
   expect(filterHosts(all, users, "nothing")).toEqual([]);
 });
+
+test("a jump host typed as an address is used by what goes through it", () => {
+  const u = usersByHost(
+    [{ id: "1", name: "app", hostname: "app.example.com", overrides: { jump_host: { chain: { hostname: "edge.example.com", port: 2222, via: { hostname: "inner.example.com" } } } } }],
+    {},
+    [{ id: "f", name: "Customer", settings: { jump_host: { chain: { connection_id: "9", hostname: "saved.example.com", via: { hostname: "edge.example.com" } } } } }],
+  );
+  const at = (host: string, port = 22) => usersOf(u, key(host, port)).map((x) => x.name);
+  expect(at("edge.example.com", 2222)).toEqual(["Customer (jump host)", "app (jump host)"]);
+  expect(at("inner.example.com")).toEqual(["app (jump host)"]);
+  expect(at("saved.example.com")).toEqual([]);
+});

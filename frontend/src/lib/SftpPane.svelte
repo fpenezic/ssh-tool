@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { folderOf } from "./askOpen";
-  import { sessions } from "./stores.svelte";
+  import { folderOf, openTarget } from "./askOpen";
+  import { sessions, tree } from "./stores.svelte";
   import { deleteQuestion } from "./sftpDelete";
   import { onMount, onDestroy, untrack } from "svelte";
   import { errMsg } from "./connectErrors";
@@ -606,8 +606,9 @@
     try {
       const all = (await api.sshActiveSessions()) ?? [];
       const nameOf = (id: string) => all.find((s) => s.session_id === id)?.name ?? "";
-      const id = await startCopy(d.sessionId, d.items, sessionId, dir, nameOf(sessionId) || "this server",
-        folderOf(all.find((s) => s.session_id === sessionId)?.connection_id ?? ""));
+      const to = all.find((s) => s.session_id === sessionId)?.connection_id ?? "";
+      if (to.startsWith("dyn:") && !openTarget(to)) await tree.loadInventories();
+      const id = await startCopy(d.sessionId, d.items, sessionId, dir, nameOf(sessionId) || "this server", folderOf(to));
       const from = nameOf(d.sessionId);
       if (id) watchTransfer(id, "copy", itemsLabel(d.items) + (from ? ` from ${from}` : ""));
     } catch (e: any) { error = errMsg(e); }

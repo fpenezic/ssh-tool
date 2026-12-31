@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -566,4 +568,44 @@ func TestJumpPoolStopAllDoesNotHang(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second || atomic.LoadInt32(cleaned) != 1 {
 		t.Errorf("took %v, closed %d", d, atomic.LoadInt32(cleaned))
 	}
+}
+
+// The accepted key of a bastion is forgotten: the next connect goes through a
+// new one, which asks. Other hosts and ports keep theirs.
+func TestJumpPoolRetiresAHostWhoseKeyIsForgotten(t *testing.T) {
+	p, built, _ := newTestPool()
+	get := func(want int32) {
+		t.Helper()
+		if _, _, _, err := p.acquire(context.Background(), jumpSettings("bastion", "10.0.0.1"), sshlayer.JumpPrefixDeps{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := atomic.LoadInt32(built); n != want {
+			t.Fatalf("built %d, want %d", n, want)
+		}
+	}
+	port := 0
+	for _, prt := range []int{22, 0} {
+		if strings.Contains(sshlayer.JumpPrefixKey(jumpSettings("bastion", "10.0.0.1")), fmt.Sprintf("bastion:%d|", prt)) {
+			port = prt
+		}
+	}
+	get(1)
+	p.retireHost("astion", port)
+	p.retireHost("bastion", port+1)
+	get(1)
+	p.retireHost("bastion", port)
+	get(2)
+
+	// While it signs in: the connect that built it keeps it.
+	p.retireHost("bastion", port)
+	build := p.build
+	p.build = func(ctx context.Context, s *store.ResolvedSettings, deps sshlayer.JumpPrefixDeps) (*ssh.Client, func(), string, error) {
+		if atomic.LoadInt32(built) == 2 {
+			p.retireHost("bastion", port)
+		}
+		return build(ctx, s, deps)
+	}
+	get(3)
+	get(4)
+	get(4)
 }

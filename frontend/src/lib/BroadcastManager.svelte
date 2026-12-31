@@ -5,7 +5,8 @@
   // other windows too - broadcast crosses window boundaries.
 
   import { broadcast } from "./broadcast.svelte";
-  import { sessions } from "./stores.svelte";
+  import { untrack } from "svelte";
+  import { sessions, tree } from "./stores.svelte";
   import { api } from "./api";
   import { folderOf } from "./askOpen";
   import { IconBroadcast, IconX } from "./iconMap";
@@ -24,6 +25,10 @@
   // Focus moves in, so that Esc closes it and keys do not go to the terminal.
   let modalEl = $state<HTMLDivElement | null>(null);
   $effect(() => modalEl?.focus());
+  // For the folders of inventory hosts.
+  $effect(() => {
+    if (open && allLiveSessions.some((s) => s.connectionId.startsWith("dyn:") && !s.folder)) untrack(() => void tree.loadInventories());
+  });
 
   // Hand keyboard focus back to the active terminal on close, so typing
   // resumes without a manual click (matches SnippetPalette / the status
@@ -33,7 +38,7 @@
     focusActivePane();
   }
 
-  type LiveSession = { session_id: string; name: string; kind: string | undefined; folder: string; hostname: string };
+  type LiveSession = { session_id: string; name: string; kind: string | undefined; connectionId: string; folder: string; hostname: string };
 
   // Pull from the per-window sessions store directly so local PTYs
   // show up alongside SSH sessions. The previous version called
@@ -51,6 +56,7 @@
         session_id: t.sessionId,
         name: t.name || t.hostname || t.sessionId,
         kind: t.kind,
+        connectionId: t.connectionId ?? "",
         folder: folderOf(t.connectionId),
         hostname: t.hostname,
       }))
