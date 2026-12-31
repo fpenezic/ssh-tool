@@ -100,13 +100,15 @@
 
   async function del() {
     if (!detail) return;
-    if (!(await confirmKafkaDestructive("Delete group", detail.name, clusterId,
-      `Delete consumer group "${detail.name}" and its committed offsets?`))) return;
+    // The one in the question: another can be picked while it is asked.
+    const name = detail.name;
+    if (!(await confirmKafkaDestructive("Delete group", name, clusterId,
+      `Delete consumer group "${name}" and its committed offsets?`))) return;
     busy = true;
     try {
-      await api.kafkaDeleteGroup(clusterId, detail.name);
-      toast.ok(`Deleted group ${detail.name}`);
-      selected = null;
+      await api.kafkaDeleteGroup(clusterId, name);
+      toast.ok(`Deleted group ${name}`);
+      if (selected === name) selected = null;
       await load();
     } catch (e) {
       toast.err(`Delete failed: ${errMsg(e)}`);

@@ -181,21 +181,22 @@
 
   // Between the key and the statement on its way there is a look at the
   // connection: a second key in that time must not run it twice.
-  let starting = false;
   async function exec(mode: "statement" | "all") {
-    if (run.running || starting) return;
-    starting = true;
+    if (run.running || run.starting) return;
+    const state = live(); // outlives this view, which goes when another tab is in front
+    state.starting = true;
     try {
       await start(mode);
     } catch (e) {
-      live().error = errMsg(e);
+      state.error = errMsg(e);
     } finally {
-      starting = false;
+      state.starting = false;
     }
   }
 
   async function start(mode: "statement" | "all") {
     setPlan(null, null);
+    const database = tab.database; // it can be changed while this looks
     let script = sqlText;
     if (mode === "statement") script = await statementHere();
     if (!script.trim()) return;
@@ -213,15 +214,16 @@
         if (!ok) return;
       }
     }
-    await send(script);
+    if (!dbTabs.runs[`${sessionId}\0${tab.key}`]?.starting) return; // the tab was closed meanwhile
+    await send(script, database);
   }
 
-  async function send(script: string) {
+  async function send(script: string, database = tab.database) {
     const run = live();
     run.running = true;
     run.error = undefined;
     try {
-      const r = await api.dbRun(sessionId, tab.key, tab.database, script, maxRows);
+      const r = await api.dbRun(sessionId, tab.key, database, script, maxRows);
       const results = r.results ?? [];
       run.results = results;
       // In front: the error, else the last result set, else the last result.

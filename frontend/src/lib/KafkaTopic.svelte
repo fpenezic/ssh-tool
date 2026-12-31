@@ -70,18 +70,20 @@
   }
 
   async function truncate() {
-    if (!(await confirmKafkaDestructive("Truncate topic", topic, clusterId,
-      `Delete every record currently in "${topic}"? The topic and its config stay.`))) return;
-    run("Truncated " + topic, () => api.kafkaTruncate(clusterId, topic));
+    const name = topic; // the one in the question
+    if (!(await confirmKafkaDestructive("Truncate topic", name, clusterId,
+      `Delete every record currently in "${name}"? The topic and its config stay.`))) return;
+    run("Truncated " + name, () => api.kafkaTruncate(clusterId, name));
   }
 
   async function del() {
-    if (!(await confirmKafkaDestructive("Delete topic", topic, clusterId,
-      `Delete topic "${topic}" and all its records? This cannot be undone.`))) return;
+    const name = topic;
+    if (!(await confirmKafkaDestructive("Delete topic", name, clusterId,
+      `Delete topic "${name}" and all its records? This cannot be undone.`))) return;
     busy = true;
     try {
-      await api.kafkaDeleteTopic(clusterId, topic);
-      toast.ok(`Deleted ${topic}`);
+      await api.kafkaDeleteTopic(clusterId, name);
+      toast.ok(`Deleted ${name}`);
       onDeleted();
     } catch (e) {
       toast.err(`Delete failed: ${errMsg(e)}`);

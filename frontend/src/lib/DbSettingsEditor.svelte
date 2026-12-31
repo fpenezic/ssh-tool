@@ -257,7 +257,7 @@
             </div>
             {#if !isFolder}
               <label>Login
-                <select value={inhCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, inhCred(t), (v) => setOvr(t.id, { credential_ref: v === "" ? undefined : v === DB_NONE ? "" : v }), `${connName || "New"} / ${t.name || t.database || "db"}`, t.engine || engine)}>
+                <select value={inhCred(t)} onchange={(e) => pickLogin(e.currentTarget as HTMLSelectElement, inhCred(t), (v) => setOvr(t.id, { credential_ref: v === "" ? undefined : v === DB_NONE ? "" : v }), `${connName || "New"} / ${t.name || t.database || "db"}`, ovr(t.id)?.engine || t.engine || engine)}>
                   <option value="">(as the folder lists it)</option>
                   <option value={DB_NONE}>None (ask)</option>
                   {#each credOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}

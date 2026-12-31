@@ -903,7 +903,7 @@
   async function syncLoadPending() { try { syncPulled = await api.syncVaultPending(); } catch { /* as it was */ } }
   // Pulls and locks elsewhere change it too.
   $effect(() => { if (activeSection === "sync" && view.tab === "settings") void syncLoadPending(); });
-  $effect(() => EventsOn("profile_reloaded", () => void syncLoadPending()));
+  $effect(() => EventsOn("profile_reloaded", () => { void syncLoadPending(); void syncReadVersion(); }));
 
   let syncAuto = $state(false);
   let syncAutoApply = $state(false);
@@ -1252,6 +1252,13 @@
     }
   }
 
+  let syncVersionSeq = 0;
+  async function syncReadVersion() {
+    const seq = ++syncVersionSeq;
+    const now = await api.syncConfigGet().catch(() => null);
+    if (now && syncCfg && seq === syncVersionSeq) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
+  }
+
   async function syncCheckStatus() {
     syncBusy = true; syncErr = null; syncStatusRes = null;
     try {
@@ -1269,8 +1276,7 @@
       }
       // The line of this machine too: a pull changes it. Before the buttons are
       // free again, or an older answer could follow a newer one.
-      const now = await api.syncConfigGet().catch(() => null);
-      if (now && syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
+      await syncReadVersion();
     } catch (e) {
       syncErr = errMsg(e);
     } finally { syncBusy = false; }
