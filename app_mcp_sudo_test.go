@@ -35,7 +35,7 @@ func sudoHost(t *testing.T, password string, tries *atomic.Int32) (int, gossh.Pu
 	t.Cleanup(func() { ln.Close() })
 	asks := regexp.MustCompile(`-S -p (\S+)-ask -v`)
 	run := func(ch gossh.Channel, cmd string) uint32 {
-		if strings.Contains(cmd, "sudo -k -n true") {
+		if strings.Contains(cmd, "sudo -k -n true") || strings.Contains(cmd, "&& sudo -k") {
 			return 1
 		}
 		m := asks.FindStringSubmatch(cmd)
@@ -54,7 +54,7 @@ func sudoHost(t *testing.T, password string, tries *atomic.Int32) (int, gossh.Pu
 			tries.Add(1)
 			if strings.TrimSpace(l) == password {
 				_, _ = ch.Stderr().Write([]byte(m[1] + "-in\n"))
-				if cmd, _ := io.ReadAll(in); !strings.HasPrefix(string(cmd), "sudo ") {
+				if cmd, _ := io.ReadAll(in); string(cmd) != "sudo id"+m[1]+"-end" {
 					return 1
 				}
 				_, _ = ch.Write([]byte("as root\n"))
@@ -213,32 +213,46 @@ func TestMcpRunSudo(t *testing.T) {
 	out, asked, err = run("sudo id", mcpDecisionRunSession)
 	want("not offered", true, "denied", 4, out, asked, err)
 
-	// Switched off, it is off at once.
+	// Auto-run given again asks again.
 	share("read-run-yolo")
+	out, asked, err = run("sudo id", mcpDecisionRunSession)
+	want("auto-run again", true, "as root", 5, out, asked, err)
+
+	// Switched off, it is off at once.
 	set(&off)
 	out, asked, err = run("sudo id", mcpDecisionRun)
-	want("off again", false, "LLM may use sudo", 4, out, asked, err)
+	want("off again", false, "LLM may use sudo", 5, out, asked, err)
 	set(&on)
 
 	// A refused password is tried once, and forgotten.
 	password("dummy-B")
 	out, asked, err = run("sudo id", mcpDecisionRun)
-	want("refused", false, "it refused the saved password", 5, out, asked, err)
+	want("refused", false, "it refused the saved password", 6, out, asked, err)
 	password("dummy-A")
 	out, asked, err = run("sudo id", mcpDecisionRunSession)
-	want("asks after a refusal", true, "as root", 6, out, asked, err)
+	want("asks after a refusal", true, "as root", 7, out, asked, err)
 
 	// Off and on again is a new start.
 	set(&off)
 	a.mcpSweepGrants()
 	set(&on)
 	out, asked, err = run("sudo id", mcpDecisionRunSession)
-	want("switched off meanwhile", true, "as root", 7, out, asked, err)
+	want("switched off meanwhile", true, "as root", 8, out, asked, err)
+
+	// A saved one that cannot be read stops the command.
+	_ = a.vault.Lock(false)
+	out, asked, err = run("sudo id", mcpDecisionRun)
+	want("vault locked", false, "could not be read", 8, out, asked, err)
+	if err := a.vault.Unlock("lab passphrase", false); err != nil {
+		t.Fatal(err)
+	}
 
 	// Without a password sudo decides.
-	password("")
+	if err := a.ClearConnectionPassword(c.ID); err != nil {
+		t.Fatal(err)
+	}
 	out, asked, err = run("sudo id", mcpDecisionRun)
-	want("none saved", false, "none saved", 7, out, asked, err)
+	want("none saved", false, "none saved", 8, out, asked, err)
 	password("dummy-A")
 
 	// It goes with the share.
@@ -247,7 +261,7 @@ func TestMcpRunSudo(t *testing.T) {
 	}
 	share("read-run-yolo")
 	out, asked, err = run("sudo id", mcpDecisionDeny)
-	want("shared anew", true, "denied", 7, out, asked, err)
+	want("shared anew", true, "denied", 8, out, asked, err)
 
 	// The connection leads elsewhere by now: its password stays here.
 	b := "b.example.com"
@@ -255,7 +269,7 @@ func TestMcpRunSudo(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, asked, err = run("sudo id", mcpDecisionRun)
-	want("edited", false, "", 7, out, asked, err)
+	want("edited", false, "", 8, out, asked, err)
 
 	n := 0
 	for _, e := range a.McpActivityList(sid) {
@@ -263,7 +277,7 @@ func TestMcpRunSudo(t *testing.T) {
 			n++
 		}
 	}
-	if n != 7 {
+	if n != 8 {
 		t.Errorf("%d entries say the password was used", n)
 	}
 }

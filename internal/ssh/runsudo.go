@@ -32,14 +32,25 @@ var ErrSudoRefused = errors.New("sudo did not let the login in; the command was 
 // that asks for something else as well (a code) gets no answer.
 var sudoAuthTimeout = 45 * time.Second
 
-// UsesSudo reports whether sudo is a word of the command. A false hit costs a
-// question.
+// sudoElsewhere are programs after which "sudo" is no sudo of this login: it
+// runs in a container or on another host, or is only text.
+var sudoElsewhere = map[string]bool{
+	"docker": true, "podman": true, "nerdctl": true, "docker-compose": true, "kubectl": true, "oc": true, "crictl": true,
+	"lxc": true, "incus": true, "ssh": true, "echo": true, "printf": true, "grep": true, "which": true, "man": true,
+}
+
+// UsesSudo reports whether the command calls sudo, as far as its words tell.
+// A false hit costs a question and a login at sudo.
 func UsesSudo(command string) bool {
 	for _, text := range dangerText(command) {
 		for _, seg := range splitSegments(text) {
 			for _, tok := range strings.Fields(seg) {
-				if path.Base(dangerToken(tok)) == "sudo" {
+				name := path.Base(dangerToken(tok))
+				if name == "sudo" {
 					return true
+				}
+				if sudoElsewhere[name] {
+					break
 				}
 			}
 		}
@@ -82,22 +93,24 @@ func SudoNoTicket(out string) bool {
 // sudoScript is the command line for the server. It has no single quote, double
 // backslash or ! in it, so that any login shell hands it to sh as it is. The
 // command comes as input once sudo is open: no quoting, and no other limit on
-// its length than the server's own.
+// its length than the server's own. It ends with a mark: a connection that breaks
+// on the way ends the input too, and half a command must not run.
 //
 // sudo and sh are the system's own, not what PATH says. A shell that runs a
 // lone "sudo x" by turning into it would leave sudo with another parent than
-// the one it knows; behind eval with a line to follow, no shell does.
+// the one it knows; with a line to follow, no shell does.
 func sudoScript(nonce string) string {
 	return `exec /bin/sh -c '` +
 		`for s in /usr/bin/sudo /bin/sudo /usr/local/bin/sudo /run/wrappers/bin/sudo /usr/pkg/bin/sudo; do [ -x "$s" ] && break; s=; done; ` +
 		`[ -n "$s" ] || { echo ` + nonce + `-none >&2; exit 1; }; ` +
 		`"$s" -S -p ` + nonce + `-ask -v || { echo ` + nonce + `-no >&2; exit 1; }; ` +
 		`echo ` + nonce + `-in >&2; ` +
-		`c=$(cat; echo x); c=${c%x}; ` +
+		`c=$(cat); case "$c" in *` + nonce + `-end) c=${c%` + nonce + `-end};; *) echo "ssh-tool: the command did not arrive whole and was not run" >&2; exit 1;; esac; ` +
 		`case "${SHELL##*/}" in ` +
-		`sh|ash|dash|bash|zsh|ksh|mksh) exec "$SHELL" -c "eval \"\$1\"; exit \$?" sh "$c" </dev/null;; ` +
+		`sh|ash|dash|bash|zsh|ksh|ksh93|mksh|lksh|yash) exec "$SHELL" -c "eval \"\$1\"; exit \$?" sh "$c" </dev/null;; ` +
 		`"") exec /bin/sh -c "eval \"\$1\"; exit \$?" sh "$c" </dev/null;; ` +
-		`*) exec "$SHELL" -c "$c" </dev/null;; esac'`
+		// fish and csh, which both have $status.
+		`*) n=$(printf "\nx"); exec "$SHELL" -c "$c${n%x}exit \$status" </dev/null;; esac'`
 }
 
 // sudoGate takes the command's stderr: until sudo let us in it answers the
@@ -196,23 +209,24 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command, password s
 		giveUp: func() { _ = stdin.Close() },
 	}
 	sess.Stdout, sess.Stderr = &out, g
-	authCtx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	late := make(chan struct{})
 	go func() {
 		select {
 		case <-g.decided:
 			if state, _, _ := g.result(); state == "in" {
-				_, _ = io.WriteString(stdin, command)
+				_, _ = io.WriteString(stdin, command+g.nonce+"-end")
 			}
 			_ = stdin.Close()
-		case <-authCtx.Done():
+		case <-runCtx.Done():
 		case <-time.After(sudoAuthTimeout):
 			close(late)
-			_ = sess.Close()
+			cancel() // the server may hold the session for as long as sudo hangs
 		}
 	}()
-	runErr := runSession(ctx, sess, sudoScript(g.nonce))
+	runErr := runSession(runCtx, sess, sudoScript(g.nonce))
+	closeSharedSudo(ctx, client)
 	state, asked, said := g.result()
 	switch {
 	case state == "in":
@@ -233,6 +247,20 @@ func RunCaptureSudo(ctx context.Context, client *ssh.Client, command, password s
 		said = runErr.Error()
 	}
 	return "", fmt.Errorf("%w%s", ErrSudoRefused, saidSuffix(said))
+}
+
+// closeSharedSudo ends a sudo login that the server shares between sessions
+// (timestamp_type=global): what is run later would find sudo open, asked about
+// or not. Elsewhere the login is of no use to another session, and stays.
+func closeSharedSudo(ctx context.Context, client *ssh.Client) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	sess, err := openSession(ctx, client)
+	if err != nil {
+		return
+	}
+	defer sess.Close()
+	_ = runSession(ctx, sess, `/bin/sh -c 'sudo -n true 2>/dev/null && sudo -k'`)
 }
 
 func saidSuffix(said string) string {

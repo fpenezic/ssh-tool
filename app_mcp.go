@@ -333,6 +333,9 @@ func (a *App) McpShareSession(sessionID, level, despite string) error {
 	a.mcp.mu.Lock()
 	a.mcp.grants[sessionID] = lvl
 	a.mcp.despiteMark[sessionID] = marked
+	if lvl != mcpGrantReadRunYolo {
+		delete(a.mcp.sudoOK, sessionID) // offered on an auto-run session, and for it
+	}
 	a.mcp.mu.Unlock()
 	EventsEmit("mcp_grants_changed", a.McpListGrants())
 	return nil
