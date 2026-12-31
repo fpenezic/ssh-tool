@@ -3475,7 +3475,7 @@ apt update`, `tail -f /var/log/syslog`, `kubectl get pods -A`, etc.
 - **Broadcast aware.** If the origin session is part of an active
   broadcast group, the snippet body is fanned out to every member
   (SSH or local PTY) instead of just the foreground tab.
-- **Run command** has its own **Load snippet...** picker. It loads the snippet into the command field for editing before Run, and shows a field for each of its `${name}` values. An empty field leaves the placeholder to the shell on the server, for one the command sets itself such as the `${i}` of a loop, and Run asks first. The shell's own forms (`${N:-5}`, `${f%.log}`) and what you type into the command yourself are left alone.
+- **Run command** has its own **Load snippet...** picker. It loads the snippet into the command field for editing before Run, and shows a field for each of its `${name}` values. An empty field leaves the placeholder to the shell on the server, for one the command sets itself such as the `${i}` of a loop, and Run asks first. The shell's own forms (`${N:-5}`, `${f%.log}`) and what you type into the command yourself are left alone. A default of the form `N:N` is not filled in, since `${ports:8080:80}` and the shell's `${h:0:7}` look the same: type the value, or run it as it is. A value goes to every placeholder of its name.
 
 Manage the library under **Settings > Snippets**:
 

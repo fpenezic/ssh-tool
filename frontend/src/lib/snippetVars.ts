@@ -18,42 +18,36 @@ export function snippetVars(body: string): SnipVar[] {
   return out;
 }
 
-type Field = SnipVar & { unsure: boolean };
-
-/** What one ${...} is: null = the shell's own form (${N:-5}, ${f%.log}, ${1}).
- *  unsure = ${h:0:7}, a part of h or a default such as 8080:80. */
-function fieldOf(placeholder: string): Field | null {
-  const [v] = snippetVars(placeholder);
+/** The placeholder one ${...} is, or null for the shell's own form (${N:-5},
+ *  ${f%.log}, ${1}). */
+function placeholder(text: string): SnipVar | null {
+  const [v] = snippetVars(text);
   if (!v || /[%#[\]!/^,@*?$+=]|^\d+$/.test(v.name) || /^[-=?+]|^\s+-\d+$/.test(v.def)) return null;
-  const unsure = /^\s*-?\d+:-?\d+$/.test(v.def);
-  return { name: v.name, def: unsure ? "" : v.def, unsure };
-}
-
-function fields(body: string): Map<string, Field> {
-  const out = new Map<string, Field>();
-  for (const [all] of body.matchAll(/\$\{[^}]*\}/g)) {
-    const f = fieldOf(all);
-    // One that is surely a placeholder speaks for the name.
-    if (f && (!out.has(f.name) || (out.get(f.name)!.unsure && !f.unsure))) out.set(f.name, f);
-  }
-  return out;
+  return v;
 }
 
 /** The placeholders that get a field before a command is run: ${name} and
- *  ${name:default}, wherever one is. Whether ${i} is a loop's cannot be told
- *  without reading the script as a shell does, so an empty field asks. */
+ *  ${name:default}, wherever one is. Whether ${i} is a loop's, or ${h:0:7} a
+ *  part of h and not a default like 8080:80, cannot be told without reading
+ *  the script as a shell does. So a name with an N:N has no default at all,
+ *  and an empty field asks. */
 export function valuesToAsk(body: string): SnipVar[] {
-  return [...fields(body).values()].map(({ name, def }) => ({ name, def }));
+  const out = new Map<string, SnipVar>();
+  const unsure = new Set<string>();
+  for (const [all] of body.matchAll(/\$\{[^}]*\}/g)) {
+    const v = placeholder(all);
+    if (!v) continue;
+    if (/^\s*-?\d+:-?\d+$/.test(v.def)) unsure.add(v.name);
+    if (!out.has(v.name)) out.set(v.name, v);
+  }
+  return [...out.values()].map((v) => (unsure.has(v.name) ? { ...v, def: "" } : v));
 }
 
-/** body with the values put in. A shell form of the same name, and a
- *  placeholder that values does not name, stay. ${h:0:7} is filled only when
- *  h has no other placeholder: next to ${h} it is a part of it. */
+/** body with the values put in: every placeholder of a name, or none of them.
+ *  The shell's own forms, and a name that values does not have, stay. */
 export function fillSnippet(body: string, values: Record<string, string>): string {
-  const known = fields(body);
   return body.replace(/\$\{[^}]*\}/g, (all) => {
-    const f = fieldOf(all);
-    if (!f || !Object.hasOwn(values, f.name) || (f.unsure && !known.get(f.name)!.unsure)) return all;
-    return values[f.name];
+    const v = placeholder(all);
+    return v && Object.hasOwn(values, v.name) ? values[v.name] : all;
   });
 }
