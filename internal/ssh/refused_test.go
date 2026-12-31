@@ -87,3 +87,32 @@ func TestRefusedPasswordAskedAgain(t *testing.T) {
 		t.Fatalf("a question nothing is saved for: %+v", got)
 	}
 }
+
+// Every host that was dialed reports to Done, one that was refused or has no
+// settings does not.
+func TestBatchExecDone(t *testing.T) {
+	prev := JumpPrefixHook
+	t.Cleanup(func() { JumpPrefixHook = prev })
+	JumpPrefixHook = nil
+	srv := startLoginServer(t, "ops", "right")
+	user, wrong := "ops", "wrong"
+	s := &store.ResolvedSettings{Hostname: srv.host, Port: srv.port, Username: &user, PasswordOverride: &wrong}
+	got := make(chan BatchHostResult, 3)
+	done := func(r BatchHostResult) { got <- r }
+	BatchExec(nil, nil, ssh.InsecureIgnoreHostKey(), nil, 5*time.Second, []BatchHostInput{
+		{ConnectionID: "dialed", Settings: s, Done: done},
+		{ConnectionID: "disabled", Settings: s, Refused: "disabled", Done: done},
+		{ConnectionID: "unresolved", Done: done},
+	}, "true", 5)
+	close(got)
+	var ids []string
+	for r := range got {
+		ids = append(ids, r.ConnectionID)
+		if r.Error == "" {
+			t.Errorf("no result: %+v", r)
+		}
+	}
+	if len(ids) != 1 || ids[0] != "dialed" {
+		t.Fatalf("reported: %v", ids)
+	}
+}

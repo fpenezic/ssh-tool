@@ -2914,6 +2914,9 @@ export const api = {
   /** As one of many: an unknown host key ends it instead of asking. */
   connectionCheckOfMany: (connectionId: string, runId: string) =>
     nn(G.ConnectionCheckOfMany(connectionId, runId)) as unknown as Promise<{ steps: CheckStep[]; new_key?: NewHostKey | null }>,
+  knownHostsList: () => G.KnownHostsList() as unknown as Promise<KnownHost[]>,
+  /** How many went: a key that was replaced since it was listed stays. */
+  knownHostsForget: (hosts: KnownHost[]) => G.KnownHostsForget(hosts as any) as unknown as Promise<number>,
   hostKeysTrust: (ids: string[]) => G.HostKeysTrust(ids),
   connectionCheckCancel: (runId: string) => G.ConnectionCheckCancel(runId),
   /** Files and folders of one session's server into a directory of another's. */
@@ -3117,6 +3120,8 @@ export interface ProxyBookmark {
   in_tree?: boolean;
 }
 
+/** A host key accepted with "Trust & remember". added_at is in unix seconds. */
+export interface KnownHost { hostname: string; port: number; key_type: string; fingerprint: string; added_at: number }
 export interface NewHostKey { id: string; hostname: string; port: number; key_type: string; fingerprint: string }
 
 export interface Snippet {
@@ -3472,6 +3477,8 @@ export interface BatchExecInput {
   connection_ids: string[];
   command: string;
   timeout_seconds: number;
+  /** Values in the command that the audit log must not keep. */
+  secrets?: string[];
 }
 
 export interface BatchHostResult {

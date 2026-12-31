@@ -43,6 +43,9 @@ export function valuesToAsk(body: string): SnipVar[] {
   return [...out.values()].map((v) => (unsure.has(v.name) ? { ...v, def: "" } : v));
 }
 
+/** Whether a value goes by a name that says it is a secret. */
+export const secretName = (name: string) => /pass|pwd|secret|token|key|credential/i.test(name);
+
 /** body with the values put in: every placeholder of a name, or none of them.
  *  The shell's own forms, and a name that values does not have, stay. */
 export function fillSnippet(body: string, values: Record<string, string>): string {

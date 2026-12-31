@@ -74,6 +74,9 @@ func BatchExec(
 			defer wg.Done()
 			defer func() { <-sem }()
 			out[i] = runOneBatch(db, vault, hostKeyCB, algoLookup, connectTimeout, h, command, timeoutSeconds)
+			if h.Done != nil && h.Refused == "" && h.Settings != nil {
+				h.Done(out[i])
+			}
 		}()
 	}
 	wg.Wait()
@@ -97,6 +100,9 @@ type BatchHostInput struct {
 	// Refused, when set, reports the host with this error without
 	// dialing it (a disabled connection).
 	Refused string
+	// Done, when set, gets the result as soon as the host has one, from the
+	// host's own goroutine. Not called for a host that was not dialed.
+	Done func(BatchHostResult)
 }
 
 func runOneBatch(

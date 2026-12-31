@@ -14,7 +14,7 @@
   import { api, type BatchHostResult, type SnippetInput, type SnippetTargets, type Snippet } from "./api";
   import { savedCommands, targetsForIds } from "./savedCommands.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
-  import { fillSnippet, valuesToAsk } from "./snippetVars";
+  import { fillSnippet, secretName, valuesToAsk } from "./snippetVars";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { toast } from "./toast.svelte";
@@ -202,6 +202,7 @@
         connection_ids: ids,
         command: sent,
         timeout_seconds: timeoutSeconds || 60,
+        secrets: vars.filter((v) => secretName(v.name) && valueOf(v)).map(valueOf),
       });
       // Re-order to match request order even if backend returned out of order.
       const byId = new Map(out.map((r) => [r.connection_id, r]));

@@ -107,6 +107,7 @@ export {
     KafkaTabState,
     KeepassEnsureCredentialInput,
     KeepassSaveInput,
+    KnownHostInfo,
     LoadTextFileResult,
     LocalProxyConfig,
     LocalProxyDetails,

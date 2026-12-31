@@ -67,3 +67,36 @@ func (db *DB) AddKnownHost(hostname string, port int, keyType, keyB64, fingerpri
 	}
 	return db.GetKnownHost(hostname, port)
 }
+
+// ListKnownHosts gives every pinned key, by host and port.
+func (db *DB) ListKnownHosts() ([]KnownHost, error) {
+	rows, err := db.conn.Query(`
+		SELECT id, hostname, port, key_type, key_b64, fingerprint, added_at
+		FROM known_hosts ORDER BY hostname COLLATE NOCASE, hostname, port`)
+	if err != nil {
+		return nil, fmt.Errorf("known_hosts list: %w", err)
+	}
+	defer rows.Close()
+	out := []KnownHost{}
+	for rows.Next() {
+		var h KnownHost
+		if err := rows.Scan(&h.ID, &h.Hostname, &h.Port, &h.KeyType, &h.KeyB64, &h.Fingerprint, &h.AddedAt); err != nil {
+			return nil, fmt.Errorf("known_hosts list: %w", err)
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// DeleteKnownHost forgets the key of a host, if it still is the one with this
+// fingerprint: one accepted in its place meanwhile stays. It says whether a
+// row went.
+func (db *DB) DeleteKnownHost(hostname string, port int, fingerprint string) (bool, error) {
+	res, err := db.conn.Exec(`DELETE FROM known_hosts WHERE hostname=? AND port=? AND fingerprint=?`,
+		hostname, port, fingerprint)
+	if err != nil {
+		return false, fmt.Errorf("known_hosts delete: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

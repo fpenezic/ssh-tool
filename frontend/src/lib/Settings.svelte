@@ -13,6 +13,7 @@
   import PasswordInput from "./PasswordInput.svelte";
   import McpGrantsList from "./McpGrantsList.svelte";
   import KeepassSettings from "./KeepassSettings.svelte";
+  import KnownHostsSettings from "./KnownHostsSettings.svelte";
   import BitwardenSettings from "./BitwardenSettings.svelte";
   import CatalogSettings from "./CatalogSettings.svelte";
   import InfisicalSettings from "./InfisicalSettings.svelte";
@@ -6417,13 +6418,17 @@
     {/if}
   </div>
 
+  {:else if activeSection === "knownhosts"}
+  <KnownHostsSettings />
+
   {:else if activeSection === "audit"}
   <div class="group group-wide">
     <h2>Audit log</h2>
     <p class="hint">
       Local append-only record of sensitive operations: vault
       unlock / lock / rotate, backup create / restore, SSH connect /
-      disconnect. Lives in <code>audit.db</code> next to the rest of
+      disconnect, what <strong>Run command</strong> ran on which
+      server. Lives in <code>audit.db</code> next to the rest of
       your data and normally stays on this machine (backups and sync
       leave it out); only if <code>audit.db</code> cannot be opened do
       events go to <code>store.db</code>, which they include. Useful for "did I really
