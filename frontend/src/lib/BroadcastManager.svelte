@@ -7,6 +7,7 @@
   import { broadcast } from "./broadcast.svelte";
   import { sessions } from "./stores.svelte";
   import { api } from "./api";
+  import { folderOf } from "./askOpen";
   import { IconBroadcast, IconX } from "./iconMap";
   import { clickOutside } from "./clickOutside";
   import { showPrompt } from "./promptModal.svelte.ts";
@@ -20,6 +21,10 @@
 
   let { open, onClose: onCloseProp }: Props = $props();
 
+  // Focus moves in, so that Esc closes it and keys do not go to the terminal.
+  let modalEl = $state<HTMLDivElement | null>(null);
+  $effect(() => modalEl?.focus());
+
   // Hand keyboard focus back to the active terminal on close, so typing
   // resumes without a manual click (matches SnippetPalette / the status
   // popup). Every close path (X, Esc, click-outside) goes through this.
@@ -28,7 +33,7 @@
     focusActivePane();
   }
 
-  type LiveSession = { session_id: string; name: string; kind: string | undefined };
+  type LiveSession = { session_id: string; name: string; kind: string | undefined; folder: string; hostname: string };
 
   // Pull from the per-window sessions store directly so local PTYs
   // show up alongside SSH sessions. The previous version called
@@ -46,6 +51,8 @@
         session_id: t.sessionId,
         name: t.name || t.hostname || t.sessionId,
         kind: t.kind,
+        folder: folderOf(t.connectionId),
+        hostname: t.hostname,
       }))
   );
 
@@ -138,6 +145,7 @@
       role="dialog"
       aria-modal="true"
       tabindex="-1"
+      bind:this={modalEl}
       use:clickOutside={{ onOutside: onClose }}
       onkeydown={(e) => { if (e.key === "Escape") onClose(); }}
     >
@@ -200,7 +208,8 @@
                   {checked}
                   onchange={() => toggleInActive(s.session_id)}
                 />
-                <span class="nm">{s.name}</span>
+                <span class="nm" title={s.hostname}>{s.name}</span>
+                {#if s.folder}<span class="folder" title={s.folder}>{s.folder}</span>{/if}
               </label>
               {#if otherGroups.length > 0}
                 <span class="other-groups" title="Also broadcasting in">
@@ -233,6 +242,7 @@
     align-items: center;
     justify-content: center;
   }
+  .modal:focus { outline: none; }
   .modal {
     background: var(--base);
     color: var(--text);
@@ -329,6 +339,11 @@
   }
   .sessions label:hover { background: var(--surface0); }
   .sessions .nm { flex: 1; }
+  /* The end of the path says the most: it is cut at the start. */
+  .sessions .folder {
+    max-width: 55%; color: var(--subtext0); direction: rtl; unicode-bidi: plaintext;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .empty {
     padding: 1.2rem 0.5rem;
     color: var(--overlay1);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { folderOf } from "./askOpen";
   import { sessions } from "./stores.svelte";
   import { deleteQuestion } from "./sftpDelete";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -605,7 +606,8 @@
     try {
       const all = (await api.sshActiveSessions()) ?? [];
       const nameOf = (id: string) => all.find((s) => s.session_id === id)?.name ?? "";
-      const id = await startCopy(d.sessionId, d.items, sessionId, dir, nameOf(sessionId) || "this server");
+      const id = await startCopy(d.sessionId, d.items, sessionId, dir, nameOf(sessionId) || "this server",
+        folderOf(all.find((s) => s.session_id === sessionId)?.connection_id ?? ""));
       const from = nameOf(d.sessionId);
       if (id) watchTransfer(id, "copy", itemsLabel(d.items) + (from ? ` from ${from}` : ""));
     } catch (e: any) { error = errMsg(e); }

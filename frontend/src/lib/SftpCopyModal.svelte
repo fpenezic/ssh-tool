@@ -4,6 +4,8 @@
   // files selected in an SFTP browser go to.
   import { api, type SftpEntry } from "./api";
   import { errMsg } from "./connectErrors";
+  import { folderOf, openTarget } from "./askOpen";
+  import { tree } from "./stores.svelte";
   import { itemsLabel, startCopy } from "./sftpCopy";
   import { IconFolder } from "./iconMap";
   import FleetShell from "./FleetShell.svelte";
@@ -27,7 +29,11 @@
   let busy = $state(false);
   let error = $state("");
 
-  const label = (t: Target) => (t.hostname && t.hostname !== t.name ? `${t.name} (${t.hostname})` : t.name || t.hostname);
+  const label = (t: Target) => {
+    const name = t.hostname && t.hostname !== t.name ? `${t.name} (${t.hostname})` : t.name || t.hostname;
+    const folder = folderOf(t.connection_id);
+    return folder ? `${name} - ${folder}` : name;
+  };
 
   onMount(async () => {
     try {
@@ -42,6 +48,10 @@
         seen.add(key);
         return true;
       });
+      // A detached window has not read the inventories, which say the folder.
+      if (targets.some((t) => t.connection_id.startsWith("dyn:") && !openTarget(t.connection_id))) {
+        for (const id of Object.keys(tree.dynamicFolders)) if (!tree.dynamicEntries[id]) void tree.loadDynamicEntries(id);
+      }
       // Never preselected, not even when only one is open: the wrong server
       // is one click away then.
     } catch (e: any) {
@@ -87,7 +97,7 @@
         await list(draft.trim());
         if (error) return;
       }
-      const id = await startCopy(sessionId, items, target, dir, t.name);
+      const id = await startCopy(sessionId, items, target, dir, t.name, folderOf(t.connection_id));
       if (id) {
         onStarted(id, `${itemsLabel(items)} → ${t.name}:${dir}`);
         onClose();
