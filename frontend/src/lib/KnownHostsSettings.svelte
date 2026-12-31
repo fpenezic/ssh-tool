@@ -98,7 +98,7 @@
             <tr>
               <td class="mono">{addressOf(h)}</td>
               <td title={by.map(placed).join("\n")}>
-                {#if by.length}{by.slice(0, 2).map((u) => u.name).join(", ")}{by.length > 2 ? ` +${by.length - 2}` : ""}{:else}<span class="dim">none found</span>{/if}
+                {#if by.length}{by.slice(0, 2).map((u) => u.name).join(", ")}{by.length > 2 ? ` +${by.length - 2}` : ""}{:else}<span class="dim" title="No connection or inventory host is listed with this address. An inventory host behind a bastion can still use it.">none found</span>{/if}
               </td>
               <td class="mono"><span class="dim">{h.key_type}</span><br />{h.fingerprint}</td>
               <td class="when">{new Date(h.added_at * 1000).toLocaleDateString()}</td>

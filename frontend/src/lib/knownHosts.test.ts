@@ -46,3 +46,8 @@ test("a jump host typed as an address is used by what goes through it", () => {
   expect(at("inner.example.com")).toEqual(["app (jump host)"]);
   expect(at("saved.example.com")).toEqual([]);
 });
+
+test("an IPv6 address typed in brackets is the same host", () => {
+  const u = usersByHost([{ id: "1", name: "six", hostname: "[2001:DB8::1]" }], {});
+  expect(usersOf(u, key("2001:db8::1")).map((x) => x.name)).toEqual(["six"]);
+});

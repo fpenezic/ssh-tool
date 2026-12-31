@@ -53,7 +53,7 @@ func TestRunCommandIsAudited(t *testing.T) {
 	a := newAuditTestApp(t)
 	user := "ops"
 	hosts := []sshlayer.BatchHostInput{
-		{ConnectionID: "c1", Name: "web", Hostname: "web.example.com", Settings: &store.ResolvedSettings{Port: 2222, Username: &user}},
+		{ConnectionID: "c1", Name: "web", Hostname: "web-3", Settings: &store.ResolvedSettings{Hostname: "web.example.com", Port: 2222, Username: &user}},
 		{ConnectionID: "c2", Name: "gone"}, // never dialed
 	}
 	a.auditBatch(hosts, "login -p hunter2-long -q hunter2; "+strings.Repeat("x", 400), []string{"hunter2", "", "hunter2-long"})

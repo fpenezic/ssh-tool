@@ -10619,6 +10619,9 @@ func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secret
 			continue
 		}
 		meta := map[string]string{"name": h.Name, "host": h.Hostname, "command": clip(shown, 300), "run_id": run}
+		if h.Settings.Hostname != "" { // the address dialed: an inventory lists some by name
+			meta["host"] = h.Settings.Hostname
+		}
 		if h.Settings.Port != 0 {
 			meta["port"] = strconv.Itoa(int(h.Settings.Port))
 		}
@@ -10640,14 +10643,15 @@ func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secret
 		a.batchRows[id] = write
 		a.batchRowsMu.Unlock()
 		hosts[i].Done = func(r sshlayer.BatchHostResult) {
-			a.batchRowsMu.Lock()
-			delete(a.batchRows, id)
-			a.batchRowsMu.Unlock()
+			// Written before it leaves the map: a quit then waits for it.
 			if r.State == "ok" {
 				write("exit", strconv.Itoa(r.ExitCode))
 			} else {
 				write("error", clip(hideValues(r.Error, secrets), 300))
 			}
+			a.batchRowsMu.Lock()
+			delete(a.batchRows, id)
+			a.batchRowsMu.Unlock()
 		}
 	}
 }
