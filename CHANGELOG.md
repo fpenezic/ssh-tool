@@ -7,7 +7,7 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
-## [Unreleased]
+## [1.8.5] - Safer deletes, live production marks and values for saved commands
 
 Safer where a slip hurts: the mark for production reaches tabs that are open, a delete says what and where, and a saved command asks for its values.
 
