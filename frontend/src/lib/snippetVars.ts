@@ -18,22 +18,46 @@ export function snippetVars(body: string): SnipVar[] {
   return out;
 }
 
-/** The placeholders to ask for before a command is run as it is: all but the
- *  shell's own, which are those the command sets itself (`for i in ...; do echo
- *  ${i}`) and forms that are no name (`${f%.log}`, `${1}`). In doubt it asks. */
+/** The placeholders that get a field before a command is run: ${name} and
+ *  ${name:default}. The shell's own forms (${N:-5}, ${f%.log}, ${1}) are left to
+ *  it. Whether ${i} is a loop's cannot be told here without reading the script as
+ *  a shell does, so a field left empty means that (LeftToShell). */
 export function valuesToAsk(body: string): SnipVar[] {
-  // What a placeholder says is no command, so it is out of the way here.
-  const bare = body.replace(/\$\{([^}]*)\}/g, (_, t: string) => `\0${t.split(":", 1)[0]}\0`);
-  const at = "(?:^|[;&|(\\n{]|\\b(?:do|then|else|while|until|export|local|declare|readonly)\\s)\\s*";
-  return snippetVars(body).filter(({ name }) => {
-    if (/[%#[\]!/^,@*?$]|^\d+$/.test(name)) return false;
-    if (!/^[A-Za-z_]\w*$/.test(name)) return true; // the shell could not set it
-    return ![
-      `${at}for\\s+${name}\\b`,
-      `${at}${name}=(?!["']?\\0${name}\\0)`, // not app=${app}
-      `${at}(?:\\w+=\\S*\\s+)?read\\s(?:[^;|&\\n\\0]*\\s)?${name}(?![\\w=\\0])`,
-    ].some((re) => new RegExp(re).test(bare));
-  });
+  return snippetVars(body).filter(({ name, def }) => !/[%#[\]!/^,@*?$+=]|^\d+$/.test(name) && !/^[-=?+]/.test(def));
+}
+
+// Kept instead of the command, which may have a password in it.
+function digest(s: string): string {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+const KEY = "run_left_to_shell";
+const KEPT = 200;
+
+/** Which placeholders of which commands the user has left to the shell: asked
+ *  once for each command. */
+export class LeftToShell {
+  private known: string[] = [];
+  constructor(private store: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined" ? null : localStorage) {
+    try {
+      const v = JSON.parse(this.store?.getItem(KEY) ?? "[]");
+      if (Array.isArray(v)) this.known = v.filter((x) => typeof x === "string");
+    } catch { /* asked again */ }
+  }
+  has(body: string, name: string): boolean {
+    return this.known.includes(`${name}\n${digest(body)}`);
+  }
+  add(body: string, names: string[]) {
+    const now = names.map((n) => `${n}\n${digest(body)}`);
+    this.known = [...this.known.filter((x) => !now.includes(x)), ...now].slice(-KEPT);
+    try { this.store?.setItem(KEY, JSON.stringify(this.known)); } catch { /* asked again */ }
+  }
 }
 
 /** body with the values put in, as the backend does it (snippet_vars.go). A
