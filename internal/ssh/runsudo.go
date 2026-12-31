@@ -18,6 +18,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -72,24 +73,23 @@ func segmentCallsSudo(words []string) bool {
 	return false
 }
 
-var heredocStart = regexp.MustCompile(`<<-?\s*["'\\]?(\w+)`)
+// Not <<< (a here-string) nor 1<<4.
+var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w.-]*))`)
 
 // shellCode is command without what it only passes on: quoted text (but for
 // the substitutions in double quotes) and the lines of a heredoc.
 func shellCode(command string) string {
+	all := slices.Collect(strings.Lines(strings.ReplaceAll(command, "\\\n", " ")))
 	var lines []string
-	end := ""
-	for line := range strings.Lines(strings.ReplaceAll(command, "\\\n", " ")) {
-		if end != "" {
-			if strings.TrimSpace(line) == end {
-				end = ""
+	for i := 0; i < len(all); i++ {
+		lines = append(lines, all[i])
+		if m := heredocStart.FindStringSubmatch(all[i]); m != nil {
+			end := m[1] + m[2] + m[3]
+			// Without an end line it was no heredoc.
+			if n := slices.IndexFunc(all[i+1:], func(l string) bool { return strings.TrimSpace(l) == end }); n >= 0 {
+				i += n + 1
 			}
-			continue
 		}
-		if m := heredocStart.FindStringSubmatch(line); m != nil {
-			end = m[1]
-		}
-		lines = append(lines, line)
 	}
 	text := strings.Join(lines, "")
 	var out strings.Builder
@@ -98,6 +98,14 @@ func shellCode(command string) string {
 		case '\\':
 			if i++; i < len(text) {
 				out.WriteByte(text[i])
+			}
+		case '#':
+			if i > 0 && !strings.ContainsRune(" \t\n;&|(", rune(text[i-1])) {
+				out.WriteByte(c)
+				continue
+			}
+			for i+1 < len(text) && text[i+1] != '\n' { // a comment
+				i++
 			}
 		case '\'':
 			n := strings.IndexByte(text[i+1:], '\'')
