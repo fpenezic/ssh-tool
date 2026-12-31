@@ -608,4 +608,16 @@ func TestJumpPoolRetiresAHostWhoseKeyIsForgotten(t *testing.T) {
 	get(3)
 	get(4)
 	get(4)
+
+	six := func() {
+		if _, _, _, err := p.acquire(context.Background(), jumpSettings("[2001:db8::1]", "10.0.0.1"), sshlayer.JumpPrefixDeps{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	six()
+	p.retireHost("2001:db8::1", port)
+	six()
+	if n := atomic.LoadInt32(built); n != 6 {
+		t.Fatalf("an address in brackets: built %d, want 6", n)
+	}
 }

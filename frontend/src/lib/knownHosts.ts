@@ -17,7 +17,7 @@ export function usersByHost(conns: readonly Conn[], inventory: Record<string, { 
   const out = new Map<string, User[]>();
   const add = (host: string, u: User) => {
     if (!host) return;
-    const k = host.toLowerCase();
+    const k = host.replace(/^\[|\]$/g, "").toLowerCase(); // kept without the brackets of an IPv6 address
     const list = out.get(k);
     if (list) list.push(u);
     else out.set(k, [u]);

@@ -44,6 +44,6 @@ describe("valuesToAsk", () => {
 });
 
 it("a name that says secret is one", () => {
-  for (const n of ["password", "db_pw", "dbPw", "psk", "PIN", "otp", "api-key", "cred", "auth"]) expect(secretName(n), n).toBe(true);
+  for (const n of ["password", "db_pw", "dbPw", "psk", "PIN", "otp", "api-key", "cred", "auth", "dbPin", "pinCode", "userOtp", "githubPat", "pwRoot"]) expect(secretName(n), n).toBe(true);
   for (const n of ["host", "path", "pinned", "service", "n"]) expect(secretName(n), n).toBe(false);
 });

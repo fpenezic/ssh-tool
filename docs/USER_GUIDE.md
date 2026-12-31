@@ -4105,7 +4105,7 @@ KeePass databases, Bitwarden / Vaultwarden and Infisical, one tab each: where cr
 The host keys you accepted with **Trust & remember**: the address, the connections and inventory hosts at that address (and those with it as a typed jump host), the key type and fingerprint, and when you accepted it. The filter finds an address, a connection name or a fingerprint.
 
 - **Forget** removes a key after a confirm, for example when a server was reinstalled or a key was accepted by mistake. The next connect asks you to accept the key again. Sessions that are open stay open. With a filter set, **Forget these N...** removes everything it shows.
-- **Used by** compares addresses only: a connection whose port comes from its folder is listed for every port of that address. "None found" does not prove a key unused: a jump host that comes from an Ansible inventory, for example, is not looked up.
+- **Used by** compares addresses only: a connection whose port comes from its folder is listed for every port of that address. "None found" does not prove a key unused: an inventory host that is reached at another address than the listed one (through its folder's bastion), that bastion, and a jump host from an Ansible inventory are not looked up.
 - With sync on, the list is part of the profile. A key you forget does not start a push by itself: push afterwards, or a later pull can bring the key back.
 
 ### Security > Audit log

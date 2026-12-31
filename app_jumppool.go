@@ -177,11 +177,12 @@ func (p *jumpPool) retire(credentialID string) {
 // accepted key was forgotten, and the next connect has to ask about it.
 // Riders keep theirs until they end.
 func (p *jumpPool) retireHost(host string, port int) {
-	hop := fmt.Sprintf("\x1f%s:%d|", host, port) // as in ssh.JumpPrefixKey
+	// As in ssh.JumpPrefixKey, where an IPv6 address may have its brackets.
+	hop, typed := fmt.Sprintf("\x1f%s:%d|", host, port), fmt.Sprintf("\x1f[%s]:%d|", host, port)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for key, e := range p.entries {
-		if !strings.Contains(key, hop) {
+		if !strings.Contains(key, hop) && !strings.Contains(key, typed) {
 			continue
 		}
 		if e.client == nil {
