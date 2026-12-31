@@ -77,21 +77,32 @@ func segmentCallsSudo(words []string) bool {
 var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w.-]*))`)
 
 // shellCode is command without what it only passes on: quoted text (but for
-// the substitutions in double quotes) and the lines of a heredoc.
+// the substitutions in double quotes), the lines of a heredoc and lines that
+// are a comment. No shell parser, on purpose: a sudo it misses fails with a
+// hint for the LLM, one it finds too many costs a question. Quotes that do not
+// pair up (it's, in a comment at the end of a line) are left as they are.
 func shellCode(command string) string {
-	all := slices.Collect(strings.Lines(strings.ReplaceAll(command, "\\\n", " ")))
+	all := slices.Collect(strings.Lines(command))
+	last := map[string]int{} // of each line, where it comes last
+	for i, l := range all {
+		last[strings.TrimSpace(l)] = i
+	}
 	var lines []string
 	for i := 0; i < len(all); i++ {
+		if strings.HasPrefix(strings.TrimSpace(all[i]), "#") {
+			lines = append(lines, "\n")
+			continue
+		}
 		lines = append(lines, all[i])
 		if m := heredocStart.FindStringSubmatch(all[i]); m != nil {
-			end := m[1] + m[2] + m[3]
 			// Without an end line it was no heredoc.
-			if n := slices.IndexFunc(all[i+1:], func(l string) bool { return strings.TrimSpace(l) == end }); n >= 0 {
-				i += n + 1
+			if end := m[1] + m[2] + m[3]; last[end] > i {
+				for i++; strings.TrimSpace(all[i]) != end; i++ {
+				}
 			}
 		}
 	}
-	text := strings.Join(lines, "")
+	text := strings.ReplaceAll(strings.Join(lines, ""), "\\\n", " ")
 	var out strings.Builder
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; c {
@@ -99,18 +110,10 @@ func shellCode(command string) string {
 			if i++; i < len(text) {
 				out.WriteByte(text[i])
 			}
-		case '#':
-			if i > 0 && !strings.ContainsRune(" \t\n;&|(", rune(text[i-1])) {
-				out.WriteByte(c)
-				continue
-			}
-			for i+1 < len(text) && text[i+1] != '\n' { // a comment
-				i++
-			}
 		case '\'':
 			n := strings.IndexByte(text[i+1:], '\'')
 			if n < 0 {
-				return out.String()
+				return text
 			}
 			i += n + 1
 			out.WriteByte('_')
@@ -122,7 +125,10 @@ func shellCode(command string) string {
 				}
 				j++
 			}
-			quoted := text[i+1 : min(j, len(text))]
+			if j >= len(text) {
+				return text
+			}
+			quoted := text[i+1 : j]
 			out.WriteByte('_')
 			if k := strings.IndexAny(quoted, "`$"); k >= 0 && (quoted[k] == '`' || strings.Contains(quoted, "$(")) {
 				if quoted[k] == '$' {
