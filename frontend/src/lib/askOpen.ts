@@ -51,6 +51,10 @@ function path(folderId: string | null): string {
   return parts.join(" / ");
 }
 
+/** The folder path of a connection, saved or "dyn:<entry>"; "" at the top level
+ *  and for what is not in the tree. Tells servers of the same name apart. */
+export const folderOf = (id: string): string => path(openTarget(id)?.folderId ?? null);
+
 const listed = (names: string[]) => names.slice(0, 12).join("\n") + (names.length > 12 ? `\nand ${names.length - 12} more` : "");
 const label = (t: OpenTarget) => (path(t.folderId) ? `${path(t.folderId)} / ${t.name}` : t.name);
 

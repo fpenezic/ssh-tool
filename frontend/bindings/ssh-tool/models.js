@@ -781,6 +781,14 @@ export class BatchExecInput {
              */
             this["timeout_seconds"] = 0;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Secrets are values in Command that the audit log must not keep.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["secrets"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -792,9 +800,13 @@ export class BatchExecInput {
      */
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType4;
+        const $$createField3_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection_ids" in $$parsedSource) {
             $$parsedSource["connection_ids"] = $$createField0_0($$parsedSource["connection_ids"]);
+        }
+        if ("secrets" in $$parsedSource) {
+            $$parsedSource["secrets"] = $$createField3_0($$parsedSource["secrets"]);
         }
         return new BatchExecInput(/** @type {Partial<BatchExecInput>} */($$parsedSource));
     }
@@ -7341,6 +7353,67 @@ export class KeepassSaveInput {
             $$parsedSource["remote_config"] = $$createField9_0($$parsedSource["remote_config"]);
         }
         return new KeepassSaveInput(/** @type {Partial<KeepassSaveInput>} */($$parsedSource));
+    }
+}
+
+/**
+ * KnownHostInfo is an accepted host key as Settings lists it. Host, port and
+ * fingerprint are what KnownHostsForget takes.
+ */
+export class KnownHostInfo {
+    /**
+     * Creates a new KnownHostInfo instance.
+     * @param {Partial<KnownHostInfo>} [$$source = {}] - The source object to create the KnownHostInfo.
+     */
+    constructor($$source = {}) {
+        if (!("hostname" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["hostname"] = "";
+        }
+        if (!("port" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["port"] = 0;
+        }
+        if (!("key_type" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["key_type"] = "";
+        }
+        if (!("fingerprint" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["fingerprint"] = "";
+        }
+        if (!("added_at" in $$source)) {
+            /**
+             * unix seconds
+             * @member
+             * @type {number}
+             */
+            this["added_at"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KnownHostInfo instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {KnownHostInfo}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KnownHostInfo(/** @type {Partial<KnownHostInfo>} */($$parsedSource));
     }
 }
 

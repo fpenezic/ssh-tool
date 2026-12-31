@@ -10583,6 +10583,8 @@ type BatchExecInput struct {
 	ConnectionIDs  []string `json:"connection_ids"`
 	Command        string   `json:"command"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	// Secrets are values in Command that the audit log must not keep.
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 // BatchExec runs one command across multiple connections in parallel.
@@ -10597,7 +10599,50 @@ func (a *App) BatchExec(in BatchExecInput) ([]sshlayer.BatchHostResult, error) {
 		return nil, fmt.Errorf("no connections selected")
 	}
 	hosts := a.batchHosts(in.ConnectionIDs)
+	a.auditBatch(hosts, in.Command, in.Secrets)
 	return a.runBatch("Run command", hosts, in.Command, in.TimeoutSeconds), nil
+}
+
+// auditBatch has every host of a Run command write its own row to the audit
+// log when it is done: what ran there, as whom and how it ended, never the
+// output.
+func (a *App) auditBatch(hosts []sshlayer.BatchHostInput, command string, secrets []string) {
+	shown := hideValues(command, secrets)
+	run := uuid.NewString() // the rows of one run
+	for i := range hosts {
+		h := hosts[i]
+		if h.Settings == nil {
+			continue
+		}
+		meta := map[string]string{"name": h.Name, "host": h.Hostname, "command": clip(shown, 300), "run_id": run}
+		if h.Settings.Port != 0 {
+			meta["port"] = strconv.Itoa(int(h.Settings.Port))
+		}
+		if h.Settings.Username != nil {
+			meta["user"] = *h.Settings.Username
+		}
+		hosts[i].Done = func(r sshlayer.BatchHostResult) {
+			if r.State == "ok" {
+				meta["exit"] = strconv.Itoa(r.ExitCode)
+			} else {
+				meta["error"] = clip(r.Error, 300)
+			}
+			a.recordAudit("command.run", h.ConnectionID, meta)
+		}
+	}
+}
+
+// hideValues gives text with every one of the values blanked out, the longest
+// first: one may be a part of another.
+func hideValues(text string, values []string) string {
+	values = slices.Clone(values)
+	slices.SortFunc(values, func(x, y string) int { return len(y) - len(x) })
+	for _, v := range values {
+		if v != "" {
+			text = strings.ReplaceAll(text, v, "***")
+		}
+	}
+	return text
 }
 
 // runBatch runs one command on already-resolved hosts with the user's

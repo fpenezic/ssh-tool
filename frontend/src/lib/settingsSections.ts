@@ -21,6 +21,7 @@ export type SectionId =
   | "workspaces"
   | "vault"
   | "external"
+  | "knownhosts"
   | "backup"
   | "sync"
   | "audit"
@@ -89,6 +90,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
   { id: "browser",     title: "Browser launcher",  group: "Connections",    keywords: ["socks", "proxy", "chrome", "profile"] },
   { id: "vault",       title: "Vault",             group: "Security",       keywords: ["passphrase", "lock", "encryption", "master", "auto-unlock"] },
   { id: "external",    title: "External secrets",  group: "Security",       keywords: ["keepass", "kdbx", "bitwarden", "vaultwarden", "infisical", "secret", "password manager", "2fa"] },
+  { id: "knownhosts",  title: "Known hosts",       group: "Security",       keywords: ["host key", "known_hosts", "fingerprint", "forget", "trust"] },
   { id: "audit",       title: "Audit log",         group: "Security",       keywords: ["history", "log", "activity"] },
   { id: "backup",      title: "Backup & restore",  group: "Data",           keywords: ["snapshot", "export", "restore", "auto-backup"] },
   { id: "sync",        title: "Sync",              group: "Data",           keywords: ["webdav", "push", "pull", "profile sync", "dropbox", "onedrive", "google drive"] },
