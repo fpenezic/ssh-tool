@@ -33,7 +33,7 @@ func (a *App) KnownHostsForget(hosts []KnownHostInfo) (int, error) {
 	gone := 0
 	defer func() {
 		if gone > 0 {
-			a.shellSSHDrop()
+			a.shellSSHRenew()
 		}
 	}()
 	for _, h := range hosts {

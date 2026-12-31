@@ -65,6 +65,7 @@ func newPool() *pool {
 var (
 	errSilent   = errors.New("the server does not answer")
 	errClosed   = errors.New("the app is closing")
+	errOff      = errors.New("connections in the local shell were switched off in ssh-tool")
 	errNoHelper = errors.New("this build of ssh-tool lacks the helper program for its local shell")
 )
 
@@ -249,7 +250,7 @@ func (p *pool) dial(ctx context.Context, key string, d *dialing, dial dialFunc) 
 			err = errClosed
 		}
 	}
-	if d.old { // whoever waits for it dials anew
+	if d.old { // whoever waits for it dials anew, or gets the d.err of retire
 		if err == nil {
 			go c.Close()
 		}
@@ -331,12 +332,13 @@ func (p *pool) drop(key string, l *lane) {
 }
 
 // retire takes every connection out of use: at once where nothing runs, else
-// with the last of it. A login that is under way starts over.
-func (p *pool) retire() {
+// with the last of it. A login that is under way starts over,
+// or fails with end.
+func (p *pool) retire(end error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for key, d := range p.dials {
-		d.old = true
+		d.old, d.err = true, end
 		d.cancel()
 		delete(p.dials, key)
 	}

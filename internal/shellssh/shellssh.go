@@ -207,8 +207,13 @@ func (m *Manager) Detach(sh *Shell) {
 	}
 }
 
-// Drop closes the connections kept for the next command. What runs, runs on.
-func (m *Manager) Drop() { m.pool.retire() }
+// Drop closes the connections kept for the next command, and ends a login that
+// is under way: it is switched off. What runs, runs on.
+func (m *Manager) Drop() { m.pool.retire(errOff) }
+
+// Renew has the next command connect anew, and a login that is under way start
+// over. What runs, runs on.
+func (m *Manager) Renew() { m.pool.retire(nil) }
 
 // Close ends everything, with the app.
 func (m *Manager) Close() {
