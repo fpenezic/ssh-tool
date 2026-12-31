@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync/atomic"
 
 	"golang.org/x/crypto/ssh"
 
@@ -62,16 +63,23 @@ func (a *App) sudoRemembered(sessionID string) bool {
 }
 
 // rememberSudo holds for as long as the session is auto-run: a reconnect is
-// another session, and asks again.
-func (a *App) rememberSudo(sessionID string) {
+// another session, and asks again. share is the shareNo the question was asked
+// under: shared anew since, it is not about this share.
+func (a *App) rememberSudo(sessionID string, share int) {
 	if !a.llmSudoOn(sessionID) {
 		return
 	}
 	a.mcp.mu.Lock()
 	defer a.mcp.mu.Unlock()
-	if a.mcp.grants[sessionID] == mcpGrantReadRunYolo {
+	if a.mcp.grants[sessionID] == mcpGrantReadRunYolo && a.mcp.shareNo[sessionID] == share {
 		a.mcp.sudoOK[sessionID] = true
 	}
+}
+
+func (a *App) shareNo(sessionID string) int {
+	a.mcp.mu.Lock()
+	defer a.mcp.mu.Unlock()
+	return a.mcp.shareNo[sessionID]
 }
 
 func (a *App) forgetSudo(sessionID string) {
@@ -167,11 +175,7 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 	if err != nil {
 		return "", false, err
 	}
-	turn := func() error {
-		err := a.sudoStillAllowed(sessionID, approved)
-		gave = err == nil && pw != ""
-		return err
-	}
+	turn := func() error { return a.sudoStillAllowed(sessionID, approved) }
 	if pw == "" {
 		// Taken off meanwhile. This very command may be one that sudo lets the
 		// login run without.
@@ -184,12 +188,14 @@ func (a *App) runWithSudo(ctx context.Context, sessionID string, client *ssh.Cli
 	a.metaMu.Lock()
 	login := endpointLogin(a.sessionMeta[sessionID].endpoint)
 	a.metaMu.Unlock()
+	var given atomic.Bool
 	out, err = sshlayer.RunCaptureSudo(ctx, client, command, sshlayer.SudoUse{
 		Password: pw, Login: login, Turn: turn,
+		Given: func() { given.Store(true) },
 		// Each try counts against the account: the next one is the user's call.
 		Refused: func() { a.forgetSudo(sessionID) },
 	})
-	return out, gave, err
+	return out, given.Load(), err
 }
 
 // sudoAdvice tells the LLM what to do about a sudo that found nobody to ask.

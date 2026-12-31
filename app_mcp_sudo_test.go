@@ -239,7 +239,7 @@ func TestMcpRunSudo(t *testing.T) {
 		t.Error(err)
 	}
 	share("read-run")
-	a.rememberSudo(sid) // ticked after auto-run went
+	a.rememberSudo(sid, a.shareNo(sid)) // ticked after auto-run went
 	if a.sudoRemembered(sid) || a.sudoStillAllowed(sid, false) == nil || a.sudoStillAllowed(sid, true) != nil {
 		t.Error("auto-run taken back does not count")
 	}
@@ -266,11 +266,21 @@ func TestMcpRunSudo(t *testing.T) {
 
 	// Ticked after the switch went off.
 	set(&off)
-	a.rememberSudo(sid)
+	a.rememberSudo(sid, a.shareNo(sid))
 	if a.sudoRemembered(sid) {
 		t.Error("remembered with the switch off")
 	}
 	set(&on)
+
+	// Ticked for a share that has ended since.
+	was := a.shareNo(sid)
+	if err := a.McpUnshareSession(sid); err != nil {
+		t.Fatal(err)
+	}
+	share("read-run-yolo")
+	if a.rememberSudo(sid, was); a.sudoRemembered(sid) {
+		t.Error("remembered for another share")
+	}
 
 	// Off and on again is a new start.
 	set(&off)

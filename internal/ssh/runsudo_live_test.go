@@ -91,6 +91,18 @@ func TestLiveRunCaptureSudo(t *testing.T) {
 					t.Error("at once:", err)
 				}
 			}
+			// Taken back while sudo opened: nothing runs.
+			turns, refused := 0, false
+			gone := errors.New("gone")
+			cutOut, err := RunCaptureSudo(ctx, c, "echo ran", SudoUse{Password: pw, Login: user, Refused: func() { refused = true }, Turn: func() error {
+				if turns++; turns > 1 {
+					return gone
+				}
+				return nil
+			}})
+			if !errors.Is(err, gone) || cutOut != "" || refused {
+				t.Errorf("taken back: %q, %v, refused %v", cutOut, err, refused)
+			}
 			// Long, and with all that a shell reads in its own way.
 			long := strings.Repeat("0123456789abcdef", 6000)
 			if out, err := try(ctx, c, "sudo cat /dev/null; echo '"+long+"' | wc -c", pw); err != nil || strings.TrimSpace(out) != "96001" {

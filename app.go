@@ -9824,7 +9824,8 @@ func (a *App) resolveSudoCandidate(sessionID string) string {
 	a.metaMu.Unlock()
 	here := func() bool {
 		now := a.savedEndpoint(sessionID)
-		return at != "" && now != "" && sameLogin(at, now)
+		// With no user saved ("@host") it is not known whose password it is.
+		return at != "" && now != "" && !strings.HasPrefix(now, "@") && sameLogin(at, now)
 	}
 	if !here() {
 		return ""
