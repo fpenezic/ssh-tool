@@ -2302,6 +2302,8 @@ everything mobile is behind a build tag or an `isMobile` check.
 
 248. **Every transfer reserves its destination.** (`internal/ssh/sftp_copy.go` `reserve`) Uploads, downloads and server-to-server copies share one list, keyed by the server's name (`App.serverOf`) and path. A new way to write a file over SFTP has to go through it, or it shares a `.part` with another one.
 
+249. **The LLM's command never shares a moment with the sudo password.** (`internal/ssh/runsudo.go`, `app_mcp_sudo.go`) `sudo -S` on the command itself would do for `sudo x`, but the command could then print the prompt itself and read the answer. So the app starts `sudo -v` first, answers its prompt (a random text) once, stops answering at the mark that follows, and only then the same process turns into the shell that runs the command, with `/dev/null` as input. That the process stays the same is what makes it work: without a terminal sudo keeps its login per parent process, so `exec` keeps it and a subshell or a script does not have it (`sudoAdvice` tells the LLM to use one `sudo sh -c`). A shell that is given a lone `sudo x` turns into sudo, which then has the wrong parent; hence `eval` with an `exit` behind it. The command travels in octal, because fish and csh read quotes and backslashes in their own way. `TestLiveRunCaptureSudo` runs it against real servers (`SUDOTEST_*`); checked with sudo 1.8.21, 1.9.5, 1.9.15 and sudo-rs 0.2.8, and with bash, dash, zsh and fish.
+
 ---
 
 # Archive

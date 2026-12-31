@@ -131,6 +131,7 @@ export interface InheritableSettings {
   disabled?: boolean;
   confirm_open?: boolean;
   shell_ssh?: boolean; // absent = on, unless Sensitive (shellReach.ts)
+  llm_sudo?: boolean;
   kafka_in_tree?: boolean; // absent = shown
 }
 
@@ -3793,7 +3794,9 @@ export interface GiveInternetResult {
 }
 
 export type McpGrantLevel = "read" | "read-run" | "read-run-yolo";
-export type McpDecision = "run" | "type" | "deny";
+// "run-session": run, and let the saved sudo password be used until the
+// session ends.
+export type McpDecision = "run" | "run-session" | "type" | "deny";
 
 // ----- browser session sharing -----
 
@@ -3877,6 +3880,8 @@ export interface McpActivity {
   explanation?: string;
   // What ssh-tool found in the command itself, as the approval prompt listed it.
   risks?: string[];
+  // The login's saved password opened sudo for it.
+  sudo_password?: boolean;
 }
 
 // A desktop registration and whether it is still valid. stale means the

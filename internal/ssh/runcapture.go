@@ -46,56 +46,67 @@ func (w *headWriter) text() string {
 // callers are responsible for the allowlist / approval gate. ctx ending (the
 // client gave up on the call) closes the session.
 func RunCapture(ctx context.Context, client *ssh.Client, command string) (string, error) {
-	if client == nil {
-		return "", fmt.Errorf("no live ssh client")
+	sess, err := openSession(ctx, client)
+	if err != nil {
+		return "", err
 	}
-	// Nothing starts for a call that is over, and a server that does not
-	// answer the request for a session does not hold it.
+	defer sess.Close()
+	var out headWriter
+	sess.Stdout, sess.Stderr = &out, &out
+	// Partial output goes along with the error so the caller can surface a
+	// non-zero exit's diagnostics.
+	err = runSession(ctx, sess, command)
+	return out.text(), err
+}
+
+// openSession opens a session on client. Nothing starts for a call that is
+// over, and a server that does not answer the request does not hold it.
+func openSession(ctx context.Context, client *ssh.Client) (*ssh.Session, error) {
+	if client == nil {
+		return nil, fmt.Errorf("no live ssh client")
+	}
 	type opened struct {
 		sess *ssh.Session
 		err  error
 	}
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return nil, ctx.Err()
 	}
 	got := make(chan opened, 1)
 	go func() {
 		s, err := client.NewSession()
 		got <- opened{s, err}
 	}()
-	var sess *ssh.Session
 	select {
 	case o := <-got:
 		if o.err != nil {
-			return "", fmt.Errorf("run session: %w", o.err)
+			return nil, fmt.Errorf("run session: %w", o.err)
 		}
-		sess = o.sess
+		return o.sess, nil
 	case <-ctx.Done():
 		go func() {
 			if o := <-got; o.sess != nil { // it came late, or the connection ended
 				_ = o.sess.Close()
 			}
 		}()
-		return "", ctx.Err()
+		return nil, ctx.Err()
 	}
-	defer sess.Close()
+}
 
-	var out headWriter
-	sess.Stdout, sess.Stderr = &out, &out
+// runSession runs command on sess until it or ctx ends.
+func runSession(ctx context.Context, sess *ssh.Session, command string) error {
 	ended := make(chan error, 1)
 	go func() { ended <- sess.Run(command) }()
 	select {
 	case err := <-ended:
 		if err != nil {
-			// Return partial output alongside the error so the caller can surface
-			// a non-zero exit's diagnostics.
-			return out.text(), fmt.Errorf("exit: %w", err)
+			return fmt.Errorf("exit: %w", err)
 		}
-		return out.text(), nil
+		return nil
 	case <-ctx.Done():
 		// The server ends the channel only once the command is gone, which it
 		// may never be by itself: ask for that, and do not wait for it.
 		_ = sess.Signal(ssh.SIGTERM)
-		return out.text(), fmt.Errorf("the call ended before the command: %w", ctx.Err())
+		return fmt.Errorf("the call ended before the command: %w", ctx.Err())
 	}
 }

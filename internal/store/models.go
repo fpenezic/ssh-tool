@@ -300,6 +300,10 @@ type InheritableSettings struct {
 	// through the app. nil = the folder's, and in the end yes, except under
 	// Sensitive (resolver.ShellSSH). A local choice like the two above.
 	ShellSSH *bool `json:"shell_ssh,omitempty"`
+	// LlmSudo lets the app answer sudo's password question for a command the
+	// LLM (MCP) runs, with the login's saved password. nil = the folder's, and
+	// in the end no. A local choice: no catalog sends it or turns it on.
+	LlmSudo *bool `json:"llm_sudo,omitempty"`
 }
 
 // DbTarget is one database under a connection.
@@ -442,6 +446,8 @@ type ResolvedSettings struct {
 	AutoReconnect bool   `json:"auto_reconnect"`
 	Verbose       bool   `json:"verbose"`
 	ProbeLiveness bool   `json:"probe_liveness"`
+	// LlmSudo: see InheritableSettings.
+	LlmSudo bool `json:"llm_sudo"`
 	// VncPort is the resolved RFB port for the VNC console action,
 	// defaulting to 5900 when unset anywhere in the chain. VncUseTunnel
 	// says whether to reach it through the connection's SSH session.

@@ -7,6 +7,16 @@ while Wails v3 was a prerelease upstream.
 
 ---
 
+## [Unreleased]
+
+An LLM you share a session with can now run commands with sudo where sudo asks for a password, without ever getting that password.
+
+### LLM (MCP)
+
+- **LLM may use sudo** on a connection or folder: when a command the LLM runs calls sudo, the app gives sudo the saved password (the Become password, or the connection's own). Off by default. You approve such a command, and the prompt says that the password will be used.
+- On an auto-run (YOLO) session a sudo command that needs the password asks too. **Remember for this session** stops the question until the session disconnects.
+- A sudo command that fails because nobody can type the password now tells the LLM why and what you can turn on, instead of only failing.
+
 ## [1.8.5] - Safer deletes, live production marks and values for saved commands
 
 Safer where a slip hurts: the mark for production reaches tabs that are open, a delete says what and where, and a saved command asks for its values.

@@ -2461,6 +2461,16 @@ export class InheritableSettings {
              */
             this["shell_ssh"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * LlmSudo lets the app answer sudo's password question for a command the
+             * LLM (MCP) runs, with the login's saved password. nil = the folder's, and
+             * in the end no. A local choice: no catalog sends it or turns it on.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["llm_sudo"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -3178,6 +3188,14 @@ export class ResolvedSettings {
              */
             this["probe_liveness"] = false;
         }
+        if (!("llm_sudo" in $$source)) {
+            /**
+             * LlmSudo: see InheritableSettings.
+             * @member
+             * @type {boolean}
+             */
+            this["llm_sudo"] = false;
+        }
         if (!("vnc_enabled" in $$source)) {
             /**
              * VncPort is the resolved RFB port for the VNC console action,
@@ -3435,7 +3453,7 @@ export class ResolvedSettings {
         const $$createField5_0 = $$createType12;
         const $$createField6_0 = $$createType0;
         const $$createField7_0 = $$createType0;
-        const $$createField46_0 = $$createType10;
+        const $$createField47_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("jump_host" in $$parsedSource) {
             $$parsedSource["jump_host"] = $$createField5_0($$parsedSource["jump_host"]);
@@ -3447,7 +3465,7 @@ export class ResolvedSettings {
             $$parsedSource["env_vars"] = $$createField7_0($$parsedSource["env_vars"]);
         }
         if ("db_targets" in $$parsedSource) {
-            $$parsedSource["db_targets"] = $$createField46_0($$parsedSource["db_targets"]);
+            $$parsedSource["db_targets"] = $$createField47_0($$parsedSource["db_targets"]);
         }
         return new ResolvedSettings(/** @type {Partial<ResolvedSettings>} */($$parsedSource));
     }
