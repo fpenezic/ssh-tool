@@ -17,3 +17,5 @@ func (a *App) shellSSHSettingChanged() {}
 // ShellSSHOffer and ShellSSHName: see app_shellssh.go.
 func (a *App) ShellSSHOffer() bool                 { return false }
 func (a *App) ShellSSHName(string) (string, error) { return "", nil }
+
+func (a *App) shellSSHRenew() {}

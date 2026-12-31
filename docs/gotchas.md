@@ -1429,6 +1429,7 @@ everything mobile is behind a build tag or an `isMobile` check.
     conversion ignores tags). Before tagging, compile the main package
     for android, not just `./internal/ssh/`:
     `CC=$ANDROID_HOME/ndk/<ver>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -tags android -buildmode=c-shared -o /tmp/x.so .`
+    Without the NDK the types can still be checked, which finds a method that only the desktop file has: `CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -gcflags=ssh-tool=-e -tags android -o /dev/null .`
 101. **OpenConnect login forms: field names do not say which login they
     are.** ocserv asks the one-time code in a LATER round under the same
     field name `password` as the first password - only the round's
