@@ -227,14 +227,20 @@ func (s *Session) SftpRemove(remotePath string) error {
 	if err != nil {
 		return err
 	}
-	fi, err := cli.Stat(remotePath)
+	fi, err := cli.Lstat(remotePath) // a link itself goes, not what it leads to
 	if err != nil {
 		return err
 	}
-	if fi.IsDir() {
-		return cli.RemoveDirectory(remotePath)
+	if !fi.IsDir() {
+		return cli.Remove(remotePath)
 	}
-	return cli.Remove(remotePath)
+	err = cli.RemoveDirectory(remotePath)
+	if err != nil { // the server only says "Failure"
+		if in, rerr := cli.ReadDir(remotePath); rerr == nil && len(in) > 0 {
+			return fmt.Errorf("the folder %s is not empty", path.Base(remotePath))
+		}
+	}
+	return err
 }
 
 // SftpRename moves / renames a remote path.

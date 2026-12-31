@@ -3,6 +3,7 @@
 // like the guard GitHub puts on deleting a repository; elsewhere a plain
 // danger confirm.
 
+import { api } from "./api";
 import { showConfirm } from "./confirmModal.svelte.ts";
 import { showPrompt } from "./promptModal.svelte.ts";
 import { toast } from "./toast.svelte.ts";
@@ -10,10 +11,11 @@ import { toast } from "./toast.svelte.ts";
 export async function confirmKafkaDestructive(
   title: string,
   name: string,
-  sensitive: boolean,
+  clusterId: string,
   message: string,
 ): Promise<boolean> {
-  if (!sensitive) {
+  // As it is marked now: the tab may be older than the mark.
+  if (!(await api.sessionSensitive(clusterId).catch(() => true))) {
     return showConfirm({ title, message, okLabel: title, danger: true });
   }
   const typed = await showPrompt(`${message}\n\nThis connection is marked sensitive. Type "${name}" to confirm.`);

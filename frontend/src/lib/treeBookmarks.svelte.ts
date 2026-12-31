@@ -6,7 +6,7 @@
 
 import { askOpen } from "./askOpen";
 import { api, type PortForward, type ProxyBookmark } from "./api";
-import { sessions, paneTabs, tree } from "./stores.svelte";
+import { isSshTab, sessions, paneTabs, tree } from "./stores.svelte";
 import { collapsedBookmarks } from "./treeState.svelte";
 import { toast } from "./toast.svelte.ts";
 import { showConfirm } from "./confirmModal.svelte.ts";
@@ -145,7 +145,7 @@ export async function connectOwner(connectionId: string): Promise<string | null>
 // Null on failure, already surfaced as a toast, or a declined take-over.
 export async function sessionFor(connectionId: string): Promise<string | null> {
   const live = sessions.tabs
-    .filter((t) => t.connectionId === connectionId && t.status === "connected")
+    .filter((t) => t.connectionId === connectionId && t.status === "connected" && isSshTab(t))
     .at(-1);
   if (live) return live.sessionId;
   try {

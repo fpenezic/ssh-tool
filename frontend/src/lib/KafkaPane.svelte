@@ -363,7 +363,6 @@
               tab={name}
               active={active === "t:" + name}
               {writable}
-              sensitive={!!info?.sensitive}
               onDeleted={() => {
                 const topic = tabTopic(name);
                 deletedAt.set(topic, Date.now());
@@ -377,7 +376,7 @@
           </div>
         {/each}
         {#if active === "groups"}
-          <div class="view"><KafkaGroups clusterId={sessionId} {writable} sensitive={!!info?.sensitive} /></div>
+          <div class="view"><KafkaGroups clusterId={sessionId} {writable} /></div>
         {:else if active === "brokers"}
           <div class="view scroll">
             {#if overview}

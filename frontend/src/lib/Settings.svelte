@@ -1255,6 +1255,9 @@
     syncBusy = true; syncErr = null; syncStatusRes = null;
     try {
       syncStatusRes = await api.syncStatus();
+      // The line of this machine too: a pull changes it.
+      const now = await api.syncConfigGet();
+      if (syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
       // Manual check is authoritative for the status-bar pill.
       if (syncStatusRes.state === "remote_ahead") {
         syncState.remoteAhead = {
@@ -3111,14 +3114,16 @@
   const npCur = $derived(networkProfiles.list.find((p) => p.id === npSel) ?? null);
   const npUpCount = $derived(networkProfiles.list.filter((p) => p.status.running && !p.paused).length);
   let npUsage = $state<Record<string, { connections: number; web: number }>>({});
+  let npUsageAsked = false; // also when nothing used one yet
   let spShowRoutes = $state(false);
   // What uses a profile changes with the tree.
   $effect(() => {
     void tree.connections;
     void tree.folders;
-    if (Object.keys(untrack(() => npUsage)).length > 0) npLoadUsage();
+    if (untrack(() => npUsageAsked)) npLoadUsage();
   });
   function npLoadUsage() {
+    npUsageAsked = true;
     api.networkProfilesUsage().then((u) => (npUsage = u ?? {})).catch(() => {});
   }
   // From a "plugin not installed" note: the plugin list, with that

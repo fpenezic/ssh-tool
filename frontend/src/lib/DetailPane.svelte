@@ -3,7 +3,7 @@
   import { askOpen } from "./askOpen";
   import CatalogAccessHelp from "./CatalogAccessHelp.svelte";
   import { profileKindTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
-  import { splitHostInput } from "./hostInput";
+  import { hostOverrides, splitHostInput } from "./hostInput";
   import HomePane from "./HomePane.svelte";
   import { tree, credentials, selection, sessions, paneTabs, view, jumpChainHostnames } from "./stores.svelte";
   import { becomeInheritedFrom, encodeBecomeAuth, encodeBecomeMethod, saveBecome, type BecomeInherited } from "./becomeForm";
@@ -1066,8 +1066,10 @@
     if (!folder) return;
     const name = await showPrompt("Connection name? (a label for the tree)");
     if (!name?.trim()) return;
-    const hostname = await showPrompt("Hostname / IP address? (what SSH connects to)") ?? "";
-    const conn = await api.connectionsCreate({ folderId: folder.id, name: name.trim(), hostname });
+    const host = await showPrompt("Hostname? (host, host:port or user@host:port)", { allowEmpty: true });
+    if (host === null) return;
+    const target = splitHostInput(host);
+    const conn = await api.connectionsCreate({ folderId: folder.id, name: name.trim(), hostname: target.host, overrides: hostOverrides(target) });
     await tree.load();
     selection.select({ kind: "connection", id: (conn as any).id });
   }

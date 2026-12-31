@@ -33,7 +33,7 @@ func DefaultSnippets() []SnippetInput {
 		{Name: "Listening ports", Body: "ss -tlnp", Tags: []string{"diag", "network"}},
 		{Name: "Service status", Body: "systemctl status ${svc}", Tags: []string{"diag", "systemd"}},
 		{Name: "Service logs", Body: "journalctl -u ${svc} --since ${since:-1h} --no-pager", Tags: []string{"diag", "logs"}},
-		{Name: "Tail a log", Body: "tail -f ${path:-/var/log/syslog}", Tags: []string{"diag", "logs"}},
+		{Name: "Tail a log", Body: "tail -f ${path:/var/log/syslog}", Tags: []string{"diag", "logs"}},
 		{Name: "Kernel messages", Body: "dmesg -T | tail -40", Tags: []string{"diag", "kernel"}},
 		{Name: "Top by memory", Body: "ps aux --sort=-%mem | head -12", Tags: []string{"diag", "memory"}},
 		{Name: "Compose up", Body: "docker compose up -d", Tags: []string{"docker", "compose"}},
@@ -55,6 +55,14 @@ func (d *DB) LoadDefaultSnippets() (int, error) {
 	}
 	have := make(map[string]struct{}, len(existing))
 	for _, s := range existing {
+		if s.Name == "Tail a log" && s.Body == "tail -f ${path:-/var/log/syslog}" {
+			// As it was shipped before, with "-" in front of the path.
+			body := "tail -f ${path:/var/log/syslog}"
+			if _, err := d.conn.Exec(`UPDATE snippets SET body = ?, updated_at = ? WHERE id = ? AND body = ?`, body, now(), s.ID, s.Body); err != nil {
+				return 0, err
+			}
+			s.Body = body
+		}
 		have[s.Name+"\x00"+s.Body] = struct{}{}
 	}
 	added := 0

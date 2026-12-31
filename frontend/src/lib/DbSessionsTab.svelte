@@ -58,9 +58,10 @@
     const q = qi >= 0 ? picked[qi] ?? "" : "";
     const ui = col("user");
     const who = ui >= 0 && picked[ui] ? ` (${picked[ui]})` : "";
+    const sensitive = await api.sessionSensitive(sessionId).catch(() => info.sensitive);
     const ok = await showConfirm({
       title: endSession ? "End this session?" : "Stop this statement?",
-      message: `${endSession ? "End session" : "Stop what session"} ${id}${who} ${endSession ? "runs and close it" : "runs"} on ${info.name}${info.sensitive ? " - a sensitive connection" : ""}?${q ? `\n\n${q.length > 300 ? q.slice(0, 300) + "..." : q}` : ""}`,
+      message: `${endSession ? "End session" : "Stop what session"} ${id}${who} ${endSession ? "runs and close it" : "runs"} on ${info.name}${sensitive ? " - a sensitive connection" : ""}?${q ? `\n\n${q.length > 300 ? q.slice(0, 300) + "..." : q}` : ""}`,
       okLabel: endSession ? "End session" : "Stop",
       danger: true,
     });

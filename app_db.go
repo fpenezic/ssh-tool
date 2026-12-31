@@ -86,6 +86,8 @@ var errDbStopped = errors.New("stopped before it ran")
 
 var errDbClosed = errors.New("database tab is not open")
 
+var errDbNeedsUser = errors.New("a username is needed")
+
 // errDbNeedsLogin: the database has no login set. The UI asks for one
 // (DbOpenWithLogin, DbSaveLogin); the text is what it matches on.
 var errDbNeedsLogin = errors.New("the database needs a login: pick a credential in the connection's Database section")
@@ -100,9 +102,6 @@ func (a *App) DbOpen(connectionID, targetID string) (*DbHandleInfo, error) {
 // DbOpenWithLogin opens like DbOpen with a login typed for this tab only
 // (nothing is saved).
 func (a *App) DbOpenWithLogin(connectionID, targetID, user, password string) (*DbHandleInfo, error) {
-	if strings.TrimSpace(user) == "" {
-		return nil, fmt.Errorf("a username is needed")
-	}
 	return a.dbOpen(connectionID, targetID, &[2]string{strings.TrimSpace(user), password})
 }
 
@@ -192,6 +191,9 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 	var user, password string
 	if login != nil {
 		user, password = login[0], login[1]
+		if user == "" && settings.DbEngine != dbx.EngineRedis {
+			return nil, errDbNeedsUser
+		}
 	} else if user, password, err = a.dbLogin(began, settings); err != nil {
 		return nil, err
 	}
@@ -272,6 +274,9 @@ func (a *App) dbOpen(connectionID, targetID string, login *[2]string) (*DbHandle
 // is a login for trust / peer authentication.
 func (a *App) dbLogin(began context.Context, settings *store.ResolvedSettings) (string, string, error) {
 	if settings.DbCredentialRef == nil {
+		if settings.DbEngine == dbx.EngineRedis {
+			return "", "", fmt.Errorf("%w (for Redis a user name is optional)", errDbNeedsLogin)
+		}
 		return "", "", errDbNeedsLogin
 	}
 	cred, err := a.db.GetCredential(*settings.DbCredentialRef)
@@ -285,7 +290,7 @@ func (a *App) dbLogin(began context.Context, settings *store.ResolvedSettings) (
 	if cred.DefaultUsername != nil {
 		user = *cred.DefaultUsername
 	}
-	if user == "" {
+	if user == "" && settings.DbEngine != dbx.EngineRedis { // Redis takes a password alone
 		return "", "", fmt.Errorf("database credential %q has no username", cred.Name)
 	}
 	ctx, cancel := context.WithTimeout(began, dbCallTimeout)
@@ -728,7 +733,16 @@ func (a *App) DbGetTabState(id string) (string, error) {
 func (a *App) DbSaveLogin(connectionID, targetID, name, user, password string) (string, error) {
 	user = strings.TrimSpace(user)
 	if user == "" {
-		return "", fmt.Errorf("a username is needed")
+		// Redis takes a password alone.
+		rs, err := resolver.ResolveConnection(a.db, connectionID)
+		if err != nil {
+			return "", err
+		}
+		if s, _, err := dbTarget(rs, targetID); err != nil {
+			return "", err
+		} else if s.DbEngine != dbx.EngineRedis {
+			return "", errDbNeedsUser
+		}
 	}
 	if a.credSvc == nil {
 		return "", fmt.Errorf("the vault is not open")
@@ -740,7 +754,11 @@ func (a *App) DbSaveLogin(connectionID, targetID, name, user, password string) (
 	if strings.TrimSpace(name) == "" {
 		name = conn.Name + " database"
 	}
-	res, err := a.credSvc.Create(creds.CreateInput{Kind: "password", Name: strings.TrimSpace(name), DefaultUsername: &user, Password: password})
+	in := creds.CreateInput{Kind: "password", Name: strings.TrimSpace(name), Password: password}
+	if user != "" {
+		in.DefaultUsername = &user
+	}
+	res, err := a.credSvc.Create(in)
 	if err != nil {
 		return "", err
 	}

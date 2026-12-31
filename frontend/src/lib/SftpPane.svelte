@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { sessions } from "./stores.svelte";
+  import { deleteQuestion } from "./sftpDelete";
   import { onMount, onDestroy, untrack } from "svelte";
   import { errMsg } from "./connectErrors";
   import { api, type SftpEntry, type SftpTransferProgress } from "./api";
@@ -394,11 +396,12 @@
   async function deleteSelected() {
     const sel = [...selected];
     if (sel.length === 0) return;
+    const server = sessions.tabs.find((t) => t.sessionId === sessionId)?.name;
     const ok = await showConfirm({
-      title: sel.length === 1 ? "Delete item" : "Delete items",
-      message: `Delete ${sel.length} item${sel.length === 1 ? "" : "s"}?`,
+      ...deleteQuestion(sel.map((p) => ({ path: p, isDir: !!entries.find((e) => e.path === p)?.is_dir })), server),
       okLabel: "Delete",
       danger: true,
+      focusCancel: true,
     });
     if (!ok) return;
     try {

@@ -2678,6 +2678,10 @@ class DragStore {
 }
 export const drag = new DragStore();
 
+/** A tab with an SSH session behind it: a terminal, not a database, Kafka or VNC
+ *  tab of the same connection. */
+export const isSshTab = (t: SessionTab): boolean => (t.kind ?? "ssh") === "ssh";
+
 class SessionStore {
   tabs = $state<SessionTab[]>([]);
   activeId = $state<string | null>(null);
