@@ -25,6 +25,12 @@ describe("valuesToAsk", () => {
     expect(names(b)).toEqual(["svc"]);
     expect(fillSnippet(b, { svc: "nginx" })).toBe("echo ${svc:-none}; systemctl restart nginx");
   });
+  it("takes h:0:7 for a part of h where h has a placeholder of its own", () => {
+    expect(fillSnippet("n=${n:abcdef}; echo ${n:0:3}", { n: "abcdef" })).toBe("n=abcdef; echo ${n:0:3}");
+    expect(valuesToAsk("echo ${h:0:7}; git checkout ${h:main}")).toEqual([{ name: "h", def: "main" }]);
+    expect(fillSnippet("echo ${h:0:7}; git checkout ${h:main}", { h: "dev" })).toBe("echo ${h:0:7}; git checkout dev");
+    expect(fillSnippet("docker run -p ${ports:8080:80} x", { ports: "8080:80" })).toBe("docker run -p 8080:80 x");
+  });
   it("leaves the shell's forms alone", () => {
     expect(names("echo ${s: -3} ${t:-3:1}")).toEqual([]);
     // Either a part of h or a default: a field, with nothing in it.
