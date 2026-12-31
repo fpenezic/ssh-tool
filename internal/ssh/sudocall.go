@@ -126,7 +126,7 @@ func (r *shellReader) read(closer byte, depth int) {
 			out.WriteByte('_')
 		case c == '<' && r.next("<<"): // a here-string
 			r.pos += 2
-			out.WriteByte(' ')
+			out.WriteString(" <")
 		case c == '<' && r.next("<"):
 			r.pos++
 			r.heredoc()

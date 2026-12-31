@@ -24,6 +24,7 @@ func TestUsesSudo(t *testing.T) {
 		"cat <<'END OF FILE' >/x\na\nEND OF FILE\nsudo y": true, "echo \"`date`'\"; sudo y": true, "echo \"`'a' x; sudo y`\"": true,
 		"y=${x//'\"'/}; sudo z": true, "y=\"${x#'\"'}\"; sudo z": true, "y=\"${x:-it's}\"; sudo z": true, `echo $$'a\'; sudo y`: true,
 		"2>/dev/null sudo x": true, "2> /dev/null >>/x sudo x": true, "\"sudo\" x": true, "'/usr/bin/sudo' x": true, "s'ud'o x": true, "< /x sudo tee /y": true,
+		"<<<a sudo x": true, "<<<sudo cat": false,
 		"echo 'sudo' x": false, "'sudo x'": false, "> sudo ls": false,
 		"ls # sudo x": false, "# sudo x; sudo y": false,
 		// Not this login's sudo, or not called at all.
