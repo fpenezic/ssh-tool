@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The command as it was shipped is put right, one the user changed is not.
 func TestLoadDefaultSnippetsFixesTail(t *testing.T) {
@@ -22,6 +25,16 @@ func TestLoadDefaultSnippetsFixesTail(t *testing.T) {
 	all, err := db.ListSnippets(nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	defaults := map[string]bool{}
+	for _, s := range DefaultSnippets() {
+		defaults[s.Name+"\x00"+s.Body] = true
+	}
+	for old, body := range shippedBefore {
+		name, _, _ := strings.Cut(old, "\x00")
+		if defaults[old] || !defaults[name+"\x00"+body] {
+			t.Errorf("%q is replaced by something that is not shipped", old)
+		}
 	}
 	tails := 0
 	for _, s := range all {

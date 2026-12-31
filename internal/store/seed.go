@@ -32,7 +32,7 @@ func DefaultSnippets() []SnippetInput {
 	return []SnippetInput{
 		{Name: "Listening ports", Body: "ss -tlnp", Tags: []string{"diag", "network"}},
 		{Name: "Service status", Body: "systemctl status ${svc}", Tags: []string{"diag", "systemd"}},
-		{Name: "Service logs", Body: "journalctl -u ${svc} --since ${since:-1h} --no-pager", Tags: []string{"diag", "logs"}},
+		{Name: "Service logs", Body: `journalctl -u ${svc} --since "${since:1 hour ago}" --no-pager`, Tags: []string{"diag", "logs"}},
 		{Name: "Tail a log", Body: "tail -f ${path:/var/log/syslog}", Tags: []string{"diag", "logs"}},
 		{Name: "Kernel messages", Body: "dmesg -T | tail -40", Tags: []string{"diag", "kernel"}},
 		{Name: "Top by memory", Body: "ps aux --sort=-%mem | head -12", Tags: []string{"diag", "memory"}},
@@ -42,6 +42,13 @@ func DefaultSnippets() []SnippetInput {
 		{Name: "Docker containers", Body: "docker ps -a", Tags: []string{"docker"}},
 		{Name: "Docker disk usage", Body: "docker system df", Tags: []string{"docker", "disk"}},
 	}
+}
+
+// shippedBefore are defaults as they once were, with the shell's ":-" where a
+// placeholder takes ":", and what replaces them.
+var shippedBefore = map[string]string{
+	"Tail a log\x00tail -f ${path:-/var/log/syslog}":                       "tail -f ${path:/var/log/syslog}",
+	"Service logs\x00journalctl -u ${svc} --since ${since:-1h} --no-pager": `journalctl -u ${svc} --since "${since:1 hour ago}" --no-pager`,
 }
 
 // LoadDefaultSnippets adds any default snippets not already present (matched by
@@ -55,9 +62,7 @@ func (d *DB) LoadDefaultSnippets() (int, error) {
 	}
 	have := make(map[string]struct{}, len(existing))
 	for _, s := range existing {
-		if s.Name == "Tail a log" && s.Body == "tail -f ${path:-/var/log/syslog}" {
-			// As it was shipped before, with "-" in front of the path.
-			body := "tail -f ${path:/var/log/syslog}"
+		if body := shippedBefore[s.Name+"\x00"+s.Body]; body != "" {
 			if _, err := d.conn.Exec(`UPDATE snippets SET body = ?, updated_at = ? WHERE id = ? AND body = ?`, body, now(), s.ID, s.Body); err != nil {
 				return 0, err
 			}

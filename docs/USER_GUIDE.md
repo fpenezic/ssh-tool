@@ -3468,14 +3468,14 @@ apt update`, `tail -f /var/log/syslog`, `kubectl get pods -A`, etc.
   placeholders. Firing a snippet that has them opens a small inline
   form in the palette - one field per variable, defaults pre-filled -
   and **Enter** substitutes the values and sends. Example:
-  `journalctl -u ${svc} --since ${since:-1h}` prompts for `svc` and
-  `since` (the latter defaulting to `-1h`). Values are ad-hoc, typed
+  `journalctl -u ${svc} --since "${since:1 hour ago}"` prompts for `svc` and
+  `since` (the latter defaulting to `1 hour ago`). Values are ad-hoc, typed
   each time, never stored; snippets with no placeholders fire
   immediately as before.
 - **Broadcast aware.** If the origin session is part of an active
   broadcast group, the snippet body is fanned out to every member
   (SSH or local PTY) instead of just the foreground tab.
-- **Run command** has its own **Load snippet...** picker. It loads the snippet into the command field for editing before Run, and shows a field for each of its `${name}` values. Run fills them in, and asks first when one is empty. What belongs to the shell is left alone: a `${name}` the command sets itself (a loop, `n=5`), forms such as `${f%.log}`, and anything you type into the command yourself.
+- **Run command** has its own **Load snippet...** picker. It loads the snippet into the command field for editing before Run, and shows a field for each of its `${name}` values. An empty field leaves the placeholder to the shell on the server, for one the command sets itself such as the `${i}` of a loop: that is asked once for each command. The shell's own forms (`${N:-5}`, `${f%.log}`) and what you type into the command yourself are left alone.
 
 Manage the library under **Settings > Snippets**:
 
@@ -3498,8 +3498,8 @@ duplicates). The set:
 |------|------|
 | Listening ports | `ss -tlnp` |
 | Service status | `systemctl status ${svc}` |
-| Service logs | `journalctl -u ${svc} --since ${since:-1h} --no-pager` |
-| Tail a log | `tail -f ${path:-/var/log/syslog}` |
+| Service logs | `journalctl -u ${svc} --since "${since:1 hour ago}" --no-pager` |
+| Tail a log | `tail -f ${path:/var/log/syslog}` |
 | Kernel messages | `dmesg -T \| tail -40` |
 | Top by memory | `ps aux --sort=-%mem \| head -12` |
 | Compose up | `docker compose up -d` |

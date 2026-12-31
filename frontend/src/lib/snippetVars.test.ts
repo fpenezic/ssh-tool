@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fillSnippet, snippetVars, valuesToAsk } from "./snippetVars";
+import { fillSnippet, LeftToShell, snippetVars, valuesToAsk } from "./snippetVars";
 
 describe("fillSnippet", () => {
   it("puts values in and leaves the shell's own alone", () => {
@@ -15,28 +15,31 @@ describe("fillSnippet", () => {
 
 describe("valuesToAsk", () => {
   const names = (b: string) => valuesToAsk(b).map((v) => v.name);
-  it("asks for the snippet's own", () => {
-    expect(names("journalctl -u ${svc} --since ${since:-1h}")).toEqual(["svc", "since"]);
-    expect(names("cat ${log-file}")).toEqual(["log-file"]);
+  it("gives a field to every plain placeholder", () => {
+    expect(names("journalctl -u ${svc} --since \"${since:1 hour ago}\"")).toEqual(["svc", "since"]);
+    expect(names("kubectl delete pod -l app=${app}; for i in 1 2; do echo ${i}; done")).toEqual(["app", "i"]);
+    expect(names("systemctl restart ${service name} ${1st}")).toEqual(["service name", "1st"]);
   });
-  it("asks when a word only looks like the shell's", () => {
-    expect(names("kubectl delete pod -l app=${app}")).toEqual(["app"]);
-    expect(names("docker run -e env=${env} x")).toEqual(["env"]);
-    expect(names("dd if=${if} of=/dev/null")).toEqual(["if"]);
-    expect(names("vault kv read ${path}")).toEqual(["path"]);
-    expect(names("read ${path}")).toEqual(["path"]);
-    expect(names("echo waiting for svc; systemctl status ${svc}")).toEqual(["svc"]);
-    expect(names("app=${app}; deploy $app")).toEqual(["app"]);
-    expect(names("systemctl restart ${service name}")).toEqual(["service name"]);
-    expect(names("echo ${1st} ${ime\u010d}")).toEqual(["1st", "ime\u010d"]);
+  it("leaves the shell's forms alone", () => {
+    expect(names("N=${N:-5}; : ${M:=3} ${P:?no} ${Q:+x} ${f%.log} ${#a[@]} ${a[0]} ${!x} ${1} ${V+x} ${W=1}")).toEqual([]);
   });
-  it("leaves the shell's alone", () => {
-    expect(names("for i in 1 2 3; do echo ${i}; done")).toEqual([]);
-    expect(names("n=5; tail -${n} x")).toEqual([]);
-    expect(names("while read -r a b; do echo ${b}; done")).toEqual([]);
-    expect(names("export n=5\necho ${n}")).toEqual([]);
-    expect(names("cat x | while IFS= read -r line; do echo ${line}; done")).toEqual([]);
-    expect(names("if true; then v=1; fi; echo ${v} ${1}")).toEqual([]);
-    expect(names("echo ${f%.log} ${#a[@]} ${a[0]} ${!x}")).toEqual([]);
+});
+
+describe("LeftToShell", () => {
+  it("remembers an answer for its command, and forgets the oldest", () => {
+    let kept = "";
+    const store = { getItem: () => kept || null, setItem: (_: string, v: string) => { kept = v; } };
+    new LeftToShell(store).add("echo ${i}", ["i"]);
+    const l = new LeftToShell(store);
+    expect(kept).not.toContain("echo");
+    expect(l.has("echo ${i}", "i")).toBe(true);
+    expect(l.has("echo ${i} x", "i")).toBe(false);
+    expect(l.has("echo ${i}", "svc")).toBe(false);
+    for (let n = 0; n < 200; n++) l.add(`c${n}`, ["x"]);
+    expect(l.has("echo ${i}", "i")).toBe(false);
+    expect(l.has("c199", "x")).toBe(true);
+  });
+  it("asks again when nothing can be read", () => {
+    expect(new LeftToShell({ getItem: () => "{oops", setItem: () => { throw new Error("full"); } }).has("a", "b")).toBe(false);
   });
 });

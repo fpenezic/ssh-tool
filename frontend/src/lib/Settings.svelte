@@ -1255,10 +1255,6 @@
     syncBusy = true; syncErr = null; syncStatusRes = null;
     try {
       syncStatusRes = await api.syncStatus();
-      // The line of this machine too: a pull changes it.
-      void api.syncConfigGet().then((now) => {
-        if (syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
-      }).catch(() => {});
       // Manual check is authoritative for the status-bar pill.
       if (syncStatusRes.state === "remote_ahead") {
         syncState.remoteAhead = {
@@ -1270,6 +1266,10 @@
       } else {
         syncState.clear();
       }
+      // The line of this machine too: a pull changes it. Before the buttons are
+      // free again, or an older answer could follow a newer one.
+      const now = await api.syncConfigGet().catch(() => null);
+      if (now && syncCfg) syncCfg = { ...syncCfg, generation: now.generation, last_sync_at: now.last_sync_at };
     } catch (e) {
       syncErr = errMsg(e);
     } finally { syncBusy = false; }

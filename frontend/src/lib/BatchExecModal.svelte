@@ -14,7 +14,7 @@
   import { api, type BatchHostResult, type SnippetInput, type SnippetTargets, type Snippet } from "./api";
   import { savedCommands, targetsForIds } from "./savedCommands.svelte";
   import { showConfirm } from "./confirmModal.svelte.ts";
-  import { fillSnippet, valuesToAsk } from "./snippetVars";
+  import { fillSnippet, LeftToShell, valuesToAsk } from "./snippetVars";
   import { selection, tree } from "./stores.svelte";
   import { clickOutside } from "./clickOutside";
   import { toast } from "./toast.svelte";
@@ -44,7 +44,9 @@
   // svelte-ignore state_referenced_locally
   let timeoutSeconds = $state(saved?.snippet.targets?.timeout_seconds || 60);
   // The placeholders of the saved command that is loaded, and the values for them.
-  // One typed by hand is the shell's own and stays as it is.
+  // One typed by hand is the shell's own and stays as it is, as does one whose
+  // field is left empty: that is asked once for a command.
+  const left = new LeftToShell();
   // svelte-ignore state_referenced_locally
   let loadedBody = $state(saved?.snippet.body ?? "");
   // svelte-ignore state_referenced_locally
@@ -53,8 +55,9 @@
     const known = new Set(valuesToAsk(loadedBody).map((v) => v.name));
     return valuesToAsk(command).filter((v) => known.has(v.name));
   });
-  const valueOf = (v: { name: string; def: string }) => values[v.name] || v.def;
+  const valueOf = (v: { name: string; def: string }) => (values[v.name]?.trim() ? values[v.name] : v.def);
   const empty = $derived(vars.filter((v) => !valueOf(v)).map((v) => v.name));
+  const unasked = () => empty.filter((n) => !left.has(command.trim(), n));
   // What the shown results are of, values included.
   let ran = $state("");
   let varsEl = $state<HTMLDivElement | null>(null);
@@ -144,7 +147,8 @@
   onMount(() => {
     setTimeout(() => cmdEl?.focus(), 0);
     if (saved?.start) {
-      if (vars.length) toVars();
+      // At once when there is nothing to fill in, or it was left to the shell before.
+      if (vars.some((v) => valueOf(v)) || unasked().length) toVars();
       else void run();
     }
     return () => { gone = true; };
@@ -160,16 +164,18 @@
     // The clicks that answer are outside of this dialog, and do not close it.
     asking = true;
     try {
-      if (empty.length) {
+      const ask = unasked();
+      if (ask.length) {
         const go = await showConfirm({
-          title: `Run without a value for ${empty.join(", ")}?`,
-          message: `${empty.map((n) => "${" + n + "}").join(", ")} would go to the server as it is, and the shell there usually puts nothing in its place.`,
+          title: `Run without a value for ${ask.join(", ")}?`,
+          message: `${ask.map((n) => "${" + n + "}").join(", ")} goes to the server as it is. That is right when the command sets it itself (a loop, for example); otherwise the shell there puts nothing in its place.\n\nNot asked again for this command.`,
           okLabel: "Run as it is",
           danger: true,
           focusCancel: true,
         });
         if (gone) return;
         if (!go) { toVars(); return; }
+        left.add(command.trim(), ask);
       }
       // One yes is for these connections while the dialog is open.
       if (!allowed) allowed = await askOpen(ids, true);
@@ -415,7 +421,7 @@
           {#each vars as v (v.name)}
             <label>
               <span>{v.name}</span>
-              <input bind:value={values[v.name]} placeholder={v.def || "value"} spellcheck="false" autocomplete="off"
+              <input bind:value={values[v.name]} placeholder={v.def || "value, or empty for the shell"} spellcheck="false" autocomplete="off"
                 onkeydown={(e) => { if (e.key === "Enter" && !running) { e.preventDefault(); void run(); } }} />
             </label>
           {/each}
