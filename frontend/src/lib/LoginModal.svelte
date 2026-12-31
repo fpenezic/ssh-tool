@@ -7,6 +7,7 @@
   let save = $state(true);
   let name = $state("");
   let noUser = $state(false);
+  let noPassword = $state(false);
   let userEl = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
@@ -15,6 +16,7 @@
       user = p.defaultUser;
       password = "";
       noUser = false;
+      noPassword = false;
       save = true;
       name = p.defaultName;
       setTimeout(() => userEl?.focus(), 0);
@@ -25,6 +27,10 @@
     if (!user.trim() && !loginModal.pending?.userOptional) {
       noUser = true;
       userEl?.focus();
+      return;
+    }
+    if (!password && loginModal.pending?.userOptional && (save || !loginModal.pending.canSkipSave)) {
+      noPassword = true;
       return;
     }
     loginModal.done({ user: user.trim(), password, save: save || !loginModal.pending?.canSkipSave, name: name.trim() });
@@ -55,6 +61,7 @@
     </label>
     <label>Password
       <PasswordInput bind:value={password} autocomplete="new-password" />
+      {#if noPassword && !password}<span class="missing">There is nothing to save without a password.{loginModal.pending.canSkipSave ? " Untick Save for a server that has none." : ""}</span>{/if}
     </label>
     {#if loginModal.pending.canSkipSave}
       <label class="check"><input type="checkbox" bind:checked={save} /> Save in the vault as a credential</label>
