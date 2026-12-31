@@ -64,8 +64,8 @@ async function underOtherCase(items: Pick<SftpEntry, "name">[], to: string, dir:
 }
 
 /** Starts the copy and returns its transfer id; null when the user said no.
- *  Throws when it cannot start. */
-export async function startCopy(from: string, items: SftpEntry[], to: string, toDir: string, toName: string): Promise<string | null> {
+ *  Throws when it cannot start. toFolder: where that server is in the tree. */
+export async function startCopy(from: string, items: SftpEntry[], to: string, toDir: string, toName: string, toFolder = ""): Promise<string | null> {
   const there = await api.sftpList(to, toDir);
   const c = copyClash(items, await underOtherCase(items, to, there.path, there.entries ?? []));
   if (c.blocked.length) {
@@ -74,7 +74,7 @@ export async function startCopy(from: string, items: SftpEntry[], to: string, to
   const message = clashQuestion(c);
   if (message && !(await showConfirm({
     title: `Replace on ${toName}?`,
-    message: `${there.path}\n\n${message}`,
+    message: `${toFolder ? `${toFolder} / ${toName}\n` : ""}${there.path}\n\n${message}`,
     okLabel: "Copy and replace",
     danger: true,
     focusCancel: true,

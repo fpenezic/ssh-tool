@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { SftpEntry } from "./api";
 import { clashQuestion, copyClash, itemsLabel, startCopy } from "./sftpCopy";
 
-const mock = vi.hoisted(() => ({ ignoresCase: true, asked: 0 }));
+const mock = vi.hoisted(() => ({ ignoresCase: true, asked: 0, message: "" }));
 const start = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "t1"));
 vi.mock("./api", () => ({ api: {
   sftpList: async () => ({ path: "/srv", entries: [{ name: "README.md", is_dir: false, is_link: false }] }),
   sftpStat: async (_: string, p: string) => { if (!mock.ignoresCase) throw new Error("not there"); return { path: p }; },
   sftpStartCopy: start,
 } }));
-vi.mock("./confirmModal.svelte.ts", () => ({ showConfirm: async () => { mock.asked++; return true; } }));
+vi.mock("./confirmModal.svelte.ts", () => ({ showConfirm: async (o: { message: string }) => { mock.asked++; mock.message = o.message; return true; } }));
 
 const e = (name: string, is_dir = false, is_link = false) => ({ name, is_dir, is_link }) as SftpEntry;
 
@@ -52,4 +52,11 @@ it("asks about a name in other letters only where the server takes it for the sa
   mock.ignoresCase = false;
   await startCopy("a", [e("Readme.md")], "b", "/srv", "linux");
   expect([mock.asked, start.mock.calls[1][4]]).toEqual([1, []]);
+});
+
+it("the question says which of two servers of one name", async () => {
+  await startCopy("a", [e("README.md")], "b", "/srv", "web", "Customer B / Production");
+  expect(mock.message.split("\n").slice(0, 2)).toEqual(["Customer B / Production / web", "/srv"]);
+  await startCopy("a", [e("README.md")], "b", "/srv", "web");
+  expect(mock.message.split("\n")[0]).toBe("/srv");
 });
