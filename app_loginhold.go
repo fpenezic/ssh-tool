@@ -109,6 +109,7 @@ func (a *App) ensureTunnelCtx(ctx context.Context, row *store.NetworkProfile) (t
 	if err := a.mayStartVPN(ctx, row); err != nil {
 		return nil, err
 	}
+	a.nbman.ShowLoginPage(row.ID) // the user asks again: its tab may be gone
 	return a.ensureTunnelSince(row, askedForVPN(ctx, row.ID))
 }
 

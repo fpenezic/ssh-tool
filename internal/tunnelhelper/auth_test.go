@@ -75,6 +75,16 @@ func fakeHelper(mode string) {
 			out(map[string]any{"event": "error", "error": "the sign-in has expired"})
 			return
 		}
+	case "signin-fails": // the user signs in, and the start fails afterwards
+		out(map[string]any{"event": "open_url", "url": "https://login.example.com/"})
+		for os.Getenv("TUNNELHELPER_MARK") != "" {
+			if _, err := os.Stat(os.Getenv("TUNNELHELPER_MARK")); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		out(map[string]any{"event": "login", "expires": 0})
+		out(map[string]any{"event": "error", "error": "waits for approval"})
 	case "token": // answers ssh_token: the first after a login page, the second refused
 		ln, _ := net.Listen("tcp", "127.0.0.1:0")
 		out(map[string]any{"event": "ready", "socks": ln.Addr().String(), "protocol": 1})
@@ -438,5 +448,38 @@ func TestStopBeforeSpawn(t *testing.T) {
 	refused := errors.New("too old")
 	if _, err := m.EnsureWith("p", "lab", os.Args[0], nil, nil, Options{Before: func() ([]string, error) { return nil, refused }}); !errors.Is(err, refused) {
 		t.Errorf("a failed check: %v", err)
+	}
+}
+
+// Signed in, and failed for something else: not a login nobody finished. The
+// page can be asked for again while it is waited for.
+func TestStartFailsAfterSignIn(t *testing.T) {
+	defer func(d time.Duration) { pageAgainAfter = d }(pageAgainAfter)
+	pageAgainAfter = 0
+	m := NewManager(nil)
+	mark := t.TempDir() + "/signed-in"
+	shown := make(chan string, 4)
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=signin-fails", "TUNNELHELPER_MARK=" + mark},
+			Options{OnOpenURL: func(u string) { shown <- u }})
+		done <- err
+	}()
+	first := <-shown
+	m.ShowLoginPage("p")
+	if again := <-shown; again != first {
+		t.Errorf("shown again: %q, first %q", again, first)
+	}
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := <-done
+	var le *LoginError
+	if err == nil || err.Error() != "waits for approval" || errors.As(err, &le) {
+		t.Errorf("err = %#v", err)
+	}
+	m.ShowLoginPage("p") // nothing waits any more
+	if len(shown) != 0 {
+		t.Error("a page with nobody waiting for it")
 	}
 }
