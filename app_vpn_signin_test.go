@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -364,6 +366,20 @@ func TestSignOutForgetsHere(t *testing.T) {
 	rec, _ := loadSignIn(filepath.Join(filepath.Dir(dir), left[0]))
 	if k, _ := loadVPNIdentity(filepath.Join(filepath.Dir(dir), left[0])); k != "k" || !rec.Told {
 		t.Errorf("kept for the next start: key %q, %+v", k, rec)
+	}
+}
+
+func TestReachedDirectly(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reachedDirectly(context.Background(), ln.Addr().String()) {
+		t.Error("a host that answers")
+	}
+	ln.Close()
+	if reachedDirectly(context.Background(), ln.Addr().String()) {
+		t.Error("nobody there")
 	}
 }
 

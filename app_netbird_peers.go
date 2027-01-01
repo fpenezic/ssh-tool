@@ -213,8 +213,10 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 		return nil, nil
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	if parsePolicy(row.ConfigJSON).Mode == wg.ModeAuto && a.vpnNeedsAnswer(row.ID) {
-		// Reached directly and no token needed: nothing to ask about.
+	auto := parsePolicy(row.ConfigJSON).Mode == wg.ModeAuto
+	if auto && (a.vpnNeedsAnswer(row.ID) || a.signInNeeded(row)) {
+		// Reached directly and no token needed: nothing to ask about, and no
+		// page to sign in on.
 		dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
 		c, derr := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
 		cancel()
@@ -235,7 +237,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 			return nil, fmt.Errorf("network profile: %w", err) // the connect's own dial would say the same
 		}
 		var login *tunnelhelper.LoginError
-		if errors.As(err, &login) && login.Browser && parsePolicy(row.ConfigJSON).Mode != wg.ModeAuto {
+		if errors.As(err, &login) && login.Browser && !(auto && reachedDirectly(ctx, addr)) {
 			return nil, fmt.Errorf("network profile: %w", err) // that dial would open the page once more
 		}
 		return nil, nil // the connect's own dial reports it
@@ -303,4 +305,16 @@ func versionLineOf(c net.Conn) string {
 		}
 	}
 	return ""
+}
+
+// reachedDirectly reports whether addr takes a connection without the VPN.
+func reachedDirectly(ctx context.Context, addr string) bool {
+	dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
+	defer cancel()
+	c, err := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
 }
