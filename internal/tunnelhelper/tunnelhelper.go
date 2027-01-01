@@ -467,6 +467,9 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 		m.mu.Unlock()
 		if err == nil && !stopped {
 			p, err = spawn(profileID, name, exePath, args, env, opts)
+			if err == nil && opts.OnReady != nil {
+				opts.OnReady() // while no other start of the profile can begin
+			}
 		}
 
 		m.mu.Lock()
@@ -507,9 +510,6 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			return nil, err
 		}
 		log.Printf("tunnelhelper: %s up (socks %s)", name, p.socksAddr)
-		if opts.OnReady != nil {
-			opts.OnReady()
-		}
 		return p, nil
 	}
 }
