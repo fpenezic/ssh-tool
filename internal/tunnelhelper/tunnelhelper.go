@@ -485,6 +485,14 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 	}
 }
 
+// Active reports whether the profile's helper runs or is starting.
+func (m *Manager) Active(profileID string) bool {
+	m.mu.Lock()
+	starting := m.starting[profileID] != nil
+	m.mu.Unlock()
+	return starting || m.Get(profileID) != nil
+}
+
 // Get returns a running helper or nil.
 func (m *Manager) Get(profileID string) *Proc {
 	m.mu.Lock()

@@ -685,7 +685,9 @@ func (a *App) initialise() {
 		// just refresh the UI's tunnel state (status pill, VPN badge).
 		EventsEmit("network_tunnel_changed", profileID)
 	})
-	go a.sweepVPNMachines(true) // what a pull or a quit left signed in
+	// What a pull or a quit left signed in. Not at once: a device that cannot
+	// be signed out is a message, and the window has to be there to show it.
+	time.AfterFunc(30*time.Second, func() { a.sweepVPNMachines(true) })
 	// Ensure the plugins dir exists so a user can drop a helper binary
 	// in by hand (airgap / portable) without creating it first. The
 	// download path also creates it, but this covers the manual case.
@@ -3823,6 +3825,7 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 		return nil, fmt.Errorf("apply profile: %w", err)
 	}
 	defer a.mcpSweepGrants() // also when a later step fails: the marks are here
+	defer func() { go a.sweepVPNMachines(false) }() // and so are the profiles
 	a.pulledVault = nil      // an earlier pull's is older than this store
 	// Snapshots leave cached catalog images out and the rows that wore
 	// them without the pointer: point them at this machine's copies.
@@ -3969,7 +3972,6 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 	})
 	a.catalogAfterProfilePull()
 	EventsEmit("profile_reloaded", meta.Generation)
-	go a.sweepVPNMachines(false)
 	return &SyncPullLiveResult{
 		Generation:         meta.Generation,
 		Device:             meta.Device,

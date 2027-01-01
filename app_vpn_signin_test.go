@@ -18,6 +18,7 @@ func signInApp(t *testing.T) *App {
 	t.Helper()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("APPDATA", os.Getenv("XDG_DATA_HOME"))
+	t.Setenv("HOME", os.Getenv("XDG_DATA_HOME")) // macOS
 	db, err := store.Open(filepath.Join(t.TempDir(), "store.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -203,10 +204,41 @@ func TestVPNMachineAfterPull(t *testing.T) {
 	if _, ok := loadSignIn(netbirdStateDir(keep.ID)); !ok {
 		t.Error("the profile's own sign-in was retired")
 	}
-	keep.ConfigJSON = `{"kind":"netbird","login":"browser","management_url":"https://other.example.com"}`
-	a.settleVPNMachine(keep)
+	// Another server, changed elsewhere and never connected here again.
+	if _, err := a.db.UpdateNetworkProfile(keep.ID, "keep", `{"kind":"netbird","login":"browser","management_url":"https://other.example.com"}`); err != nil {
+		t.Fatal(err)
+	}
+	a.sweepVPNMachines(false)
 	if _, ok := loadSignIn(netbirdStateDir(keep.ID)); ok {
 		t.Error("another server's sign-in kept")
+	}
+}
+
+// A node an auth key joined is not a browser sign-in.
+func TestTailscaleKeyNodeRetired(t *testing.T) {
+	a := signInApp(t)
+	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"tailscale"}`}
+	state := filepath.Join(tailscaleStateDir("p"), "tailscaled.state")
+	if err := writeStateFile(state, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	a.settleVPNMachine(row)
+	if _, err := os.Stat(state); err != nil {
+		t.Fatal("a profile with a key lost its node")
+	}
+	row.ConfigJSON = `{"kind":"tailscale","login":"browser"}`
+	a.settleVPNMachine(row)
+	if _, err := os.Stat(state); err == nil {
+		t.Error("the auth key's node would pass for a browser sign-in")
+	}
+	l := vpnLoginOf(row)
+	if err := writeStateFile(state, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	signedIn(row, l)
+	a.settleVPNMachine(row)
+	if _, err := os.Stat(state); err != nil {
+		t.Error("its own sign-in was retired")
 	}
 }
 
