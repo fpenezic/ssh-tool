@@ -60,6 +60,10 @@ every launch. Idle auto-lock is also configurable
 (`vault_autolock_minutes` setting) - vault re-locks after timeout
 while SSH sessions and forwards stay alive.
 
+### VPN identity of a browser sign-in
+
+A NetBird or Tailscale profile can sign in through the browser. What makes this computer a device of that network is not in the vault and is not synced: NetBird's private key is sealed the way the auto-unlock sidecar is (`DataDir/netbird/<profile>/identity`) and handed to the plugin through its environment; Tailscale's client keeps its own state file, unencrypted, readable by the user only (`DataDir/tailscale/<profile>/`). The sign-in's token is used once and not stored. Both work while the vault is locked.
+
 ### Headless / no desktop session
 
 Nothing special is needed since the keychain dependency is gone: the

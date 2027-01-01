@@ -8990,7 +8990,8 @@
     background: var(--surface1);
     color: var(--subtext0);
   }
-  .np-login { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.2rem 0; }
+  .np-login { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.6rem 0 0.2rem; }
+  .np-facts dd .link-btn { margin-left: 0.6rem; }
   .np-login-label { font-size: var(--fs-sm); color: var(--subtext0); }
   .np-kindpick {
     display: inline-flex;

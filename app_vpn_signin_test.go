@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,24 +48,24 @@ func TestBrowserLoginKnown(t *testing.T) {
 }
 
 func TestVPNIdentityKept(t *testing.T) {
-	signInApp(t)
-	if got := loadVPNIdentity("p"); got != "" {
+	dir := t.TempDir()
+	if got := loadVPNIdentity(dir); got != "" {
 		t.Errorf("none saved: %q", got)
 	}
-	if err := saveVPNIdentity("p", "private-key"); err != nil {
+	if err := saveVPNIdentity(dir, "private-key"); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadVPNIdentity("p"); got != "private-key" {
+	if got := loadVPNIdentity(dir); got != "private-key" {
 		t.Errorf("read back %q", got)
 	}
-	b, _ := os.ReadFile(vpnIdentityPath("p"))
+	b, _ := os.ReadFile(vpnIdentityPath(dir))
 	if strings.Contains(string(b), "private-key") {
 		t.Error("stored in the clear")
 	}
 	// Copied from another machine: it does not open, so this one signs in.
 	b[len(b)-1] ^= 1
-	_ = os.WriteFile(vpnIdentityPath("p"), b, 0o600)
-	if got := loadVPNIdentity("p"); got != "" {
+	_ = os.WriteFile(vpnIdentityPath(dir), b, 0o600)
+	if got := loadVPNIdentity(dir); got != "" {
 		t.Errorf("a file that does not open gave %q", got)
 	}
 }
@@ -89,34 +90,123 @@ func TestSignInNow(t *testing.T) {
 	}
 }
 
-func TestBrowserLoginOptionsRecord(t *testing.T) {
+func warningArmed(id string) bool {
+	signInWarn.Lock()
+	defer signInWarn.Unlock()
+	return signInWarn.m[id] != nil
+}
+
+func TestBrowserLoginRecord(t *testing.T) {
 	a := signInApp(t)
-	row := &store.NetworkProfile{ID: "p", Name: "lab"}
+	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"tailscale","login":"browser","control_url":"https://hs.example.com"}`}
+	l := vpnLoginOf(row)
 	var opts tunnelhelper.Options
-	a.browserLoginOptions(row, kindTailscale, &opts)
+	a.browserLoginOptions(row, l, "", &opts)
+	// A sign-in without an end is never reported; coming up is enough.
+	signedIn(row, l)
+	if s := vpnSignInFor(row); !s.SignedIn || s.Expires != 0 {
+		t.Errorf("up, nothing reported: %+v", s)
+	}
 	end := time.Now().Add(time.Hour).Unix()
 	opts.OnLogin(tunnelhelper.LoginState{Expires: end})
-	if s := vpnSignInFor("p", kindTailscale, loginBrowser); !s.SignedIn || s.Expires != end {
-		t.Errorf("after the sign-in: %+v", s)
+	signedIn(row, l) // the start returns after the report: it must not undo it
+	if s := vpnSignInFor(row); !s.SignedIn || s.Expires != end {
+		t.Errorf("after the report: %+v", s)
 	}
-	signInWarn.Lock()
-	armed := signInWarn.m["p"] != nil
-	signInWarn.Unlock()
-	if !armed {
+	if !warningArmed("p") {
 		t.Error("no notice before the end")
 	}
 	opts.OnLogin(tunnelhelper.LoginState{Expired: true})
-	if s := vpnSignInFor("p", kindTailscale, loginBrowser); s.SignedIn || !s.Expired || s.Expires != end {
+	if s := vpnSignInFor(row); s.SignedIn || !s.Expired || s.Expires != end {
 		t.Errorf("after its end: %+v", s)
 	}
-	signInWarn.Lock()
-	armed = signInWarn.m["p"] != nil
-	signInWarn.Unlock()
-	if armed {
+	if warningArmed("p") {
 		t.Error("the notice stays armed")
 	}
-	if vpnSignInFor("p", kindTailscale, "") != nil {
+	signedIn(row, l)
+	if s := vpnSignInFor(row); !s.SignedIn || s.Expired || s.Expires != 0 {
+		t.Errorf("signed in again: %+v", s)
+	}
+	other := *row
+	other.ConfigJSON = `{"kind":"tailscale","login":"browser","control_url":"https://other.example.com"}`
+	if s := vpnSignInFor(&other); s.SignedIn || s.Expired {
+		t.Errorf("another server (changed on another computer): %+v", s)
+	}
+	other.ConfigJSON = `{"kind":"tailscale"}`
+	if vpnSignInFor(&other) != nil {
 		t.Error("a profile with a key has no sign-in")
+	}
+}
+
+func TestSignInCheckIn(t *testing.T) {
+	now := time.Unix(100000, 0)
+	for _, c := range []struct {
+		left time.Duration
+		want time.Duration
+	}{
+		{10 * time.Hour, signInWarnCheck}, // looks at the clock again: the computer may sleep
+		{signInWarnBefore + 20*time.Second, 20 * time.Second},
+		{signInWarnBefore, 0},
+		{time.Minute, 0},
+	} {
+		if got := signInCheckIn(now.Add(c.left).Unix(), now); got != c.want {
+			t.Errorf("%v left: %v, want %v", c.left, got, c.want)
+		}
+	}
+}
+
+// gone waits for a background sign-out (without a plugin it fails at once)
+// and returns what is left of the kind's state directories.
+func gone(t *testing.T, kind string, n int) []string {
+	t.Helper()
+	var left []string
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		left = nil
+		entries, _ := os.ReadDir(filepath.Dir(vpnStateDir(kind, "x")))
+		for _, e := range entries {
+			left = append(left, e.Name())
+		}
+		if len(left) == n {
+			break
+		}
+	}
+	return left
+}
+
+// A profile deleted or changed on another computer and pulled here.
+func TestVPNMachineAfterPull(t *testing.T) {
+	a := signInApp(t)
+	keep, err := a.db.CreateNetworkProfile("keep", `{"kind":"netbird","login":"browser","management_url":"https://nb.example.com"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(id, server string) {
+		updateSignIn(netbirdStateDir(id), func(r *signInRecord) { r.Server = server })
+	}
+	sign(keep.ID, "https://nb.example.com")
+	sign("deleted", "https://nb.example.com")
+	sign("quit"+leftSuffix+"1", "")
+	if err := os.MkdirAll(netbirdStateDir("by-setup-key"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a.sweepVPNMachines(false)
+	if left := gone(t, kindNetbird, 3); len(left) != 3 || !slices.Contains(left, keep.ID) || slices.Contains(left, "deleted") {
+		t.Errorf("after a pull: %v", left)
+	}
+	a.sweepVPNMachines(true)
+	if left := gone(t, kindNetbird, 2); len(left) != 2 || !slices.Contains(left, keep.ID) {
+		t.Errorf("at the start: %v", left)
+	}
+	if l := a.settleVPNMachine(keep); l.server != "https://nb.example.com" {
+		t.Errorf("login %+v", l)
+	}
+	if _, ok := loadSignIn(netbirdStateDir(keep.ID)); !ok {
+		t.Error("the profile's own sign-in was retired")
+	}
+	keep.ConfigJSON = `{"kind":"netbird","login":"browser","management_url":"https://other.example.com"}`
+	a.settleVPNMachine(keep)
+	if _, ok := loadSignIn(netbirdStateDir(keep.ID)); ok {
+		t.Error("another server's sign-in kept")
 	}
 }
 
@@ -135,7 +225,7 @@ func TestNetbirdProfileLogin(t *testing.T) {
 	if n := info.Netbird; n.Login != loginBrowser || n.SetupKeyCredentialID != "" || info.Mode != "auto" || info.SignIn == nil || info.SignIn.SignedIn {
 		t.Errorf("browser: %+v, sign-in %+v", n, info.SignIn)
 	}
-	if err := writeStateFile(signInPath(kindNetbird, row.ID), []byte(`{"expires":0}`)); err != nil {
+	if err := writeStateFile(signInPath(netbirdStateDir(row.ID)), []byte(`{"server":"https://nb.example.com"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if info, err = a.NetworkProfileUpdateNetbird(row.ID, "renamed", "https://nb.example.com", "d", "", loginBrowser); err != nil || !info.SignIn.SignedIn {
@@ -158,7 +248,9 @@ func TestSignOutForgetsHere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveVPNIdentity(row.ID, "k"); err != nil {
+	dir := netbirdStateDir(row.ID)
+	updateSignIn(dir, func(*signInRecord) {})
+	if err := saveVPNIdentity(dir, "k"); err != nil {
 		t.Fatal(err)
 	}
 	// The plugin is not there, so the server cannot be told: the identity
@@ -167,7 +259,7 @@ func TestSignOutForgetsHere(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "signed out here") {
 		t.Errorf("err = %v", err)
 	}
-	if loadVPNIdentity(row.ID) != "" {
+	if left := gone(t, kindNetbird, 0); loadVPNIdentity(dir) != "" || len(left) != 0 {
 		t.Error("the identity is still here")
 	}
 }

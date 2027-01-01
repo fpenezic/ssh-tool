@@ -685,6 +685,7 @@ func (a *App) initialise() {
 		// just refresh the UI's tunnel state (status pill, VPN badge).
 		EventsEmit("network_tunnel_changed", profileID)
 	})
+	go a.sweepVPNMachines(true) // what a pull or a quit left signed in
 	// Ensure the plugins dir exists so a user can drop a helper binary
 	// in by hand (airgap / portable) without creating it first. The
 	// download path also creates it, but this covers the manual case.
@@ -3968,6 +3969,7 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 	})
 	a.catalogAfterProfilePull()
 	EventsEmit("profile_reloaded", meta.Generation)
+	go a.sweepVPNMachines(false)
 	return &SyncPullLiveResult{
 		Generation:         meta.Generation,
 		Device:             meta.Device,
