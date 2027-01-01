@@ -85,9 +85,9 @@ type NetbirdConfig struct {
 	SetupKeyCredentialID string `json:"setup_key_credential_id"`
 	// Login is how this machine joins: "" with the setup key, "browser"
 	// through the account's sign-in page (app_vpn_signin.go).
-	Login string `json:"login,omitempty"`
-	Mode                 string `json:"mode,omitempty"`
-	Paused               bool   `json:"paused,omitempty"`
+	Login  string `json:"login,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+	Paused bool   `json:"paused,omitempty"`
 }
 
 // TailscaleConfig is the stored (secretless) Tailscale profile: the
@@ -100,9 +100,9 @@ type TailscaleConfig struct {
 	Hostname            string `json:"hostname"`
 	AuthKeyCredentialID string `json:"auth_key_credential_id"`
 	// Login: see NetbirdConfig.Login.
-	Login string `json:"login,omitempty"`
-	Mode                string `json:"mode,omitempty"`
-	Paused              bool   `json:"paused,omitempty"`
+	Login  string `json:"login,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+	Paused bool   `json:"paused,omitempty"`
 }
 
 // profilePolicy is the kind/mode/paused triple every profile kind
@@ -1118,10 +1118,10 @@ type NetworkProfileInfo struct {
 	OpenVPN             *OpenVPNConfig     `json:"openvpn,omitempty"`     // OpenVPN only
 	Checkpoint          *CheckpointConfig  `json:"checkpoint,omitempty"`  // Check Point only
 	// SignIn is this machine's browser sign-in, for a profile that uses one.
-	SignIn              *VPNSignIn         `json:"sign_in,omitempty"`
-	Status              wg.Status          `json:"status"`
-	CreatedAt           int64              `json:"created_at"`
-	UpdatedAt           int64              `json:"updated_at"`
+	SignIn    *VPNSignIn `json:"sign_in,omitempty"`
+	Status    wg.Status  `json:"status"`
+	CreatedAt int64      `json:"created_at"`
+	UpdatedAt int64      `json:"updated_at"`
 }
 
 func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
