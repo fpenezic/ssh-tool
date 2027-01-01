@@ -2,6 +2,7 @@
   import ImportNotCarried from "./ImportNotCarried.svelte";
   import ImportFolderValues from "./ImportFolderValues.svelte";
   import { parseNetbirdKey } from "./netbirdKey";
+  import { LOGIN_BROWSER, canSignOut, signInText } from "./vpnSignIn";
   import { ocFlavorTitle, pluginTitle, profileRunsHere, NOT_ON_MOBILE_TITLE } from "./networkKind";
   import { onMount, tick, untrack } from "svelte";
   import { EventsOn } from "./wailsRuntime";
@@ -1938,10 +1939,13 @@
   let nbManagement = $state("");
   let nbDevice = $state("");
   let nbCredId = $state("");
+  // How the machine joins: "browser" or "" (setup key / auth key).
+  let nbLogin = $state<string>(LOGIN_BROWSER);
   // Tailscale form fields
   let tsControl = $state("");
   let tsHostname = $state("");
   let tsCredId = $state("");
+  let tsLogin = $state<string>(LOGIN_BROWSER);
   // Inline "create auth-key credential" (mirrors the NetBird one).
   let tsNewKeyOpen = $state(false);
   let tsNewKeyName = $state("");
@@ -2465,7 +2469,7 @@
   async function npCreateNetbird() {
     npBusy = true;
     try {
-      await api.networkProfileCreateNetbird(npName.trim(), nbManagement.trim(), nbDevice.trim(), nbCredId);
+      await api.networkProfileCreateNetbird(npName.trim(), nbManagement.trim(), nbDevice.trim(), nbCredId, nbLogin);
       await networkProfiles.load(true);
       npDone();
       toast.ok("NetBird profile added");
@@ -2476,7 +2480,7 @@
     if (!npEditingId) return;
     npBusy = true;
     try {
-      await api.networkProfileUpdateNetbird(npEditingId, npName.trim(), nbManagement.trim(), nbDevice.trim(), nbCredId);
+      await api.networkProfileUpdateNetbird(npEditingId, npName.trim(), nbManagement.trim(), nbDevice.trim(), nbCredId, nbLogin);
       await networkProfiles.load(true);
       npDone();
       toast.ok("Profile saved");
@@ -2511,7 +2515,7 @@
   async function npCreateTailscale() {
     npBusy = true;
     try {
-      await api.networkProfileCreateTailscale(npName.trim(), tsControl.trim(), tsHostname.trim(), tsCredId);
+      await api.networkProfileCreateTailscale(npName.trim(), tsControl.trim(), tsHostname.trim(), tsCredId, tsLogin);
       await networkProfiles.load(true);
       npDone();
       toast.ok("Tailscale profile added");
@@ -2522,7 +2526,7 @@
     if (!npEditingId) return;
     npBusy = true;
     try {
-      await api.networkProfileUpdateTailscale(npEditingId, npName.trim(), tsControl.trim(), tsHostname.trim(), tsCredId);
+      await api.networkProfileUpdateTailscale(npEditingId, npName.trim(), tsControl.trim(), tsHostname.trim(), tsCredId, tsLogin);
       await networkProfiles.load(true);
       npDone();
       toast.ok("Profile saved");
@@ -2544,7 +2548,7 @@
   // with, compared with what is typed now. A profile switch asks first.
   let npBase = $state("");
   function npSnap(names: { nb: string; ts: string } = { nb: nbDevice, ts: tsHostname }): string {
-    return JSON.stringify([npName, npConf, nbManagement, names.nb, nbCredId, nbNewKeyName, nbNewKeySecret, tsControl, names.ts, tsCredId, tsNewKeyName, tsNewKeySecret,
+    return JSON.stringify([npName, npConf, nbManagement, names.nb, nbLogin, nbCredId, nbNewKeyName, nbNewKeySecret, tsControl, names.ts, tsLogin, tsCredId, tsNewKeyName, tsNewKeySecret,
       npCfgSnap(oc), ocMtu, ocBackups, ocNewPassword, ocCertPaste, ocCertPassword, !!ocCertFile, !!ocCertKeyFile,
       npCfgSnap(ov), ovText, ovNewPassword, npCfgSnap(cp), cpNewPassword]);
   }
@@ -2586,6 +2590,7 @@
       nbManagement = np.netbird?.management_url ?? "";
       nbDevice = np.netbird?.device_name ?? "";
       nbCredId = np.netbird?.setup_key_credential_id ?? "";
+      nbLogin = np.netbird?.login ?? "";
       return;
     }
     if (np.kind === "openvpn") {
@@ -2609,6 +2614,7 @@
       tsControl = np.tailscale?.control_url ?? "";
       tsHostname = np.tailscale?.hostname ?? "";
       tsCredId = np.tailscale?.auth_key_credential_id ?? "";
+      tsLogin = np.tailscale?.login ?? "";
       return;
     }
     // WireGuard: prefill with the stored config; secrets render as
@@ -2637,8 +2643,8 @@
   function npCancelEdit() {
     npEditingId = null;
     npName = ""; npConf = "";
-    nbManagement = ""; nbDevice = ""; nbCredId = "";
-    tsControl = ""; tsHostname = ""; tsCredId = "";
+    nbManagement = ""; nbDevice = ""; nbCredId = ""; nbLogin = LOGIN_BROWSER;
+    tsControl = ""; tsHostname = ""; tsCredId = ""; tsLogin = LOGIN_BROWSER;
     tsNewKeyOpen = false; tsNewKeyName = ""; tsNewKeySecret = "";
     nbNewKeyOpen = false; nbNewKeyName = ""; nbNewKeySecret = "";
     oc = ocEmpty(); ocMtu = ""; ocBackups = "";
@@ -3096,6 +3102,40 @@
   // Tests run per profile: one slow VPN login must not grey out the
   // other profiles' buttons.
   let npTesting = $state<Record<string, boolean>>({});
+  // Connects the user stopped: their error is not one to show.
+  const npCancelled = new Set<string>();
+  async function npCancelConnect(np: NetworkProfileInfo) {
+    npCancelled.add(np.id);
+    try { await api.networkProfileStop(np.id); } catch (e) { toast.err(errMsg(e)); }
+  }
+  // Browser sign-in of this computer (NetBird, Tailscale).
+  let npSignBusy = $state<Record<string, "renew" | "out" | undefined>>({});
+  async function npRenewSignIn(np: NetworkProfileInfo) {
+    npSignBusy[np.id] = "renew";
+    try {
+      await api.networkProfileRenewSignIn(np.id);
+      toast.ok(`${np.name}: sign-in renewed`);
+      await networkProfiles.load(true);
+    } catch (e) { toast.err(errMsg(e)); }
+    finally { npSignBusy[np.id] = undefined; }
+  }
+  async function npSignOut(np: NetworkProfileInfo) {
+    const ok = await showConfirm({
+      title: "Sign out",
+      message: `Sign this computer out of ${np.name}? Its tunnel stops and the device is removed from the network. The next Connect opens the sign-in page.`,
+      okLabel: "Sign out",
+    });
+    if (!ok) return;
+    npSignBusy[np.id] = "out";
+    try {
+      await api.networkProfileSignOut(np.id);
+      toast.ok(`${np.name}: signed out on this computer`);
+    } catch (e) { toast.err(errMsg(e)); }
+    finally {
+      npSignBusy[np.id] = undefined;
+      networkProfiles.load(true).catch(() => {});
+    }
+  }
   async function npTest(np: NetworkProfileInfo) {
     npTesting = { ...npTesting, [np.id]: true };
     try {
@@ -3106,8 +3146,9 @@
       else if (vpnSilent(np.kind, out.value)) toast.err(`${np.name} started, but the VPN server has not answered yet`);
       else toast.ok(`Tunnel ${np.name} is up`);
       await networkProfiles.load(true);
-    } catch (e: any) { toast.err(errMsg(e)); }
+    } catch (e: any) { if (!npCancelled.delete(np.id)) toast.err(errMsg(e)); }
     finally {
+      npCancelled.delete(np.id);
       const n = { ...npTesting };
       delete n[np.id];
       npTesting = n;
@@ -3148,6 +3189,9 @@
   let npEmptySnap = $state("");
   const npNewDirty = $derived(npSel === "new" && npEditingId === null && npEmptySnap !== "" &&
     npSnap({ nb: nbDevice === npSuggested.nb ? "" : nbDevice, ts: tsHostname === npSuggested.ts ? "" : tsHostname }) !== npEmptySnap);
+  // A browser sign-in needs no key; else one is picked and none half typed.
+  const nbKeyReady = $derived(nbLogin === LOGIN_BROWSER || !!nbCredId && !nbNewKeyName.trim() && !nbNewKeySecret);
+  const tsKeyReady = $derived(tsLogin === LOGIN_BROWSER || !!tsCredId && !tsNewKeyName.trim() && !tsNewKeySecret);
   // What each kind's Add profile button needs. The prompt's Save goes
   // through the same gate: an incomplete profile is not created (an inline
   // secret would otherwise be stored in the vault before the backend
@@ -3157,11 +3201,11 @@
     switch (npKind) {
       // An inline key typed but not created yet would be dropped by the
       // create (it only uses the picked credential): not ready until it is.
-      case "netbird": return nbInstalled && !!nbCredId && !nbNewKeyName.trim() && !nbNewKeySecret;
+      case "netbird": return nbInstalled && nbKeyReady;
       case "openconnect": return ocInstalled && !!oc.server.trim();
       case "openvpn": return ovInstalled && !!ovText.trim();
       case "checkpoint": return cpInstalled && !!cp.server.trim();
-      case "tailscale": return tsInstalled && !!tsCredId && !tsNewKeyName.trim() && !tsNewKeySecret;
+      case "tailscale": return tsInstalled && tsKeyReady;
       default: return !!npConf.trim();
     }
   }
@@ -5115,55 +5159,67 @@
         <span>Device name</span>
         <input bind:value={nbDevice} placeholder="laptop.ssh-tool" />
       </label>
-      <label>
-        <span class="row" style="justify-content:space-between; align-items:center; gap:0.5rem">
-          Setup key credential
-          <button type="button" class="token-add" onclick={() => (nbNewKeyOpen = !nbNewKeyOpen)}>
-            {nbNewKeyOpen ? "Cancel" : "+ New"}
-          </button>
-        </span>
-        {#if !nbNewKeyOpen}
-          <SearchableSelect
-            bind:value={nbCredId}
-            options={apiTokenCredOptions}
-            emptyLabel="Pick an API-token credential holding the setup key…"
-          />
-          <span class="hint inline">
-            A NetBird <strong>setup key</strong> (from Setup Keys in the
-            dashboard - a UUID like <code>A1B2C3D4-...</code>), NOT a
-            personal access token. Use a <strong>reusable</strong> key: every
-            time the tunnel starts it registers this machine as a peer again,
-            so a one-off key works only once (and a synced profile registers each machine as
-            its own peer).
+      <div class="np-login" role="radiogroup" aria-label="How this computer signs in">
+        <span class="np-login-label">Sign in</span>
+        <label class="np-kindpick"><input type="radio" bind:group={nbLogin} value="browser" /> In the browser</label>
+        <label class="np-kindpick"><input type="radio" bind:group={nbLogin} value="" /> With a setup key</label>
+      </div>
+      {#if nbLogin === LOGIN_BROWSER}
+        <p class="hint">
+          The NetBird sign-in page opens in your browser when this computer connects for the first time, and again when the sign-in ends.
+          Nothing of it is synced: every computer signs in itself and is a device of its own.
+        </p>
+      {:else}
+        <label>
+          <span class="row" style="justify-content:space-between; align-items:center; gap:0.5rem">
+            Setup key credential
+            <button type="button" class="token-add" onclick={() => (nbNewKeyOpen = !nbNewKeyOpen)}>
+              {nbNewKeyOpen ? "Cancel" : "+ New"}
+            </button>
           </span>
-        {/if}
-      </label>
-      {#if nbNewKeyOpen}
-        <div class="np-card" style="gap:0.5rem">
-          <label>
-            <span>Credential name</span>
-            <input bind:value={nbNewKeyName} placeholder="netbird-setup-key" />
-          </label>
-          <label>
-            <span>Setup key <span class="hint inline">(from NetBird dashboard -&gt; Setup Keys, not a PAT)</span></span>
-            <PasswordInput bind:value={nbNewKeySecret} placeholder="e.g. A1B2C3D4-E5F6-..." />
-          </label>
-          <!-- The usual mix-up: NetBird refuses a token as "setup key is invalid" only after a minute of retries. -->
-          {#if /^\s*nbp_/i.test(nbNewKeySecret)}
-            <p class="hint warn">This is a personal access token (nbp_...), not a setup key: create a setup key under Setup Keys in the NetBird dashboard.</p>
+          {#if !nbNewKeyOpen}
+            <SearchableSelect
+              bind:value={nbCredId}
+              options={apiTokenCredOptions}
+              emptyLabel="Pick an API-token credential holding the setup key…"
+            />
+            <span class="hint inline">
+              A NetBird <strong>setup key</strong> (from Setup Keys in the
+              dashboard - a UUID like <code>A1B2C3D4-...</code>), NOT a
+              personal access token. Use a <strong>reusable</strong> key: every
+              time the tunnel starts it registers this machine as a peer again,
+              so a one-off key works only once (and a synced profile registers each machine as
+              its own peer).
+            </span>
           {/if}
-          <div class="row" style="gap:0.5rem">
-            <button class="primary" onclick={nbCreateSetupKey} disabled={nbNewKeyBusy || !nbNewKeyName.trim() || !nbNewKeySecret || /^\s*nbp_/i.test(nbNewKeySecret)}>Create</button>
+        </label>
+        {#if nbNewKeyOpen}
+          <div class="np-card" style="gap:0.5rem">
+            <label>
+              <span>Credential name</span>
+              <input bind:value={nbNewKeyName} placeholder="netbird-setup-key" />
+            </label>
+            <label>
+              <span>Setup key <span class="hint inline">(from NetBird dashboard -&gt; Setup Keys, not a PAT)</span></span>
+              <PasswordInput bind:value={nbNewKeySecret} placeholder="e.g. A1B2C3D4-E5F6-..." />
+            </label>
+            <!-- The usual mix-up: NetBird refuses a token as "setup key is invalid" only after a minute of retries. -->
+            {#if /^\s*nbp_/i.test(nbNewKeySecret)}
+              <p class="hint warn">This is a personal access token (nbp_...), not a setup key: create a setup key under Setup Keys in the NetBird dashboard.</p>
+            {/if}
+            <div class="row" style="gap:0.5rem">
+              <button class="primary" onclick={nbCreateSetupKey} disabled={nbNewKeyBusy || !nbNewKeyName.trim() || !nbNewKeySecret || /^\s*nbp_/i.test(nbNewKeySecret)}>Create</button>
+            </div>
           </div>
-        </div>
+        {/if}
       {/if}
       <div class="row" style="gap:0.5rem">
         {#if npEditingId}
-          <button class="primary" onclick={npSaveNetbird} disabled={npBusy || !npDirty || !npName.trim()}>Save changes</button>
+          <button class="primary" onclick={npSaveNetbird} disabled={npBusy || !npDirty || !npName.trim() || nbLogin !== LOGIN_BROWSER && !nbCredId}>Save changes</button>
           <button onclick={npRevert} disabled={!npDirty} title="Throw the unsaved changes away">Discard</button>
         {:else}
-          <button class="primary" onclick={npCreateNetbird} disabled={npBusy || !nbInstalled || !npName.trim() || !nbCredId || !!nbNewKeyName.trim() || !!nbNewKeySecret}
-            title={nbNewKeyName.trim() || nbNewKeySecret ? "Create the setup key above first (or clear it)" : undefined}>Add profile</button>
+          <button class="primary" onclick={npCreateNetbird} disabled={npBusy || !nbInstalled || !npName.trim() || !nbKeyReady}
+            title={nbLogin !== LOGIN_BROWSER && (nbNewKeyName.trim() || nbNewKeySecret) ? "Create the setup key above first (or clear it)" : undefined}>Add profile</button>
         {/if}
       </div>
     {:else if (npEditingId ? npEditKind : npKind) === "openconnect"}
@@ -5430,49 +5486,61 @@
         <span>Hostname <span class="hint inline">(tailnet node name)</span></span>
         <input bind:value={tsHostname} placeholder="laptop" />
       </label>
-      <label>
-        <span class="row" style="justify-content:space-between; align-items:center; gap:0.5rem">
-          Auth key credential
-          <button type="button" class="token-add" onclick={() => (tsNewKeyOpen = !tsNewKeyOpen)}>
-            {tsNewKeyOpen ? "Cancel" : "+ New"}
-          </button>
-        </span>
-        {#if !tsNewKeyOpen}
-          <SearchableSelect
-            bind:value={tsCredId}
-            options={apiTokenCredOptions}
-            emptyLabel="Pick an API-token credential holding the auth key…"
-          />
-          <span class="hint inline">
-            A Tailscale <strong>auth key</strong> (Settings -&gt; Keys in the
-            admin console - starts with <code>tskey-auth-</code>). Use a
-            <strong>reusable</strong> key if you sync this profile across
-            machines - each registers as its own node.
+      <div class="np-login" role="radiogroup" aria-label="How this computer signs in">
+        <span class="np-login-label">Sign in</span>
+        <label class="np-kindpick"><input type="radio" bind:group={tsLogin} value="browser" /> In the browser</label>
+        <label class="np-kindpick"><input type="radio" bind:group={tsLogin} value="" /> With an auth key</label>
+      </div>
+      {#if tsLogin === LOGIN_BROWSER}
+        <p class="hint">
+          The Tailscale (or Headscale) sign-in page opens in your browser when this computer connects for the first time, and again when the sign-in ends.
+          Nothing of it is synced: every computer signs in itself and is a device of its own.
+        </p>
+      {:else}
+        <label>
+          <span class="row" style="justify-content:space-between; align-items:center; gap:0.5rem">
+            Auth key credential
+            <button type="button" class="token-add" onclick={() => (tsNewKeyOpen = !tsNewKeyOpen)}>
+              {tsNewKeyOpen ? "Cancel" : "+ New"}
+            </button>
           </span>
-        {/if}
-      </label>
-      {#if tsNewKeyOpen}
-        <div class="np-card" style="gap:0.5rem">
-          <label>
-            <span>Credential name</span>
-            <input bind:value={tsNewKeyName} placeholder="tailscale-auth-key" />
-          </label>
-          <label>
-            <span>Auth key <span class="hint inline">(from Tailscale admin -&gt; Settings -&gt; Keys)</span></span>
-            <PasswordInput bind:value={tsNewKeySecret} placeholder="tskey-auth-..." />
-          </label>
-          <div class="row" style="gap:0.5rem">
-            <button class="primary" onclick={tsCreateAuthKey} disabled={tsNewKeyBusy || !tsNewKeyName.trim() || !tsNewKeySecret}>Create</button>
+          {#if !tsNewKeyOpen}
+            <SearchableSelect
+              bind:value={tsCredId}
+              options={apiTokenCredOptions}
+              emptyLabel="Pick an API-token credential holding the auth key…"
+            />
+            <span class="hint inline">
+              A Tailscale <strong>auth key</strong> (Settings -&gt; Keys in the
+              admin console - starts with <code>tskey-auth-</code>). Use a
+              <strong>reusable</strong> key if you sync this profile across
+              machines - each registers as its own node.
+            </span>
+          {/if}
+        </label>
+        {#if tsNewKeyOpen}
+          <div class="np-card" style="gap:0.5rem">
+            <label>
+              <span>Credential name</span>
+              <input bind:value={tsNewKeyName} placeholder="tailscale-auth-key" />
+            </label>
+            <label>
+              <span>Auth key <span class="hint inline">(from Tailscale admin -&gt; Settings -&gt; Keys)</span></span>
+              <PasswordInput bind:value={tsNewKeySecret} placeholder="tskey-auth-..." />
+            </label>
+            <div class="row" style="gap:0.5rem">
+              <button class="primary" onclick={tsCreateAuthKey} disabled={tsNewKeyBusy || !tsNewKeyName.trim() || !tsNewKeySecret}>Create</button>
+            </div>
           </div>
-        </div>
+        {/if}
       {/if}
       <div class="row" style="gap:0.5rem">
         {#if npEditingId}
-          <button class="primary" onclick={npSaveTailscale} disabled={npBusy || !npDirty || !npName.trim()}>Save changes</button>
+          <button class="primary" onclick={npSaveTailscale} disabled={npBusy || !npDirty || !npName.trim() || tsLogin !== LOGIN_BROWSER && !tsCredId}>Save changes</button>
           <button onclick={npRevert} disabled={!npDirty} title="Throw the unsaved changes away">Discard</button>
         {:else}
-          <button class="primary" onclick={npCreateTailscale} disabled={npBusy || !tsInstalled || !npName.trim() || !tsCredId || !!tsNewKeyName.trim() || !!tsNewKeySecret}
-            title={tsNewKeyName.trim() || tsNewKeySecret ? "Create the auth key above first (or clear it)" : undefined}>Add profile</button>
+          <button class="primary" onclick={npCreateTailscale} disabled={npBusy || !tsInstalled || !npName.trim() || !tsKeyReady}
+            title={tsLogin !== LOGIN_BROWSER && (tsNewKeyName.trim() || tsNewKeySecret) ? "Create the auth key above first (or clear it)" : undefined}>Add profile</button>
         {/if}
       </div>
     {:else}
@@ -5822,8 +5890,11 @@
             {:else}
               <button class="np-act primary" onclick={() => npTest(np)} disabled={npTesting[np.id] || np.paused}
                 title={np.paused ? "Paused: resume the profile to connect" : "Bring the tunnel up now"}>
-                <IconPlay size={13} /> {npTesting[np.id] ? "Connecting…" : "Connect"}
+                <IconPlay size={13} /> {npTesting[np.id] ? (np.sign_in && !np.sign_in.signed_in ? "Waiting for the browser…" : "Connecting…") : "Connect"}
               </button>
+              {#if np.sign_in && npTesting[np.id]}
+                <button class="np-act" onclick={() => npCancelConnect(np)} title="Stop waiting for the sign-in">Cancel</button>
+              {/if}
             {/if}
             <button class="np-act" class:paused={np.paused} onclick={() => npTogglePause(np)}
               title={np.paused
@@ -5892,6 +5963,18 @@
             </div>
             <dl class="np-facts">
               <dt>Used by</dt><dd>{npUsageText(np.id)}</dd>
+              {#if np.sign_in}
+                <dt>Sign-in</dt>
+                <dd>
+                  {signInText(np.sign_in)}
+                  {#if np.status.running && np.sign_in.signed_in}
+                    <button class="link-btn" onclick={() => npRenewSignIn(np)} disabled={!!npSignBusy[np.id]} title="Sign in again now, so the sign-in does not end while you work; the tunnel stays up">{npSignBusy[np.id] === "renew" ? "Waiting for the browser…" : "Renew sign-in"}</button>
+                  {/if}
+                  {#if canSignOut(np.sign_in)}
+                    <button class="link-btn" onclick={() => npSignOut(np)} disabled={!!npSignBusy[np.id] || npTesting[np.id]} title="Stop the tunnel and remove this computer from the network">{npSignBusy[np.id] === "out" ? "Signing out…" : "Sign out"}</button>
+                  {/if}
+                </dd>
+              {/if}
               {#if npSessionText(np)}<dt>Session</dt><dd>{npSessionText(np)}</dd>{/if}
               <dt>Proxy</dt>
               <dd>
@@ -8907,6 +8990,8 @@
     background: var(--surface1);
     color: var(--subtext0);
   }
+  .np-login { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.2rem 0; }
+  .np-login-label { font-size: var(--fs-sm); color: var(--subtext0); }
   .np-kindpick {
     display: inline-flex;
     flex-direction: row;

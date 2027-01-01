@@ -53,6 +53,28 @@ func fakeHelper(mode string) {
 		sc := bufio.NewScanner(os.Stdin)
 		for sc.Scan() {
 		}
+	case "signin": // a browser sign-in: identity, its end, two renewals, then the end
+		ln, _ := net.Listen("tcp", "127.0.0.1:0")
+		out(map[string]any{"event": "open_url", "url": "https://login.example.com/"})
+		out(map[string]any{"event": "identity", "key": "the-key"})
+		out(map[string]any{"event": "ready", "socks": ln.Addr().String(), "protocol": 1})
+		out(map[string]any{"event": "login", "expires": 100})
+		sc := bufio.NewScanner(os.Stdin)
+		n := 0
+		for sc.Scan() {
+			var c struct{ Cmd, ID string }
+			if json.Unmarshal(sc.Bytes(), &c) != nil || c.Cmd != "login" {
+				continue
+			}
+			if n++; n == 1 {
+				out(map[string]any{"event": "login", "id": c.ID, "expires": 200})
+				continue
+			}
+			out(map[string]any{"event": "login", "id": c.ID, "error": "another user"})
+			out(map[string]any{"event": "login", "expired": true})
+			out(map[string]any{"event": "error", "error": "the sign-in has expired"})
+			return
+		}
 	case "token": // answers ssh_token: the first after a login page, the second refused
 		ln, _ := net.Listen("tcp", "127.0.0.1:0")
 		out(map[string]any{"event": "ready", "socks": ln.Addr().String(), "protocol": 1})
@@ -316,5 +338,73 @@ func TestSSHToken(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("request to an exited helper did not fail")
 		}
+	}
+}
+
+func TestBrowserSignIn(t *testing.T) {
+	m := NewManager(nil)
+	defer m.StopAll()
+	identity, states := "", make(chan LoginState, 8)
+	p, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=signin"}, Options{
+		OnIdentity: func(k string) { identity = k },
+		OnLogin:    func(l LoginState) { states <- l },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if identity != "the-key" { // stored before the tunnel counts as up
+		t.Errorf("identity %q", identity)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := p.Login(ctx); err != nil {
+		t.Errorf("renewal: %v", err)
+	}
+	if err := p.Login(ctx); err == nil || err.Error() != "another user" {
+		t.Errorf("refused renewal: %v", err)
+	}
+	for i, want := range []LoginState{{Expires: 100}, {Expires: 200}, {Expired: true}} {
+		select {
+		case got := <-states:
+			if got != want {
+				t.Errorf("state %d: %+v, want %+v", i, got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("state %d did not come", i)
+		}
+	}
+	if err := p.Login(ctx); err == nil {
+		t.Error("a helper that ended takes no renewal")
+	}
+}
+
+// Stop during a start says so, not that the helper failed.
+func TestStopWhileStarting(t *testing.T) {
+	m := NewManager(nil)
+	started := make(chan error, 1)
+	go func() {
+		_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=hang"}, Options{})
+		started <- err
+	}()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		m.mu.Lock()
+		ps := m.starting["p"]
+		up := ps != nil && ps.proc != nil
+		m.mu.Unlock()
+		if up {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the helper did not start")
+		}
+	}
+	m.Stop("p")
+	select {
+	case err := <-started:
+		if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
+			t.Errorf("err = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start went on")
 	}
 }
