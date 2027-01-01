@@ -170,6 +170,7 @@ export {
     TunnelForwardInfo,
     TunnelInfo,
     UpdateCheckResult,
+    VPNSignIn,
     VncSession,
     WindowChrome,
     WindowTarget

@@ -506,6 +506,14 @@ func hostnameEnvs() []string {
 // machineSealEncrypts: SealForMachine encrypts here; on android it does not.
 const machineSealEncrypts = true
 
+// SealForThisUser seals a secret that stays on this machine (a VPN identity):
+// bound to the machine and user the way the auto-unlock sidecar is, so a copy
+// of the file elsewhere does not open.
+func SealForThisUser(raw []byte) ([]byte, error) { return sealOwn(raw) }
+
+// OpenForThisUser reverses SealForThisUser.
+func OpenForThisUser(sealed []byte) ([]byte, error) { return openOwn(sealed) }
+
 // The waiting copy is sealed like the auto-unlock sidecar, which guards as
 // much: the platform's strong way where there is one. The first byte says how.
 func sealOwn(raw []byte) ([]byte, error) {

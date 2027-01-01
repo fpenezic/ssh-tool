@@ -62,7 +62,7 @@ type Proc struct {
 	// peerList is the helper's latest peers event (the overlay's peers,
 	// for a peers folder), nil until one arrives.
 	peerList json.RawMessage
-	// tokenWait holds the open ssh_token requests by id; closed (and the
+	// tokenWait holds the open requests (ssh_token, login) by id; closed (and the
 	// map set to nil) when the helper's output ends.
 	tokenWait map[string]chan tokenResult
 	tokenSeq  int
@@ -79,6 +79,19 @@ type tokenResult struct {
 // The helper may open a login page first (OnOpenURL), so ctx should allow
 // for a browser login. Secret: never log the result.
 func (p *Proc) SSHToken(ctx context.Context) (string, error) {
+	return p.request(ctx, "ssh_token")
+}
+
+// Login signs this machine in again while the tunnel stays up (the login
+// command of a helper started with --login browser). The new end of the
+// sign-in comes through OnLogin; ctx should allow for a browser login.
+func (p *Proc) Login(ctx context.Context) error {
+	_, err := p.request(ctx, "login")
+	return err
+}
+
+// request sends a command with an id and waits for the event answering it.
+func (p *Proc) request(ctx context.Context, cmd string) (string, error) {
 	p.mu.Lock()
 	if p.exited || p.tokenWait == nil && p.tokenSeq < 0 {
 		p.mu.Unlock()
@@ -97,7 +110,7 @@ func (p *Proc) SSHToken(ctx context.Context) (string, error) {
 		delete(p.tokenWait, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(map[string]any{"cmd": "ssh_token", "id": id}); err != nil {
+	if err := p.send(map[string]any{"cmd": cmd, "id": id}); err != nil {
 		return "", err
 	}
 	select {
@@ -109,6 +122,16 @@ func (p *Proc) SSHToken(ctx context.Context) (string, error) {
 		}
 		return r.token, r.err
 	}
+}
+
+// takeRequest removes and returns the open request with this id, nil when
+// there is none.
+func (p *Proc) takeRequest(id string) chan tokenResult {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ch := p.tokenWait[id]
+	delete(p.tokenWait, id)
+	return ch
 }
 
 // AuthField is one input of a login form a helper forwards.
@@ -195,6 +218,12 @@ type Options struct {
 	// OnOpenURL shows a login page the helper asks for (a web / SSO
 	// login the server holds the connect open for).
 	OnOpenURL func(url string)
+	// OnIdentity receives this machine's private key after a browser
+	// sign-in (netbird), for the next starts. Secret: never log it.
+	OnIdentity func(key string)
+	// OnLogin receives the state of a browser sign-in: when it ends, and
+	// that it has ended. Called in order, so it must not block.
+	OnLogin func(l LoginState)
 	// ReadyTimeout overrides readyTimeout (a login with a typed one-time
 	// code takes longer than a NetBird registration).
 	ReadyTimeout time.Duration
@@ -202,6 +231,13 @@ type Options struct {
 	// started receives the process as soon as it runs, before it is
 	// ready (the manager's handle to stop a login in progress).
 	started func(p *Proc)
+}
+
+// LoginState is what a helper started with --login browser reports about
+// this machine's sign-in.
+type LoginState struct {
+	Expires int64 // unix seconds, 0 = it does not end
+	Expired bool  // it ran out; the tunnel ends with it
 }
 
 // Answer submits values (field key -> value) for an auth challenge.
@@ -280,6 +316,11 @@ type helperEvent struct {
 	Cookie string `json:"cookie"`
 	// ssh_token: a NetBird SSH JWT (or Error), answering request ID
 	Token string `json:"token"`
+	// identity: this machine's private key (netbird)
+	Key string `json:"key"`
+	// login: the browser sign-in's end, or that it is over
+	Expires int64 `json:"expires"`
+	Expired bool  `json:"expired"`
 	// open_url: a login page for the user's browser (openvpn pending auth)
 	URL string `json:"url"`
 	// Protocol is the helper protocol version, carried on the ready
@@ -410,6 +451,11 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			stopProc(p)
 			err = fmt.Errorf("%s: stopped while starting", name)
 			m.mu.Lock()
+		}
+		if err != nil && ps.stopped {
+			// Killed on request, not a failed start: "helper exited before
+			// ready" (or a login that did not finish) would say otherwise.
+			err = fmt.Errorf("%s: stopped while starting", name)
 		}
 		if err == nil {
 			m.procs[profileID] = p
@@ -666,12 +712,23 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 				if opts.OnPeers != nil {
 					go opts.OnPeers(p)
 				}
+			case "identity":
+				if opts.OnIdentity != nil && ev.Key != "" {
+					opts.OnIdentity(ev.Key)
+				}
+			case "login":
+				if ev.Error == "" && opts.OnLogin != nil {
+					opts.OnLogin(LoginState{Expires: ev.Expires, Expired: ev.Expired})
+				}
+				if ch := p.takeRequest(ev.ID); ch != nil {
+					r := tokenResult{}
+					if ev.Error != "" {
+						r.err = errors.New(ev.Error)
+					}
+					ch <- r
+				}
 			case "ssh_token":
-				p.mu.Lock()
-				ch := p.tokenWait[ev.ID]
-				delete(p.tokenWait, ev.ID)
-				p.mu.Unlock()
-				if ch != nil {
+				if ch := p.takeRequest(ev.ID); ch != nil {
 					r := tokenResult{token: ev.Token}
 					if ev.Error != "" {
 						r = tokenResult{err: fmt.Errorf("NetBird SSH login: %s", ev.Error)}

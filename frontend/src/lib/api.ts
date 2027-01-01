@@ -617,6 +617,8 @@ export interface NetbirdConfig {
   management_url: string;
   device_name: string;
   setup_key_credential_id: string;
+  /** "browser": signs in in the browser instead of with a setup key. */
+  login?: "browser";
   mode?: "always" | "auto";
   paused?: boolean;
 }
@@ -626,6 +628,8 @@ export interface TailscaleConfig {
   control_url: string;
   hostname: string;
   auth_key_credential_id: string;
+  /** "browser": signs in in the browser instead of with an auth key. */
+  login?: "browser";
   mode?: "always" | "auto";
   paused?: boolean;
 }
@@ -800,6 +804,14 @@ export interface VpnTunnelInfo {
   reason: string;
 }
 
+/** This computer's browser sign-in of a NetBird / Tailscale profile. */
+export interface VPNSignIn {
+  signed_in: boolean;
+  /** Unix seconds, 0 = not known, or it does not end. */
+  expires: number;
+  expired: boolean;
+}
+
 export interface NetworkProfileInfo {
   id: string;
   name: string;
@@ -819,6 +831,8 @@ export interface NetworkProfileInfo {
   openconnect?: OpenConnectConfig;
   openvpn?: OpenVPNConfig;
   checkpoint?: CheckpointConfig;
+  /** Only for a profile that signs in in the browser. */
+  sign_in?: VPNSignIn;
   status: WgStatus;
   created_at: number;
   updated_at: number;
@@ -2070,6 +2084,11 @@ export const api = {
   networkProfileRenderConf: (id: string) =>
     G.NetworkProfileRenderConf(id) as unknown as Promise<string>,
   networkProfileStop: (id: string) => G.NetworkProfileStop(id),
+  /** Sign this computer in again while the tunnel stays up; waits for the browser. */
+  networkProfileRenewSignIn: (id: string) =>
+    G.NetworkProfileRenewSignIn(id) as unknown as Promise<NetworkProfileInfo>,
+  /** Stop the tunnel and take this computer off the VPN's network. */
+  networkProfileSignOut: (id: string) => G.NetworkProfileSignOut(id),
   /** Names of what goes through the running tunnel now. */
   networkProfileUsers: (id: string) => G.NetworkProfileUsers(id) as unknown as Promise<string[]>,
   /** Open ports of the browsers started on a VPN profile. */
@@ -2085,14 +2104,14 @@ export const api = {
     G.NetworkProfileSetIdleStop(id, minutes as any) as unknown as Promise<NetworkProfileInfo>,
   networkProfileTest: (id: string) =>
     G.NetworkProfileTest(id) as unknown as Promise<WgStatus>,
-  networkProfileCreateNetbird: (name: string, managementURL: string, deviceName: string, setupKeyCredentialId: string) =>
-    G.NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialId) as unknown as Promise<NetworkProfileInfo>,
-  networkProfileUpdateNetbird: (id: string, name: string, managementURL: string, deviceName: string, setupKeyCredentialId: string) =>
-    G.NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialId) as unknown as Promise<NetworkProfileInfo>,
-  networkProfileCreateTailscale: (name: string, controlURL: string, hostname: string, authKeyCredentialId: string) =>
-    G.NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialId) as unknown as Promise<NetworkProfileInfo>,
-  networkProfileUpdateTailscale: (id: string, name: string, controlURL: string, hostname: string, authKeyCredentialId: string) =>
-    G.NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialId) as unknown as Promise<NetworkProfileInfo>,
+  networkProfileCreateNetbird: (name: string, managementURL: string, deviceName: string, setupKeyCredentialId: string, login: string) =>
+    G.NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialId, login) as unknown as Promise<NetworkProfileInfo>,
+  networkProfileUpdateNetbird: (id: string, name: string, managementURL: string, deviceName: string, setupKeyCredentialId: string, login: string) =>
+    G.NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialId, login) as unknown as Promise<NetworkProfileInfo>,
+  networkProfileCreateTailscale: (name: string, controlURL: string, hostname: string, authKeyCredentialId: string, login: string) =>
+    G.NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialId, login) as unknown as Promise<NetworkProfileInfo>,
+  networkProfileUpdateTailscale: (id: string, name: string, controlURL: string, hostname: string, authKeyCredentialId: string, login: string) =>
+    G.NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialId, login) as unknown as Promise<NetworkProfileInfo>,
   networkProfileCreateOpenConnect: (name: string, config: OpenConnectConfig) =>
     G.NetworkProfileCreateOpenConnect({ name, config } as any) as unknown as Promise<NetworkProfileInfo>,
   networkProfileUpdateOpenConnect: (id: string, name: string, config: OpenConnectConfig) =>

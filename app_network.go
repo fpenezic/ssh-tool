@@ -18,7 +18,6 @@ import (
 	"github.com/google/uuid"
 	"log"
 	"net"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -84,6 +83,9 @@ type NetbirdConfig struct {
 	ManagementURL        string `json:"management_url"`
 	DeviceName           string `json:"device_name"`
 	SetupKeyCredentialID string `json:"setup_key_credential_id"`
+	// Login is how this machine joins: "" with the setup key, "browser"
+	// through the account's sign-in page (app_vpn_signin.go).
+	Login string `json:"login,omitempty"`
 	Mode                 string `json:"mode,omitempty"`
 	Paused               bool   `json:"paused,omitempty"`
 }
@@ -97,6 +99,8 @@ type TailscaleConfig struct {
 	ControlURL          string `json:"control_url"`
 	Hostname            string `json:"hostname"`
 	AuthKeyCredentialID string `json:"auth_key_credential_id"`
+	// Login: see NetbirdConfig.Login.
+	Login string `json:"login,omitempty"`
 	Mode                string `json:"mode,omitempty"`
 	Paused              bool   `json:"paused,omitempty"`
 }
@@ -517,9 +521,12 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	if !ok {
 		return nil, fmt.Errorf("Tailscale plugin is not installed - download it in Settings -> Network profiles")
 	}
-	authKey, err := a.resolveHelperSecret(row.Name, cfg.AuthKeyCredentialID, "auth-key")
-	if err != nil {
-		return nil, err
+	authKey := ""
+	if cfg.Login != loginBrowser {
+		var err error
+		if authKey, err = a.resolveHelperSecret(row.Name, cfg.AuthKeyCredentialID, "auth-key"); err != nil {
+			return nil, err
+		}
 	}
 	hostname := cfg.Hostname
 	if hostname == "" {
@@ -530,7 +537,15 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 		args = append(args, "--control", cfg.ControlURL)
 	}
 	env := []string{"SSHTOOL_TS_AUTHKEY=" + authKey}
-	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID, row.Name))
+	opts := helperInfoOptions(a, row.ID, row.Name)
+	if cfg.Login == loginBrowser {
+		if err := browserLoginSupported(kindTailscale, exe); err != nil {
+			return nil, err
+		}
+		args = append(args, "--login", loginBrowser)
+		a.browserLoginOptions(row, kindTailscale, &opts)
+	}
+	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -556,6 +571,52 @@ func normalizeMgmtURL(u string) string {
 	return u
 }
 
+// netbirdSetupKey resolves a profile's setup key from the referenced
+// api_token credential. The helper runs a pure userspace peer (no persisted
+// file config), so the setup key is needed on every start; NetBird dedupes
+// the device by name + state, so re-registering with a reusable key is the
+// normal path.
+func (a *App) netbirdSetupKey(profile, credID string) (string, error) {
+	if credID == "" {
+		return "", fmt.Errorf("profile %s: no setup-key credential assigned", profile)
+	}
+	cred, err := a.db.GetCredential(credID)
+	if err != nil {
+		return "", fmt.Errorf("profile %s: setup key credential: %w", profile, err)
+	}
+	if cred == nil {
+		return "", fmt.Errorf("profile %s: setup key credential not found (was it deleted?)", profile)
+	}
+	if cred.VaultKey == nil {
+		return "", fmt.Errorf("profile %s: credential %q holds no secret in the vault - recreate it with the setup key as the secret", profile, cred.Name)
+	}
+	setupKey, ok, verr := a.vault.Get(*cred.VaultKey)
+	if verr != nil {
+		return "", fmt.Errorf("profile %s: setup key: %w", profile, verr)
+	}
+	if !ok {
+		switch a.vault.Status().Kind {
+		case creds.StatusLocked:
+			return "", fmt.Errorf("profile %s: vault is locked - unlock it, then retry", profile)
+		case creds.StatusNotInitialized:
+			return "", fmt.Errorf("profile %s: the setup key was stored in a memory-only vault and lost on restart - set a master passphrase (Settings -> Vault), then recreate the credential", profile)
+		default:
+			return "", fmt.Errorf("profile %s: setup key not found in the vault - recreate the credential %q", profile, cred.Name)
+		}
+	}
+	if setupKey == "" {
+		return "", fmt.Errorf("profile %s: setup key credential holds an empty secret", profile)
+	}
+	setupKey = netbirdKeyFromCommand(setupKey)
+	if setupKey == "" {
+		return "", fmt.Errorf("profile %s: credential %q holds a netbird command whose --setup-key has no value", profile, cred.Name)
+	}
+	if msg := netbirdKeyProblem(setupKey); msg != "" {
+		return "", fmt.Errorf("profile %s: credential %q: %s", profile, cred.Name, msg)
+	}
+	return setupKey, nil
+}
+
 // ensureNetbirdTunnel spawns (or reuses) the ssh-tool-netbird helper
 // for the profile. The setup key is resolved from the referenced
 // api_token credential and passed via env; once registered, the state
@@ -573,47 +634,12 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	if !ok {
 		return nil, fmt.Errorf("NetBird plugin is not installed - download it in Settings -> Network profiles")
 	}
-	// Resolve the setup key from the referenced api_token credential.
-	// The helper runs a pure userspace peer (no persisted file config),
-	// so the setup key is needed on every start; NetBird dedupes the
-	// device by name + state, so re-registering with a reusable key is
-	// the normal path.
-	if cfg.SetupKeyCredentialID == "" {
-		return nil, fmt.Errorf("profile %s: no setup-key credential assigned", row.Name)
-	}
-	cred, err := a.db.GetCredential(cfg.SetupKeyCredentialID)
-	if err != nil {
-		return nil, fmt.Errorf("profile %s: setup key credential: %w", row.Name, err)
-	}
-	if cred == nil {
-		return nil, fmt.Errorf("profile %s: setup key credential not found (was it deleted?)", row.Name)
-	}
-	if cred.VaultKey == nil {
-		return nil, fmt.Errorf("profile %s: credential %q holds no secret in the vault - recreate it with the setup key as the secret", row.Name, cred.Name)
-	}
-	setupKey, ok, verr := a.vault.Get(*cred.VaultKey)
-	if verr != nil {
-		return nil, fmt.Errorf("profile %s: setup key: %w", row.Name, verr)
-	}
-	if !ok {
-		switch a.vault.Status().Kind {
-		case creds.StatusLocked:
-			return nil, fmt.Errorf("profile %s: vault is locked - unlock it, then retry", row.Name)
-		case creds.StatusNotInitialized:
-			return nil, fmt.Errorf("profile %s: the setup key was stored in a memory-only vault and lost on restart - set a master passphrase (Settings -> Vault), then recreate the credential", row.Name)
-		default:
-			return nil, fmt.Errorf("profile %s: setup key not found in the vault - recreate the credential %q", row.Name, cred.Name)
+	setupKey := ""
+	if cfg.Login != loginBrowser {
+		var err error
+		if setupKey, err = a.netbirdSetupKey(row.Name, cfg.SetupKeyCredentialID); err != nil {
+			return nil, err
 		}
-	}
-	if setupKey == "" {
-		return nil, fmt.Errorf("profile %s: setup key credential holds an empty secret", row.Name)
-	}
-	setupKey = netbirdKeyFromCommand(setupKey)
-	if setupKey == "" {
-		return nil, fmt.Errorf("profile %s: credential %q holds a netbird command whose --setup-key has no value", row.Name, cred.Name)
-	}
-	if msg := netbirdKeyProblem(setupKey); msg != "" {
-		return nil, fmt.Errorf("profile %s: credential %q: %s", row.Name, cred.Name, msg)
 	}
 	device := cfg.DeviceName
 	if device == "" {
@@ -624,7 +650,18 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 		args = append(args, "--management", cfg.ManagementURL)
 	}
 	env := []string{"SSHTOOL_NB_SETUP_KEY=" + setupKey}
-	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, helperInfoOptions(a, row.ID, row.Name))
+	opts := helperInfoOptions(a, row.ID, row.Name)
+	if cfg.Login == loginBrowser {
+		if err := browserLoginSupported(kindNetbird, exe); err != nil {
+			return nil, err
+		}
+		args = append(args, "--login", loginBrowser)
+		if key := loadVPNIdentity(row.ID); key != "" {
+			env = append(env, "SSHTOOL_NB_IDENTITY="+key)
+		}
+		a.browserLoginOptions(row, kindNetbird, &opts)
+	}
+	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1085,6 +1122,8 @@ type NetworkProfileInfo struct {
 	OpenConnect         *OpenConnectConfig `json:"openconnect,omitempty"` // OpenConnect only
 	OpenVPN             *OpenVPNConfig     `json:"openvpn,omitempty"`     // OpenVPN only
 	Checkpoint          *CheckpointConfig  `json:"checkpoint,omitempty"`  // Check Point only
+	// SignIn is this machine's browser sign-in, for a profile that uses one.
+	SignIn              *VPNSignIn         `json:"sign_in,omitempty"`
 	Status              wg.Status          `json:"status"`
 	CreatedAt           int64              `json:"created_at"`
 	UpdatedAt           int64              `json:"updated_at"`
@@ -1108,10 +1147,12 @@ func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
 		var nb NetbirdConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &nb)
 		info.Netbird = &nb
+		info.SignIn = vpnSignInFor(row.ID, pol.Kind, nb.Login)
 	case kindTailscale:
 		var ts TailscaleConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &ts)
 		info.Tailscale = &ts
+		info.SignIn = vpnSignInFor(row.ID, pol.Kind, ts.Login)
 	case kindOpenConnect:
 		var oc OpenConnectConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &oc)
@@ -1249,11 +1290,16 @@ func (a *App) SuggestTailscaleHostname() string {
 	return defaultTailscaleHostname()
 }
 
-func (a *App) NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialID string) (*NetworkProfileInfo, error) {
+func (a *App) NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialID, login string) (*NetworkProfileInfo, error) {
 	if _, ok := pluginPath("netbird"); !ok {
 		return nil, fmt.Errorf("NetBird plugin is not installed - download it first")
 	}
-	if setupKeyCredentialID == "" {
+	if err := checkVPNLogin(login); err != nil {
+		return nil, err
+	}
+	if login == loginBrowser {
+		setupKeyCredentialID = ""
+	} else if setupKeyCredentialID == "" {
 		return nil, fmt.Errorf("a setup-key credential is required")
 	}
 	cfg := NetbirdConfig{
@@ -1261,6 +1307,7 @@ func (a *App) NetworkProfileCreateNetbird(name, managementURL, deviceName, setup
 		ManagementURL:        normalizeMgmtURL(managementURL),
 		DeviceName:           deviceName,
 		SetupKeyCredentialID: setupKeyCredentialID,
+		Login:                login,
 		Mode:                 wg.ModeAlways,
 	}
 	b, err := json.Marshal(cfg)
@@ -1279,7 +1326,7 @@ func (a *App) NetworkProfileCreateNetbird(name, managementURL, deviceName, setup
 // NetworkProfileUpdateNetbird edits a NetBird profile's fields,
 // preserving its policy (mode/paused). Restarts the helper so the new
 // config takes effect.
-func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialID string) (*NetworkProfileInfo, error) {
+func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialID, login string) (*NetworkProfileInfo, error) {
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
@@ -1289,10 +1336,20 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 		return nil, fmt.Errorf("bad config: %w", err)
 	}
 	cfg.Kind = kindNetbird
+	oldServer := cfg.ManagementURL
 	cfg.ManagementURL = normalizeMgmtURL(managementURL)
 	cfg.DeviceName = deviceName
-	if setupKeyCredentialID != "" {
+	if err := checkVPNLogin(login); err != nil {
+		return nil, err
+	}
+	cfg.Login = login
+	switch {
+	case login == loginBrowser:
+		cfg.SetupKeyCredentialID = "" // not used any more: the key can be deleted
+	case setupKeyCredentialID != "":
 		cfg.SetupKeyCredentialID = setupKeyCredentialID
+	case cfg.SetupKeyCredentialID == "":
+		return nil, fmt.Errorf("a setup-key credential is required")
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
@@ -1303,6 +1360,9 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 		return nil, err
 	}
 	a.tunnelStop(id)
+	if cfg.ManagementURL != oldServer {
+		forgetSignInState(kindNetbird, id) // that was another server's sign-in
+	}
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindNetbird})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1314,11 +1374,16 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 // api_token credential that holds the auth key. Nothing secret lives on
 // the row. Requires the Tailscale plugin so the config can't be created
 // and then fail to run with no explanation.
-func (a *App) NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialID string) (*NetworkProfileInfo, error) {
+func (a *App) NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialID, login string) (*NetworkProfileInfo, error) {
 	if _, ok := pluginPath("tailscale"); !ok {
 		return nil, fmt.Errorf("Tailscale plugin is not installed - download it first")
 	}
-	if authKeyCredentialID == "" {
+	if err := checkVPNLogin(login); err != nil {
+		return nil, err
+	}
+	if login == loginBrowser {
+		authKeyCredentialID = ""
+	} else if authKeyCredentialID == "" {
 		return nil, fmt.Errorf("an auth-key credential is required")
 	}
 	cfg := TailscaleConfig{
@@ -1326,6 +1391,7 @@ func (a *App) NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyC
 		ControlURL:          normalizeMgmtURL(controlURL),
 		Hostname:            hostname,
 		AuthKeyCredentialID: authKeyCredentialID,
+		Login:               login,
 		Mode:                wg.ModeAlways,
 	}
 	b, err := json.Marshal(cfg)
@@ -1344,7 +1410,7 @@ func (a *App) NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyC
 // NetworkProfileUpdateTailscale edits a Tailscale profile's fields,
 // preserving its policy (mode/paused). Restarts the helper so the new
 // config takes effect.
-func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialID string) (*NetworkProfileInfo, error) {
+func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialID, login string) (*NetworkProfileInfo, error) {
 	row, err := a.db.GetNetworkProfile(id)
 	if err != nil {
 		return nil, err
@@ -1354,10 +1420,20 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 		return nil, fmt.Errorf("bad config: %w", err)
 	}
 	cfg.Kind = kindTailscale
+	oldServer := cfg.ControlURL
 	cfg.ControlURL = normalizeMgmtURL(controlURL)
 	cfg.Hostname = hostname
-	if authKeyCredentialID != "" {
+	if err := checkVPNLogin(login); err != nil {
+		return nil, err
+	}
+	cfg.Login = login
+	switch {
+	case login == loginBrowser:
+		cfg.AuthKeyCredentialID = "" // not used any more: the key can be deleted
+	case authKeyCredentialID != "":
 		cfg.AuthKeyCredentialID = authKeyCredentialID
+	case cfg.AuthKeyCredentialID == "":
+		return nil, fmt.Errorf("an auth-key credential is required")
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
@@ -1368,6 +1444,9 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 		return nil, err
 	}
 	a.tunnelStop(id)
+	if cfg.ControlURL != oldServer {
+		forgetSignInState(kindTailscale, id) // that was another server's sign-in
+	}
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindTailscale})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1471,10 +1550,8 @@ func (a *App) NetworkProfileDelete(id string) error {
 	// keep their registration state on disk. Clean up whichever this
 	// profile has.
 	switch parsePolicy(row.ConfigJSON).Kind {
-	case kindNetbird:
-		_ = os.RemoveAll(netbirdStateDir(id))
-	case kindTailscale:
-		_ = os.RemoveAll(tailscaleStateDir(id))
+	case kindNetbird, kindTailscale:
+		a.forgetVPNMachine(row)
 	case kindOpenVPN:
 		if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
 			return err

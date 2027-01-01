@@ -76,6 +76,11 @@ func SealForMachine(plaintext []byte) ([]byte, error) { return plaintext, nil }
 
 func OpenForMachine(blob []byte) ([]byte, error) { return blob, nil }
 
+// SealForThisUser / OpenForThisUser: nothing seals this way on android (the
+// VPN plugins that need it do not run there).
+func SealForThisUser(raw []byte) ([]byte, error)    { return sealOwn(raw) }
+func OpenForThisUser(sealed []byte) ([]byte, error) { return openOwn(sealed) }
+
 // No waiting copy on android (machineSealEncrypts).
 func sealOwn([]byte) ([]byte, error) { return nil, errors.New("not on android") }
 func openOwn([]byte) ([]byte, error) { return nil, errors.New("not on android") }

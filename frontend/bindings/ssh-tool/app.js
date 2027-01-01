@@ -4085,10 +4085,11 @@ export function NetworkProfileCreateCheckpoint($in) {
  * @param {string} managementURL
  * @param {string} deviceName
  * @param {string} setupKeyCredentialID
+ * @param {string} login
  * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
  */
-export function NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialID) {
-    return $Call.ByID(221245506, name, managementURL, deviceName, setupKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
+export function NetworkProfileCreateNetbird(name, managementURL, deviceName, setupKeyCredentialID, login) {
+    return $Call.ByID(221245506, name, managementURL, deviceName, setupKeyCredentialID, login).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType248($result);
     }));
 }
@@ -4125,10 +4126,11 @@ export function NetworkProfileCreateOpenVPN($in) {
  * @param {string} controlURL
  * @param {string} hostname
  * @param {string} authKeyCredentialID
+ * @param {string} login
  * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
  */
-export function NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialID) {
-    return $Call.ByID(4040170686, name, controlURL, hostname, authKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
+export function NetworkProfileCreateTailscale(name, controlURL, hostname, authKeyCredentialID, login) {
+    return $Call.ByID(4040170686, name, controlURL, hostname, authKeyCredentialID, login).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType248($result);
     }));
 }
@@ -4215,6 +4217,18 @@ export function NetworkProfileRenderConf(id) {
 }
 
 /**
+ * NetworkProfileRenewSignIn signs this machine in again while the profile's
+ * tunnel stays up. It returns when the browser login is done.
+ * @param {string} id
+ * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
+ */
+export function NetworkProfileRenewSignIn(id) {
+    return $Call.ByID(2295307913, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType248($result);
+    }));
+}
+
+/**
  * NetworkProfileSetIdleStop sets how many minutes the profile's tunnel
  * stays up after its last SSH session closes (0 = at once, -1 = never);
  * nil drops the override so the global setting applies. An idle running
@@ -4270,6 +4284,17 @@ export function NetworkProfileSetPolicy(id, mode, paused) {
     return $Call.ByID(783029456, id, mode, paused).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType248($result);
     }));
+}
+
+/**
+ * NetworkProfileSignOut stops the tunnel, removes this machine from the
+ * network and forgets its identity here. The identity goes even when the
+ * server cannot be told; the error says so then.
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function NetworkProfileSignOut(id) {
+    return $Call.ByID(2762914389, id);
 }
 
 /**
@@ -4359,10 +4384,11 @@ export function NetworkProfileUpdateCheckpoint(id, $in) {
  * @param {string} managementURL
  * @param {string} deviceName
  * @param {string} setupKeyCredentialID
+ * @param {string} login
  * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
  */
-export function NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialID) {
-    return $Call.ByID(2424817853, id, name, managementURL, deviceName, setupKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
+export function NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, setupKeyCredentialID, login) {
+    return $Call.ByID(2424817853, id, name, managementURL, deviceName, setupKeyCredentialID, login).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType248($result);
     }));
 }
@@ -4403,10 +4429,11 @@ export function NetworkProfileUpdateOpenVPN(id, $in) {
  * @param {string} controlURL
  * @param {string} hostname
  * @param {string} authKeyCredentialID
+ * @param {string} login
  * @returns {$CancellablePromise<$models.NetworkProfileInfo | null>}
  */
-export function NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialID) {
-    return $Call.ByID(3328904449, id, name, controlURL, hostname, authKeyCredentialID).then(/** @type {($result: any) => any} */(($result) => {
+export function NetworkProfileUpdateTailscale(id, name, controlURL, hostname, authKeyCredentialID, login) {
+    return $Call.ByID(3328904449, id, name, controlURL, hostname, authKeyCredentialID, login).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType248($result);
     }));
 }
