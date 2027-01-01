@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -180,6 +181,13 @@ type signInRecord struct {
 	// machine has to be signed out.
 	Server string `json:"server"`
 	Name   string `json:"name"`
+	// Device is the name this machine has there (Tailscale: a sign-out
+	// reports it, and would rename the device otherwise).
+	Device string `json:"device"`
+	// Pending: the key exists, and the server may or may not know it yet.
+	Pending bool `json:"pending,omitempty"`
+	// Quiet: see leftVPNState.
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 func signInPath(dir string) string { return filepath.Join(dir, "signin.json") }
@@ -209,18 +217,22 @@ func updateSignIn(dir string, edit func(rec *signInRecord)) {
 }
 
 // vpnLogin is what the profile says about signing in.
-type vpnLogin struct{ kind, login, server string }
+type vpnLogin struct{ kind, login, server, device string }
 
 func vpnLoginOf(row *store.NetworkProfile) vpnLogin {
 	var c struct {
 		Login         string `json:"login"`
 		ManagementURL string `json:"management_url"`
 		ControlURL    string `json:"control_url"`
+		Hostname      string `json:"hostname"`
 	}
 	_ = json.Unmarshal([]byte(row.ConfigJSON), &c)
 	l := vpnLogin{kind: parsePolicy(row.ConfigJSON).Kind, login: c.Login, server: c.ManagementURL}
 	if l.kind == kindTailscale {
-		l.server = c.ControlURL
+		l.server, l.device = c.ControlURL, c.Hostname
+		if l.device == "" {
+			l.device = defaultTailscaleHostname()
+		}
 	}
 	return l
 }
@@ -235,7 +247,7 @@ func vpnSignInFor(row *store.NetworkProfile) *VPNSignIn {
 }
 
 func signInNow(rec signInRecord, ok bool, now time.Time) *VPNSignIn {
-	if !ok {
+	if !ok || rec.Pending {
 		return &VPNSignIn{}
 	}
 	expired := rec.Expired || rec.Expires > 0 && rec.Expires <= now.Unix()
@@ -270,17 +282,44 @@ func armSignInWarning(id string, in time.Duration, fn func()) {
 	}
 }
 
-// browserLoginOptions adds the browser sign-in to a start: what the helper
-// reports about it, and the check that it knows how.
-func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, exe string, opts *tunnelhelper.Options) {
+// vpnSignInStart is what comes before the helper of a start (Options.Before):
+// it takes over from a sign-in that is not this profile's any more, and for a
+// browser sign-in checks the plugin and hands it this machine's key. There,
+// because another start of the same profile may be waiting for the browser:
+// its state is not to be touched.
+func (a *App) vpnSignInStart(row *store.NetworkProfile, l vpnLogin, exe string) func() ([]string, error) {
+	return func() ([]string, error) {
+		a.settleVPNMachine(row)
+		if l.login != loginBrowser {
+			return nil, nil
+		}
+		if err := browserLoginKnown(l.kind, pluginVersion(exe)); err != nil {
+			return nil, err
+		}
+		if l.kind == kindNetbird {
+			if key := loadVPNIdentity(netbirdStateDir(row.ID)); key != "" {
+				return []string{"SSHTOOL_NB_IDENTITY=" + key}, nil
+			}
+		}
+		return nil, nil
+	}
+}
+
+// browserLoginOptions takes what the helper reports about a browser sign-in.
+func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, opts *tunnelhelper.Options) {
 	id, name, dir := row.ID, row.Name, vpnStateDir(l.kind, row.ID)
 	opts.ReadyTimeout = browserLoginReady
-	// Once the start is registered, so a Cancel meanwhile is not lost.
-	opts.Before = func() error { return browserLoginKnown(l.kind, pluginVersion(exe)) }
+	// A page was shown in this run: the sign-in is a new one.
+	var asked atomic.Bool
+	if open := opts.OnOpenURL; open != nil {
+		opts.OnOpenURL = func(u string) { asked.Store(true); open(u) }
+	}
 	opts.OnIdentity = func(key string) {
-		// This machine is a device of the network from here on, whatever
-		// becomes of the start.
-		updateSignIn(dir, func(rec *signInRecord) { *rec = signInRecord{Server: l.server, Name: name} })
+		// The key comes before it is registered: a start that ends right
+		// then can leave a device, and only this key signs it out.
+		updateSignIn(dir, func(rec *signInRecord) {
+			*rec = signInRecord{Server: l.server, Name: name, Device: l.device, Pending: true}
+		})
 		if err := saveVPNIdentity(dir, key); err != nil {
 			log.Printf("vpn sign-in: keep the identity of %s: %v", name, err)
 			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in could not be saved (%v), the next start asks for it again.", name, err))
@@ -288,7 +327,8 @@ func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, exe str
 	}
 	opts.OnLogin = func(s tunnelhelper.LoginState) {
 		updateSignIn(dir, func(rec *signInRecord) {
-			rec.Server, rec.Name, rec.Expired = l.server, name, s.Expired
+			rec.Server, rec.Name, rec.Device = l.server, name, l.device
+			rec.Expired, rec.Pending = s.Expired, false
 			if !s.Expired { // the end says only that; the date stays
 				rec.Expires = s.Expires
 			}
@@ -297,7 +337,7 @@ func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, exe str
 			armSignInWarning(id, 0, nil)
 			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in has ended and the tunnel is down. Connect it to sign in again.", name))
 		} else {
-			a.warnSignInEnds(id, name, s.Expires, time.Now())
+			a.warnSignInEnds(id, name, s.Expires, asked.Load(), time.Now())
 		}
 		EventsEmit("network_tunnel_changed", id)
 	}
@@ -311,7 +351,7 @@ func signedIn(row *store.NetworkProfile, l vpnLogin) {
 		if rec.Expired || rec.Expires > 0 && rec.Expires <= time.Now().Unix() {
 			rec.Expires, rec.Expired = 0, false
 		}
-		rec.Server, rec.Name = l.server, row.Name
+		rec.Server, rec.Name, rec.Device, rec.Pending = l.server, row.Name, l.device, false
 	})
 }
 
@@ -320,10 +360,10 @@ func signedIn(row *store.NetworkProfile, l vpnLogin) {
 const signInWarnCheck = time.Minute
 
 // warnSignInEnds schedules the notice before a running tunnel's sign-in ends.
-// A sign-in shorter than that warning is not announced: it would be told the
-// moment it began.
-func (a *App) warnSignInEnds(id, name string, expires int64, now time.Time) {
-	if expires == 0 || expires-now.Unix() <= int64(signInWarnBefore/time.Second) {
+// One made just now (fresh) that is shorter than that warning is not
+// announced: it would be told the moment it began. An older one is, at once.
+func (a *App) warnSignInEnds(id, name string, expires int64, fresh bool, now time.Time) {
+	if expires == 0 || fresh && expires-now.Unix() <= int64(signInWarnBefore/time.Second) {
 		armSignInWarning(id, 0, nil)
 		return
 	}
@@ -419,10 +459,14 @@ func (a *App) NetworkProfileSignOut(id string) error {
 type leftVPNState struct {
 	kind, dir string
 	rec       signInRecord
-	// quiet: it is not known that this machine ever joined, so a sign-out
-	// that fails is not worth a message.
-	quiet bool
 }
+
+// Quiet in the record: it is not known that this machine ever joined, so a
+// sign-out that fails is not worth a message.
+
+// leftBusy holds the directories whose sign-out this run has in hand, so the
+// sweep at the start does not do one twice.
+var leftBusy sync.Map
 
 const leftSuffix = ".left-"
 
@@ -441,8 +485,13 @@ func leaveVPNState(kind, id string) (*leftVPNState, error) {
 
 func moveVPNState(kind, dir string, rec signInRecord) (*leftVPNState, error) {
 	aside := dir + leftSuffix + strconv.FormatInt(time.Now().UnixNano(), 36)
+	leftBusy.Store(aside, true)
 	if err := os.Rename(dir, aside); err != nil {
+		leftBusy.Delete(aside)
 		return nil, err
+	}
+	if rec.Quiet { // the others have it; this one is for the next start to find
+		updateSignIn(aside, func(r *signInRecord) { *r = rec })
 	}
 	return &leftVPNState{kind: kind, dir: aside, rec: rec}, nil
 }
@@ -450,7 +499,8 @@ func moveVPNState(kind, dir string, rec signInRecord) (*leftVPNState, error) {
 // signOut takes the machine off the network and removes the state, which
 // goes also when the server could not be told.
 func (l *leftVPNState) signOut() error {
-	err := helperSignOut(l.kind, l.dir, l.rec.Server)
+	defer leftBusy.Delete(l.dir)
+	err := helperSignOut(l.kind, l.dir, l.rec)
 	if rerr := os.RemoveAll(l.dir); rerr != nil {
 		log.Printf("vpn sign-in: remove the old state of %s: %v", l.rec.Name, rerr)
 	}
@@ -462,7 +512,7 @@ func (l *leftVPNState) signOut() error {
 // device then.
 func (a *App) signOutLater(l *leftVPNState) {
 	go func() {
-		if err := l.signOut(); err != nil && l.quiet {
+		if err := l.signOut(); err != nil && (l.rec.Quiet || l.rec.Pending) {
 			log.Printf("vpn sign-in: sign out of the old state of %s: %v", l.rec.Name, err)
 		} else if err != nil {
 			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer could not be signed out of %s (%v). Remove the device in the %s console.",
@@ -506,12 +556,11 @@ func (a *App) settleVPNMachine(row *store.NetworkProfile) vpnLogin {
 		if _, err := os.Stat(dir); err != nil {
 			break
 		}
-		left, err := moveVPNState(l.kind, dir, signInRecord{Server: l.server, Name: row.Name})
+		left, err := moveVPNState(l.kind, dir, signInRecord{Server: l.server, Name: row.Name, Device: l.device, Quiet: true})
 		if err != nil {
 			log.Printf("vpn sign-in: take the old state of %s out of use: %v", row.Name, err)
 			break
 		}
-		left.quiet = true
 		a.signOutLater(left)
 	}
 	return l
@@ -542,6 +591,9 @@ func (a *App) sweepVPNMachines(starting bool) {
 			switch {
 			case !ok:
 			case isLeft && starting:
+				if _, busy := leftBusy.LoadOrStore(dir, true); busy {
+					continue
+				}
 				a.signOutLater(&leftVPNState{kind: kind, dir: dir, rec: rec})
 			case !isLeft && a.profileGone(id):
 				a.nbman.Stop(id)
@@ -559,7 +611,7 @@ func (a *App) profileGone(id string) bool {
 }
 
 // helperSignOut runs the plugin once to take this machine off the network.
-func helperSignOut(kind, dir, server string) error {
+func helperSignOut(kind, dir string, rec signInRecord) error {
 	exe, ok := pluginPath(kind)
 	if !ok {
 		return fmt.Errorf("the %s plugin is not installed", pluginKindTitles[kind])
@@ -578,8 +630,11 @@ func helperSignOut(kind, dir, server string) error {
 		}
 		env = []string{"SSHTOOL_NB_IDENTITY=" + key}
 	}
-	if server != "" {
-		args = append(args, serverFlag, server)
+	if rec.Server != "" {
+		args = append(args, serverFlag, rec.Server)
+	}
+	if kind == kindTailscale && rec.Device != "" {
+		args = append(args, "--hostname", rec.Device)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

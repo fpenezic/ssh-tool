@@ -521,7 +521,7 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	if !ok {
 		return nil, fmt.Errorf("Tailscale plugin is not installed - download it in Settings -> Network profiles")
 	}
-	signIn := a.settleVPNMachine(row)
+	signIn := vpnLoginOf(row)
 	authKey := ""
 	if cfg.Login != loginBrowser {
 		var err error
@@ -539,9 +539,10 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	}
 	env := []string{"SSHTOOL_TS_AUTHKEY=" + authKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
+	opts.Before = a.vpnSignInStart(row, signIn, exe)
 	if cfg.Login == loginBrowser {
 		args = append(args, "--login", loginBrowser)
-		a.browserLoginOptions(row, signIn, exe, &opts)
+		a.browserLoginOptions(row, signIn, &opts)
 	}
 	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {
@@ -635,7 +636,7 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	if !ok {
 		return nil, fmt.Errorf("NetBird plugin is not installed - download it in Settings -> Network profiles")
 	}
-	signIn := a.settleVPNMachine(row)
+	signIn := vpnLoginOf(row)
 	setupKey := ""
 	if cfg.Login != loginBrowser {
 		var err error
@@ -653,12 +654,10 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	}
 	env := []string{"SSHTOOL_NB_SETUP_KEY=" + setupKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
+	opts.Before = a.vpnSignInStart(row, signIn, exe)
 	if cfg.Login == loginBrowser {
 		args = append(args, "--login", loginBrowser)
-		if key := loadVPNIdentity(netbirdStateDir(row.ID)); key != "" {
-			env = append(env, "SSHTOOL_NB_IDENTITY="+key)
-		}
-		a.browserLoginOptions(row, signIn, exe, &opts)
+		a.browserLoginOptions(row, signIn, &opts)
 	}
 	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {

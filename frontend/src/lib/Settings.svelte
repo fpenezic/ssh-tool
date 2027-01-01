@@ -5967,7 +5967,7 @@
                 <dt>Sign-in</dt>
                 <dd>
                   {signInText(np.sign_in)}
-                  {#if np.status.running && np.sign_in.signed_in}
+                  {#if np.status.running && np.sign_in.signed_in && np.sign_in.expires}
                     <button class="link-btn" onclick={() => npRenewSignIn(np)} disabled={!!npSignBusy[np.id]} title="Sign in again now, so the sign-in does not end while you work; the tunnel stays up">{npSignBusy[np.id] === "renew" ? "Waiting for the browser…" : "Renew sign-in"}</button>
                   {/if}
                   {#if canSignOut(np.sign_in)}

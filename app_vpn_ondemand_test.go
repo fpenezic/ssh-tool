@@ -200,6 +200,13 @@ func TestVPNNotAllowedOnItsOwn(t *testing.T) {
 	if ctx := sameAsker(context.Background(), withAfterDrop(context.Background())); isBackgroundStart(ctx) || !comesBackOnItsOwn(ctx) {
 		t.Error("a password server's request lost who asked")
 	}
+	page := &tunnelhelper.LoginError{Err: errors.New("timed out"), Browser: true}
+	if _, down := vpnStaysDown(fmt.Errorf("dial: %w", page)); !down {
+		t.Error("a browser sign-in nobody finished opens page after page")
+	}
+	if _, down := vpnStaysDown(&tunnelhelper.LoginError{Err: errors.New("timed out")}); down {
+		t.Error("a login the app fills in itself may work the next time")
+	}
 	if _, down := vpnStaysDown(errors.New("i/o timeout")); down {
 		t.Error("a network error ends the reconnects")
 	}
