@@ -3824,9 +3824,9 @@ func (a *App) SyncPullLive(onItsOwn, onlyIfClean bool) (*SyncPullLiveResult, err
 	if err != nil {
 		return nil, fmt.Errorf("apply profile: %w", err)
 	}
-	defer a.mcpSweepGrants() // also when a later step fails: the marks are here
+	defer a.mcpSweepGrants()                        // also when a later step fails: the marks are here
 	defer func() { go a.sweepVPNMachines(false) }() // and so are the profiles
-	a.pulledVault = nil      // an earlier pull's is older than this store
+	a.pulledVault = nil                             // an earlier pull's is older than this store
 	// Snapshots leave cached catalog images out and the rows that wore
 	// them without the pointer: point them at this machine's copies.
 	EventsEmit("catalog_changed", map[string]any{})

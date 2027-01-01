@@ -257,6 +257,13 @@ func vpnSignInFor(row *store.NetworkProfile) *VPNSignIn {
 	return signInNow(rec, ok && rec.Server == l.server, time.Now())
 }
 
+// signInNeeded reports whether starting the profile's VPN would open the
+// sign-in page.
+func (a *App) signInNeeded(row *store.NetworkProfile) bool {
+	s := vpnSignInFor(row)
+	return s != nil && !s.SignedIn && a.nbman.Get(row.ID) == nil
+}
+
 func signInNow(rec signInRecord, ok bool, now time.Time) *VPNSignIn {
 	if !ok || rec.Pending {
 		return &VPNSignIn{}
@@ -484,7 +491,7 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	a.recordAudit("network.profile.signout", id, map[string]string{"name": row.Name})
 	EventsEmit("network_tunnel_changed", id)
 	if err != nil {
-		return fmt.Errorf("signed out on this computer, but the device is still in the network: %w. %s", err, leftAdvice(kind, err))
+		return fmt.Errorf("signed out on this computer, but the device is still in the network: %w. %s", err, leftAdvice(kind, !errors.Is(err, errCannotSignOut)))
 	}
 	return nil
 }
@@ -535,8 +542,8 @@ func moveVPNState(kind, dir string, rec signInRecord) (*leftVPNState, error) {
 var errCannotSignOut = errors.New("")
 
 // leftAdvice is what becomes of a device whose sign-out failed.
-func leftAdvice(kind string, err error) string {
-	if errors.Is(err, errCannotSignOut) {
+func leftAdvice(kind string, again bool) string {
+	if !again {
 		return fmt.Sprintf("It can be removed in the %s console.", pluginKindTitles[kind])
 	}
 	return "The app tries again the next time it starts."
@@ -576,11 +583,14 @@ func (l *leftVPNState) signOut() error {
 // device then.
 func (a *App) signOutLater(l *leftVPNState) {
 	go func() {
-		if err := l.signOut(); err != nil && (l.rec.Quiet || l.rec.Pending || l.rec.Told) {
+		err := l.signOut()
+		// Given up for good is told also when an earlier failure was.
+		_, serr := os.Stat(l.dir)
+		if err != nil && (l.rec.Quiet || l.rec.Pending || l.rec.Told && serr == nil) {
 			log.Printf("vpn sign-in: sign out of the old state of %s: %v", l.rec.Name, err)
 		} else if err != nil {
 			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer is still a device of %s: %v. %s",
-				l.rec.Name, serverTitle(l.rec.Server), err, leftAdvice(l.kind, err)))
+				l.rec.Name, serverTitle(l.rec.Server), err, leftAdvice(l.kind, serr == nil)))
 		}
 	}()
 }

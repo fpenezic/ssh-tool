@@ -1966,6 +1966,7 @@ func (a *App) NetworkProfileTest(id string) (*wg.Status, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.nbman.ShowLoginPage(id) // a start may wait for a page whose tab is gone
 	if _, err := a.ensureTunnel(row); err != nil {
 		return nil, err
 	}
