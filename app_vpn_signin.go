@@ -485,13 +485,14 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	if err != nil {
 		return fmt.Errorf("remove this computer's sign-in: %w", err)
 	}
+	again := false
 	if left != nil {
-		err = left.signOut()
+		again, err = left.signOut()
 	}
 	a.recordAudit("network.profile.signout", id, map[string]string{"name": row.Name})
 	EventsEmit("network_tunnel_changed", id)
 	if err != nil {
-		return fmt.Errorf("signed out on this computer, but the device is still in the network: %w. %s", err, leftAdvice(kind, !errors.Is(err, errCannotSignOut)))
+		return fmt.Errorf("signed out on this computer, but the device is still in the network: %w. %s", err, leftAdvice(kind, again))
 	}
 	return nil
 }
@@ -565,17 +566,18 @@ func leftSince(dir string) time.Time {
 // signOut takes the machine off the network and removes the state. That stays
 // when the server could not be told for a reason that may pass: it holds the
 // only key that can, and the next start tries again.
-func (l *leftVPNState) signOut() error {
+// again reports whether it is kept for that.
+func (l *leftVPNState) signOut() (again bool, err error) {
 	defer leftBusy.Delete(l.dir)
-	err := helperSignOut(l.kind, l.dir, l.rec)
+	err = helperSignOut(l.kind, l.dir, l.rec)
 	if err != nil && !errors.Is(err, errCannotSignOut) && time.Since(leftSince(l.dir)) < leftKeep {
 		updateSignIn(l.dir, func(r *signInRecord) { *r = l.rec; r.Told = true })
-		return err
+		return true, err
 	}
 	if rerr := os.RemoveAll(l.dir); rerr != nil {
 		log.Printf("vpn sign-in: remove the old state of %s: %v", l.rec.Name, rerr)
 	}
-	return err
+	return false, err
 }
 
 // signOutLater is signOut in the background, for what must not wait for a
@@ -583,14 +585,13 @@ func (l *leftVPNState) signOut() error {
 // device then.
 func (a *App) signOutLater(l *leftVPNState) {
 	go func() {
-		err := l.signOut()
+		again, err := l.signOut()
 		// Given up for good is told also when an earlier failure was.
-		_, serr := os.Stat(l.dir)
-		if err != nil && (l.rec.Quiet || l.rec.Pending || l.rec.Told && serr == nil) {
+		if err != nil && (l.rec.Quiet || l.rec.Pending || l.rec.Told && again) {
 			log.Printf("vpn sign-in: sign out of the old state of %s: %v", l.rec.Name, err)
 		} else if err != nil {
 			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer is still a device of %s: %v. %s",
-				l.rec.Name, serverTitle(l.rec.Server), err, leftAdvice(l.kind, serr == nil)))
+				l.rec.Name, serverTitle(l.rec.Server), err, leftAdvice(l.kind, again)))
 		}
 	}()
 }
