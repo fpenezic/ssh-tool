@@ -370,15 +370,16 @@ func TestSignOutForgetsHere(t *testing.T) {
 }
 
 func TestReachedDirectly(t *testing.T) {
+	a := signInApp(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reachedDirectly(context.Background(), ln.Addr().String()) {
+	if !a.reachedDirectly(context.Background(), ln.Addr().String()) {
 		t.Error("a host that answers")
 	}
 	ln.Close()
-	if reachedDirectly(context.Background(), ln.Addr().String()) {
+	if a.reachedDirectly(context.Background(), ln.Addr().String()) {
 		t.Error("nobody there")
 	}
 }

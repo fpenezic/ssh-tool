@@ -217,9 +217,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 	if auto && (a.vpnNeedsAnswer(row.ID) || a.signInNeeded(row)) {
 		// Reached directly and no token needed: nothing to ask about, and no
 		// page to sign in on.
-		dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
-		c, derr := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
-		cancel()
+		c, derr := a.dialDirectly(ctx, addr)
 		if derr == nil {
 			// A server that keeps its version line back is reached all the same.
 			if !strings.Contains(versionLineOf(c), netbirdJWTMarker) {
@@ -237,7 +235,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 			return nil, fmt.Errorf("network profile: %w", err) // the connect's own dial would say the same
 		}
 		var login *tunnelhelper.LoginError
-		if errors.As(err, &login) && login.Browser && !(auto && reachedDirectly(ctx, addr)) {
+		if errors.As(err, &login) && login.Browser && !(auto && a.reachedDirectly(ctx, addr)) {
 			return nil, fmt.Errorf("network profile: %w", err) // that dial would open the page once more
 		}
 		return nil, nil // the connect's own dial reports it
@@ -307,11 +305,20 @@ func versionLineOf(c net.Conn) string {
 	return ""
 }
 
+// dialDirectly is the connect's own direct probe (wgDialerForCtx): bound to
+// the physical network card when that is set, so another VPN's route does not
+// pass for the direct way.
+func (a *App) dialDirectly(ctx context.Context, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: directProbeTimeout}
+	if la := a.physicalDialLocalAddr(); la != nil {
+		d.LocalAddr = la
+	}
+	return d.DialContext(ctx, "tcp", addr)
+}
+
 // reachedDirectly reports whether addr takes a connection without the VPN.
-func reachedDirectly(ctx context.Context, addr string) bool {
-	dctx, cancel := context.WithTimeout(ctx, directProbeTimeout)
-	defer cancel()
-	c, err := (&net.Dialer{}).DialContext(dctx, "tcp", addr)
+func (a *App) reachedDirectly(ctx context.Context, addr string) bool {
+	c, err := a.dialDirectly(ctx, addr)
 	if err != nil {
 		return false
 	}
