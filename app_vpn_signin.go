@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,11 +46,12 @@ import (
 const loginBrowser = "browser"
 
 const (
-	// browserLoginReady: the helper allows five minutes for the page, and the
-	// start around it has its own limits.
-	browserLoginReady = 7 * time.Minute
+	// browserLoginReady: the helper allows five minutes for the page, after
+	// up to five of waiting for another sign-in to free the callback port,
+	// and the start around it has its own limits.
+	browserLoginReady = 13 * time.Minute
 	// browserRenewTimeout is for one renewal of a running tunnel's sign-in.
-	browserRenewTimeout = 6 * time.Minute
+	browserRenewTimeout = 12 * time.Minute
 	// signInWarnBefore is how long before the end of a sign-in the user is
 	// told, while the tunnel is up.
 	signInWarnBefore = 15 * time.Minute
@@ -255,7 +257,16 @@ func armSignInWarning(id string, in time.Duration, fn func()) {
 		delete(signInWarn.m, id)
 	}
 	if fn != nil {
-		signInWarn.m[id] = time.AfterFunc(in, fn)
+		var t *time.Timer
+		t = time.AfterFunc(in, func() {
+			signInWarn.Lock()
+			mine := signInWarn.m[id] == t
+			signInWarn.Unlock()
+			if mine { // else replaced while it was about to run
+				fn()
+			}
+		})
+		signInWarn.m[id] = t
 	}
 }
 
@@ -408,6 +419,9 @@ func (a *App) NetworkProfileSignOut(id string) error {
 type leftVPNState struct {
 	kind, dir string
 	rec       signInRecord
+	// quiet: it is not known that this machine ever joined, so a sign-out
+	// that fails is not worth a message.
+	quiet bool
 }
 
 const leftSuffix = ".left-"
@@ -422,6 +436,10 @@ func leaveVPNState(kind, id string) (*leftVPNState, error) {
 	if !ok {
 		return nil, os.RemoveAll(dir)
 	}
+	return moveVPNState(kind, dir, rec)
+}
+
+func moveVPNState(kind, dir string, rec signInRecord) (*leftVPNState, error) {
 	aside := dir + leftSuffix + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.Rename(dir, aside); err != nil {
 		return nil, err
@@ -444,7 +462,9 @@ func (l *leftVPNState) signOut() error {
 // device then.
 func (a *App) signOutLater(l *leftVPNState) {
 	go func() {
-		if err := l.signOut(); err != nil {
+		if err := l.signOut(); err != nil && l.quiet {
+			log.Printf("vpn sign-in: sign out of the old state of %s: %v", l.rec.Name, err)
+		} else if err != nil {
 			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer could not be signed out of %s (%v). Remove the device in the %s console.",
 				l.rec.Name, serverTitle(l.rec.Server), err, pluginKindTitles[l.kind]))
 		}
@@ -475,23 +495,42 @@ func (a *App) retireVPNMachine(kind, id string) {
 // too, for the change may have come from another computer.
 func (a *App) settleVPNMachine(row *store.NetworkProfile) vpnLogin {
 	l := vpnLoginOf(row)
-	if rec, ok := loadSignIn(vpnStateDir(l.kind, row.ID)); ok && (l.login != loginBrowser || rec.Server != l.server) {
+	dir := vpnStateDir(l.kind, row.ID)
+	rec, ok := loadSignIn(dir)
+	switch {
+	case ok && (l.login != loginBrowser || rec.Server != l.server):
 		a.retireVPNMachine(l.kind, row.ID)
+	case !ok && l.login == loginBrowser && l.kind == kindTailscale:
+		// A node an auth key joined (or a sign-in nobody finished): Tailscale
+		// would go on with it, and the user never sign in.
+		if _, err := os.Stat(dir); err != nil {
+			break
+		}
+		left, err := moveVPNState(l.kind, dir, signInRecord{Server: l.server, Name: row.Name})
+		if err != nil {
+			log.Printf("vpn sign-in: take the old state of %s out of use: %v", row.Name, err)
+			break
+		}
+		left.quiet = true
+		a.signOutLater(left)
 	}
 	return l
 }
 
-// sweepVPNMachines signs this machine out of profiles that are gone: deleted
-// on another computer and pulled here. starting also finishes sign-outs the
+// sweepVPNMachines signs this machine out of what another computer changed and
+// a pull brought here: profiles that are gone, and ones with another server or
+// way of signing in, which may never be connected here again. starting also finishes sign-outs the
 // last run did not get to.
 func (a *App) sweepVPNMachines(starting bool) {
 	rows, err := a.db.ListNetworkProfiles()
 	if err != nil {
 		return
 	}
-	known := map[string]bool{}
-	for _, r := range rows {
-		known[r.ID] = true
+	for i := range rows {
+		// A tunnel that is up or starting is settled at its next start.
+		if k := parsePolicy(rows[i].ConfigJSON).Kind; (k == kindNetbird || k == kindTailscale) && !a.nbman.Active(rows[i].ID) {
+			a.settleVPNMachine(&rows[i])
+		}
 	}
 	for _, kind := range []string{kindNetbird, kindTailscale} {
 		base := filepath.Dir(vpnStateDir(kind, "x"))
@@ -504,12 +543,19 @@ func (a *App) sweepVPNMachines(starting bool) {
 			case !ok:
 			case isLeft && starting:
 				a.signOutLater(&leftVPNState{kind: kind, dir: dir, rec: rec})
-			case !isLeft && !known[id]:
+			case !isLeft && a.profileGone(id):
 				a.nbman.Stop(id)
 				a.retireVPNMachine(kind, id)
 			}
 		}
 	}
+}
+
+// profileGone asks the database now, not a list read a moment ago: a profile
+// made meanwhile may be signing in already.
+func (a *App) profileGone(id string) bool {
+	rows, err := a.db.ListNetworkProfiles()
+	return err == nil && !slices.ContainsFunc(rows, func(r store.NetworkProfile) bool { return r.ID == id })
 }
 
 // helperSignOut runs the plugin once to take this machine off the network.
