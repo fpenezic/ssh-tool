@@ -17,6 +17,7 @@ import (
 
 	"ssh-tool/internal/inventory"
 	"ssh-tool/internal/store"
+	"ssh-tool/internal/tunnelhelper"
 	"ssh-tool/internal/wg"
 )
 
@@ -232,6 +233,10 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 				err = &vpnStartError{err} // the direct way was tried too
 			}
 			return nil, fmt.Errorf("network profile: %w", err) // the connect's own dial would say the same
+		}
+		var login *tunnelhelper.LoginError
+		if errors.As(err, &login) && login.Browser {
+			return nil, fmt.Errorf("network profile: %w", err) // that dial would open the page once more
 		}
 		return nil, nil // the connect's own dial reports it
 	}

@@ -401,8 +401,9 @@ func TestStopWhileStarting(t *testing.T) {
 	m.Stop("p")
 	select {
 	case err := <-started:
-		if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
-			t.Errorf("err = %v", err)
+		var le *LoginError
+		if err == nil || !strings.Contains(err.Error(), "stopped while starting") || !errors.As(err, &le) {
+			t.Errorf("err = %v", err) // a login left open still holds background starts
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the start went on")
@@ -415,7 +416,18 @@ func TestStopBeforeSpawn(t *testing.T) {
 	m := NewManager(nil)
 	mark := t.TempDir() + "/spawned"
 	_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=session", "TUNNELHELPER_MARK=" + mark}, Options{
-		Before: func() ([]string, error) { m.Stop("p"); return nil, nil },
+		Before: func() ([]string, error) {
+			go m.Stop("p") // it waits for this start to end
+			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+				m.mu.Lock()
+				stopped := m.starting["p"].stopped
+				m.mu.Unlock()
+				if stopped {
+					break
+				}
+			}
+			return nil, nil
+		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
 		t.Errorf("err = %v", err)

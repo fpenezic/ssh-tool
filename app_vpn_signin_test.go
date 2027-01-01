@@ -143,7 +143,10 @@ func TestBrowserLoginRecord(t *testing.T) {
 // sign out.
 func TestPendingIdentity(t *testing.T) {
 	a := signInApp(t)
-	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"netbird","login":"browser"}`}
+	row, err := a.db.CreateNetworkProfile("lab", `{"kind":"netbird","login":"browser"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	l := vpnLoginOf(row)
 	var opts tunnelhelper.Options
 	a.browserLoginOptions(row, l, &opts)
@@ -154,6 +157,13 @@ func TestPendingIdentity(t *testing.T) {
 	env, err := a.vpnSignInStart(row, l, "")()
 	if err != nil || !slices.Contains(env, "SSHTOOL_NB_IDENTITY=k") {
 		t.Errorf("the next start uses it: %v, %v", env, err)
+	}
+	// A start that waited while the profile was edited.
+	if _, err := a.db.UpdateNetworkProfile(row.ID, "lab", `{"kind":"netbird","login":"browser","management_url":"https://other.example.com"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.vpnSignInStart(row, l, "")(); err == nil || loadVPNIdentity(netbirdStateDir(row.ID)) != "k" {
+		t.Errorf("the old profile went ahead: %v", err)
 	}
 	opts.OnLogin(tunnelhelper.LoginState{})
 	if s := vpnSignInFor(row); !s.SignedIn {
@@ -330,7 +340,7 @@ func TestSignOutForgetsHere(t *testing.T) {
 	// The plugin is not there, so the server cannot be told: the identity
 	// still goes, and the error says what is left to do.
 	err = a.NetworkProfileSignOut(row.ID)
-	if err == nil || !strings.Contains(err.Error(), "signed out here") {
+	if err == nil || !strings.Contains(err.Error(), "still in the network") {
 		t.Errorf("err = %v", err)
 	}
 	if left := gone(t, kindNetbird, 0); loadVPNIdentity(dir) != "" || len(left) != 0 {
