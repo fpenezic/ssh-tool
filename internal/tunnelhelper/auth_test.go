@@ -391,22 +391,16 @@ func TestBrowserSignIn(t *testing.T) {
 // Stop during a start says so, not that the helper failed.
 func TestStopWhileStarting(t *testing.T) {
 	m := NewManager(nil)
-	started := make(chan error, 1)
+	started, asked := make(chan error, 1), make(chan struct{})
 	go func() {
-		_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=hang"}, Options{})
+		_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=hang"},
+			Options{OnAuth: func(*Proc, AuthChallenge) { close(asked) }})
 		started <- err
 	}()
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		m.mu.Lock()
-		ps := m.starting["p"]
-		up := ps != nil && ps.proc != nil
-		m.mu.Unlock()
-		if up {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the helper did not start")
-		}
+	select {
+	case <-asked: // the login is open
+	case <-time.After(5 * time.Second):
+		t.Fatal("the helper did not start")
 	}
 	m.Stop("p")
 	select {
