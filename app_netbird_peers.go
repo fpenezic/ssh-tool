@@ -235,7 +235,7 @@ func (a *App) netbirdSSHAuth(ctx context.Context, settings *store.ResolvedSettin
 			return nil, fmt.Errorf("network profile: %w", err) // the connect's own dial would say the same
 		}
 		var login *tunnelhelper.LoginError
-		if errors.As(err, &login) && login.Browser {
+		if errors.As(err, &login) && login.Browser && parsePolicy(row.ConfigJSON).Mode != wg.ModeAuto {
 			return nil, fmt.Errorf("network profile: %w", err) // that dial would open the page once more
 		}
 		return nil, nil // the connect's own dial reports it

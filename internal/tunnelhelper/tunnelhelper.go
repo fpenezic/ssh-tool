@@ -68,6 +68,14 @@ type Proc struct {
 	tokenWait map[string]chan tokenResult
 	tokenSeq  int
 
+	// outDone is closed when the helper's output is read to its end.
+	outDone chan struct{}
+	// page is the login page open in the browser while the helper starts,
+	// pageAt when it was last shown, showPage shows it.
+	page     string
+	pageAt   time.Time
+	showPage func(url string)
+
 	stdinMu sync.Mutex
 }
 
@@ -506,6 +514,33 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 	}
 }
 
+// ShowLoginPage opens the login page of a start that waits for it once more,
+// for a user who asks again: the tab may have been closed. Not right after it
+// was shown: several tabs opened at once ask together.
+func (m *Manager) ShowLoginPage(profileID string) {
+	m.mu.Lock()
+	var p *Proc
+	if ps := m.starting[profileID]; ps != nil {
+		p = ps.proc
+	}
+	m.mu.Unlock()
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	page, show := p.page, p.showPage
+	if page == "" || show == nil || time.Since(p.pageAt) < pageAgainAfter {
+		p.mu.Unlock()
+		return
+	}
+	p.pageAt = time.Now()
+	p.mu.Unlock()
+	show(page)
+}
+
+// pageAgainAfter: see ShowLoginPage.
+var pageAgainAfter = 5 * time.Second
+
 // Active reports whether the profile's helper runs or is starting.
 func (m *Manager) Active(profileID string) bool {
 	m.mu.Lock()
@@ -617,6 +652,9 @@ func (m *Manager) Status(profileID string) Status {
 // reap waits for process exit, marks the proc dead and drops it from
 // the table so the next Ensure respawns.
 func (m *Manager) reap(p *Proc) {
+	// Wait closes the pipe under the reader: the last lines, why the helper
+	// ended among them, would be lost.
+	<-p.outDone
 	_ = p.cmd.Wait()
 	p.mu.Lock()
 	p.exited = true
@@ -669,6 +707,12 @@ func stopProc(p *Proc) {
 	p.mu.Unlock()
 	if !exited && p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
+		for i := 0; i < 50 && !exited; i++ { // what follows may need its files
+			time.Sleep(100 * time.Millisecond)
+			p.mu.Lock()
+			exited = p.exited
+			p.mu.Unlock()
+		}
 	}
 }
 
@@ -726,7 +770,7 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 		_, _ = io.Copy(io.Discard, stderr)
 	}()
 
-	p := &Proc{ProfileID: profileID, Name: name, cmd: cmd, stdin: stdin, startedAt: time.Now()}
+	p := &Proc{ProfileID: profileID, Name: name, cmd: cmd, stdin: stdin, startedAt: time.Now(), outDone: make(chan struct{}), showPage: opts.OnOpenURL}
 	if opts.started != nil {
 		opts.started(p)
 	}
@@ -780,6 +824,15 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 					opts.OnIdentity(ev.Key)
 				}
 			case "login":
+				if ev.Error == "" && !ev.Expired && !got {
+					// The user is done in the browser: a start that fails now
+					// does not for the login, and another try needs no page.
+					sawAuth.Store(false)
+					sawPage.Store(false)
+					p.mu.Lock()
+					p.page = ""
+					p.mu.Unlock()
+				}
 				if ev.Error == "" && opts.OnLogin != nil {
 					opts.OnLogin(LoginState{Expires: ev.Expires, Expired: ev.Expired})
 				}
@@ -803,6 +856,9 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 			case "open_url":
 				sawAuth.Store(true) // a browser login is a login too
 				sawPage.Store(true)
+				p.mu.Lock()
+				p.page, p.pageAt = ev.URL, time.Now()
+				p.mu.Unlock()
 				if opts.OnOpenURL != nil && ev.URL != "" {
 					go opts.OnOpenURL(ev.URL)
 				}
@@ -847,6 +903,7 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 		p.tokenSeq = -1
 		p.mu.Unlock()
 		_, _ = io.Copy(io.Discard, stdout) // see the stderr reader
+		close(p.outDone)
 	}()
 
 	timeout := readyTimeout

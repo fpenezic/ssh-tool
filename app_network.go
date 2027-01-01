@@ -523,7 +523,7 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	}
 	signIn := vpnLoginOf(row)
 	authKey := ""
-	if cfg.Login != loginBrowser {
+	if signIn.login != loginBrowser {
 		var err error
 		if authKey, err = a.resolveHelperSecret(row.Name, cfg.AuthKeyCredentialID, "auth-key"); err != nil {
 			return nil, err
@@ -540,7 +540,7 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	env := []string{"SSHTOOL_TS_AUTHKEY=" + authKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
 	opts.Before = a.vpnSignInStart(row, signIn, exe)
-	if cfg.Login == loginBrowser {
+	if signIn.login == loginBrowser {
 		args = append(args, "--login", loginBrowser)
 		a.browserLoginOptions(row, signIn, &opts)
 	}
@@ -635,7 +635,7 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	}
 	signIn := vpnLoginOf(row)
 	setupKey := ""
-	if cfg.Login != loginBrowser {
+	if signIn.login != loginBrowser {
 		var err error
 		if setupKey, err = a.netbirdSetupKey(row.Name, cfg.SetupKeyCredentialID); err != nil {
 			return nil, err
@@ -652,7 +652,7 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	env := []string{"SSHTOOL_NB_SETUP_KEY=" + setupKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
 	opts.Before = a.vpnSignInStart(row, signIn, exe)
-	if cfg.Login == loginBrowser {
+	if signIn.login == loginBrowser {
 		args = append(args, "--login", loginBrowser)
 		a.browserLoginOptions(row, signIn, &opts)
 	}
@@ -1141,11 +1141,13 @@ func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
 	case kindNetbird:
 		var nb NetbirdConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &nb)
+		nb.Login = vpnLoginOf(&row).login
 		info.Netbird = &nb
 		info.SignIn = vpnSignInFor(&row)
 	case kindTailscale:
 		var ts TailscaleConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &ts)
+		ts.Login = vpnLoginOf(&row).login
 		info.Tailscale = &ts
 		info.SignIn = vpnSignInFor(&row)
 	case kindOpenConnect:
@@ -1354,7 +1356,7 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 		return nil, err
 	}
 	a.tunnelStop(id)
-	a.settleVPNMachine(updated)
+	a.settleIdleVPN(updated)
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindNetbird})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1435,7 +1437,7 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 		return nil, err
 	}
 	a.tunnelStop(id)
-	a.settleVPNMachine(updated)
+	a.settleIdleVPN(updated)
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindTailscale})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1540,7 +1542,7 @@ func (a *App) NetworkProfileDelete(id string) error {
 	// profile has.
 	switch parsePolicy(row.ConfigJSON).Kind {
 	case kindNetbird, kindTailscale:
-		a.retireVPNMachine(parsePolicy(row.ConfigJSON).Kind, id)
+		_ = a.retireVPNMachine(parsePolicy(row.ConfigJSON).Kind, id) // logged; the sweep at the next start finds it
 	case kindOpenVPN:
 		if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
 			return err

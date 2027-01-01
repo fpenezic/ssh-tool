@@ -50,14 +50,14 @@ func TestBrowserLoginKnown(t *testing.T) {
 
 func TestVPNIdentityKept(t *testing.T) {
 	dir := t.TempDir()
-	if got := loadVPNIdentity(dir); got != "" {
-		t.Errorf("none saved: %q", got)
+	if got, err := loadVPNIdentity(dir); got != "" || err != nil {
+		t.Errorf("none saved: %q, %v", got, err)
 	}
 	if err := saveVPNIdentity(dir, "private-key"); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadVPNIdentity(dir); got != "private-key" {
-		t.Errorf("read back %q", got)
+	if got, err := loadVPNIdentity(dir); got != "private-key" || err != nil {
+		t.Errorf("read back %q, %v", got, err)
 	}
 	b, _ := os.ReadFile(vpnIdentityPath(dir))
 	if strings.Contains(string(b), "private-key") {
@@ -66,8 +66,14 @@ func TestVPNIdentityKept(t *testing.T) {
 	// Copied from another machine: it does not open, so this one signs in.
 	b[len(b)-1] ^= 1
 	_ = os.WriteFile(vpnIdentityPath(dir), b, 0o600)
-	if got := loadVPNIdentity(dir); got != "" {
-		t.Errorf("a file that does not open gave %q", got)
+	if got, err := loadVPNIdentity(dir); got != "" || !errors.Is(err, errIdentitySealed) {
+		t.Errorf("a file that does not open gave %q, %v", got, err)
+	}
+	// One that cannot be read may open the next time: not the same.
+	_ = os.Remove(vpnIdentityPath(dir))
+	_ = os.Mkdir(vpnIdentityPath(dir), 0o700)
+	if _, err := loadVPNIdentity(dir); err == nil || errors.Is(err, errIdentitySealed) {
+		t.Errorf("unreadable: %v", err)
 	}
 }
 
@@ -133,7 +139,7 @@ func TestBrowserLoginRecord(t *testing.T) {
 	if s := vpnSignInFor(&other); s.SignedIn || s.Expired {
 		t.Errorf("another server (changed on another computer): %+v", s)
 	}
-	other.ConfigJSON = `{"kind":"tailscale"}`
+	other.ConfigJSON = `{"kind":"tailscale","auth_key_credential_id":"c"}`
 	if vpnSignInFor(&other) != nil {
 		t.Error("a profile with a key has no sign-in")
 	}
@@ -162,8 +168,11 @@ func TestPendingIdentity(t *testing.T) {
 	if _, err := a.db.UpdateNetworkProfile(row.ID, "lab", `{"kind":"netbird","login":"browser","management_url":"https://other.example.com"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.vpnSignInStart(row, l, "")(); err == nil || loadVPNIdentity(netbirdStateDir(row.ID)) != "k" {
+	if _, err := a.vpnSignInStart(row, l, "")(); err == nil {
 		t.Errorf("the old profile went ahead: %v", err)
+	}
+	if k, _ := loadVPNIdentity(netbirdStateDir(row.ID)); k != "k" {
+		t.Error("and took the key")
 	}
 	opts.OnLogin(tunnelhelper.LoginState{})
 	if s := vpnSignInFor(row); !s.SignedIn {
@@ -243,15 +252,16 @@ func TestVPNMachineAfterPull(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.sweepVPNMachines(false)
-	if left := gone(t, kindNetbird, 3); len(left) != 3 || !slices.Contains(left, keep.ID) || slices.Contains(left, "deleted") {
+	// Without the plugin the sign-out fails, and is kept for the next start.
+	if left := gone(t, kindNetbird, 4); len(left) != 4 || !slices.Contains(left, keep.ID) || slices.Contains(left, "deleted") {
 		t.Errorf("after a pull: %v", left)
 	}
-	a.sweepVPNMachines(true)
-	if left := gone(t, kindNetbird, 2); len(left) != 2 || !slices.Contains(left, keep.ID) {
+	a.sweepVPNMachines(true) // the one of an unknown, old age is given up
+	if left := gone(t, kindNetbird, 3); len(left) != 3 || slices.Contains(left, "quit"+leftSuffix+"1") {
 		t.Errorf("at the start: %v", left)
 	}
-	if l := a.settleVPNMachine(keep); l.server != "https://nb.example.com" {
-		t.Errorf("login %+v", l)
+	if err := a.settleVPNMachine(keep); err != nil {
+		t.Error(err)
 	}
 	if _, ok := loadSignIn(netbirdStateDir(keep.ID)); !ok {
 		t.Error("the profile's own sign-in was retired")
@@ -269,7 +279,7 @@ func TestVPNMachineAfterPull(t *testing.T) {
 // A node an auth key joined is not a browser sign-in.
 func TestTailscaleKeyNodeRetired(t *testing.T) {
 	a := signInApp(t)
-	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"tailscale"}`}
+	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"tailscale","auth_key_credential_id":"c"}`}
 	state := filepath.Join(tailscaleStateDir("p"), "tailscaled.state")
 	if err := writeStateFile(state, []byte("{}")); err != nil {
 		t.Fatal(err)
@@ -343,8 +353,32 @@ func TestSignOutForgetsHere(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "still in the network") {
 		t.Errorf("err = %v", err)
 	}
-	if left := gone(t, kindNetbird, 0); loadVPNIdentity(dir) != "" || len(left) != 0 {
-		t.Error("the identity is still here")
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the profile still has the identity")
+	}
+	// The key is the only way to remove the device later.
+	left := gone(t, kindNetbird, 1)
+	if len(left) != 1 {
+		t.Fatalf("left: %v", left)
+	}
+	rec, _ := loadSignIn(filepath.Join(filepath.Dir(dir), left[0]))
+	if k, _ := loadVPNIdentity(filepath.Join(filepath.Dir(dir), left[0])); k != "k" || !rec.Told {
+		t.Errorf("kept for the next start: key %q, %+v", k, rec)
+	}
+}
+
+// Saved by an app that does not know the field yet: still a browser sign-in.
+func TestLoginFieldDropped(t *testing.T) {
+	for config, want := range map[string]string{
+		`{"kind":"netbird"}`: loginBrowser,
+		`{"kind":"netbird","setup_key_credential_id":"c"}`:  "",
+		`{"kind":"tailscale","auth_key_credential_id":""}`:  loginBrowser,
+		`{"kind":"tailscale","auth_key_credential_id":"c"}`: "",
+		`{"kind":"tailscale","login":"browser"}`:            loginBrowser,
+	} {
+		if got := vpnLoginOf(&store.NetworkProfile{ConfigJSON: config}).login; got != want {
+			t.Errorf("%s: %q", config, got)
+		}
 	}
 }
 
@@ -352,6 +386,10 @@ func TestHelperExitError(t *testing.T) {
 	exit := errors.New("exit status 1")
 	if got := helperExitError([]byte("noise\n{\"event\":\"error\",\"error\":\"no route\"}\n"), exit); got.Error() != "no route" {
 		t.Errorf("got %v", got)
+	}
+	final := helperExitError([]byte(`{"event":"error","error":"not allowed","final":true}`), exit)
+	if final.Error() != "not allowed" || !errors.Is(final, errCannotSignOut) {
+		t.Errorf("final: %v", final)
 	}
 	if got := helperExitError(nil, exit); got != exit {
 		t.Errorf("got %v", got)
