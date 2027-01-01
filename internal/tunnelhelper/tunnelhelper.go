@@ -213,6 +213,9 @@ type Options struct {
 	// the start from Stop, and what it changes is not in use by another
 	// start. It returns further environment entries.
 	Before func() (env []string, err error)
+	// OnReady runs once this start is up, and only for the caller that
+	// started it: another one may have waited for it with other settings.
+	OnReady func()
 	// OnAuth answers a login challenge by calling p.Answer / p.Cancel.
 	// Called on its own goroutine; nil makes any challenge a failure.
 	OnAuth func(p *Proc, ch AuthChallenge)
@@ -477,7 +480,13 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 		if ps.stopped && (err != nil || p == nil) {
 			// Killed on request, not a failed start: "helper exited before
 			// ready" (or a login that did not finish) would say otherwise.
-			err = fmt.Errorf("%s: stopped while starting", name)
+			stopped := fmt.Errorf("%s: stopped while starting", name)
+			var le *LoginError
+			if errors.As(err, &le) { // still a login nobody finished
+				err = &LoginError{Err: stopped, Browser: le.Browser}
+			} else {
+				err = stopped
+			}
 		}
 		if err == nil {
 			m.procs[profileID] = p
@@ -490,6 +499,9 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			return nil, err
 		}
 		log.Printf("tunnelhelper: %s up (socks %s)", name, p.socksAddr)
+		if opts.OnReady != nil {
+			opts.OnReady()
+		}
 		return p, nil
 	}
 }
@@ -523,7 +535,8 @@ func (m *Manager) Get(profileID string) *Proc {
 // signal), give it 10s, then kill.
 func (m *Manager) Stop(profileID string) {
 	m.mu.Lock()
-	if ps := m.starting[profileID]; ps != nil {
+	ps := m.starting[profileID]
+	if ps != nil {
 		ps.abort()
 	}
 	p, ok := m.procs[profileID]
@@ -531,6 +544,14 @@ func (m *Manager) Stop(profileID string) {
 		delete(m.procs, profileID)
 	}
 	m.mu.Unlock()
+	if ps != nil {
+		// Until the helper is gone: what the caller does next may be with
+		// the files it had open (Windows does not move those).
+		select {
+		case <-ps.done:
+		case <-time.After(10 * time.Second):
+		}
+	}
 	if !ok {
 		return
 	}
@@ -608,6 +629,18 @@ func (m *Manager) reap(p *Proc) {
 	log.Printf("tunnelhelper: %s exited", p.Name)
 	if m.onExit != nil {
 		m.onExit(p.ProfileID)
+	}
+}
+
+// killAndReap ends a helper that did not come up and waits for it to be gone,
+// within reason.
+func killAndReap(cmd *exec.Cmd) {
+	_ = cmd.Process.Kill()
+	gone := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(gone) }()
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
 	}
 }
 
@@ -824,14 +857,12 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 	case err := <-readyCh:
 		if err != nil {
 			_ = stdin.Close()
-			_ = cmd.Process.Kill()
-			go func() { _ = cmd.Wait() }() // reap the failed child
+			killAndReap(cmd)
 			return nil, loginErr(err, sawAuth.Load(), sawPage.Load())
 		}
 	case <-time.After(timeout):
 		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		go func() { _ = cmd.Wait() }()
+		killAndReap(cmd)
 		return nil, loginErr(fmt.Errorf("helper did not become ready within %s", timeout), sawAuth.Load(), sawPage.Load())
 	}
 

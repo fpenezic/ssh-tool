@@ -289,7 +289,16 @@ func armSignInWarning(id string, in time.Duration, fn func()) {
 // its state is not to be touched.
 func (a *App) vpnSignInStart(row *store.NetworkProfile, l vpnLogin, exe string) func() ([]string, error) {
 	return func() ([]string, error) {
-		a.settleVPNMachine(row)
+		// row can be minutes old (a start that waited for another one): an
+		// edit since then must not be undone with what it says.
+		now, err := a.db.GetNetworkProfile(row.ID)
+		if err != nil {
+			return nil, err
+		}
+		if vpnLoginOf(now) != l {
+			return nil, fmt.Errorf("the profile was changed meanwhile, connect again")
+		}
+		a.settleVPNMachine(now)
 		if l.login != loginBrowser {
 			return nil, nil
 		}
@@ -309,6 +318,7 @@ func (a *App) vpnSignInStart(row *store.NetworkProfile, l vpnLogin, exe string) 
 func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, opts *tunnelhelper.Options) {
 	id, name, dir := row.ID, row.Name, vpnStateDir(l.kind, row.ID)
 	opts.ReadyTimeout = browserLoginReady
+	opts.OnReady = func() { signedIn(row, l) }
 	// A page was shown in this run: the sign-in is a new one.
 	var asked atomic.Bool
 	if open := opts.OnOpenURL; open != nil {
@@ -449,7 +459,7 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	a.recordAudit("network.profile.signout", id, map[string]string{"name": row.Name})
 	EventsEmit("network_tunnel_changed", id)
 	if err != nil {
-		return fmt.Errorf("signed out here, but the server was not told (%w): remove this device in the %s console", err, pluginKindTitles[kind])
+		return fmt.Errorf("signed out on this computer, but the device is still in the network: %w. It can be removed in the %s console", err, pluginKindTitles[kind])
 	}
 	return nil
 }
@@ -515,7 +525,7 @@ func (a *App) signOutLater(l *leftVPNState) {
 		if err := l.signOut(); err != nil && (l.rec.Quiet || l.rec.Pending) {
 			log.Printf("vpn sign-in: sign out of the old state of %s: %v", l.rec.Name, err)
 		} else if err != nil {
-			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer could not be signed out of %s (%v). Remove the device in the %s console.",
+			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer is still a device of %s: %v. It can be removed in the %s console.",
 				l.rec.Name, serverTitle(l.rec.Server), err, pluginKindTitles[l.kind]))
 		}
 	}()

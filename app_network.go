@@ -549,9 +549,6 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 		return nil, err
 	}
 	a.wgTouch(row.ID)
-	if cfg.Login == loginBrowser {
-		signedIn(row, signIn)
-	}
 	a.recordAudit("network.tunnel.start", row.ID, map[string]string{"name": row.Name, "kind": kindTailscale})
 	go a.presencePublish(row.ID, kindTailscale)
 	EventsEmit("network_tunnel_changed", row.ID)
@@ -664,9 +661,6 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 		return nil, err
 	}
 	a.wgTouch(row.ID)
-	if cfg.Login == loginBrowser {
-		signedIn(row, signIn)
-	}
 	a.recordAudit("network.tunnel.start", row.ID, map[string]string{"name": row.Name, "kind": kindNetbird})
 	go a.presencePublish(row.ID, kindNetbird)
 	EventsEmit("network_tunnel_changed", row.ID)
