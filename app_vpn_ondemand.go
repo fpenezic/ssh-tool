@@ -15,6 +15,7 @@ import (
 
 	sshlayer "ssh-tool/internal/ssh"
 	"ssh-tool/internal/store"
+	"ssh-tool/internal/tunnelhelper"
 )
 
 // What happens when a connection needs a VPN that is down: by default it is
@@ -171,6 +172,11 @@ func (a *App) vpnWantedBy(ctx context.Context) (name string, shell bool) {
 // stays down until the user does something, so more tries change nothing. Not
 // when the direct way was tried as well: that one may work a moment later.
 func vpnStaysDown(err error) (string, bool) {
+	var login *tunnelhelper.LoginError
+	if errors.As(err, &login) && login.Browser {
+		// Each try would open another page for somebody who is not there.
+		return "the VPN's sign-in in the browser was not finished: " + login.Error(), true
+	}
 	var direct *vpnStartError
 	if errors.As(err, &direct) {
 		return "", false

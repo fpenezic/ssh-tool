@@ -102,7 +102,7 @@ func TestBrowserLoginRecord(t *testing.T) {
 	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"tailscale","login":"browser","control_url":"https://hs.example.com"}`}
 	l := vpnLoginOf(row)
 	var opts tunnelhelper.Options
-	a.browserLoginOptions(row, l, "", &opts)
+	a.browserLoginOptions(row, l, &opts)
 	// A sign-in without an end is never reported; coming up is enough.
 	signedIn(row, l)
 	if s := vpnSignInFor(row); !s.SignedIn || s.Expires != 0 {
@@ -137,6 +137,48 @@ func TestBrowserLoginRecord(t *testing.T) {
 	if vpnSignInFor(&other) != nil {
 		t.Error("a profile with a key has no sign-in")
 	}
+}
+
+// A key that is not known to be registered: no sign-in to show, but one to
+// sign out.
+func TestPendingIdentity(t *testing.T) {
+	a := signInApp(t)
+	row := &store.NetworkProfile{ID: "p", Name: "lab", ConfigJSON: `{"kind":"netbird","login":"browser"}`}
+	l := vpnLoginOf(row)
+	var opts tunnelhelper.Options
+	a.browserLoginOptions(row, l, &opts)
+	opts.OnIdentity("k")
+	if s := vpnSignInFor(row); s.SignedIn || s.Expired {
+		t.Errorf("before the registration: %+v", s)
+	}
+	env, err := a.vpnSignInStart(row, l, "")()
+	if err != nil || !slices.Contains(env, "SSHTOOL_NB_IDENTITY=k") {
+		t.Errorf("the next start uses it: %v, %v", env, err)
+	}
+	opts.OnLogin(tunnelhelper.LoginState{})
+	if s := vpnSignInFor(row); !s.SignedIn {
+		t.Errorf("registered: %+v", s)
+	}
+}
+
+// An old sign-in with less left than the warning is announced at once, one
+// made just now is not.
+func TestWarnSignInEnds(t *testing.T) {
+	a := signInApp(t)
+	now := time.Now()
+	soon := now.Add(signInWarnBefore / 2).Unix()
+	a.warnSignInEnds("fresh", "lab", soon, true, now)
+	if warningArmed("fresh") {
+		t.Error("told the moment it began")
+	}
+	if in := signInCheckIn(soon, now); in != 0 {
+		t.Errorf("due in %v", in)
+	}
+	a.warnSignInEnds("long", "lab", now.Add(time.Hour).Unix(), true, now)
+	if !warningArmed("long") {
+		t.Error("a long one is announced before its end")
+	}
+	armSignInWarning("long", 0, nil)
 }
 
 func TestSignInCheckIn(t *testing.T) {

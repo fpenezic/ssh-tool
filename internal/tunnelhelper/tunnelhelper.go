@@ -31,6 +31,7 @@ import (
 	"log"
 	"net"
 	"os/exec"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -183,7 +184,11 @@ func (e *UnreachableError) Error() string { return e.Msg }
 // out or was cancelled). Starting again right away is another login - with
 // a push second factor, another push on the user's phone - so callers that
 // start tunnels on their own hold off until the user acts.
-type LoginError struct{ Err error }
+type LoginError struct {
+	Err error
+	// Browser: a login page was opened. Starting again opens another one.
+	Browser bool
+}
 
 func (e *LoginError) Error() string { return e.Err.Error() }
 func (e *LoginError) Unwrap() error { return e.Err }
@@ -191,21 +196,23 @@ func (e *LoginError) Unwrap() error { return e.Err }
 // loginErr marks a failed start as a LoginError when a login form was
 // shown. A certificate or unreachable gateway is not one: no credentials
 // were tried.
-func loginErr(err error, sawAuth bool) error {
+func loginErr(err error, sawAuth, sawPage bool) error {
 	var ce *CertUntrustedError
 	var ue *UnreachableError
 	if !sawAuth || errors.As(err, &ce) || errors.As(err, &ue) {
 		return err
 	}
-	return &LoginError{Err: err}
+	return &LoginError{Err: err, Browser: sawPage}
 }
 
 // Options tunes one spawn. Zero value = the plain NetBird / Tailscale
 // contract.
 type Options struct {
 	// Before runs once the start is registered and before the process is
-	// spawned: a slow check there does not hide the start from Stop.
-	Before func() error
+	// spawned, one at a time per profile: a slow check there does not hide
+	// the start from Stop, and what it changes is not in use by another
+	// start. It returns further environment entries.
+	Before func() (env []string, err error)
 	// OnAuth answers a login challenge by calling p.Answer / p.Cancel.
 	// Called on its own goroutine; nil makes any challenge a failure.
 	OnAuth func(p *Proc, ch AuthChallenge)
@@ -440,7 +447,9 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 		var p *Proc
 		var err error
 		if opts.Before != nil {
-			err = opts.Before()
+			var more []string
+			more, err = opts.Before()
+			env = append(slices.Clip(env), more...)
 		}
 		m.mu.Lock()
 		stopped := ps.stopped
@@ -691,7 +700,7 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 
 	// Read protocol lines; the first must be ready or error.
 	readyCh := make(chan error, 1)
-	var sawAuth atomic.Bool
+	var sawAuth, sawPage atomic.Bool
 	go func() {
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 64*1024), maxLine)
@@ -760,6 +769,7 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 				}
 			case "open_url":
 				sawAuth.Store(true) // a browser login is a login too
+				sawPage.Store(true)
 				if opts.OnOpenURL != nil && ev.URL != "" {
 					go opts.OnOpenURL(ev.URL)
 				}
@@ -816,13 +826,13 @@ func spawn(profileID, name, exePath string, args, env []string, opts Options) (*
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			go func() { _ = cmd.Wait() }() // reap the failed child
-			return nil, loginErr(err, sawAuth.Load())
+			return nil, loginErr(err, sawAuth.Load(), sawPage.Load())
 		}
 	case <-time.After(timeout):
 		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		go func() { _ = cmd.Wait() }()
-		return nil, loginErr(fmt.Errorf("helper did not become ready within %s", timeout), sawAuth.Load())
+		return nil, loginErr(fmt.Errorf("helper did not become ready within %s", timeout), sawAuth.Load(), sawPage.Load())
 	}
 
 	socksDialer, err := proxy.SOCKS5("tcp", p.socksAddr, nil, proxy.Direct)

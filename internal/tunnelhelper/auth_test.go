@@ -233,16 +233,16 @@ func TestSessionCookieAndDetach(t *testing.T) {
 func TestLoginErr(t *testing.T) {
 	plain := errors.New("login cancelled")
 	var le *LoginError
-	if err := loginErr(plain, true); !errors.As(err, &le) || err.Error() != "login cancelled" {
+	if err := loginErr(plain, true, false); !errors.As(err, &le) || err.Error() != "login cancelled" {
 		t.Fatalf("after a form: %v", err)
 	}
-	if err := loginErr(plain, false); errors.As(err, &le) {
+	if err := loginErr(plain, false, false); errors.As(err, &le) {
 		t.Fatalf("no form: %v", err)
 	}
-	if err := loginErr(&CertUntrustedError{Msg: "x"}, true); errors.As(err, &le) {
+	if err := loginErr(&CertUntrustedError{Msg: "x"}, true, false); errors.As(err, &le) {
 		t.Fatalf("certificate: %v", err)
 	}
-	if err := loginErr(&UnreachableError{Msg: "x"}, true); errors.As(err, &le) {
+	if err := loginErr(&UnreachableError{Msg: "x"}, true, false); errors.As(err, &le) {
 		t.Fatalf("unreachable: %v", err)
 	}
 }
@@ -415,7 +415,7 @@ func TestStopBeforeSpawn(t *testing.T) {
 	m := NewManager(nil)
 	mark := t.TempDir() + "/spawned"
 	_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=session", "TUNNELHELPER_MARK=" + mark}, Options{
-		Before: func() error { m.Stop("p"); return nil },
+		Before: func() ([]string, error) { m.Stop("p"); return nil, nil },
 	})
 	if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
 		t.Errorf("err = %v", err)
@@ -424,7 +424,7 @@ func TestStopBeforeSpawn(t *testing.T) {
 		t.Error("the helper ran")
 	}
 	refused := errors.New("too old")
-	if _, err := m.EnsureWith("p", "lab", os.Args[0], nil, nil, Options{Before: func() error { return refused }}); !errors.Is(err, refused) {
+	if _, err := m.EnsureWith("p", "lab", os.Args[0], nil, nil, Options{Before: func() ([]string, error) { return nil, refused }}); !errors.Is(err, refused) {
 		t.Errorf("a failed check: %v", err)
 	}
 }
