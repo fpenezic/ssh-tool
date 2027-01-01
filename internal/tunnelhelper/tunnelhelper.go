@@ -203,6 +203,9 @@ func loginErr(err error, sawAuth bool) error {
 // Options tunes one spawn. Zero value = the plain NetBird / Tailscale
 // contract.
 type Options struct {
+	// Before runs once the start is registered and before the process is
+	// spawned: a slow check there does not hide the start from Stop.
+	Before func() error
 	// OnAuth answers a login challenge by calling p.Answer / p.Cancel.
 	// Called on its own goroutine; nil makes any challenge a failure.
 	OnAuth func(p *Proc, ch AuthChallenge)
@@ -434,11 +437,21 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			}
 			m.mu.Unlock()
 		}
-		p, err := spawn(profileID, name, exePath, args, env, opts)
+		var p *Proc
+		var err error
+		if opts.Before != nil {
+			err = opts.Before()
+		}
+		m.mu.Lock()
+		stopped := ps.stopped
+		m.mu.Unlock()
+		if err == nil && !stopped {
+			p, err = spawn(profileID, name, exePath, args, env, opts)
+		}
 
 		m.mu.Lock()
 		delete(m.starting, profileID)
-		if err == nil && ps.stopped {
+		if p != nil && err == nil && ps.stopped {
 			m.mu.Unlock()
 			// Not registered, so no reap: wait for it here, or stopProc
 			// polls its full 10 s and the child stays a zombie.
@@ -452,7 +465,7 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			err = fmt.Errorf("%s: stopped while starting", name)
 			m.mu.Lock()
 		}
-		if err != nil && ps.stopped {
+		if ps.stopped && (err != nil || p == nil) {
 			// Killed on request, not a failed start: "helper exited before
 			// ready" (or a login that did not finish) would say otherwise.
 			err = fmt.Errorf("%s: stopped while starting", name)

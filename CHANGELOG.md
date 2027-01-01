@@ -9,13 +9,19 @@ while Wails v3 was a prerelease upstream.
 
 ## [Unreleased]
 
-An LLM you share a session with can now run commands with sudo where sudo asks for a password: the app answers, and the password is not shown to the LLM. The host keys you accepted have a list of their own, and the audit log says what Run command ran on which server.
+An LLM you share a session with can now run commands with sudo where sudo asks for a password: the app answers, and the password is not shown to the LLM. NetBird and Tailscale profiles can sign in through the browser. The host keys you accepted have a list of their own, and the audit log says what Run command ran on which server.
 
 ### LLM (MCP)
 
 - **LLM may use sudo** on a connection or folder: when a command the LLM runs calls sudo, the app gives sudo the saved password (the Become password, or the connection's own). Off by default. You approve such a command, and the prompt says that the password will be used.
 - On an auto-run (YOLO) session a sudo command that needs the password asks too. **Remember for this session** stops the question until the session disconnects.
 - A sudo command that fails because nobody can type the password now tells the LLM why and what you can turn on, instead of only failing.
+
+### VPN
+
+- **Sign in in the browser** for NetBird and Tailscale (Headscale too): no setup key or auth key, your account's sign-in page opens once per computer and again when the sign-in ends. Keys still work, for machines nobody sits at. Needs the newest NetBird and Tailscale plugins (Settings > Network profiles > Plugins & proxy).
+- The profile shows until when this computer is signed in. **Renew sign-in** extends it while the tunnel stays up, and the app tells you 15 minutes before it ends. **Sign out** removes the computer from the network.
+- The profile syncs, the sign-in does not: each computer signs in itself and is a device of its own.
 
 ### Security
 

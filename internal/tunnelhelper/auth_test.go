@@ -408,3 +408,23 @@ func TestStopWhileStarting(t *testing.T) {
 		t.Fatal("the start went on")
 	}
 }
+
+// A Stop that comes while the start is still being prepared counts: nothing
+// is spawned.
+func TestStopBeforeSpawn(t *testing.T) {
+	m := NewManager(nil)
+	mark := t.TempDir() + "/spawned"
+	_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=session", "TUNNELHELPER_MARK=" + mark}, Options{
+		Before: func() error { m.Stop("p"); return nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := os.Stat(mark); err == nil || m.Get("p") != nil {
+		t.Error("the helper ran")
+	}
+	refused := errors.New("too old")
+	if _, err := m.EnsureWith("p", "lab", os.Args[0], nil, nil, Options{Before: func() error { return refused }}); !errors.Is(err, refused) {
+		t.Errorf("a failed check: %v", err)
+	}
+}

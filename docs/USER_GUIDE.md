@@ -2630,15 +2630,25 @@ installed, the NetBird option points you at the download.
 > the desktop only (see Plugins above for Android). WireGuard profiles, by contrast, are
 > built into the core and work on Android too.
 
-A NetBird profile needs three things:
+A NetBird profile needs:
 
 - **Management URL** - your NetBird control plane. Blank uses the `netbird.io` cloud; for self-hosted enter the URL (a bare host like `vpn.example.com` is fine - it's normalised to `https://`).
 - **Device name** - the name this peer registers under in NetBird.
-- **Setup key** - stored as an API-token credential (the setup-key picker has a **+ New** button so you don't have to leave the page). Pasting the whole command the dashboard shows under Peers / Clients -> Add (`netbird up --management-url ... --setup-key ...`) keeps just the key, and fills an empty Management URL from it; Settings > Setup Keys shows the key alone.
+- **Sign in** - **In the browser**, with your account, or **With a setup key**.
+- **Setup key** (only for that way) - stored as an API-token credential (the setup-key picker has a **+ New** button so you don't have to leave the page). Pasting the whole command the dashboard shows under Peers / Clients -> Add (`netbird up --management-url ... --setup-key ...`) keeps just the key, and fills an empty Management URL from it; Settings > Setup Keys shows the key alone.
+
+**Sign in in the browser.** The way NetBird's own client does it: the first Connect opens your account's sign-in page, and the computer joins when you are done there. No key is needed. Until you finish, the button reads **Waiting for the browser** and **Cancel** stops it.
+
+- **Once per computer.** Later connects need no page until the sign-in ends; how long it lasts is a setting of the NetBird account. The computer stays the same peer, with the same address.
+- **The profile's Overview** says whether this computer is signed in and until when. **Renew sign-in** signs in again while the tunnel stays up. 15 minutes before the end the app tells you; when the sign-in does end, the tunnel goes down and the next Connect opens the page again.
+- **Sign out** stops the tunnel and removes this computer from the NetBird network. Deleting the profile, changing its server or switching it to a setup key does the same, on every computer that syncs the profile; when the server cannot be reached, a message says which device is left to remove by hand. Another user has to sign out the first one before signing in on the same profile.
+- **Sync.** The profile syncs, the sign-in does not: each computer signs in itself and is its own peer. Its key is kept encrypted for this computer and user, outside the vault.
+- **Unattended machines** (a CI runner, a server) have nobody at the browser: use a setup key there.
+- Needs NetBird plugin 1.13 or newer, and a management server with a browser (PKCE) login.
 
 **Which key.** Use a **setup key**, NOT a personal access token (PAT). In the NetBird dashboard: **Setup Keys -> Create Setup Key**. The key is a UUID (e.g. `A1B2C3D4-...`); a PAT (starting `nbp_`) is a different thing, and ssh-tool refuses it at once - the key field says so and Create stays off, and a stored one fails the connect with that reason.
 
-- **Reusable** - use a reusable key. The plugin keeps no NetBird identity between runs, so each connect registers the machine as a peer again, under its device name and into the key's groups; a one-off key works for the first connect only. A synced profile then runs on every machine, each its own peer (no identity conflict, unlike WireGuard).
+- **Reusable** - use a reusable key. With a setup key the plugin keeps no NetBird identity between runs, so each connect registers the machine as a peer again, under its device name and into the key's groups; a one-off key works for the first connect only. A synced profile then runs on every machine, each its own peer (no identity conflict, unlike WireGuard).
 - **Ephemeral** - recommended with it: an ephemeral peer is removed after it has been offline for a while, so the peers of earlier connects do not pile up.
 - **Auto-assigned group** - assign the setup key to a NetBird **group that has an access policy to the hosts you need to reach**. Registration alone doesn't grant access; NetBird's policies decide what the peer can talk to. If SSH through the tunnel connects but times out reaching the target, the peer is almost certainly not in a group with a policy to that host.
 - **Expiration** - an expired key stops new registrations, and since every connect is one, it stops this profile's next connect too (a tunnel that is up keeps working); set an expiry you will renew, or none.
@@ -2658,30 +2668,17 @@ process Android can't spawn). Each machine registers as its own node,
 so a synced profile is safe across machines (no single-owner conflict,
 unlike WireGuard).
 
-A Tailscale profile needs three things:
+A Tailscale profile needs:
 
-- **Control URL** - blank uses Tailscale's own coordination server; set
-  it only for a self-hosted **Headscale** (a bare host is normalised to
-  `https://`).
-- **Hostname** - the name this node registers under in your tailnet
-  (pre-filled from your machine's hostname). Tailscale lower-cases it
-  and MagicDNS exposes it as `<hostname>.<tailnet>.ts.net`.
-- **Auth key** - stored as an API-token credential. In the Tailscale
-  admin console: **Settings > Keys -> Generate auth key**. The key
-  starts with `tskey-auth-`.
+- **Control URL** - blank uses Tailscale's own coordination server; set it only for a self-hosted **Headscale** (a bare host is normalised to `https://`).
+- **Hostname** - the name this node registers under in your tailnet (pre-filled from your machine's hostname). Tailscale lower-cases it and MagicDNS exposes it as `<hostname>.<tailnet>.ts.net`.
+- **Sign in** - **In the browser** works as described under NetBird above: once per computer, and again when the node key expires. With Headscale the page shows what its admin has to approve, unless it signs in through an identity provider. Needs Tailscale plugin 1.10 or newer. **With an auth key** uses a key stored as an API-token credential. In the Tailscale admin console: **Settings > Keys -> Generate auth key**. The key starts with `tskey-auth-`.
 
-**Which key.** Use a **reusable** auth key if you sync this profile
-across machines - each machine registers as its own node. Mark it
-**ephemeral** for laptops if you want the node auto-removed after it's
-offline for a while (it re-registers on reconnect). Tag the key
-(**tags**) or rely on your tailnet ACLs so the node is allowed to reach
-the hosts you need - registration alone does not grant access, the ACL
-policy does. If SSH through the tunnel connects but times out reaching
-the target, the node is almost certainly not permitted by the ACL.
+**Which key.** Use a **reusable** auth key if you sync this profile across machines - each machine registers as its own node. Mark it **ephemeral** for laptops if you want the node auto-removed after it's offline for a while (it re-registers on reconnect).
 
-Each machine keeps its Tailscale node state locally (under the data
-dir), not synced. Deleting the profile removes that state and the node
-stops checking in.
+Registration alone does not grant access, the ACL policy does: tag the key (**tags**) or rely on your tailnet ACLs so the node is allowed to reach the hosts you need. If SSH through the tunnel connects but times out reaching the target, the node is almost certainly not permitted by the ACL.
+
+Each machine keeps its Tailscale node state locally (under the data dir), not synced. Deleting the profile removes that state; a computer that signed in in the browser is signed out of the tailnet as well.
 
 ### OpenConnect profiles (AnyConnect, Fortinet, F5, GlobalProtect, Pulse)
 

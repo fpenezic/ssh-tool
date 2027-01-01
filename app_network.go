@@ -521,6 +521,7 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	if !ok {
 		return nil, fmt.Errorf("Tailscale plugin is not installed - download it in Settings -> Network profiles")
 	}
+	signIn := a.settleVPNMachine(row)
 	authKey := ""
 	if cfg.Login != loginBrowser {
 		var err error
@@ -539,17 +540,17 @@ func (a *App) ensureTailscaleTunnel(row *store.NetworkProfile) (tunnelDialer, er
 	env := []string{"SSHTOOL_TS_AUTHKEY=" + authKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
 	if cfg.Login == loginBrowser {
-		if err := browserLoginSupported(kindTailscale, exe); err != nil {
-			return nil, err
-		}
 		args = append(args, "--login", loginBrowser)
-		a.browserLoginOptions(row, kindTailscale, &opts)
+		a.browserLoginOptions(row, signIn, exe, &opts)
 	}
 	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {
 		return nil, err
 	}
 	a.wgTouch(row.ID)
+	if cfg.Login == loginBrowser {
+		signedIn(row, signIn)
+	}
 	a.recordAudit("network.tunnel.start", row.ID, map[string]string{"name": row.Name, "kind": kindTailscale})
 	go a.presencePublish(row.ID, kindTailscale)
 	EventsEmit("network_tunnel_changed", row.ID)
@@ -634,6 +635,7 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	if !ok {
 		return nil, fmt.Errorf("NetBird plugin is not installed - download it in Settings -> Network profiles")
 	}
+	signIn := a.settleVPNMachine(row)
 	setupKey := ""
 	if cfg.Login != loginBrowser {
 		var err error
@@ -652,20 +654,20 @@ func (a *App) ensureNetbirdTunnel(row *store.NetworkProfile) (tunnelDialer, erro
 	env := []string{"SSHTOOL_NB_SETUP_KEY=" + setupKey}
 	opts := helperInfoOptions(a, row.ID, row.Name)
 	if cfg.Login == loginBrowser {
-		if err := browserLoginSupported(kindNetbird, exe); err != nil {
-			return nil, err
-		}
 		args = append(args, "--login", loginBrowser)
-		if key := loadVPNIdentity(row.ID); key != "" {
+		if key := loadVPNIdentity(netbirdStateDir(row.ID)); key != "" {
 			env = append(env, "SSHTOOL_NB_IDENTITY="+key)
 		}
-		a.browserLoginOptions(row, kindNetbird, &opts)
+		a.browserLoginOptions(row, signIn, exe, &opts)
 	}
 	p, err := a.nbman.EnsureWith(row.ID, row.Name, exe, args, env, opts)
 	if err != nil {
 		return nil, err
 	}
 	a.wgTouch(row.ID)
+	if cfg.Login == loginBrowser {
+		signedIn(row, signIn)
+	}
 	a.recordAudit("network.tunnel.start", row.ID, map[string]string{"name": row.Name, "kind": kindNetbird})
 	go a.presencePublish(row.ID, kindNetbird)
 	EventsEmit("network_tunnel_changed", row.ID)
@@ -1147,12 +1149,12 @@ func (a *App) infoFor(row store.NetworkProfile) NetworkProfileInfo {
 		var nb NetbirdConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &nb)
 		info.Netbird = &nb
-		info.SignIn = vpnSignInFor(row.ID, pol.Kind, nb.Login)
+		info.SignIn = vpnSignInFor(&row)
 	case kindTailscale:
 		var ts TailscaleConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &ts)
 		info.Tailscale = &ts
-		info.SignIn = vpnSignInFor(row.ID, pol.Kind, ts.Login)
+		info.SignIn = vpnSignInFor(&row)
 	case kindOpenConnect:
 		var oc OpenConnectConfig
 		_ = json.Unmarshal([]byte(row.ConfigJSON), &oc)
@@ -1336,7 +1338,6 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 		return nil, fmt.Errorf("bad config: %w", err)
 	}
 	cfg.Kind = kindNetbird
-	oldServer := cfg.ManagementURL
 	cfg.ManagementURL = normalizeMgmtURL(managementURL)
 	cfg.DeviceName = deviceName
 	if err := checkVPNLogin(login); err != nil {
@@ -1360,9 +1361,7 @@ func (a *App) NetworkProfileUpdateNetbird(id, name, managementURL, deviceName, s
 		return nil, err
 	}
 	a.tunnelStop(id)
-	if cfg.ManagementURL != oldServer {
-		forgetSignInState(kindNetbird, id) // that was another server's sign-in
-	}
+	a.settleVPNMachine(updated)
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindNetbird})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1420,7 +1419,6 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 		return nil, fmt.Errorf("bad config: %w", err)
 	}
 	cfg.Kind = kindTailscale
-	oldServer := cfg.ControlURL
 	cfg.ControlURL = normalizeMgmtURL(controlURL)
 	cfg.Hostname = hostname
 	if err := checkVPNLogin(login); err != nil {
@@ -1444,9 +1442,7 @@ func (a *App) NetworkProfileUpdateTailscale(id, name, controlURL, hostname, auth
 		return nil, err
 	}
 	a.tunnelStop(id)
-	if cfg.ControlURL != oldServer {
-		forgetSignInState(kindTailscale, id) // that was another server's sign-in
-	}
+	a.settleVPNMachine(updated)
 	a.recordAudit("network.profile.update", id, map[string]string{"name": name, "kind": kindTailscale})
 	EventsEmit("network_tunnel_changed", id)
 	info := a.infoFor(*updated)
@@ -1551,7 +1547,7 @@ func (a *App) NetworkProfileDelete(id string) error {
 	// profile has.
 	switch parsePolicy(row.ConfigJSON).Kind {
 	case kindNetbird, kindTailscale:
-		a.forgetVPNMachine(row)
+		a.retireVPNMachine(parsePolicy(row.ConfigJSON).Kind, id)
 	case kindOpenVPN:
 		if err := a.vault.Delete(ovpnStaticKeyVaultKey(id)); err != nil {
 			return err

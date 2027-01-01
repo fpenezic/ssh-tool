@@ -10,6 +10,12 @@ package main
 // directory, so every synced machine signs in itself and is a device of its
 // own.
 //
+// A machine that signed in is a lasting device on the vendor's side, so what
+// ends the profile's use of it also takes it off there: Sign out, a deleted
+// profile, another server or way of signing in, whether changed here or
+// pulled from another computer (retireVPNMachine). The record next to the key
+// says which server that is.
+//
 // NetBird's helper hands the key over (identity event) and gets it back at
 // every start; it is kept sealed for this machine and user. Tailscale keeps
 // its own in the state directory.
@@ -27,6 +33,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"ssh-tool/internal/creds"
 	"ssh-tool/internal/store"
@@ -66,10 +74,6 @@ func checkVPNLogin(login string) error {
 
 // browserLoginSince is the first plugin release that knows --login browser.
 var browserLoginSince = map[string]string{kindNetbird: "1.13", kindTailscale: "1.10"}
-
-func browserLoginSupported(kind, exe string) error {
-	return browserLoginKnown(kind, pluginVersion(exe))
-}
 
 // browserLoginKnown refuses a plugin too old for a browser sign-in: it stops
 // on the unknown flag, or waits a minute for a key it was not given. A build
@@ -111,33 +115,33 @@ func vpnStateDir(kind, id string) string {
 
 // --- this machine's NetBird key
 
-func vpnIdentityPath(id string) string { return filepath.Join(netbirdStateDir(id), "identity") }
+func vpnIdentityPath(dir string) string { return filepath.Join(dir, "identity") }
 
-// loadVPNIdentity returns "" when the machine has none it can use. One that
-// does not open (the files were copied to another machine or user) is the
-// same as none: this machine signs in and gets its own.
-func loadVPNIdentity(id string) string {
-	sealed, err := os.ReadFile(vpnIdentityPath(id))
+// loadVPNIdentity returns "" when the state directory has none this machine
+// can use. One that does not open (the files were copied to another machine
+// or user) is the same as none: this machine signs in and gets its own.
+func loadVPNIdentity(dir string) string {
+	sealed, err := os.ReadFile(vpnIdentityPath(dir))
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("vpn sign-in: read the identity of %s: %v", id, err)
+			log.Printf("vpn sign-in: read the identity: %v", err)
 		}
 		return ""
 	}
 	key, err := creds.OpenForThisUser(sealed)
 	if err != nil {
-		log.Printf("vpn sign-in: the identity of %s does not open on this machine, a new sign-in is needed: %v", id, err)
+		log.Printf("vpn sign-in: the identity in %s does not open on this machine, a new sign-in is needed: %v", dir, err)
 		return ""
 	}
 	return string(key)
 }
 
-func saveVPNIdentity(id, key string) error {
+func saveVPNIdentity(dir, key string) error {
 	sealed, err := creds.SealForThisUser([]byte(key))
 	if err != nil {
 		return err
 	}
-	return writeStateFile(vpnIdentityPath(id), sealed)
+	return writeStateFile(vpnIdentityPath(dir), sealed)
 }
 
 // writeStateFile replaces a file whole.
@@ -164,37 +168,68 @@ func writeStateFile(path string, b []byte) error {
 
 // --- the state of the sign-in
 
-// signInRecord is the state file: it exists while this machine is signed in
-// or was until the sign-in ended.
+// signInRecord is the state file: it exists while this machine is a device of
+// the profile's network, also after the sign-in ended.
 type signInRecord struct {
 	Expires int64 `json:"expires"`
 	Expired bool  `json:"expired"`
+	// Server and Name are the profile's when it signed in: a profile changed
+	// or deleted since (on another computer too) no longer says where this
+	// machine has to be signed out.
+	Server string `json:"server"`
+	Name   string `json:"name"`
 }
 
-func signInPath(kind, id string) string { return filepath.Join(vpnStateDir(kind, id), "signin.json") }
+func signInPath(dir string) string { return filepath.Join(dir, "signin.json") }
 
-func loadSignIn(kind, id string) (signInRecord, bool) {
+func loadSignIn(dir string) (signInRecord, bool) {
 	var rec signInRecord
-	b, err := os.ReadFile(signInPath(kind, id))
+	b, err := os.ReadFile(signInPath(dir))
 	if err != nil || json.Unmarshal(b, &rec) != nil {
 		return signInRecord{}, false
 	}
 	return rec, true
 }
 
-// forgetSignInState drops only what is known about the sign-in; the
-// machine's identity stays.
-func forgetSignInState(kind, id string) {
-	_ = os.Remove(signInPath(kind, id))
-	armSignInWarning(id, 0, nil)
+// signInFileMu makes one change of a record whole: the helper's events and
+// the start that waits for it both write it.
+var signInFileMu sync.Mutex
+
+func updateSignIn(dir string, edit func(rec *signInRecord)) {
+	signInFileMu.Lock()
+	defer signInFileMu.Unlock()
+	rec, _ := loadSignIn(dir)
+	edit(&rec)
+	b, _ := json.Marshal(rec)
+	if err := writeStateFile(signInPath(dir), b); err != nil {
+		log.Printf("vpn sign-in: keep the state of %s: %v", rec.Name, err)
+	}
 }
 
-func vpnSignInFor(id, kind, login string) *VPNSignIn {
-	if login != loginBrowser {
+// vpnLogin is what the profile says about signing in.
+type vpnLogin struct{ kind, login, server string }
+
+func vpnLoginOf(row *store.NetworkProfile) vpnLogin {
+	var c struct {
+		Login         string `json:"login"`
+		ManagementURL string `json:"management_url"`
+		ControlURL    string `json:"control_url"`
+	}
+	_ = json.Unmarshal([]byte(row.ConfigJSON), &c)
+	l := vpnLogin{kind: parsePolicy(row.ConfigJSON).Kind, login: c.Login, server: c.ManagementURL}
+	if l.kind == kindTailscale {
+		l.server = c.ControlURL
+	}
+	return l
+}
+
+func vpnSignInFor(row *store.NetworkProfile) *VPNSignIn {
+	l := vpnLoginOf(row)
+	if l.login != loginBrowser {
 		return nil
 	}
-	rec, ok := loadSignIn(kind, id)
-	return signInNow(rec, ok, time.Now())
+	rec, ok := loadSignIn(vpnStateDir(l.kind, row.ID))
+	return signInNow(rec, ok && rec.Server == l.server, time.Now())
 }
 
 func signInNow(rec signInRecord, ok bool, now time.Time) *VPNSignIn {
@@ -224,59 +259,92 @@ func armSignInWarning(id string, in time.Duration, fn func()) {
 	}
 }
 
-// browserLoginOptions adds what a browser sign-in reports to a start.
-func (a *App) browserLoginOptions(row *store.NetworkProfile, kind string, opts *tunnelhelper.Options) {
-	id, name := row.ID, row.Name
+// browserLoginOptions adds the browser sign-in to a start: what the helper
+// reports about it, and the check that it knows how.
+func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, exe string, opts *tunnelhelper.Options) {
+	id, name, dir := row.ID, row.Name, vpnStateDir(l.kind, row.ID)
 	opts.ReadyTimeout = browserLoginReady
+	// Once the start is registered, so a Cancel meanwhile is not lost.
+	opts.Before = func() error { return browserLoginKnown(l.kind, pluginVersion(exe)) }
 	opts.OnIdentity = func(key string) {
-		if err := saveVPNIdentity(id, key); err != nil {
+		// This machine is a device of the network from here on, whatever
+		// becomes of the start.
+		updateSignIn(dir, func(rec *signInRecord) { *rec = signInRecord{Server: l.server, Name: name} })
+		if err := saveVPNIdentity(dir, key); err != nil {
 			log.Printf("vpn sign-in: keep the identity of %s: %v", name, err)
 			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in could not be saved (%v), the next start asks for it again.", name, err))
 		}
 	}
-	opts.OnLogin = func(l tunnelhelper.LoginState) {
-		rec := signInRecord(l)
-		if l.Expired {
-			// The event says only that; keep the date it ended.
-			if old, ok := loadSignIn(kind, id); ok {
-				rec.Expires = old.Expires
+	opts.OnLogin = func(s tunnelhelper.LoginState) {
+		updateSignIn(dir, func(rec *signInRecord) {
+			rec.Server, rec.Name, rec.Expired = l.server, name, s.Expired
+			if !s.Expired { // the end says only that; the date stays
+				rec.Expires = s.Expires
 			}
-		}
-		b, _ := json.Marshal(rec)
-		if err := writeStateFile(signInPath(kind, id), b); err != nil {
-			log.Printf("vpn sign-in: keep the state of %s: %v", name, err)
-		}
-		if l.Expired {
+		})
+		if s.Expired {
 			armSignInWarning(id, 0, nil)
 			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in has ended and the tunnel is down. Connect it to sign in again.", name))
 		} else {
-			a.warnSignInEnds(id, name, l.Expires, time.Now())
+			a.warnSignInEnds(id, name, s.Expires, time.Now())
 		}
 		EventsEmit("network_tunnel_changed", id)
 	}
 }
 
+// signedIn records a start that came up: that alone means this machine is
+// signed in. The helper reports the end separately, a little later or (a
+// sign-in without one) not at all.
+func signedIn(row *store.NetworkProfile, l vpnLogin) {
+	updateSignIn(vpnStateDir(l.kind, row.ID), func(rec *signInRecord) {
+		if rec.Expired || rec.Expires > 0 && rec.Expires <= time.Now().Unix() {
+			rec.Expires, rec.Expired = 0, false
+		}
+		rec.Server, rec.Name = l.server, row.Name
+	})
+}
+
+// signInWarnCheck is the longest the notice's timer sleeps: timers stand
+// still while the computer does, the sign-in's end does not.
+const signInWarnCheck = time.Minute
+
 // warnSignInEnds schedules the notice before a running tunnel's sign-in ends.
 // A sign-in shorter than that warning is not announced: it would be told the
 // moment it began.
 func (a *App) warnSignInEnds(id, name string, expires int64, now time.Time) {
-	in := time.Unix(expires, 0).Add(-signInWarnBefore).Sub(now)
-	if expires == 0 || in <= 0 {
+	if expires == 0 || expires-now.Unix() <= int64(signInWarnBefore/time.Second) {
 		armSignInWarning(id, 0, nil)
 		return
 	}
-	armSignInWarning(id, in, func() {
-		if a.nbman.Get(id) == nil {
-			return
+	a.armSignInCheck(id, name, expires, now)
+}
+
+func (a *App) armSignInCheck(id, name string, expires int64, now time.Time) {
+	armSignInWarning(id, signInCheckIn(expires, now), func() {
+		now := time.Now()
+		switch {
+		case a.nbman.Get(id) == nil || now.Unix() >= expires:
+			armSignInWarning(id, 0, nil)
+		case signInCheckIn(expires, now) > 0:
+			a.armSignInCheck(id, name, expires, now)
+		default:
+			armSignInWarning(id, 0, nil)
+			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in ends at %s and the tunnel goes down with it. Renew it on the profile (Renew sign-in).",
+				name, time.Unix(expires, 0).Format("15:04")))
 		}
-		a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in ends at %s and the tunnel goes down with it. Renew it on the profile (Renew sign-in).",
-			name, time.Unix(expires, 0).Format("15:04")))
 	})
+}
+
+// signInCheckIn is how long until the notice is due or has to be looked at
+// again, by the wall clock; 0 = due.
+func signInCheckIn(expires int64, now time.Time) time.Duration {
+	left := time.Duration(expires-now.Unix())*time.Second - signInWarnBefore
+	return min(max(left, 0), signInWarnCheck)
 }
 
 func (a *App) signInNotice(id, msg string) {
 	log.Printf("vpn sign-in: %s", msg)
-	EventsEmit("network_notice", map[string]string{"level": "warn", "profile_id": id, "message": msg})
+	EventsEmit("network_notice", map[string]string{"level": "warn", "profile_id": id, "message": msg}) // id "" = no profile to open
 }
 
 // NetworkProfileRenewSignIn signs this machine in again while the profile's
@@ -293,6 +361,10 @@ func (a *App) NetworkProfileRenewSignIn(id string) (*NetworkProfileInfo, error) 
 	if p == nil {
 		return nil, fmt.Errorf("the tunnel is down: Connect signs in when it is needed")
 	}
+	// The login page can take longer than the idle stop allows.
+	hold := "signin:" + uuid.NewString()
+	a.wgAcquireFor(id, hold, "the sign-in in the browser")
+	defer a.wgRelease(hold)
 	ctx, cancel := context.WithTimeout(context.Background(), browserRenewTimeout)
 	defer cancel()
 	if err := p.Login(ctx); err != nil {
@@ -315,83 +387,153 @@ func (a *App) NetworkProfileSignOut(id string) error {
 		return fmt.Errorf("the network profile was deleted")
 	}
 	a.NetworkProfileStop(id) // holds background starts too: one would sign in again
-	srvErr := helperSignOut(row)
-	if err := forgetVPNState(row); err != nil {
+	kind := parsePolicy(row.ConfigJSON).Kind
+	left, err := leaveVPNState(kind, id)
+	if err != nil {
 		return fmt.Errorf("remove this computer's sign-in: %w", err)
 	}
-	armSignInWarning(id, 0, nil)
+	if left != nil {
+		err = left.signOut()
+	}
 	a.recordAudit("network.profile.signout", id, map[string]string{"name": row.Name})
 	EventsEmit("network_tunnel_changed", id)
-	if srvErr != nil {
-		return fmt.Errorf("signed out here, but the server was not told (%w): remove this device in the %s console", srvErr, pluginKindTitles[parsePolicy(row.ConfigJSON).Kind])
+	if err != nil {
+		return fmt.Errorf("signed out here, but the server was not told (%w): remove this device in the %s console", err, pluginKindTitles[kind])
 	}
 	return nil
 }
 
-// forgetVPNMachine cleans up after a deleted profile. A machine that joined
-// in the browser is a lasting device, so it is taken off the network too, in
-// the background: a delete does not wait for a server.
-func (a *App) forgetVPNMachine(row *store.NetworkProfile) {
-	kind := parsePolicy(row.ConfigJSON).Kind
-	armSignInWarning(row.ID, 0, nil)
-	if _, ok := loadSignIn(kind, row.ID); !ok {
-		_ = forgetVPNState(row)
-		return
+// leftVPNState is a state directory no profile uses any more, moved aside so
+// that a new sign-in of the same profile can start at once.
+type leftVPNState struct {
+	kind, dir string
+	rec       signInRecord
+}
+
+const leftSuffix = ".left-"
+
+// leaveVPNState takes a profile's state out of use. nil when this machine
+// did not join in the browser: then there is nothing to sign out, and the
+// directory is simply removed.
+func leaveVPNState(kind, id string) (*leftVPNState, error) {
+	dir := vpnStateDir(kind, id)
+	armSignInWarning(id, 0, nil)
+	rec, ok := loadSignIn(dir)
+	if !ok {
+		return nil, os.RemoveAll(dir)
 	}
+	aside := dir + leftSuffix + strconv.FormatInt(time.Now().UnixNano(), 36)
+	if err := os.Rename(dir, aside); err != nil {
+		return nil, err
+	}
+	return &leftVPNState{kind: kind, dir: aside, rec: rec}, nil
+}
+
+// signOut takes the machine off the network and removes the state, which
+// goes also when the server could not be told.
+func (l *leftVPNState) signOut() error {
+	err := helperSignOut(l.kind, l.dir, l.rec.Server)
+	if rerr := os.RemoveAll(l.dir); rerr != nil {
+		log.Printf("vpn sign-in: remove the old state of %s: %v", l.rec.Name, rerr)
+	}
+	return err
+}
+
+// signOutLater is signOut in the background, for what must not wait for a
+// server (a delete, a start). A failure is told: nobody else knows of the
+// device then.
+func (a *App) signOutLater(l *leftVPNState) {
 	go func() {
-		if err := helperSignOut(row); err != nil {
-			log.Printf("vpn sign-in: sign out of the deleted profile %s: %v", row.Name, err)
-		}
-		if err := forgetVPNState(row); err != nil {
-			log.Printf("vpn sign-in: clean up the deleted profile %s: %v", row.Name, err)
+		if err := l.signOut(); err != nil {
+			a.signInNotice("", fmt.Sprintf("VPN profile %s: this computer could not be signed out of %s (%v). Remove the device in the %s console.",
+				l.rec.Name, serverTitle(l.rec.Server), err, pluginKindTitles[l.kind]))
 		}
 	}()
 }
 
-func forgetVPNState(row *store.NetworkProfile) error {
-	return os.RemoveAll(vpnStateDir(parsePolicy(row.ConfigJSON).Kind, row.ID))
+func serverTitle(server string) string {
+	if server == "" {
+		return "its network"
+	}
+	return server
+}
+
+// retireVPNMachine ends this machine's use of a profile's network.
+func (a *App) retireVPNMachine(kind, id string) {
+	left, err := leaveVPNState(kind, id)
+	if err != nil {
+		log.Printf("vpn sign-in: take the state of profile %s out of use: %v", id, err)
+		return
+	}
+	if left != nil {
+		a.signOutLater(left)
+	}
+}
+
+// settleVPNMachine retires a sign-in that is not this profile's any more:
+// another server, or a key instead of the browser. Checked at every start
+// too, for the change may have come from another computer.
+func (a *App) settleVPNMachine(row *store.NetworkProfile) vpnLogin {
+	l := vpnLoginOf(row)
+	if rec, ok := loadSignIn(vpnStateDir(l.kind, row.ID)); ok && (l.login != loginBrowser || rec.Server != l.server) {
+		a.retireVPNMachine(l.kind, row.ID)
+	}
+	return l
+}
+
+// sweepVPNMachines signs this machine out of profiles that are gone: deleted
+// on another computer and pulled here. starting also finishes sign-outs the
+// last run did not get to.
+func (a *App) sweepVPNMachines(starting bool) {
+	rows, err := a.db.ListNetworkProfiles()
+	if err != nil {
+		return
+	}
+	known := map[string]bool{}
+	for _, r := range rows {
+		known[r.ID] = true
+	}
+	for _, kind := range []string{kindNetbird, kindTailscale} {
+		base := filepath.Dir(vpnStateDir(kind, "x"))
+		entries, _ := os.ReadDir(base)
+		for _, e := range entries {
+			id, _, isLeft := strings.Cut(e.Name(), leftSuffix)
+			dir := filepath.Join(base, e.Name())
+			rec, ok := loadSignIn(dir)
+			switch {
+			case !ok:
+			case isLeft && starting:
+				a.signOutLater(&leftVPNState{kind: kind, dir: dir, rec: rec})
+			case !isLeft && !known[id]:
+				a.nbman.Stop(id)
+				a.retireVPNMachine(kind, id)
+			}
+		}
+	}
 }
 
 // helperSignOut runs the plugin once to take this machine off the network.
-func helperSignOut(row *store.NetworkProfile) error {
-	kind := parsePolicy(row.ConfigJSON).Kind
-	dir := vpnStateDir(kind, row.ID)
+func helperSignOut(kind, dir, server string) error {
 	exe, ok := pluginPath(kind)
 	if !ok {
 		return fmt.Errorf("the %s plugin is not installed", pluginKindTitles[kind])
 	}
-	if err := browserLoginSupported(kind, exe); err != nil {
+	if err := browserLoginKnown(kind, pluginVersion(exe)); err != nil {
 		return err
 	}
 	args := []string{"--logout", "--state-dir", dir}
 	var env []string
-	switch kind {
-	case kindNetbird:
-		key := loadVPNIdentity(row.ID)
+	serverFlag := "--control"
+	if kind == kindNetbird {
+		serverFlag = "--management"
+		key := loadVPNIdentity(dir)
 		if key == "" {
-			return nil // never signed in here
-		}
-		var cfg NetbirdConfig
-		if err := json.Unmarshal([]byte(row.ConfigJSON), &cfg); err != nil {
-			return err
-		}
-		if cfg.ManagementURL != "" {
-			args = append(args, "--management", cfg.ManagementURL)
+			return errors.New("this computer's identity is missing or does not open")
 		}
 		env = []string{"SSHTOOL_NB_IDENTITY=" + key}
-	case kindTailscale:
-		if _, err := os.Stat(dir); err != nil {
-			return nil
-		}
-		var cfg TailscaleConfig
-		if err := json.Unmarshal([]byte(row.ConfigJSON), &cfg); err != nil {
-			return err
-		}
-		if cfg.ControlURL != "" {
-			args = append(args, "--control", cfg.ControlURL)
-		}
-	default:
-		return nil
+	}
+	if server != "" {
+		args = append(args, serverFlag, server)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
