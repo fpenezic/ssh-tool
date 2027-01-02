@@ -279,9 +279,18 @@ var signInWarn = struct {
 }{m: map[string]*time.Timer{}}
 
 // armSignInWarning replaces the profile's notice timer; fn nil only stops it.
-func armSignInWarning(id string, in time.Duration, fn func()) {
+func armSignInWarning(id string, in time.Duration, fn func(self *time.Timer)) {
+	armSignInWarningAfter(id, nil, in, fn)
+}
+
+// armSignInWarningAfter is armSignInWarning for the callback of a timer (its
+// self): it does nothing once a newer one took that timer's place.
+func armSignInWarningAfter(id string, self *time.Timer, in time.Duration, fn func(self *time.Timer)) {
 	signInWarn.Lock()
 	defer signInWarn.Unlock()
+	if self != nil && signInWarn.m[id] != self {
+		return
+	}
 	if t := signInWarn.m[id]; t != nil {
 		t.Stop()
 		delete(signInWarn.m, id)
@@ -293,7 +302,7 @@ func armSignInWarning(id string, in time.Duration, fn func()) {
 			mine := signInWarn.m[id] == t
 			signInWarn.Unlock()
 			if mine { // else replaced while it was about to run
-				fn()
+				fn(t)
 			}
 		})
 		signInWarn.m[id] = t
@@ -325,6 +334,15 @@ func (a *App) vpnSignInStart(row *store.NetworkProfile, l vpnLogin, exe string) 
 		if err := browserLoginKnown(l.kind, pluginVersion(exe)); err != nil {
 			return nil, err
 		}
+		if dir := vpnStateDir(l.kind, row.ID); l.kind == kindTailscale {
+			// Its server knows the device a moment before the plugin does: a
+			// start that ends right then leaves one to sign out.
+			if _, ok := loadSignIn(dir); !ok {
+				updateSignIn(dir, func(rec *signInRecord) {
+					*rec = signInRecord{Server: l.server, Name: now.Name, Device: l.device, Pending: true}
+				})
+			}
+		}
 		if l.kind == kindNetbird {
 			key, err := loadVPNIdentity(netbirdStateDir(row.ID))
 			switch {
@@ -348,7 +366,13 @@ func (a *App) vpnSignInStart(row *store.NetworkProfile, l vpnLogin, exe string) 
 func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, opts *tunnelhelper.Options) {
 	id, name, dir := row.ID, row.Name, vpnStateDir(l.kind, row.ID)
 	opts.ReadyTimeout = browserLoginReady
-	opts.OnReady = func() { signedIn(row, l) }
+	// The end of this very sign-in can be read before OnReady runs.
+	var over atomic.Bool
+	opts.OnReady = func() {
+		if !over.Load() {
+			signedIn(row, l)
+		}
+	}
 	// A page was shown in this run: the sign-in is a new one.
 	var asked atomic.Bool
 	if open := opts.OnOpenURL; open != nil {
@@ -366,6 +390,7 @@ func (a *App) browserLoginOptions(row *store.NetworkProfile, l vpnLogin, opts *t
 		}
 	}
 	opts.OnLogin = func(s tunnelhelper.LoginState) {
+		over.Store(s.Expired)
 		updateSignIn(dir, func(rec *signInRecord) {
 			rec.Server, rec.Name, rec.Device = l.server, name, l.device
 			rec.Expired, rec.Pending = s.Expired, false
@@ -407,19 +432,19 @@ func (a *App) warnSignInEnds(id, name string, expires int64, fresh bool, now tim
 		armSignInWarning(id, 0, nil)
 		return
 	}
-	a.armSignInCheck(id, name, expires, now)
+	a.armSignInCheck(id, name, expires, nil, now)
 }
 
-func (a *App) armSignInCheck(id, name string, expires int64, now time.Time) {
-	armSignInWarning(id, signInCheckIn(expires, now), func() {
+func (a *App) armSignInCheck(id, name string, expires int64, self *time.Timer, now time.Time) {
+	armSignInWarningAfter(id, self, signInCheckIn(expires, now), func(self *time.Timer) {
 		now := time.Now()
 		switch {
 		case a.nbman.Get(id) == nil || now.Unix() >= expires:
-			armSignInWarning(id, 0, nil)
+			armSignInWarningAfter(id, self, 0, nil)
 		case signInCheckIn(expires, now) > 0:
-			a.armSignInCheck(id, name, expires, now)
+			a.armSignInCheck(id, name, expires, self, now)
 		default:
-			armSignInWarning(id, 0, nil)
+			armSignInWarningAfter(id, self, 0, nil)
 			a.signInNotice(id, fmt.Sprintf("VPN profile %s: this computer's sign-in ends at %s and the tunnel goes down with it. Renew it on the profile (Renew sign-in).",
 				name, time.Unix(expires, 0).Format("15:04")))
 		}
@@ -477,7 +502,8 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	if row == nil {
 		return fmt.Errorf("the network profile was deleted")
 	}
-	a.NetworkProfileStop(id) // holds background starts too: one would sign in again
+	defer a.nbman.Block(id)() // a Connect meanwhile would take up what goes now
+	a.NetworkProfileStop(id)  // holds background starts too: one would sign in again
 	kind := parsePolicy(row.ConfigJSON).Kind
 	vpnStateMu.Lock()
 	left, err := leaveVPNState(kind, id)
@@ -632,8 +658,10 @@ func (a *App) retireLocked(kind, id string) error {
 func (a *App) settleIdleVPN(row *store.NetworkProfile) {
 	vpnStateMu.Lock()
 	defer vpnStateMu.Unlock()
-	if !a.nbman.Active(row.ID) {
-		_ = a.settleLocked(row) // logged; the next start stops on it
+	// As it is now: the caller's copy can be from before another edit.
+	now, err := a.db.GetNetworkProfile(row.ID)
+	if err == nil && !a.nbman.Active(row.ID) {
+		_ = a.settleLocked(now) // logged; the next start stops on it
 	}
 }
 

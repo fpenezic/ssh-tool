@@ -379,6 +379,8 @@ type Manager struct {
 	// starting holds the helpers between spawn and ready (a login can
 	// take minutes); the lock is not held meanwhile.
 	starting map[string]*pendingSpawn
+	// blocked counts the Blocks of a profile.
+	blocked map[string]int
 	// onExit, when set, is called (own goroutine) after a helper
 	// process dies for any reason, so the app can update UI state.
 	onExit func(profileID string)
@@ -440,6 +442,10 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			}
 			continue
 		}
+		if m.blocked[profileID] > 0 {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("%s: the profile is being signed out or deleted", name)
+		}
 		ps := &pendingSpawn{done: make(chan struct{})}
 		if m.starting == nil {
 			m.starting = map[string]*pendingSpawn{}
@@ -479,6 +485,7 @@ func (m *Manager) EnsureWith(profileID, name, exePath string, args, env []string
 			// Not registered, so no reap: wait for it here, or stopProc
 			// polls its full 10 s and the child stays a zombie.
 			go func() {
+				<-p.outDone // its last events are handled before it counts as gone
 				_ = p.cmd.Wait()
 				p.mu.Lock()
 				p.exited = true
@@ -540,6 +547,25 @@ func (m *Manager) ShowLoginPage(profileID string) {
 
 // pageAgainAfter: see ShowLoginPage.
 var pageAgainAfter = 5 * time.Second
+
+// Block refuses starts of the profile until release is called: for what stops
+// it and then takes its state away. A start already under way is not ended,
+// that is Stop's.
+func (m *Manager) Block(profileID string) (release func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.blocked == nil {
+		m.blocked = map[string]int{}
+	}
+	m.blocked[profileID]++
+	return sync.OnceFunc(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.blocked[profileID]--; m.blocked[profileID] == 0 {
+			delete(m.blocked, profileID)
+		}
+	})
+}
 
 // Active reports whether the profile's helper runs or is starting.
 func (m *Manager) Active(profileID string) bool {
