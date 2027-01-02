@@ -502,8 +502,9 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	if row == nil {
 		return fmt.Errorf("the network profile was deleted")
 	}
-	defer a.nbman.Block(id)() // a Connect meanwhile would take up what goes now
-	a.NetworkProfileStop(id)  // holds background starts too: one would sign in again
+	release := a.nbman.Block(id)
+	defer release()          // a Connect meanwhile would take up what goes now
+	a.NetworkProfileStop(id) // holds background starts too: one would sign in again
 	kind := parsePolicy(row.ConfigJSON).Kind
 	vpnStateMu.Lock()
 	left, err := leaveVPNState(kind, id)
@@ -511,6 +512,7 @@ func (a *App) NetworkProfileSignOut(id string) error {
 	if err != nil {
 		return fmt.Errorf("remove this computer's sign-in: %w", err)
 	}
+	release() // moved aside: a new sign-in need not wait for the server
 	again := false
 	if left != nil {
 		again, err = left.signOut()
