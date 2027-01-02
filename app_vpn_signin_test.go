@@ -202,6 +202,43 @@ func TestWarnSignInEnds(t *testing.T) {
 	armSignInWarning("long", 0, nil)
 }
 
+// The callback of a timer that a renewal replaced leaves the new one alone.
+func TestReplacedWarning(t *testing.T) {
+	var old *time.Timer
+	ran := make(chan struct{})
+	armSignInWarning("w", 0, func(self *time.Timer) { old = self; close(ran) })
+	<-ran
+	armSignInWarning("w", time.Hour, func(*time.Timer) {})
+	armSignInWarningAfter("w", old, 0, nil)
+	if !warningArmed("w") {
+		t.Error("the old one took the new one down")
+	}
+	armSignInWarning("w", 0, nil)
+}
+
+// A sign-in that ends before its start is recorded stays ended.
+func TestEndedBeforeReady(t *testing.T) {
+	a := signInApp(t)
+	row, err := a.db.CreateNetworkProfile("lab", `{"kind":"tailscale","login":"browser"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := vpnLoginOf(row)
+	if _, err := a.vpnSignInStart(row, l, "")(); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok := loadSignIn(tailscaleStateDir(row.ID)); !ok || !rec.Pending {
+		t.Errorf("a start leaves something to sign out: %+v, %v", rec, ok)
+	}
+	var opts tunnelhelper.Options
+	a.browserLoginOptions(row, l, &opts)
+	opts.OnLogin(tunnelhelper.LoginState{Expired: true})
+	opts.OnReady()
+	if s := vpnSignInFor(row); s.SignedIn || !s.Expired {
+		t.Errorf("after the end: %+v", s)
+	}
+}
+
 func TestSignInCheckIn(t *testing.T) {
 	now := time.Unix(100000, 0)
 	for _, c := range []struct {

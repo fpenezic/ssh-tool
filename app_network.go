@@ -1528,6 +1528,7 @@ func (a *App) NetworkProfileDelete(id string) error {
 	if err != nil {
 		return err
 	}
+	defer a.nbman.Block(id)() // no start takes up what goes now
 	a.tunnelStop(id)
 	stopLocalProxy(id)
 	// Also when a secret below cannot be removed and the profile stays.

@@ -418,9 +418,12 @@ func TestStopWhileStarting(t *testing.T) {
 // is spawned.
 func TestStopBeforeSpawn(t *testing.T) {
 	m := NewManager(nil)
-	mark := t.TempDir() + "/spawned"
-	_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=session", "TUNNELHELPER_MARK=" + mark}, Options{
+	var ps *pendingSpawn
+	_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=peers"}, Options{
 		Before: func() ([]string, error) {
+			m.mu.Lock()
+			ps = m.starting["p"]
+			m.mu.Unlock()
 			go m.Stop("p") // it waits for this start to end
 			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 				m.mu.Lock()
@@ -436,7 +439,7 @@ func TestStopBeforeSpawn(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stopped while starting") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := os.Stat(mark); err == nil || m.Get("p") != nil {
+	if ps.proc != nil || m.Get("p") != nil {
 		t.Error("the helper ran")
 	}
 	refused := errors.New("too old")
@@ -475,5 +478,24 @@ func TestStartFailsAfterSignIn(t *testing.T) {
 	m.ShowLoginPage("p") // nothing waits any more
 	if len(shown) != 0 {
 		t.Error("a page with nobody waiting for it")
+	}
+}
+
+func TestBlock(t *testing.T) {
+	m := NewManager(nil)
+	defer m.StopAll()
+	start := func() error {
+		_, err := m.EnsureWith("p", "lab", os.Args[0], nil, []string{"TUNNELHELPER_FAKE=peers"}, Options{})
+		return err
+	}
+	one, two := m.Block("p"), m.Block("p")
+	one()
+	one() // counts once
+	if err := start(); err == nil {
+		t.Error("started while its state is taken away")
+	}
+	two()
+	if err := start(); err != nil {
+		t.Errorf("released: %v", err)
 	}
 }
